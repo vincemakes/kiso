@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
-import { fetchUpdate, hideUpdate } from "../state/update.js";
+import { hideUpdate, lookUpdate } from "../state/update.js";
 import { I } from "../stream/Icons.js";
 import type { UpdateReply } from "../../shared/update.js";
 
@@ -17,11 +17,12 @@ export function UpdatePill(): ReactNode {
 	const [open, setOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const box = useRef<HTMLDivElement>(null);
-	// the host asks the registry at start, at the same moment the page opens: while nothing is known yet, look again twice
+	// the host asks the registry at start, at the same moment the page opens: while nothing is known yet, look again twice. Opening and
+	// every return to the page is a look, which the host turns into an ask at most once an hour (finding #33)
 	useEffect(() => {
 		let gone = false;
 		const look = (left: number): void =>
-			void fetchUpdate().then(
+			void lookUpdate().then(
 				(r) => {
 					if (gone) return;
 					setU(r);
@@ -30,7 +31,10 @@ export function UpdatePill(): ReactNode {
 				() => undefined,
 			);
 		look(2);
-		return () => void (gone = true);
+		const back = (): void => void (document.visibilityState === "visible" && look(0));
+		addEventListener("focus", back);
+		document.addEventListener("visibilitychange", back);
+		return () => (gone = true, removeEventListener("focus", back), document.removeEventListener("visibilitychange", back));
 	}, []);
 	useEffect(() => {
 		if (!open) return;

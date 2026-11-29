@@ -6,14 +6,15 @@ import type { UpdateReply } from "../shared/update.js";
  * kiso web's check for a newer release of itself: one GET of the npm dist-tags document of `@vincemakes/kiso-web`, no identity, no
  * usage, no session data. It is the second thing kiso sends that is not to the model endpoint the person configured (the terminal's
  * own check is the first; this one shares no code with it). It never delays the first page, says nothing when it fails (no network,
- * a proxy, a 500, a malformed body, a slow answer: all silence), asks at most once a day, and is off with `KISO_NO_UPDATE_CHECK=1`
- * or with the Settings switch. A faux host (the tests and the demo) never asks, unless a test points `KISO_UPDATE_ENDPOINT` at a
+ * a proxy, a 500, a malformed body, a slow answer: all silence), asks at start and once a day, and again when a page opens or comes back
+ * into focus but at most once an hour (finding #33), and is off with `KISO_NO_UPDATE_CHECK=1` or with the Settings switch. A faux host (the tests and the demo) never asks, unless a test points `KISO_UPDATE_ENDPOINT` at a
  * local stub.
  */
 
 const ENDPOINT = "https://registry.npmjs.org/-/package/@vincemakes/kiso-web/dist-tags";
 const TIMEOUT_MS = 1_500;
 const EVERY_MS = 24 * 60 * 60 * 1_000;
+const LOOK_MS = 60 * 60 * 1_000;
 
 /** Whether `latest` is a newer release than `current`: three numeric parts; a prerelease of the same numbers is not newer; what cannot be read is never newer. */
 export function isNewer(current: string, latest: string): boolean {
@@ -89,9 +90,9 @@ export class UpdateWatch {
 		};
 	}
 
-	/** Ask the registry (when it may be asked, and not asked in the last day unless `force`); resolves to the state, never rejects. */
-	async check(force = false): Promise<UpdateReply> {
-		if (!this.#mayAsk() || (!force && this.#cache !== null && Date.now() - this.#cache.checkedAt < EVERY_MS)) return this.state();
+	/** Ask the registry (when it may be asked, and not asked `within` the last day unless `force`); resolves to the state, never rejects. */
+	async check(force = false, within = EVERY_MS): Promise<UpdateReply> {
+		if (!this.#mayAsk() || (!force && this.#cache !== null && Date.now() - this.#cache.checkedAt < within)) return this.state();
 		this.#asking ??= this.#ask().finally(() => (this.#asking = undefined));
 		await this.#asking;
 		return this.state();
@@ -123,6 +124,11 @@ export class UpdateWatch {
 		} catch {
 			// an unwritable home only means it asks again next start
 		}
+	}
+
+	/** A page opened or came back into focus: ask when the last ask is over an hour old (`KISO_UPDATE_LOOK_MS` shortens it for the proofs). */
+	look(): Promise<UpdateReply> {
+		return this.check(false, Number(process.env["KISO_UPDATE_LOOK_MS"]) || LOOK_MS);
 	}
 
 	/** Ask now and again every day while the host runs; never holds the process open. */

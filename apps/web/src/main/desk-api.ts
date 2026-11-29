@@ -268,13 +268,14 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			return json(200, {});
 		}
 		if (path === "/desk/history") return req.method === "GET" ? json(200, await ctx.history.snapshot({ key: ctx.current.key, dir: ctx.current.dir }, url.searchParams.get("fresh") ?? undefined)) : json(405, {});
-		// kiso web's check for a newer release of itself: what it knows, closing the pill for a release, the Settings switch, Check now
+		// kiso web's check for a newer release of itself: what it knows, closing the pill for a release, the Settings switch, Check now, a look
 		if (path === "/desk/update") {
 			if (post) {
 				const body = await readJson(req);
 				if (typeof body["enabled"] === "boolean") ctx.settings.setUpdateCheck(body["enabled"]);
 				if (typeof body["hide"] === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(body["hide"])) ctx.settings.hideUpdate(body["hide"]);
 				if (body["check"] === true) return json(200, await ctx.updates.check(true));
+				if (body["look"] === true) return json(200, await ctx.updates.look());
 			} else if (req.method !== "GET") return json(405, {});
 			return json(200, ctx.updates.state());
 		}
