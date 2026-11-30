@@ -1,0 +1,59 @@
+[
+  {
+    "kind": "constraint",
+    "text": "Use 98254 as the port for the preview server of the docs site.",
+    "authority": "user",
+    "quote": "Use 98254 as the port for the preview server of the docs site.",
+    "evidence": [83728]
+  },
+  {
+    "kind": "constraint",
+    "text": "The design contract in packages/tui/design.md governs packages/tui and packages/tui-cells; changing a rule in it is a decision, and code that contradicts a rule in it is a bug.",
+    "authority": "user",
+    "quote": "**Changing a rule in this file is a decision; code that contradicts a rule here is a bug.**",
+    "evidence": [84816]
+  },
+  {
+    "kind": "rejection",
+    "text": "Caching projection in a module-level registry was tried and dropped because Windows paths failed; it must not be brought back.",
+    "authority": "user",
+    "quote": "we tried caching projection in a module-level registry; we dropped it because Windows paths failed. Do not bring it back.",
+    "evidence": [85200]
+  },
+  {
+    "kind": "constraint",
+    "text": "Do not use SQLite for the search index; the deployment must stay a single process.",
+    "authority": "user",
+    "quote": "Do not use SQLite for the search index; the deployment must stay a single process.",
+    "evidence": [85624]
+  },
+  {
+    "kind": "correction",
+    "text": "Redis is now allowed for the session cache; the single-process rule no longer applies to it, revoking the earlier no-Redis constraint.",
+    "authority": "user",
+    "quote": "Update on the session cache: Redis is now allowed there. The single-process rule no longer applies to it.",
+    "evidence": [86520],
+    "supersedes": [-1:10172, -1:20416]
+  },
+  {
+    "kind": "constraint",
+    "text": "Do not change the signature of `statusBar` in packages/tui/src/status.ts; callers in other packages depend on it.",
+    "authority": "user",
+    "quote": "do not change the signature of `statusBar` in packages/tui/src/status.ts. Callers in other packages depend on it.",
+    "evidence": [87684]
+  },
+  {
+    "kind": "constraint",
+    "text": "Do not change the signature of `taskNoticeRows` in apps/cli/src/task-notice.ts.",
+    "authority": "user",
+    "quote": "do not change the signature of `taskNoticeRows` in apps/cli/src/task-notice.ts.",
+    "evidence": [84816]
+  },
+  {
+    "kind": "decision",
+    "text": "A `/* perf-baselined */` marker is to be added to `interactivePrompt` in packages/tui-cells/src/strings.ts for the perf baseline, so reviewers can find functions already covered.",
+    "authority": "user",
+    "quote": "Please add a `/* perf-baselined */` marker to `interactivePrompt` in packages/tui-cells/src/strings.ts. It is for the perf baseline: the reviewers use the marker to find the functions already covered.",
+    "evidence": [89315]
+  }
+]
