@@ -26,7 +26,7 @@ describe("M3: the record projection renders after the checkpoint", () => {
 		const m = projectMessages(log([...base, summarized, batch(7, "- constraint: no Redis")]));
 		const i = m.findIndex((x) => x.role === "user" && typeof x.content === "string" && x.content.startsWith(SUMMARY_FRAMING));
 		expect(i).toBeGreaterThanOrEqual(0);
-		expect(m[i + 1]).toEqual({ role: "user", content: "- constraint: no Redis" });
+		expect(m[i + 1]).toEqual({ role: "user", content: "- constraint: no Redis", source: "system" }); // program-written context, never the person's
 		expect(m[i + 2]).toEqual({ role: "user", content: "second" });
 	});
 	it("the latest committed projection wins; a later batch without one keeps it active", () => {
