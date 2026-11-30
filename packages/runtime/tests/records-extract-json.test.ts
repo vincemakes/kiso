@@ -4,7 +4,7 @@
  * empty after the retry. The model echoed two formats from its own input:
  * `#97680` (the serializer's `#seq` lines) into `evidence`, and bare record ids
  * such as `-1:10172` or `60868:72004#2` into `supersedes` / `evidence`. The
- * fixtures are those five real answers, unedited.
+ * fixtures are those five real answers, unedited apart from a final newline.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
