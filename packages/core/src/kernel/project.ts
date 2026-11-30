@@ -327,7 +327,7 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 				content: `${SUMMARY_FRAMING}\n\n${summaryRanges[renderedSummaries]!.summary}`,
 			} satisfies UserMessage);
 			// ADR-0063 M3: the stored record projection, right after the checkpoint and before the raw tail
-			if (records) out.push({ role: "user", content: records } satisfies UserMessage); // "" = every record superseded
+			if (records) out.push({ role: "user", content: records, source: "system" } satisfies UserMessage); // program-written; "" = all superseded
 			renderedSummaries += 1;
 		}
 		switch (ev.type) {
