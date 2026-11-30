@@ -120,7 +120,9 @@ describe("M2b: on", () => {
 		expect(b).toHaveLength(1);
 		expect(b[0]).toMatchObject({ coversFromSeq: -1, coversToSeq: fired.coversToSeq, batchKey: `s:-1:${fired.coversToSeq}:${fired.seq}` });
 		expect(b[0]!.records).toEqual([expect.objectContaining({ kind: "constraint", authority: "user", quote: { owner: "session/s", seq: 0, span: "Never use Redis for session state." } })]);
-		expect("projection" in b[0]!).toBe(false);
+		// M3: the writer stores the rendered projection, and a later request carries it after the checkpoint
+		expect(b[0]!.projection).toBe("- constraint: no Redis for session state");
+		expect(s.requests.some((r) => r.messages.some((m) => m.role === "user" && m.content === "- constraint: no Redis for session state"))).toBe(true);
 		expect(s.extractions[0]!.messages[0]).toMatchObject({ role: "user" });
 		// accounted like a side call: a traced request (purpose "records") and a ledger line
 		expect(s.ledger().some((l) => l.purpose === "records")).toBe(true);

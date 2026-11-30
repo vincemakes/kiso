@@ -31,8 +31,9 @@ describe("M3: the record projection renders after the checkpoint", () => {
 	});
 	it("the latest committed projection wins; a later batch without one keeps it active", () => {
 		const m = projectMessages(log([...base, summarized, batch(7, "- old"), batch(8, "- new"), batch(9)]));
-		expect(m.filter((x) => x.content === "- new")).toHaveLength(1);
-		expect(m.some((x) => x.content === "- old")).toBe(false);
+		const texts = m.map((x) => ("content" in x ? x.content : null));
+		expect(texts.filter((c) => c === "- new")).toHaveLength(1);
+		expect(texts.includes("- old")).toBe(false);
 	});
 	it("no checkpoint: the projection renders nothing", () => {
 		expect(projectMessages(log([...base, batch(6, "- constraint: no Redis")]))).toEqual(projectMessages(log(base)));
