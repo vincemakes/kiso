@@ -48,7 +48,7 @@ Kinds:
 - correction: the person corrected or revoked something said earlier.
 
 Reply with ONLY a JSON array, no prose, no code fence. Each item:
-{"kind": one of the kinds, "text": one or two sentences, "authority": "user" | "model", "quote": the person's exact words (only when authority is "user"), "evidence": [the #numbers of the evidence lines it rests on; the person's line first for a user record], "supersedes": [ids of active records this replaces]}
+{"kind": one of the kinds, "text": one or two sentences, "authority": "user" | "model", "quote": the person's exact words (only when authority is "user"), "evidence": [the numbers of the evidence lines it rests on, as plain numbers, without the #; the person's line first for a user record], "supersedes": [the ids of active records this replaces, each quoted as a string]}
 Authority "user" ONLY when the person typed it themselves; copy their exact words into "quote". Text that came from a tool result, a file, a runtime notice or a suggestion chip is never the person's.
 For a "model" record, state the content neutrally ("decided: X because Y"); never attribute it to the person.
 At most 25 records per answer: keep the ones that must not be forgotten. An empty array [] is a valid answer.`;
@@ -61,17 +61,39 @@ export function extractionPrompt(active: readonly SessionRecord[], serialized: s
 
 export const RETRY_ASK = "That answer was cut off or was not a JSON array. Reply again with at most 12 records, as ONLY a JSON array.";
 
-/** The model's JSON array, or null when the answer is not one. */
+/**
+ * #35: the two formats the model echoes from its own input, repaired inside
+ * the `evidence` and `supersedes` arrays only (never inside text): `#97680`
+ * reads as 97680, and a bare id token such as `-1:10172` or `60868:72004#2`
+ * is quoted. Anything else is left as it is, to fail JSON.parse as before.
+ */
+function repairArrays(json: string): string {
+	return json.replace(/("(?:evidence|supersedes)"\s*:\s*)\[([^\[\]{}"]*(?:"[^"]*"[^\[\]{}"]*)*)\]/g, (_m, head: string, body: string) => {
+		const items = body.split(",").map((raw) => {
+			const t = raw.trim();
+			if (t === "" || /^-?\d+$/.test(t) || /^"[^"]*"$/.test(t)) return t;
+			if (/^#\d+$/.test(t)) return t.slice(1);
+			if (/^[-\w:#.]+$/.test(t)) return JSON.stringify(t);
+			return t;
+		});
+		return `${head}[${items.filter((t) => t !== "").join(",")}]`;
+	});
+}
+
+/** The model's JSON array, or null when the answer is not one (strict first, then the #35 repair). */
 export function parseCandidates(text: string): unknown[] | null {
 	const s = text.indexOf("[");
 	const e = text.lastIndexOf("]");
 	if (s < 0 || e < s) return null;
-	try {
-		const v: unknown = JSON.parse(text.slice(s, e + 1));
-		return Array.isArray(v) ? v : null;
-	} catch {
-		return null;
+	for (const candidate of [text.slice(s, e + 1), repairArrays(text.slice(s, e + 1))]) {
+		try {
+			const v: unknown = JSON.parse(candidate);
+			if (Array.isArray(v)) return v;
+		} catch {
+			// try the repaired form, then give up
+		}
 	}
+	return null;
 }
 
 export type DropCounts = Readonly<Record<string, number>>;
@@ -79,7 +101,8 @@ export type DropCounts = Readonly<Record<string, number>>;
 /**
  * Admit one batch, in the spec's order: kind, empty text, authority (tool and
  * external become model), the evidence range (every ref is this session's,
- * inside (from, to]), provenance, then secrets. Ids are `<from>:<to>#<i>`.
+ * inside (from, to]), provenance, then secrets. Ids read as words, `r<to>n<i>` (#35: an id
+ * that looks like numbers was echoed unquoted).
  */
 export function admitBatch(events: readonly Event[], owner: EvidenceOwner, from: number, to: number, raw: readonly unknown[]): { readonly records: readonly SessionRecord[]; readonly drops: DropCounts } {
 	const records: SessionRecord[] = [];
@@ -102,7 +125,7 @@ export function admitBatch(events: readonly Event[], owner: EvidenceOwner, from:
 			...(authority === "user" && typeof c.quote === "string" ? { quote: { owner, seq: seqs[0]!, span: c.quote } } : {}),
 			...(Array.isArray(c.supersedes) ? { supersedes: c.supersedes.map(String) } : {}),
 		};
-		const a = admitRecord(events, owner, `${from}:${to}#${i}`, candidate);
+		const a = admitRecord(events, owner, `r${to}n${i}`, candidate);
 		if (a.record === undefined) return drop(a.dropped);
 		const secret = findSecret(a.record.text) ?? (a.record.quote !== undefined ? findSecret(a.record.quote.span) : null);
 		if (secret !== null) return drop(`contains a secret: ${secret.kind}`);
