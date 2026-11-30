@@ -28,10 +28,10 @@ $ npm run size
 core:
   packages/core/src/kernel/loop.ts      852
   packages/core/src/protocol/events.ts  510
-  packages/core/src/kernel/project.ts   358
+  packages/core/src/kernel/project.ts   360
   ...
-  total                                2149  / 2200
-  ✓ 51 lines of headroom remaining.
+  total                                2151  / 2200
+  ✓ 49 lines of headroom remaining.
 
 cli:
   apps/cli/src/index.ts     981

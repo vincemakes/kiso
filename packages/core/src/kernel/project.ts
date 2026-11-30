@@ -295,6 +295,8 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 	};
 
 	let explicitAssistant = false;
+	// ADR-0063 M3: the latest committed record projection (stays active until superseded)
+	const records = events.reduce<string | undefined>((p, e) => (e.type === "context_records" && e.projection !== undefined ? e.projection : p), undefined);
 
 	for (const ev of events) {
 		// ADR-0044: covered events are replaced by their summary — seed
@@ -324,6 +326,8 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 				role: "user",
 				content: `${SUMMARY_FRAMING}\n\n${summaryRanges[renderedSummaries]!.summary}`,
 			} satisfies UserMessage);
+			// ADR-0063 M3: the stored record projection, right after the checkpoint and before the raw tail
+			if (records !== undefined) out.push({ role: "user", content: records } satisfies UserMessage);
 			renderedSummaries += 1;
 		}
 		switch (ev.type) {
