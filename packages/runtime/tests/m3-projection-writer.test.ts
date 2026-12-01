@@ -8,14 +8,14 @@
  */
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/estimate-tokens.js";
-import { projectionCap, recordsBatch, renderProjection, type SessionRecord } from "../src/session-records.js";
+import { PROJECTION_HEADER, projectionCap, recordsBatch, renderProjection, type SessionRecord } from "../src/session-records.js";
 
 const rec = (id: string, kind: SessionRecord["kind"], text: string): SessionRecord => ({ id, kind, text, authority: "model", evidence: [{ owner: "session/s", seq: 1 }], freshness: "durable" });
 
 describe("M3: renderProjection", () => {
 	it("text lines in batch order, no quotes, duplicates folded", () => {
 		const a = [rec("r1", "constraint", "No Redis."), rec("r2", "decision", "decided: SQLite"), rec("r3", "constraint", "no   redis.")];
-		expect(renderProjection(a, 1000)).toBe("- constraint: No Redis.\n- decision: decided: SQLite");
+		expect(renderProjection(a, 1000)).toBe(`${PROJECTION_HEADER}\n\n- constraint: No Redis.\n- decision: decided: SQLite`);
 	});
 	it("over the cap, the oldest are dropped first", () => {
 		const a = Array.from({ length: 50 }, (_, i) => rec(`r${i}`, "constraint", `rule number ${i} ${"x".repeat(80)}`));
@@ -23,6 +23,14 @@ describe("M3: renderProjection", () => {
 		expect(estimateTokens([{ role: "user", content: text }])).toBeLessThanOrEqual(300);
 		expect(text.endsWith(`rule number 49 ${"x".repeat(80)}`)).toBe(true);
 		expect(text.includes("rule number 0 ")).toBe(false);
+		expect(text.startsWith(`${PROJECTION_HEADER}\n\n`)).toBe(true); // the header counts inside the cap
+	});
+	it("the block explains itself on the wire: adapters drop `source`, so the header says what it is and its priority", () => {
+		// GPT review, 2026-12-01: source "system" is kiso-internal provenance; the provider sees a plain user message.
+		expect(PROJECTION_HEADER).toBe(
+			"Session records: program-derived context kept from earlier in this session, not a new request from the person.\n" +
+				"Priority: the person's newest words > newer records > older records > the checkpoint summary > your own inference.",
+		);
 	});
 	it("an empty active set renders the empty string (it supersedes an earlier block)", () => {
 		expect(renderProjection([], 1000)).toBe("");
