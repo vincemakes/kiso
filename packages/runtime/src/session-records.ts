@@ -13,6 +13,7 @@
  * decide whether they are ever added; until then they are unknown kinds.
  */
 import type { Event, EventInput } from "@vincemakes/kiso-core";
+import { estimateTokens } from "./estimate-tokens.js";
 import { locateQuote, type EvidenceOwner, type EvidenceRef, type Quote } from "./provenance.js";
 
 export const RECORD_KINDS = ["constraint", "decision", "rejection", "correction"] as const;
@@ -110,10 +111,44 @@ export function recordCoverage(events: readonly Event[]): number {
  * the cursor already reached the target (no batch for an empty range).
  * M2 never writes `projection`; M3 is its first legal writer.
  */
-export function recordsBatch(sessionId: string, coversFromSeq: number, coversToSeq: number, checkpoint: number | "none", records: readonly SessionRecord[]): (EventInput & { type: "context_records" }) | null {
+export function recordsBatch(sessionId: string, coversFromSeq: number, coversToSeq: number, checkpoint: number | "none", records: readonly SessionRecord[], projection?: string): (EventInput & { type: "context_records" }) | null {
 	if (coversFromSeq >= coversToSeq) return null;
-	return { type: "context_records", batchKey: batchKey(sessionId, coversFromSeq, coversToSeq, checkpoint), coversFromSeq, coversToSeq, records };
+	return { type: "context_records", batchKey: batchKey(sessionId, coversFromSeq, coversToSeq, checkpoint), coversFromSeq, coversToSeq, records, ...(projection !== undefined ? { projection } : {}) };
 }
+
+/**
+ * ADR-0063 M3 — the projection's bytes (spec rev 1): the active set with
+ * exact-text duplicates folded (case and whitespace), one `- {kind}: {text}`
+ * line per record in batch order, the OLDEST dropped until the block fits
+ * `capTokens`. No quotes and no priority: the offline curation round
+ * (2026-11-30) measured neither as helping. "" when nothing is active.
+ */
+/**
+ * The block's first lines. `source: "system"` is kiso-internal provenance and
+ * the provider adapters drop it, so on the wire the block is a plain user
+ * message: it has to say what it is, and state ADR-0063's priority
+ * ("Priority stated in the projection"). Counted inside the cap.
+ */
+export const PROJECTION_HEADER =
+	"Session records: program-derived context kept from earlier in this session, not a new request from the person.\n" +
+	"Priority: the person's newest words > newer records > older records > the checkpoint summary > your own inference.";
+
+export function renderProjection(active: readonly SessionRecord[], capTokens: number): string {
+	const seen = new Set<string>();
+	let lines = active
+		.filter((r) => {
+			const key = r.text.toLowerCase().replace(/\s+/g, " ").trim();
+			return seen.has(key) ? false : (seen.add(key), true);
+		})
+		.map((r) => `- ${r.kind}: ${r.text}`);
+	const block = (ls: readonly string[]): string => `${PROJECTION_HEADER}\n\n${ls.join("\n")}`;
+	while (lines.length > 0 && estimateTokens([{ role: "user", content: block(lines) }]) > capTokens) lines = lines.slice(1);
+	// no active record renders "" (it supersedes an earlier block), never a bare header
+	return lines.length === 0 ? "" : block(lines);
+}
+
+/** The budget-sized cap: 1% of the context window, between 600 and 3,000 tokens. */
+export const projectionCap = (windowTokens: number): number => Math.min(3000, Math.max(600, Math.round(windowTokens * 0.01)));
 
 /** ADR-0063 § 5.3 batch identity: session, range and checkpoint (`summarized` seq, or "none"). */
 export const batchKey = (sessionId: string, coversFromSeq: number, coversToSeq: number, checkpoint: number | "none"): string =>

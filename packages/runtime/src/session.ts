@@ -57,6 +57,7 @@ import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "./
 import {
 	DROP_PLACEHOLDER,
 	estimateSummarySavings,
+	DEFAULT_CONTEXT_WINDOW,
 	KEEP_RECENT_ROUNDS,
 	KEEP_TOKENS_DEFAULT,
 	lastSummaryPoint,
@@ -90,7 +91,7 @@ import type { TaskManager } from "./tasks/manager.js";
 // sameness is the whole point (one ledger, one shape, no second path).
 import { RequestTracer, traceGuard } from "./trace/guard.js";
 import { EXTRACTOR_SYSTEM, extractRange, type ExtractionOutcome } from "./records-extract.js";
-import { recordCoverage, recordsBatch } from "./session-records.js";
+import { projectionCap, recordCoverage, recordsBatch, reduceRecords, renderProjection } from "./session-records.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
 
@@ -781,7 +782,10 @@ export class AgentSession {
 		this.#recordsFlight = undefined;
 		if (outcome.kind !== "batch" || outcome.from !== recordCoverage(events)) return null;
 		const checkpoint = events.find((e) => e.type === "summarized" && e.coversToSeq === outcome.to)?.seq ?? "none";
-		return recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records);
+		// M3: the projection after this batch, its bytes fixed now (replay renders them, never a recomputation)
+		const after = [...events, { seq: Number.MAX_SAFE_INTEGER, type: "context_records", batchKey: "", coversFromSeq: outcome.from, coversToSeq: outcome.to, records: outcome.records } as Event];
+		const window = this.#tiersWindow ?? this.#config.contextPolicy?.tiers?.windowTokens ?? DEFAULT_CONTEXT_WINDOW;
+		return recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records, renderProjection(reduceRecords(after).active, projectionCap(window)));
 	}
 
 	/** M2b: a run's end pays its debt to the last settled seq; overlapped, landing at the next request. */
