@@ -123,6 +123,16 @@ export function recordsBatch(sessionId: string, coversFromSeq: number, coversToS
  * `capTokens`. No quotes and no priority: the offline curation round
  * (2026-11-30) measured neither as helping. "" when nothing is active.
  */
+/**
+ * The block's first lines. `source: "system"` is kiso-internal provenance and
+ * the provider adapters drop it, so on the wire the block is a plain user
+ * message: it has to say what it is, and state ADR-0063's priority
+ * ("Priority stated in the projection"). Counted inside the cap.
+ */
+export const PROJECTION_HEADER =
+	"Session records: program-derived context kept from earlier in this session, not a new request from the person.\n" +
+	"Priority: the person's newest words > newer records > older records > the checkpoint summary > your own inference.";
+
 export function renderProjection(active: readonly SessionRecord[], capTokens: number): string {
 	const seen = new Set<string>();
 	let lines = active
@@ -131,8 +141,10 @@ export function renderProjection(active: readonly SessionRecord[], capTokens: nu
 			return seen.has(key) ? false : (seen.add(key), true);
 		})
 		.map((r) => `- ${r.kind}: ${r.text}`);
-	while (lines.length > 0 && estimateTokens([{ role: "user", content: lines.join("\n") }]) > capTokens) lines = lines.slice(1);
-	return lines.join("\n");
+	const block = (ls: readonly string[]): string => `${PROJECTION_HEADER}\n\n${ls.join("\n")}`;
+	while (lines.length > 0 && estimateTokens([{ role: "user", content: block(lines) }]) > capTokens) lines = lines.slice(1);
+	// no active record renders "" (it supersedes an earlier block), never a bare header
+	return lines.length === 0 ? "" : block(lines);
 }
 
 /** The budget-sized cap: 1% of the context window, between 600 and 3,000 tokens. */
