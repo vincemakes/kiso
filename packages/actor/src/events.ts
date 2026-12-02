@@ -13,6 +13,16 @@ export const WORK_LOG_FORMAT = 1;
 /** A released lease's note to the next one: written by the host, never by a model call (A2 spec § 5.1). */
 export const HANDOFF_MAX_BYTES = 4096;
 
+/** A work waits on these causes (RFC § 8; A3a spec § 5). */
+export const WAKE_CAUSES = ["task-terminal", "schedule-due", "external-event", "monitor-changed", "approval-resolved", "human-message", "peer-message"] as const;
+export type WakeCause = (typeof WAKE_CAUSES)[number];
+
+/** Strict per cause (`matchShape`): data, never code. */
+export type WakeMatch = Readonly<Record<string, unknown>>;
+
+/** A schedule or probe period below this is refused at subscribe time: a schedule is never a busy loop by another name. */
+export const MIN_PERIOD_MS = 60_000;
+
 export type Authority = "user" | "system" | "agent";
 export type WorkQuote = { readonly owner: EvidenceOwner; readonly seq: number; readonly span: string };
 
@@ -62,6 +72,26 @@ export type WorkEvent =
 			readonly finalSessionSeq: number;
 			readonly handoff?: string;
 	  }
+	| { readonly type: "wake_subscribed"; readonly subscriptionId: string; readonly cause: WakeCause; readonly match: WakeMatch }
+	| { readonly type: "wake_unsubscribed"; readonly subscriptionId: string; readonly reason: string }
+	| {
+			readonly type: "wake_fired";
+			readonly wakeId: string;
+			readonly subscriptionId: string;
+			readonly cause: WakeCause;
+			readonly dedupeKey: string;
+			readonly observed?: string;
+			readonly source?: string;
+	  }
+	| { readonly type: "wake_consumed"; readonly wakeId: string; readonly leaseId: string; readonly permission?: string }
+	| {
+			readonly type: "wake_suppressed";
+			readonly subscriptionId: string;
+			readonly why: "budget" | "backoff";
+			readonly count: number;
+			readonly firstTs: number;
+			readonly lastDedupeKey: string;
+	  }
 	| { readonly type: "completed"; readonly summary?: string }
 	| { readonly type: "failed"; readonly reason: string }
 	| { readonly type: "cancelled"; readonly reason: string };
@@ -100,6 +130,32 @@ function evidence(v: unknown): boolean {
 	return false;
 }
 
+const onlyKeys = (r: Raw, ...keys: string[]): boolean => Object.keys(r).every((k) => keys.includes(k)) && keys.every((k) => k in r);
+const period = (v: unknown): boolean => typeof v === "number" && Number.isSafeInteger(v) && v >= MIN_PERIOD_MS;
+const instant = (v: unknown): boolean => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** The exact keys each cause's match may carry; anything else is corruption. */
+export function matchShape(cause: WakeCause, m: unknown): boolean {
+	if (typeof m !== "object" || m === null || Array.isArray(m)) return false;
+	const r = m as Raw;
+	switch (cause) {
+		case "task-terminal":
+			return onlyKeys(r, "taskId") && str(r.taskId);
+		case "external-event":
+			return onlyKeys(r, "key") && str(r.key);
+		case "approval-resolved":
+			return onlyKeys(r, "approvalId") && str(r.approvalId);
+		case "human-message":
+			return Object.keys(r).length === 0;
+		case "peer-message":
+			return Object.keys(r).every((k) => k === "from") && opt(r.from, str);
+		case "schedule-due":
+			return ("at" in r && onlyKeys(r, "at") && instant(r.at)) || (onlyKeys(r, "everyMs", "anchor") && period(r.everyMs) && instant(r.anchor));
+		case "monitor-changed":
+			return onlyKeys(r, "probe", "args", "everyMs") && str(r.probe) && period(r.everyMs);
+	}
+}
+
 const SHAPES: Record<WorkEvent["type"], (e: Raw) => boolean> = {
 	work_created: (e) => e.format === WORK_LOG_FORMAT && str(e.workId) && str(e.actorId) && str(e.objective),
 	acceptance_added: (e) =>
@@ -119,10 +175,18 @@ const SHAPES: Record<WorkEvent["type"], (e: Raw) => boolean> = {
 		oneOf("completed-turn", "waiting", "handoff", "abandoned", "failed")(e.result) &&
 		int(e.finalSessionSeq) &&
 		opt(e.handoff, (h) => str(h) && Buffer.byteLength(h as string) <= HANDOFF_MAX_BYTES),
+	wake_subscribed: (e) => str(e.subscriptionId) && oneOf(...WAKE_CAUSES)(e.cause) && matchShape(e.cause as WakeCause, e.match),
+	wake_unsubscribed: (e) => str(e.subscriptionId) && str(e.reason),
+	wake_fired: (e) => str(e.wakeId) && str(e.subscriptionId) && oneOf(...WAKE_CAUSES)(e.cause) && str(e.dedupeKey) && opt(e.observed, str) && opt(e.source, str),
+	wake_consumed: (e) => str(e.wakeId) && str(e.leaseId) && opt(e.permission, str),
+	wake_suppressed: (e) => str(e.subscriptionId) && oneOf("budget", "backoff")(e.why) && int(e.count) && (e.count as number) >= 1 && instant(e.firstTs) && str(e.lastDedupeKey),
 	completed: (e) => opt(e.summary, str),
 	failed: (e) => str(e.reason),
 	cancelled: (e) => str(e.reason),
 };
+
+/** Every event type in the vocabulary: a classification (progress, for one) must cover all of them. */
+export const WORK_EVENT_TYPES = Object.keys(SHAPES) as WorkEvent["type"][];
 
 /** Read one stored event strictly. */
 export function parseWorkEvent(raw: unknown, seq: number): WorkEvent {

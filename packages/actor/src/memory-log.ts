@@ -8,6 +8,12 @@ import { LogLockedError, StaleRevisionError, validLogId, type AppendLog, type Ap
 export class MemoryLogBackend<T> implements AppendLogBackend<T> {
 	readonly #logs = new Map<string, LogLine<T>[]>();
 	readonly #held = new Set<string>();
+	readonly #now: () => number;
+
+	/** `now` is the log lines' clock; a test injects one so time-based rules are deterministic. */
+	constructor(opts: { readonly now?: () => number } = {}) {
+		this.#now = opts.now ?? Date.now;
+	}
 
 	async read(logId: string): Promise<readonly LogLine<T>[]> {
 		return [...(this.#logs.get(logId) ?? [])];
@@ -28,7 +34,7 @@ export class MemoryLogBackend<T> implements AppendLogBackend<T> {
 			append: async (expectedRevision, event) => {
 				if (closed) throw new Error(`log ${logId} is closed`);
 				if (expectedRevision !== lines.length - 1) throw new StaleRevisionError(expectedRevision, lines.length - 1);
-				lines.push({ seq: lines.length, ts: Date.now(), event });
+				lines.push({ seq: lines.length, ts: this.#now(), event });
 				return lines.length - 1;
 			},
 			close: async () => {
