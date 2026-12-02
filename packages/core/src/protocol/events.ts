@@ -195,7 +195,8 @@ export interface UserInputEvent {
 export type UserInputVia =
 	| { readonly kind: "skill"; readonly name: string; readonly line: string }
 	| { readonly kind: "tasks"; readonly items: readonly TaskDeliveryItem[] }
-	| { readonly kind: "peer"; readonly event: "message" | "completion"; readonly from: string; readonly messageId: string; readonly rootId: string };
+	| { readonly kind: "peer"; readonly event: "message" | "completion"; readonly from: string; readonly messageId: string; readonly rootId: string }
+	| { readonly kind: "wake"; readonly wakeId: string; readonly workId: string; readonly cause: string };
 
 export interface TaskDeliveryItem {
 	readonly taskId: string;
@@ -203,9 +204,10 @@ export interface TaskDeliveryItem {
 }
 
 /** An input the runtime owes the model (a task notice; ADR-0062: a message
- *  or a completion notice from another session) — never a person's, so it
- *  never passes onUserMessage (ADR-0057 §4, a wake run included). */
-export const isRuntimeInput = (e: { readonly via?: UserInputVia } | undefined): boolean => e?.via?.kind === "tasks" || e?.via?.kind === "peer";
+ *  or a completion notice from another session; ADR-0064 A3a: a work's wake) —
+ *  never a person's, so it never passes onUserMessage (ADR-0057 §4, a wake run
+ *  included). */
+export const isRuntimeInput = (e: { readonly via?: UserInputVia } | undefined): boolean => e?.via?.kind === "tasks" || e?.via?.kind === "peer" || e?.via?.kind === "wake";
 
 /**
  * Compaction happened at this point in the trajectory. The EXACT
@@ -784,6 +786,7 @@ function isVia(v: Record<string, unknown>): boolean {
 	const via = v.via as Record<string, unknown>;
 	if (!isPlainObject(via)) return false;
 	if (via.kind === "skill") return typeof via.name === "string" && via.name !== "" && typeof via.line === "string" && via.line !== "";
+	if (via.kind === "wake") return [via.wakeId, via.workId, via.cause].every((x) => typeof x === "string" && x !== "");
 	if (via.kind === "peer") return (via.event === "message" || via.event === "completion") && [via.from, via.messageId, via.rootId].every((x) => typeof x === "string" && x !== "");
 	const items = via.items;
 	return via.kind === "tasks" && Array.isArray(items) && items.length > 0 && items.every((i) => isPlainObject(i) && typeof i.taskId === "string" && i.taskId !== "" && TASK_TRANSITIONS.has(i.transition as string));

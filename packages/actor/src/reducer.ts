@@ -8,7 +8,7 @@
  * problem means something other than the API wrote the log.
  */
 import type { LogLine } from "./log.js";
-import { parseWorkEvent, WorkLogCorruptionError, type Authority, type WorkEvent, type WorkEvidence, type WorkQuote } from "./events.js";
+import { parseWorkEvent, WorkLogCorruptionError, type Authority, type WakeCause, type WakeMatch, type WorkEvent, type WorkEvidence, type WorkQuote } from "./events.js";
 
 export type Criterion = {
 	readonly criterionId: string;
@@ -36,7 +36,18 @@ export type EffectState = {
 	readonly receipt?: string;
 };
 
-export type LeaseState = { readonly leaseId: string; readonly sessionId: string; readonly state: "opened" | "attached"; readonly sourceWorkRevision: number; readonly bootstrapDigest?: string };
+export type LeaseState = {
+	readonly leaseId: string;
+	readonly sessionId: string;
+	readonly state: "opened" | "attached";
+	readonly sourceWorkRevision: number;
+	readonly bootstrapDigest?: string;
+	/** The wakes this lease consumed (A3a): a wake lease may not dispatch a work-owned effect. */
+	readonly wakes?: readonly string[];
+};
+
+export type WakeSubscription = { readonly subscriptionId: string; readonly cause: WakeCause; readonly match: WakeMatch; readonly seq: number };
+export type PendingWake = { readonly wakeId: string; readonly subscriptionId: string; readonly cause: WakeCause; readonly dedupeKey: string; readonly observed?: string; readonly source?: string; readonly seq: number };
 
 export type WorkStatus = "active" | "waiting" | "needs-human" | "verifying" | "completed" | "failed" | "cancelled";
 
@@ -55,6 +66,10 @@ export type Commitment = {
 	readonly lease?: LeaseState;
 	/** The last released lease's note to the next one. */
 	readonly lastHandoff?: string;
+	/** What the work waits on (A3a): live subscriptions, none once the work has ended. */
+	readonly wakeSubscriptions: readonly WakeSubscription[];
+	/** Fired and not yet consumed by a lease. */
+	readonly pendingWakes: readonly PendingWake[];
 };
 
 export type Problem = { readonly seq: number; readonly rule: string };
@@ -82,6 +97,10 @@ export function reduceWork(lines: readonly LogLine<unknown>[]): { readonly commi
 	let terminal: WorkStatus | undefined;
 	let lease: LeaseState | undefined;
 	let lastHandoff: string | undefined;
+	const subscriptions = new Map<string, WakeSubscription>();
+	const pending = new Map<string, PendingWake>();
+	const firedKeys = new Set<string>();
+	const wakeIds = new Set<string>();
 
 	const apply = (ev: WorkEvent, seq: number): string | null => {
 		if (seq > 0 && ev.type === "work_created") return "work_created after seq 0";
@@ -124,6 +143,7 @@ export function reduceWork(lines: readonly LogLine<unknown>[]): { readonly commi
 			case "effect_dispatching": {
 				const fx = effects.get(ev.effectId);
 				if (fx === undefined) return "dispatch of an unknown effect";
+				if (lease?.wakes !== undefined) return "a wake lease may prepare but not dispatch a work-owned effect (until A4)";
 				if (fx.status !== "prepared") return `dispatch from ${fx.status} (no silent retry)`;
 				if (ev.attempt !== fx.attempt) return `dispatch attempt ${ev.attempt}, expected ${fx.attempt}`;
 				effects.set(ev.effectId, { ...fx, status: "uncertain", ...(ev.execution ? { execution: ev.execution } : {}) });
@@ -167,6 +187,33 @@ export function reduceWork(lines: readonly LogLine<unknown>[]): { readonly commi
 				lease = undefined;
 				if (ev.handoff !== undefined) lastHandoff = ev.handoff;
 				return null;
+			case "wake_subscribed":
+				if (subscriptions.has(ev.subscriptionId)) return "duplicate subscriptionId";
+				subscriptions.set(ev.subscriptionId, { subscriptionId: ev.subscriptionId, cause: ev.cause, match: ev.match, seq });
+				return null;
+			case "wake_unsubscribed":
+				if (!subscriptions.delete(ev.subscriptionId)) return `unsubscribe of ${ev.subscriptionId}: no live subscription`;
+				return null;
+			case "wake_fired": {
+				const sub = subscriptions.get(ev.subscriptionId);
+				if (sub === undefined) return `wake of ${ev.subscriptionId}: no live subscription`;
+				if (sub.cause !== ev.cause) return "wake cause differs from its subscription's";
+				if (wakeIds.has(ev.wakeId)) return "duplicate wakeId";
+				if (firedKeys.has(ev.dedupeKey)) return "dedupeKey already fired";
+				wakeIds.add(ev.wakeId);
+				firedKeys.add(ev.dedupeKey);
+				const { type: _type, ...rest } = ev;
+				pending.set(ev.wakeId, { ...rest, seq });
+				return null;
+			}
+			case "wake_consumed":
+				if (!pending.has(ev.wakeId)) return `consume of ${ev.wakeId}: not a pending wake`;
+				if (lease === undefined || lease.leaseId !== ev.leaseId) return `consume by ${ev.leaseId}, not the open lease`;
+				pending.delete(ev.wakeId);
+				lease = { ...lease, wakes: [...(lease.wakes ?? []), ev.wakeId] };
+				return null;
+			case "wake_suppressed":
+				return subscriptions.has(ev.subscriptionId) ? null : `suppression of ${ev.subscriptionId}: no live subscription`;
 			case "state_changed":
 				explicit = ev.to;
 				return null;
@@ -213,6 +260,8 @@ export function reduceWork(lines: readonly LogLine<unknown>[]): { readonly commi
 			completion,
 			...(lease !== undefined ? { lease } : {}),
 			...(lastHandoff !== undefined ? { lastHandoff } : {}),
+			wakeSubscriptions: terminal === undefined ? [...subscriptions.values()] : [],
+			pendingWakes: [...pending.values()],
 		},
 		problems,
 	};

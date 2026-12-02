@@ -13,3 +13,6 @@ export * from "./ledger.js";
 export * from "./conformance.js";
 export * from "./compile.js";
 export * from "./lease.js";
+export * from "./wake.js";
+export * from "./wake-input.js";
+export * from "./router.js";
