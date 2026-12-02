@@ -608,7 +608,7 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 	};
 
 	// #26: the turns the open run has COMMITTED (its durable stops, after the last terminal), so a cold resume keeps the budget and
-	// onPreLlm's count the fresh path had. Seeds never hold a stop. An uncommitted or thrown attempt is not durable: the filed residual.
+	// onPreLlm's count the fresh path had. Seeds never hold a stop. A refused request with a compactor is durable too (the #38 cause marker); an uncommitted attempt otherwise is not (finding #39).
 	let turns = openRun(log.all).filter((e) => e.type === "stop" || (e.type === "model_output_abandoned" && e.cause === "context_overflow")).length;
 	let firstPass = true; // the cold-start scan below runs once, however many turns are already committed
 	// ADR-0055 §3: the provider's refusal of the context, held for ONE
