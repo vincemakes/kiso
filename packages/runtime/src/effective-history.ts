@@ -81,7 +81,7 @@ function seqOf(ev: Event): number {
  */
 export function humanAuthority(ev: Event): HumanAuthority {
 	if (ev.type === "user_input") {
-		if (ev.via?.kind === "tasks") return "runtime";
+		if (ev.via?.kind === "tasks" || ev.via?.kind === "wake") return "runtime";
 		if (ev.via?.kind === "peer") return "peer";
 		if (ev.source !== undefined && ev.source !== "user") return "none";
 		return "user";

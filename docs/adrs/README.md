@@ -172,7 +172,10 @@ not another recalibration)
   { owner, seq }`. No core change in A1. Built by stage A1 (#542).
   Amendment 1 (A2): session leases in the work log, and one core event,
   `context_bootstrap` (at most one, at seq 0, never covered; +11 core
-  lines, approved as measured).
+  lines, approved as measured). Amendment 2 (A3a): reasoned wake (wake events,
+  a router, wake leases) and one input marker, `via.kind: "wake"` (+2 core
+  lines, approved as measured); no autonomous wake consumer ships before the
+  thrown `context_overflow` residual is closed.
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

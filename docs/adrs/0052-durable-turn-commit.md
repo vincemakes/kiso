@@ -447,4 +447,4 @@ regain it. Closing it needs a durable marker, a protocol decision, and must prec
 
 Gates: `packages/core/tests/stop-terminal-resume-26.test.ts` (the loop's dispositions, the lifecycle order, the overflow
 states, the gate, durable turns) and `packages/runtime/tests/stop-terminal-crash-26.test.ts` (the session path, all ten
-stop reasons). Core: 2151 → 2185 of 2200; no new export.
+stop reasons). Core: +34 counted lines (2153 → 2187 of 2200, on top of A3a's wake marker); no new export.
