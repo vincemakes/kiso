@@ -25,6 +25,7 @@ interface Seen {
 	readonly sent: string[]; // each request's messages, as JSON
 	readonly admitsAt: number[]; // how many admissions had been asked for when each request went out
 	readonly preLlm: number[]; // the `turns` onPreLlm was told before each request
+	readonly events: readonly Event[]; // the durable log after the run
 }
 
 /** Run `loop` over a log: `prefix` is what is already durable; `script` is what the model answers; `inputs` waits in the ingress. */
@@ -62,7 +63,7 @@ async function run(prefix: readonly EventInput[], script: FauxScript, opts: { co
 		},
 		hooks: { onStop: async (kind: string) => void lifecycle.push(`onStop:${kind}`), onPreLlm: async (p: { turns: number }) => void preLlm.push(p.turns) },
 	})) out.push(ev);
-	return { requests, terminal: out.find((e) => e.type === "terminal"), whys, lifecycle, admits, sent, admitsAt, preLlm };
+	return { requests, terminal: out.find((e) => e.type === "terminal"), whys, lifecycle, admits, sent, admitsAt, preLlm, events: log.all };
 }
 
 const USER: EventInput = { type: "user_input", content: "go" };
@@ -287,5 +288,144 @@ describe("#26 onStop across the stop to terminal window is AT-LEAST-ONCE", () =>
 		const resumed = await run([USER, text, stop("end_turn")], [say("x")]); // the crash happened after the stop, so it may have run before too
 		expect(first.lifecycle.filter((x) => x.startsWith("onStop"))).toHaveLength(1);
 		expect(resumed.lifecycle.filter((x) => x.startsWith("onStop"))).toHaveLength(1);
+	});
+});
+
+// ── #38: a thrown context_overflow leaves a durable marker, so a crash after it re-enters the one relief and the one retry ──
+const overflowFail = { events: [{ type: "fail" as const, code: "context_overflow", status: 400, retryable: false, message: "too long" }] };
+const draftThenFail = { events: [{ type: "text_delta" as const, text: "t" }, { type: "fail" as const, code: "context_overflow", status: 400, retryable: false, message: "too long" }] };
+const marker = (voidFromSeq: number): EventInput => ({ type: "model_output_abandoned", voidFromSeq, reason: "the provider stream failed before this turn committed", cause: "context_overflow" }) as EventInput;
+const errorOf = (s: Seen) => (outcome(s) as { kind: string; error?: { code: string; retryable: boolean } }) ?? {};
+const causeMarkers = (s: Seen) => s.events.filter((e) => e.type === "model_output_abandoned" && (e as { cause?: string }).cause === "context_overflow");
+
+describe("#38 the marker: a thrown overflow refusal with a compactor is durable", () => {
+	it("an empty draft and a streamed draft both leave a marker with cause context_overflow", async () => {
+		const empty = await run([USER], [overflowFail, say("ok")], { compact: true });
+		const drafted = await run([USER], [draftThenFail, say("ok")], { compact: true });
+		expect(causeMarkers(empty)).toHaveLength(1);
+		expect(causeMarkers(drafted)).toHaveLength(1);
+		expect(outcome(empty)).toEqual({ kind: "completed" });
+		expect(outcome(drafted)).toEqual({ kind: "completed" });
+	});
+
+	it("a retryable context_overflow (the contract allows it) mid-stream takes the ordinary retry: a plain marker, no overflow relief, no extra durable turn", async () => {
+		const retryable = { events: [{ type: "text_delta" as const, text: "t" }, { type: "fail" as const, code: "context_overflow", retryable: true, message: "x" }] };
+		const r = await run([USER], [retryable, say("ok")], { compact: true, maxTurns: 4 });
+		const markers = r.events.filter((e) => e.type === "model_output_abandoned");
+		expect(markers).toHaveLength(1);
+		expect((markers[0] as { cause?: string }).cause).toBeUndefined();
+		expect(r.whys).not.toContain("overflow");
+		expect(r.requests).toBe(2);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+		// a plain marker followed by a crash does not read as needs_relief: the resume asks for no overflow relief
+		const plain: EventInput = { type: "model_output_abandoned", voidFromSeq: 0, reason: "x" };
+		const resumed = await run([USER, text, plain], [say("ok")], { compact: true, maxTurns: 4 });
+		expect(resumed.whys).not.toContain("overflow");
+		expect(resumed.preLlm).toEqual([1]);
+	});
+
+	it("without a compactor the refusal is terminal and writes no marker", async () => {
+		const r = await run([USER], [overflowFail, say("MUST NOT BE ASKED")]);
+		expect(causeMarkers(r)).toHaveLength(0);
+		expect(errorOf(r).error?.code).toBe("context_overflow");
+		expect(r.requests).toBe(1);
+	});
+});
+
+describe("#38 the crash matrix: a resume re-enters where the marker left the run", () => {
+	it("marker only (empty draft, and a non-empty draft): the relief is owed, then ONE retry", async () => {
+		for (const prefix of [[USER, marker(0)], [USER, text, marker(0)]]) {
+			const r = await run(prefix, [say("recovered")], { compact: true });
+			expect(r.whys).toEqual(["overflow"]);
+			expect(r.requests).toBe(1);
+			expect(outcome(r)).toEqual({ kind: "completed" });
+		}
+	});
+
+	it("marker + relief: the retry is pending, so no second relief and one fresh request", async () => {
+		const r = await run([USER, marker(0), relief], [say("recovered")], { compact: true });
+		expect(r.whys).toEqual([]);
+		expect(r.requests).toBe(1);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+	});
+
+	it("marker + relief + output: the retry was taken, so a new thrown refusal ends the run with no second relief", async () => {
+		const r = await run([USER, marker(0), relief, text], [overflowFail, say("MUST NOT BE ASKED")], { compact: true });
+		expect(r.whys, "the proactive request-mode compaction may run; the overflow relief never does").not.toContain("overflow");
+		expect(r.requests).toBe(1);
+		expect(errorOf(r).error?.code).toBe("context_overflow");
+	});
+
+	it("marker, relief, marker: exhausted: zero requests and the context_overflow terminal (the clause-order test)", async () => {
+		const r = await run([USER, marker(0), relief, marker(2)], [say("MUST NOT BE ASKED")], { compact: true });
+		expect(r.requests).toBe(0);
+		expect(r.whys).toEqual([]);
+		expect(errorOf(r).error).toMatchObject({ code: "context_overflow", retryable: false });
+	});
+
+	it("marker, relief, partial retry output, marker: exhausted too", async () => {
+		const r = await run([USER, marker(0), relief, text, marker(3)], [say("MUST NOT BE ASKED")], { compact: true });
+		expect(r.requests).toBe(0);
+		expect(errorOf(r).error?.code).toBe("context_overflow");
+	});
+
+	it("a context_window stop, relief, then a THROWN retry refusal: exhausted", async () => {
+		const r = await run([USER, text, stop("context_window"), relief, marker(3)], [say("MUST NOT BE ASKED")], { compact: true });
+		expect(r.requests).toBe(0);
+		expect(errorOf(r).error?.code).toBe("context_overflow");
+	});
+
+	it("the retry succeeded, then a later turn throws overflow: exhausted (the budget was spent)", async () => {
+		const r = await run([USER, marker(0), relief, call, stop("tool_use"), result, marker(5)], [say("MUST NOT BE ASKED")], { compact: true });
+		expect(r.requests).toBe(0);
+		expect(errorOf(r).error?.code).toBe("context_overflow");
+	});
+
+	it("fresh vs post-crash terminals preserve kind, error.code and error.retryable (the message is the canonical one post-crash)", async () => {
+		const fresh = await run([USER, text, stop("context_window")], [overflowFail], { compact: true });
+		const resumed = await run([USER, text, stop("context_window"), relief, marker(3)], [say("x")], { compact: true });
+		const pick = (s: Seen) => { const o = errorOf(s) as { kind: string; error: { code: string; retryable: boolean } }; return { kind: o.kind, code: o.error.code, retryable: o.error.retryable }; };
+		expect(pick(resumed)).toEqual(pick(fresh));
+	});
+});
+
+describe("#38 fix 2: a marker with no compactor on resume never repeats the known refusal", () => {
+	it("marker only, no compactor: zero requests and the context_overflow terminal", async () => {
+		const r = await run([USER, marker(0)], [say("MUST NOT BE ASKED")]);
+		expect(r.requests).toBe(0);
+		expect(errorOf(r).error).toMatchObject({ code: "context_overflow", retryable: false });
+		expect(r.lifecycle).toEqual(["seal", "onStop:error"]);
+	});
+
+	it("a no-compactor context_window stop is unchanged from 0.57: with a complete call a request still goes out; without one, the terminal and no request", async () => {
+		const withCall = await run([USER, call, stop("context_window")], [say("x")]);
+		expect(withCall.requests).toBe(1);
+		const plain = await run([USER, text, stop("context_window")], [say("MUST NOT BE ASKED")]);
+		expect(plain.requests).toBe(0);
+		expect(errorOf(plain).error?.code).toBe("context_overflow");
+	});
+});
+
+describe("#38 fix 1: the cause marker is a durable turn", () => {
+	it("marker, crash: maxTurns, onPreLlm.turns and the remaining budget equal the fresh path", async () => {
+		const fresh = await run([USER], [overflowFail, say("ok")], { compact: true, maxTurns: 4 });
+		const resumed = await run([USER, marker(0)], [say("ok")], { compact: true, maxTurns: 4 });
+		expect(fresh.preLlm).toEqual([1, 2]);
+		expect(resumed.preLlm).toEqual([2]);
+		const f1 = await run([USER], [overflowFail, say("ok")], { compact: true, maxTurns: 1 });
+		const r1 = await run([USER, marker(0)], [say("ok")], { compact: true, maxTurns: 1 });
+		expect(outcome(f1)).toEqual({ kind: "max_turns", turns: 1 });
+		expect(outcome(r1)).toEqual(outcome(f1));
+		expect(r1.requests).toBe(0);
+	});
+
+	it("marker, relief, crash: the same parity", async () => {
+		const resumed = await run([USER, marker(0), relief], [say("ok")], { compact: true, maxTurns: 4 });
+		expect(resumed.preLlm).toEqual([2]);
+		const f1 = await run([USER], [overflowFail, say("ok")], { compact: true, maxTurns: 1 });
+		const r1 = await run([USER, marker(0), relief], [say("ok")], { compact: true, maxTurns: 1 });
+		expect(outcome(r1)).toEqual(outcome(f1));
+		expect(r1.requests).toBe(0);
+		expect(outcome(await run([USER, marker(0), relief], [say("ok")], { compact: true, maxTurns: 2 }))).toEqual({ kind: "completed" });
 	});
 });

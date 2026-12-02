@@ -356,3 +356,12 @@ describe("isKisoEvent per-variant schema (A group)", () => {
 		expect(isKisoEvent({ seq: 10, type: "model_output_abandoned", voidFromSeq: -1, reason: "x" })).toBe(false);
 		expect(isKisoEvent({ seq: 10, type: "model_output_abandoned", voidFromSeq: 8 })).toBe(false);
 	});
+
+	it("#38: the optional cause — absent and context_overflow validate; any other value is corruption; a 0.57-shaped marker still validates", () => {
+		const base = { seq: 10, type: "model_output_abandoned", voidFromSeq: 8, reason: "x" };
+		expect(isKisoEvent(base)).toBe(true);
+		expect(isKisoEvent({ ...base, cause: "context_overflow" })).toBe(true);
+		expect(isKisoEvent({ ...base, cause: "other" })).toBe(false);
+		expect(isKisoEvent({ ...base, cause: 1 })).toBe(false);
+		expect(isKisoEvent({ ...base, cause: null })).toBe(false);
+	});

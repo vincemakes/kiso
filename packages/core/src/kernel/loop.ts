@@ -608,8 +608,8 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 	};
 
 	// #26: the turns the open run has COMMITTED (its durable stops, after the last terminal), so a cold resume keeps the budget and
-	// onPreLlm's count the fresh path had. Seeds never hold a stop. An uncommitted or thrown attempt is not durable: the filed residual.
-	let turns = openRun(log.all).filter((e) => e.type === "stop").length;
+	// onPreLlm's count the fresh path had. Seeds never hold a stop. A refused request with a compactor is durable too (the #38 cause marker); an uncommitted attempt otherwise is not (finding #39).
+	let turns = openRun(log.all).filter((e) => e.type === "stop" || (e.type === "model_output_abandoned" && e.cause === "context_overflow")).length;
 	let firstPass = true; // the cold-start scan below runs once, however many turns are already committed
 	// ADR-0055 §3: the provider's refusal of the context, held for ONE
 	// compaction and ONE retry; a second refusal ends the run as before.
@@ -631,6 +631,7 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 			const finish = tail?.type === "stop" && !calls;
 			const state = overflowRecoveryState(finish ? log.all.slice(0, -1) : log.all);
 			phase = state;
+			if (state === "exhausted" || (state === "needs_relief" && config.compact === undefined && openRun(log.all).some((e) => e.type === "model_output_abandoned" && e.cause === "context_overflow"))) { yield await terminal({ kind: "error", error: CONTEXT_OVERFLOW }); return; }
 			if (state === "needs_relief") overflow = CONTEXT_OVERFLOW; // the relief is still owed: the resume asks for it
 			if (finish) {
 				const after = afterNoCallStop(tail.reason, config.compact !== undefined, phase);
@@ -729,13 +730,13 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 		// fact, the pre-F4 abandon exactly.
 		const unsafeStartedInDraft = (): boolean =>
 			log.all.some((e) => e.type === "tool_execution_started" && e.seq > turnStart && table.get(e.name)?.effects?.precommitSafe !== true);
-		const abandonDraft = async function* (reason: string): AsyncGenerator<Event> {
+		const abandonDraft = async function* (reason: string, cause?: "context_overflow"): AsyncGenerator<Event> {
 			settleTurn();
 			violated = true;
 			violatedReject();
 			yield* drainSettled();
 			if (launchError !== null) throw launchError;
-			if (log.lastSeq > turnStart && !unsafeStartedInDraft()) yield* emit({ type: "model_output_abandoned", voidFromSeq: turnStart, reason });
+			if ((log.lastSeq > turnStart || cause !== undefined) && !unsafeStartedInDraft()) yield* emit({ type: "model_output_abandoned", voidFromSeq: turnStart, reason, ...(cause !== undefined ? { cause } : {}) });
 		};
 
 		while (true) {
@@ -876,10 +877,12 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 				// un-voided under the terminal — the next request projected it
 				// as committed history (ADR-0047 Gap B, live), and a dangling
 				// tool_call_end fed the provider-400 class (EC1-F1).
-				yield* abandonDraft("the provider stream failed before this turn committed");
+				const midStreamRetry = structured.retryable && attempts < maxRetries && !unsafeStartedInDraft(); // one condition: the cause marker is for a refusal this retry does not absorb
+				const overflowRefusal = structured.code === "context_overflow" && config.compact !== undefined && !midStreamRetry;
+				yield* abandonDraft("the provider stream failed before this turn committed", overflowRefusal ? "context_overflow" : undefined);
 				// F4 — the mid-stream retry: same classification, same per-turn
 				// budget (ADR-0005 Amendment 1: frame state, per-process).
-				if (structured.retryable && attempts < maxRetries && !unsafeStartedInDraft()) {
+				if (midStreamRetry) {
 					await announce(true);
 					await sleep(delay, signal); // the same abortable backoff, Retry-After honored
 					attempts += 1;
@@ -901,7 +904,7 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 					turnStart = log.lastSeq;
 					continue;
 				}
-				if (structured.code === "context_overflow" && config.compact !== undefined && phase === "none") {
+				if (overflowRefusal && phase === "none") {
 					phase = "needs_relief";
 					overflow = structured;
 					continue turn;
@@ -1067,7 +1070,7 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 const invalid = (message: string): Terminal => ({ kind: "error", error: { code: "invalid_request", retryable: false, message } });
 
 const CONTEXT_OVERFLOW: StructuredError = { code: "context_overflow", retryable: false, message: "the model's context window was exceeded" };
-type OverflowState = "none" | "needs_relief" | "retry_pending" | "spent";
+type OverflowState = "none" | "needs_relief" | "retry_pending" | "spent" | "exhausted";
 type StopDisposition = { readonly kind: "terminal"; readonly terminal: Terminal } | { readonly kind: "retry_overflow"; readonly error: StructuredError };
 
 /** What a durable stop of a turn with NO tool calls leaves to do (#26). `phase` is the overflow state BEFORE the stop. */
@@ -1087,6 +1090,7 @@ function overflowRecoveryState(events: readonly Event[]): OverflowState {
 	let state: OverflowState = "none";
 	for (const e of openRun(events)) {
 		if (e.type === "stop" && e.reason === "context_window") state = state === "none" ? "needs_relief" : "spent";
+		else if (e.type === "model_output_abandoned" && e.cause === "context_overflow") state = state === "none" ? "needs_relief" : "exhausted";
 		else if (e.type === "summarized" || e.type === "microcompacted") state = state === "needs_relief" ? "retry_pending" : state;
 		else if (state === "retry_pending" && e.type !== "context_records" && e.type !== "context_bootstrap") state = "spent";
 	}

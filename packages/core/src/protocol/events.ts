@@ -474,8 +474,8 @@ export interface ContextBootstrapEvent {
 }
 
 /**
- * R-E 0.1.43 / ADR-0047 (Gap B) — a model output suffix WITHOUT a committed
- * stop was abandoned on resume. `voidFromSeq` is the last committed-boundary
+ * R-E 0.1.43 / ADR-0047 (Gap B) — an uncommitted model attempt (a suffix
+ * WITHOUT a committed stop, or a refused request with no suffix) was abandoned. `voidFromSeq` is the last committed-boundary
  * event's seq (stop / user_input / terminal / compaction / summarized); the
  * voided range is (voidFromSeq, this.seq]. The projection skips the range and
  * the marker itself renders nothing — "a model output suffix without a
@@ -488,6 +488,8 @@ export interface ModelOutputAbandoned {
 	readonly type: "model_output_abandoned";
 	readonly voidFromSeq: number;
 	readonly reason: string;
+	/** #38: the attempt was a refused model request (a thrown context_overflow with a compactor), voided with or without a draft: the durable fact the overflow recovery reads. Optional, so a reader that predates it validates the marker unchanged. */
+	readonly cause?: "context_overflow";
 }
 
 /** Extended-thinking content. Providers without it emit nothing here. */
@@ -980,9 +982,9 @@ const EVENT_VALIDATORS = {
 	context_records: (v: Record<string, unknown>) =>
 		typeof v.batchKey === "string" && v.batchKey !== "" && Number.isSafeInteger(v.coversFromSeq) && (v.coversFromSeq as number) >= -1 && isNonNegativeInt(v.coversToSeq) &&
 		(v.coversFromSeq as number) < (v.coversToSeq as number) && (v.coversToSeq as number) < (v.seq as number) && Array.isArray(v.records) && (v.projection === undefined || typeof v.projection === "string"),
-	// R-E 0.1.43: the void starts at a committed boundary BEFORE the marker —
-	// a marker that voids nothing (or itself) is corruption, not history.
-	model_output_abandoned: (v: Record<string, unknown>) => isNonNegativeInt(v.voidFromSeq) && typeof v.reason === "string" && (v.voidFromSeq as number) < (v.seq as number),
+	// R-E 0.1.43: the void starts at a committed boundary BEFORE the marker, never at or after it. An empty range
+	// (voidFromSeq = seq - 1) is legal: a refused attempt with no draft (#38 cause).
+	model_output_abandoned: (v: Record<string, unknown>) => isNonNegativeInt(v.voidFromSeq) && typeof v.reason === "string" && (v.voidFromSeq as number) < (v.seq as number) && (v.cause === undefined || v.cause === "context_overflow"),
 	user_input_replaced: (v: Record<string, unknown>) =>
 		isNonNegativeInt(v.replaces) && (v.content === null || isContent(v.content)) && isSource(v),
 	terminal: (v: Record<string, unknown>) => isTerminal(v.outcome),

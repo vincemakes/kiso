@@ -1363,6 +1363,7 @@ function usageOf(events) {
 	const sum = (k) => usages.reduce((n, e) => n + (typeof e[k] === "number" ? e[k] : 0), 0);
 	return {
 		completedResponses: usages.length,
+		// #38: counts a refused request (a marker with cause context_overflow) too: an attempt that did not commit, draft or not
 		abandonedAttempts: events.filter((e) => e.type === "model_output_abandoned").length,
 		inputTokens: sum("inputTokens"),
 		outputTokens: sum("outputTokens"),
