@@ -8,14 +8,17 @@
   and the runtime's `./evidence` subpath), shipped on main after 0.56.2. No core
   change. Later stages (A2 onward) are recorded as amendments or in their own
   records. Amendment 1 (A2, 2026-11-27): session leases and the bootstrap, with
-  the one core event the owner approved as measured (+11 lines).
+  the one core event the owner approved as measured (+11 lines). Amendment 2
+  (A3a, 2026-12-02): reasoned wake, with one more core line pair the owner
+  approved as measured (+2 lines), and a precondition on wake consumers.
 - **Baseline:** `origin/main` ce844ad3 (0.56.1).
 - **Lineage:** kiso-doc `rfc-kiso-actor-runtime-2026-11-23.md` (rev 5, sealed by the
   owner 2026-11-23) and the A1 stage spec `spec-actor-a1-2026-11-27.md` (rev 1.2).
   This ADR records the decisions; it does not restate the RFC's argument.
 - **Layer:** a new package `@vincemakes/kiso-actor` (`packages/actor`), and one
   neutral provenance module in the runtime (§ 6). **No core change** in A1;
-  Amendment 1 (A2) adds one core event, as measured and approved.
+  Amendment 1 (A2) adds one core event, and Amendment 2 (A3a) one input marker,
+  each as measured and approved.
 - **Companions:** ADR-0002 (the event log is the single truth), ADR-0038
   (uncertainty belongs to the crash window), ADR-0050 (the identity-confirmed
   lock), ADR-0058 § 6 (durable before the effect), ADR-0062 (sessions), ADR-0063
@@ -210,3 +213,115 @@ it). The wire fixture and the rent ratchet are unchanged; kiso-actor stays
 unreachable from any run. The context compiler (`compileContext`, built-in
 `work-state`, `handoff` and `recent-evidence` sources, per-source byte budgets)
 lives in kiso-actor and changes no request byte until a host opens a lease.
+
+## Amendment 2 (2026-12-02): A3a, reasoned wake
+
+Lineage: kiso-doc `spec-actor-a3a-2026-11-27.md` (rev 1.4, measured on a local
+spike). The owner approved the core diff as measured (+2 lines; core 2151 to 2153),
+and the reviewer approved the marker, the budget of 20 wakes per work per 24 h, the
+60 s floor on a schedule or probe period, and the collapse of missed schedule slots.
+§ 7's last gate is met for A3a: this is the exact diff the owner decided.
+
+### B1. A wake run's input is the runtime's: one core marker
+
+A wake run starts with an input that is neither the person's nor another session's.
+Core recognised runtime input only by `via.kind` `tasks` or `peer`, so a wake input
+would have read as the person's line in three readers that matter: the user hook
+(ADR-0057 § 4 says a runtime input never passes it), the run's starter
+(`start_session` keeps `asked` and `named` only on the person's own line, owner
+2026-11-16) and the task wake budget (ADR-0058 Amendment 9: a person's line resets
+it, so wakes could chain without bound). `source: "system"` does not help, since
+`isRuntimeInput` ignores `source`.
+
+The fix is one predicate: a third `UserInputVia` kind, `{ kind: "wake", wakeId,
+workId, cause }`, its validator line, and `isRuntimeInput` accepting it. `cause` is
+a plain string in core; the vocabulary of causes is the actor's. The runtime's
+`humanAuthority` maps it to `runtime`, so no quote can come from it. Two rejected
+ways: reusing `tasks` with a synthetic item (a wake is not a task transition, and the
+task receipts read `via.items`) and teaching seven readers to also check `source`
+(one of them is in core anyway).
+
+### B2. Wake events in the work log
+
+`wake_subscribed`, `wake_unsubscribed`, `wake_fired`, `wake_consumed` and
+`wake_suppressed`: new types, no `format` bump (Amendment 1 § A1). Each cause has a
+strict match shape, data and never code. A `dedupeKey` fires at most once per work.
+A terminal work event ends every subscription. The commitment gains
+`wakeSubscriptions` and `pendingWakes`.
+
+### B3. The router, and what it reads from the log
+
+`WakeRouter` holds no decision state: the host says which works are open, reports
+`signal`s and calls `tick`, and the router appends through each work's own ledger.
+The dedupe keys, the budget window and the backoff are all read from the work log,
+so a restart decides the same way and two routers on one work are serialised by the
+log's sequence check. Dedupe keys are derived from the fact, never chosen by a
+caller. The budget is 20 `wake_fired` per work in a rolling 24 h. A suppression is
+an event (`wake_suppressed`) for audit, coalesced to one per subscription and reason
+per window with a count.
+
+**Backoff** after a fire is `min(base × 2^(n-1), cap)` (1 min, 1 h), with n the
+subscription's consecutive fires without progress, and no wait at n = 0. **Progress
+is mechanical**: a pure `isProgressEvent`, exhaustive over the vocabulary, so a new
+event type does not compile until it is classified. It counts new acceptance, new
+evidence, an effect's resolution, an explicit state change and a terminal event. It
+never counts lease events, wake bookkeeping, handoff text or model text; an external
+fact counts when it is recorded as evidence, not because it woke the work. A loop of
+wake, lease, release without progress therefore keeps backing off, whatever the
+release result.
+
+### B4. Schedules and probes
+
+A schedule is an instant (`at`) or a fixed period from an anchor (`everyMs`), at
+least 60 s. Slots missed while the host was down collapse into one fire, the latest;
+an `at` ends once it has fired. A probe is a deterministic, cheap, host-registered
+read by name; unchanged writes nothing, changed is a wake, a throwing probe is no
+event. The router owns no timer: the host calls `tick`, and `nextDue` says how long
+it may sleep. What a consumer schedules, and how it computes the instant, is the
+consumer's.
+
+### B5. A wake opens a lease
+
+`wake_fired` in the work log, then `openLease` (Amendment 1) with the wake: the
+lease consumes every pending wake (`wake_consumed` follows `attached`, so the lease
+reconciliation table is unchanged) and returns the first run's input. A wake that
+fires while a lease is attached stays pending for the next lease; there is one lease
+per work at a time and a wake never opens a second session. A crash at any durable
+step loses no wake and runs none twice (kill -9 at each step is tested).
+
+### B6. The autonomy gate
+
+**Until A4, a wake lease may prepare but may not dispatch a work-owned Actor
+effect.** A reducer rule refuses `effect_dispatching` inside a lease that consumed a
+wake; `prepareEffect` stays allowed, so a wake run may prepare what it would do and
+the effect waits, `prepared`, for a lease a person opens. "Dispatch" means exactly a
+work-owned Actor effect. Session tools still obey ordinary kiso permission policy,
+never wider than default; the host declares the session's permission mode and it is
+recorded on `wake_consumed`. Enforcing a mode inside kiso-actor would need the
+capability broker (S1). A3b lifts the rule, after S1 and A4.
+
+### B7. A precondition on wake consumers
+
+**No autonomous wake consumer ships until the thrown `context_overflow` residual is
+closed.** A crash that repeats can repeatedly regain a paid retry, and an unattended
+wake is the caller that would hit it again and again with no person to notice the
+cost. The residual is a separate finding, owned by the runtime's overflow handling;
+the wake budget and backoff bound how often a wake fires, not the retries inside one
+wake run, so they are no substitute. The precondition is on the **consumers** (a host
+that opens wake leases and starts wake runs: C0's consumer, A3b), **not** on the
+marker or on kiso-actor's wake machinery, which run no model and may land first.
+
+### B8. For hosts
+
+No shipped app creates a wake input, so none renders one. The CLI and kiso web
+render `tasks` and `peer` inputs specially; a session holding a `wake` input would
+show it as a plain user line. The host that starts wake runs adds its own
+rendering. The host also supplies the open works, the signals and the `tick` calls;
+kiso-actor imports no source of them.
+
+### B9. What does not move
+
+The wire fixture, the rent ratchet and every request that is not a wake run's are
+unchanged; kiso-actor stays unreachable from any run. Session-level wakes (task
+delivery, peer delivery) behave byte for byte as before: the ADR-0062 regression set
+(94 tests) and the task-delivery tests pass with no existing test changed.

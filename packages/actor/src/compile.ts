@@ -17,6 +17,7 @@ export type ContextSource =
 	| { readonly kind: "work-state" }
 	| { readonly kind: "handoff" }
 	| { readonly kind: "recent-evidence" }
+	| { readonly kind: "wake" }
 	| { readonly kind: "consumer"; readonly name: string }
 	| { readonly kind: "actor-identity" }
 	| { readonly kind: "project-instructions" }
@@ -80,9 +81,15 @@ function recentEvidence({ commitment: c, budget }: { readonly commitment: Commit
 	return { text: lines.length === 0 ? "No evidence recorded yet." : lines.join("\n"), revision: String(c.revision) };
 }
 
-export const BUILTIN_RENDERERS: Readonly<Record<string, SourceRenderer>> = { "work-state": workState, handoff, "recent-evidence": recentEvidence };
+/** Why this session exists (A3a): each pending wake's cause and the fact that fired it, as of this revision. */
+function wake({ commitment: c }: { readonly commitment: Commitment }): { text: string; revision: string } {
+	const lines = c.pendingWakes.map((w) => `- ${w.cause}${w.observed !== undefined ? ` (${w.observed})` : ""}${w.source !== undefined ? ` from ${w.source}` : ""}, subscription ${w.subscriptionId}, fired at revision ${w.seq}`);
+	return { text: lines.length === 0 ? "No wake is pending." : `This session was opened by the runtime, not the person, because:\n${lines.join("\n")}`, revision: String(c.revision) };
+}
 
-const HEADINGS: Readonly<Record<string, string>> = { "work-state": "Work state", handoff: "Handoff", "recent-evidence": "Recent evidence" };
+export const BUILTIN_RENDERERS: Readonly<Record<string, SourceRenderer>> = { "work-state": workState, handoff, "recent-evidence": recentEvidence, wake };
+
+const HEADINGS: Readonly<Record<string, string>> = { "work-state": "Work state", handoff: "Handoff", "recent-evidence": "Recent evidence", wake: "Why this session woke" };
 
 function cut(text: string, budget: number): { text: string; cut: boolean } {
 	if (Buffer.byteLength(text) <= budget) return { text, cut: false };

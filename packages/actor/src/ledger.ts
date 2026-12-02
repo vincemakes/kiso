@@ -12,9 +12,10 @@ import { compileContext, type ContextSource, type SourceRenderer } from "./compi
 import { bootstrapDigest } from "./lease.js";
 import { verifyUserQuote } from "./acceptance.js";
 import { actionDigest, effectResolutions } from "./effects.js";
-import { WORK_LOG_FORMAT, type WorkEvent, type WorkEvidence, type WorkQuote } from "./events.js";
+import { WORK_LOG_FORMAT, type WakeCause, type WakeMatch, type WorkEvent, type WorkEvidence, type WorkQuote } from "./events.js";
 import type { AppendLog, AppendLogBackend } from "./log.js";
-import { reduceWork, type Commitment, type Problem } from "./reducer.js";
+import { reduceWork, type Commitment, type PendingWake, type Problem } from "./reducer.js";
+import { wakeRunInput, type WakeRunInput } from "./wake-input.js";
 
 export class WorkRefusedError extends Error {
 	constructor(readonly rule: string) {
@@ -157,13 +158,17 @@ export class WorkLedger {
 		readonly budgets?: Readonly<Record<string, number>>;
 		readonly renderers?: Readonly<Record<string, SourceRenderer>>;
 		readonly leaseId?: string;
-	}): Promise<{ readonly leaseId: string; readonly digest: string }> {
+		/** A3a: a lease a wake opens consumes every pending wake and returns the first run's input. `permission` is the host's declared session permission mode, recorded on `wake_consumed`. */
+		readonly wake?: { readonly permission?: string };
+	}): Promise<{ readonly leaseId: string; readonly digest: string; readonly wakeInput?: WakeRunInput }> {
 		const leaseId = input.leaseId ?? randomUUID();
 		const { commitment } = this.view();
+		const woken: readonly PendingWake[] = input.wake !== undefined ? commitment.pendingWakes : [];
+		const sources = input.wake !== undefined && !input.sources.some((s) => s.kind === "wake") ? [...input.sources, { kind: "wake" as const }] : input.sources;
 		await this.#append({ type: "session_lease_opened", leaseId, sessionId: input.sessionId, sourceWorkRevision: commitment.revision });
 		const compiled = compileContext({
 			commitment,
-			sources: input.sources,
+			sources,
 			...(input.budgets !== undefined ? { budgets: input.budgets } : {}),
 			...(input.renderers !== undefined ? { renderers: input.renderers } : {}),
 		});
@@ -172,7 +177,30 @@ export class WorkLedger {
 			projection: compiled.projection,
 		});
 		await this.#append({ type: "session_lease_attached", leaseId, bootstrapSeq: 0, bootstrapDigest: compiled.digest });
-		return { leaseId, digest: compiled.digest };
+		for (const w of woken) await this.#append({ type: "wake_consumed", wakeId: w.wakeId, leaseId, ...(input.wake?.permission !== undefined ? { permission: input.wake.permission } : {}) });
+		return { leaseId, digest: compiled.digest, ...(woken.length > 0 ? { wakeInput: wakeRunInput(commitment.id, woken, commitment.revision) } : {}) };
+	}
+
+	/** What the work waits on: subscribe to one cause. The match is validated strictly by the reader. */
+	async subscribeWake(input: { readonly cause: WakeCause; readonly match: WakeMatch; readonly subscriptionId?: string }): Promise<string> {
+		const subscriptionId = input.subscriptionId ?? randomUUID();
+		await this.#append({ type: "wake_subscribed", subscriptionId, cause: input.cause, match: input.match });
+		return subscriptionId;
+	}
+
+	unsubscribeWake(subscriptionId: string, reason: string): Promise<number> {
+		return this.#append({ type: "wake_unsubscribed", subscriptionId, reason });
+	}
+
+	/** The router's door: one fire, deduped by the reducer's key rule. */
+	async fireWake(input: { readonly subscriptionId: string; readonly cause: WakeCause; readonly dedupeKey: string; readonly observed?: string; readonly source?: string; readonly wakeId?: string }): Promise<string> {
+		const { wakeId = randomUUID(), ...rest } = input;
+		await this.#append({ type: "wake_fired", wakeId, ...rest });
+		return wakeId;
+	}
+
+	suppressWake(input: { readonly subscriptionId: string; readonly why: "budget" | "backoff"; readonly count: number; readonly firstTs: number; readonly lastDedupeKey: string }): Promise<number> {
+		return this.#append({ type: "wake_suppressed", ...input });
 	}
 
 	/** Reconciliation's `attach`: the bootstrap landed, the `attached` did not. */
