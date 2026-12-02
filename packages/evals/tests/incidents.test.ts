@@ -9,10 +9,17 @@ import { createFauxProvider } from "../src/faux.js";
 import type { Event, TerminalEvent } from "@vincemakes/kiso-core";
 import { defineTool } from "@vincemakes/kiso-core";
 import { ToolRegistry } from "@vincemakes/kiso-core";
-import { loop } from "@vincemakes/kiso-core";
+import { EventLog, loop } from "@vincemakes/kiso-core";
+import { messagesToEvents } from "@vincemakes/kiso-runtime";
 import { FIXTURES, runStaticFixture } from "../src/fixtures/index.js";
 import { makeAbortSignal } from "../src/fixtures/user-abort.js";
 
+/** A log seeded from messages (the kernel takes an already-seeded log). */
+const seeded = (m: Parameters<typeof messagesToEvents>[0]): EventLog => {
+	const log = new EventLog();
+	for (const ev of messagesToEvents(m)) log.append(ev);
+	return log;
+};
 const USER = { role: "user" as const, content: "do the thing" };
 
 async function runFixture(name: string, extra: Partial<Parameters<typeof loop>[0]> = {}): Promise<readonly Event[]> {
@@ -22,7 +29,7 @@ async function runFixture(name: string, extra: Partial<Parameters<typeof loop>[0
 		adapter: createFauxProvider(fixture.script),
 		model: "faux",
 		registry: extra.registry ?? new ToolRegistry(),
-		messages: [USER],
+		log: seeded([USER]),
 		...extra,
 	})) {
 		events.push(ev);
@@ -73,7 +80,7 @@ describe("incident suite on the real loop", () => {
 			adapter: createFauxProvider(fixture.script),
 			model: "faux",
 			registry: new ToolRegistry(),
-			messages: [USER],
+			log: seeded([USER]),
 			signal,
 		})) {
 			events.push(ev);

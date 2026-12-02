@@ -6,7 +6,8 @@
  * an input with no human-authored surface.
  */
 import { describe, expect, it } from "vitest";
-import { messagesToEvents, projectMessages, resolveHistory, type Event } from "@vincemakes/kiso-core";
+import { projectMessages, resolveHistory, type Event } from "@vincemakes/kiso-core";
+import { messagesToEvents } from "../src/index.js";
 import { humanAuthoredSurface, parityMismatches } from "../src/effective-history.js";
 import { log } from "./fixtures/history-logs.js";
 

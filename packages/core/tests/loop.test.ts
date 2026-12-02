@@ -15,6 +15,8 @@ import { loop, DEFAULT_MAX_TURNS } from "../src/kernel/loop.js";
 import { projectMessages } from "../src/kernel/project.js";
 import { terminalLies } from "@vincemakes/kiso-evals";
 import { silentToolFailure } from "@vincemakes/kiso-evals";
+import type { UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
 async function run(
 	script: FauxScript,
@@ -22,12 +24,12 @@ async function run(
 	opts: Partial<Parameters<typeof loop>[0]> = {},
 ): Promise<readonly Event[]> {
 	const events: Event[] = [];
-	const user: Message = { role: "user", content: "do this thing" };
+	const user: UserMessage = { role: "user", content: "do this thing" };
 	for await (const ev of loop({
 		adapter: createFauxProvider(script),
 		model: "faux-model",
 		registry,
-		messages: [user],
+		log: seeded([user]),
 		...opts,
 	})) {
 		events.push(ev);
@@ -277,12 +279,12 @@ describe("loop", () => {
 			},
 		};
 		const events: Event[] = [];
-		const user: Message = { role: "user", content: "hi" };
+		const user: UserMessage = { role: "user", content: "hi" };
 		for await (const ev of loop({
 			adapter: flakyAdapter,
 			model: "faux",
 			registry,
-			messages: [user],
+			log: seeded([user]),
 			maxRetries: 2,
 		})) {
 			events.push(ev);
@@ -304,12 +306,12 @@ describe("loop", () => {
 			},
 		};
 		const events: Event[] = [];
-		const user: Message = { role: "user", content: "hi" };
+		const user: UserMessage = { role: "user", content: "hi" };
 		for await (const ev of loop({
 			adapter: failingAdapter,
 			model: "faux",
 			registry,
-			messages: [user],
+			log: seeded([user]),
 			maxRetries: 1,
 		})) {
 			events.push(ev);

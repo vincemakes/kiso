@@ -21,11 +21,13 @@ import { loop } from "../src/kernel/loop.js";
 // zero-behavior proof that the move changed no verdict.
 import { analyzeDelivery } from "@vincemakes/kiso-evals";
 import { FIXTURES } from "@vincemakes/kiso-evals";
+import { EventLog, type UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
 function toolMsg(callId: string, content: string, isError = false): Message {
 	return { role: "tool", callId, content, isError };
 }
-function userMsg(content = "user"): Message {
+function userMsg(content = "user"): UserMessage {
 	return { role: "user", content };
 }
 function assistantWithTool(callId: string, name: string): Message {
@@ -48,12 +50,16 @@ describe("loop auto-compaction (ADR-0044: retired)", () => {
 		);
 		// A long session: 7 prior user turns with chunky tool results — far
 		// over any plausible threshold, so the OLD path would have fired.
-		const history: Message[] = [];
+		const log = new EventLog();
 		for (let i = 0; i < 7; i++) {
-			history.push(userMsg(`turn ${i}`));
-			history.push(assistantWithTool(`h${i}`, "web_search"));
-			history.push(toolMsg(`h${i}`, "x".repeat(200)));
+			log.append({ type: "user_input", content: `turn ${i}` });
+			log.append({ type: "assistant_start" });
+			log.append({ type: "tool_call_start", callId: `h${i}`, name: "web_search" });
+			log.append({ type: "tool_call_end", callId: `h${i}`, name: "web_search", input: {} });
+			log.append({ type: "assistant_end" });
+			log.append({ type: "tool_result", callId: `h${i}`, content: "x".repeat(200), isError: false });
 		}
+		log.append({ type: "user_input", content: "do it" });
 		const script: FauxScript = [
 			{ events: [{ type: "tool_call_end", callId: "c1", name: "web_search", input: {} }, { type: "stop", reason: "tool_use" }] },
 			{ events: [{ type: "stop", reason: "end_turn" }] },
@@ -69,7 +75,7 @@ describe("loop auto-compaction (ADR-0044: retired)", () => {
 			adapter: createFauxProvider(script),
 			model: "faux",
 			registry,
-			messages: [...history, userMsg("do it")],
+			log,
 		})) {
 			events.push(ev);
 		}
@@ -126,7 +132,7 @@ describe("fixture delivery asserts on the real loop", () => {
 			adapter: createFauxProvider(fixture.script),
 			model: "faux",
 			registry: new ToolRegistry(),
-			messages: [{ role: "user", content: "write a report" }],
+			log: seeded([{ role: "user", content: "write a report" }]),
 		})) {
 			events.push(ev);
 		}

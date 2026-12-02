@@ -5,7 +5,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loop, ToolRegistry, type Event } from "@vincemakes/kiso-core";
+import { EventLog, loop, ToolRegistry, type Event } from "@vincemakes/kiso-core";
 import { createAnthropicProvider } from "../src/index.js";
 
 let server: Server;
@@ -30,7 +30,9 @@ afterEach(async () => {
 async function drive(maxRetries: number): Promise<Event[]> {
 	const adapter = createAnthropicProvider({ apiKey: "rig", baseUrl: `http://127.0.0.1:${port}` });
 	const out: Event[] = [];
-	for await (const ev of loop({ adapter, model: "rig-model", registry: new ToolRegistry(), messages: [{ role: "user", content: "go" }], maxRetries })) out.push(ev);
+	const log = new EventLog();
+	log.append({ type: "user_input", content: "go" });
+	for await (const ev of loop({ adapter, model: "rig-model", registry: new ToolRegistry(), log, maxRetries })) out.push(ev);
 	return out;
 }
 

@@ -19,6 +19,7 @@ import { createAgent, SessionStore } from "@vincemakes/kiso-runtime";
 import { defineTool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
+import { seeded, seedInto } from "./helpers/seed.js";
 
 const registry = new ToolRegistry();
 registry.register(
@@ -34,12 +35,12 @@ registry.register(
 async function runWithForgery(forged: EventInput): Promise<{ events: Event[]; log: EventLog }> {
 	const log = new EventLog();
 	const events: Event[] = [];
+	seedInto(log, [{ role: "user", content: "go" }]);
 	for await (const ev of loop({
 		adapter: createFauxProvider([{ events: [forged] }]),
 		model: "faux",
 		registry,
 		log,
-		messages: [{ role: "user", content: "go" }],
 	})) {
 		events.push(ev);
 	}
@@ -97,6 +98,7 @@ describe("adapter trust boundary (round 5)", () => {
 	it("a forged event AFTER a legitimate stop is still a single invalid_request terminal", async () => {
 		const log = new EventLog();
 		const events: Event[] = [];
+		seedInto(log, [{ role: "user", content: "go" }]);
 		for await (const ev of loop({
 			adapter: createFauxProvider([
 				{
@@ -110,7 +112,6 @@ describe("adapter trust boundary (round 5)", () => {
 			model: "faux",
 			registry,
 			log,
-			messages: [{ role: "user", content: "go" }],
 		})) {
 			events.push(ev);
 		}
@@ -123,6 +124,7 @@ describe("adapter trust boundary (round 5)", () => {
 	it("every legal adapter event still passes the gate", async () => {
 		const log = new EventLog();
 		const events: Event[] = [];
+		seedInto(log, [{ role: "user", content: "go" }]);
 		for await (const ev of loop({
 			adapter: createFauxProvider([
 				{
@@ -141,7 +143,6 @@ describe("adapter trust boundary (round 5)", () => {
 			model: "faux",
 			registry,
 			log,
-			messages: [{ role: "user", content: "go" }],
 		})) {
 			events.push(ev);
 		}
@@ -170,12 +171,12 @@ describe("adapter trust: STRUCTURAL validation (P1-8)", () => {
 		async (_i, forged) => {
 			const log = new EventLog();
 			const events: Event[] = [];
+			seedInto(log, [{ role: "user", content: "go" }]);
 			for await (const ev of loop({
 				adapter: createFauxProvider([{ events: [forged] }]),
 				model: "faux",
 				registry,
 				log,
-				messages: [{ role: "user", content: "go" }],
 			})) {
 				events.push(ev);
 			}

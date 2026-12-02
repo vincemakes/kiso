@@ -40,8 +40,10 @@ import type { PermissionDecision } from "../src/kernel/permission.js";
 import { defineTool, type Tool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { loop } from "../src/kernel/loop.js";
+import type { UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
-const USER: Message = { role: "user", content: "go" };
+const USER: UserMessage = { role: "user", content: "go" };
 
 /** A provider with a REAL gap between events: the scheduler's decisions have
  *  to be observable WHILE the stream is still running, which a burst
@@ -101,7 +103,7 @@ describe("EC-1 ③(a) — a human is never asked about an uncommitted turn", () 
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			approvalPolicy: { decide: async () => ({ action: "ask" as const }) },
 			resolveApproval: async (decisionId: string): Promise<PermissionDecision> => {
 				asked.push(decisionId);
@@ -143,7 +145,7 @@ describe("EC-1 ③(a) — a human is never asked about an uncommitted turn", () 
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			approvalPolicy: { decide: async () => ({ action: "ask" as const }) },
 			resolveApproval: async (decisionId: string): Promise<PermissionDecision> => {
 				asked.push(decisionId);
@@ -175,7 +177,7 @@ describe("EC-1 ③(a) — a human is never asked about an uncommitted turn", () 
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			approvalPolicy: { decide: async () => ({ action: "ask" as const }) },
 			resolveApproval: async (): Promise<PermissionDecision> => ({ action: "allow" }),
 		})) {
@@ -214,7 +216,7 @@ describe("EC-1 ③(a) — a human is never asked about an uncommitted turn", () 
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			signal: controller.signal,
 			approvalPolicy: { decide: async () => ({ action: "ask" as const }) },
 			// The human answers and the abort lands in the same instant: the
@@ -260,7 +262,7 @@ describe("EC-1 ③(b) — the precommit launch rule", () => {
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 		})) {
 			events.push(ev);
 		}
@@ -290,7 +292,7 @@ describe("EC-1 ③(b) — the precommit launch rule", () => {
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			approvalPolicy: { decide: async () => ({ action: "ask" as const }) },
 			resolveApproval: async (): Promise<PermissionDecision> => ({ action: "allow" }),
 		})) {
@@ -322,7 +324,7 @@ describe("EC-1 ③(b) — the precommit launch rule", () => {
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 		})) {
 			events.push(ev);
 		}
@@ -353,7 +355,7 @@ describe("EC-1 ③(b) — the precommit launch rule", () => {
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 		})) {
 			events.push(ev);
 		}

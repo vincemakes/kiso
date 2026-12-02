@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import type { Event, EventInput } from "../src/index.js";
-import { messagesToEvents, projectMessages } from "../src/kernel/project.js";
+import { projectMessages } from "../src/kernel/project.js";
 import type { Message } from "../src/protocol/messages.js";
 
 const ev = (seq: number, e: EventInput): Event => ({ seq, ...e } as Event);
@@ -56,7 +56,7 @@ describe("projection: a summarized event replaces its covered range", () => {
 		expect(users).toEqual(["§summary", "r3", "r4", "r5", "r6"]);
 	});
 
-	it("byte-stable: the same log derives the same projection every time, and the round trip is lossless", () => {
+	it("byte-stable: the same log derives the same projection every time", () => {
 		// 4 rounds; the summary covers rounds 1-2 (0..5); rounds 3-4 kept.
 		const events: Event[] = [
 			...roundEvents("r1", "a1", 0),
@@ -67,10 +67,6 @@ describe("projection: a summarized event replaces its covered range", () => {
 		];
 		const first = projectMessages(events);
 		expect(projectMessages(events)).toEqual(first); // replay, byte for byte
-		// The summary message round-trips through the seed encoder: it is an
-		// ordinary assistant text message to every consumer (messagesToEvents
-		// re-encodes it, the projection re-derives it identically).
-		expect(projectMessages(messagesToEvents(first))).toEqual(first);
 	});
 
 	it("ADR-0055 A2: a newer summary REPLACES the earlier one — only the latest renders, covering from the start", () => {

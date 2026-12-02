@@ -49,8 +49,10 @@ import type { Message } from "../src/protocol/messages.js";
 import { defineTool, type Tool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { loop } from "../src/kernel/loop.js";
+import type { UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
-const USER: Message = { role: "user", content: "hi" };
+const USER: UserMessage = { role: "user", content: "hi" };
 
 /** A tool that sleeps `ms`. There is no longer any way for it to ask the
  *  kernel for isolation — that is the retirement, expressed in the fixture. */
@@ -84,7 +86,7 @@ async function runTurn(registry: ToolRegistry): Promise<Event[]> {
 		adapter: createFauxProvider(script),
 		model: "faux",
 		registry,
-		messages: [USER],
+		log: seeded([USER]),
 	})) {
 		events.push(ev);
 	}

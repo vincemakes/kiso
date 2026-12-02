@@ -51,7 +51,7 @@ import { validateArgs } from "../tools/validate.js";
 import type { HookHost, ToolCallPayload } from "./hooks.js";
 import { NoOpHooks } from "./hooks.js";
 import { denialResult, type PermissionDecision } from "./permission.js";
-import { messagesToEvents, END_TURN, projectMessages } from "./project.js";
+import { END_TURN, projectMessages } from "./project.js";
 import type { ToolTable } from "../tools/registry.js";
 
 /** Zero-dependency sleep: the kernel must not import host globals (ADR-0001). */
@@ -87,12 +87,9 @@ export interface LoopConfig {
 	/** XP-1: the RESOLVED reasoning wire values — passed to the adapter
 	 *  verbatim; absent = provider defaults (the byte anchor). */
 	readonly reasoning?: { readonly thinking?: "adaptive" | "enabled" | "disabled"; readonly effort?: string };
-	/**
-	 * Seed history. When a `log` is provided, the log IS the truth and this
-	 * is only used if the log is empty. See ADR-0002 / kernel/project.ts.
-	 */
-	readonly messages?: readonly Message[];
-	/** The run's event log. Pass the session's log to make this run durable. */
+	/** The run's event log, already seeded with any starting history (the
+	 *  runtime's `messagesToEvents` encodes a transcript). Pass the session's
+	 *  log to make this run durable. */
 	readonly log?: EventLog;
 	/**
 	 * ADR-0055 (A1b): the COMPACTION POINT — called before every request with
@@ -201,13 +198,6 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 	// captured values; a live source that changes mid-request reaches the
 	// NEXT request.
 	let table: ToolTable = config.registry.snapshot();
-
-	// Seed: a fresh log encodes the seed history as events so the projection
-	// (and any later replay) contains it. A non-empty log (session resume)
-	// is never re-seeded — the log already holds everything.
-	if (log.all.length === 0) {
-		for (const ev of messagesToEvents(config.messages ?? [])) log.append(ev);
-	}
 
 	const derive = (): readonly Message[] => projectMessages(log.all);
 

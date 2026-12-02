@@ -15,6 +15,7 @@ import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { defineTool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { EventLog, loop, type Event } from "../src/index.js";
+import { seeded, seedInto } from "./helpers/seed.js";
 
 function makeRegistry(): ToolRegistry {
 	const registry = new ToolRegistry();
@@ -174,12 +175,12 @@ describe("E1: an absent approval flow degrades honestly", () => {
 		// run 1: the chain-allow path — decided (by the extension), started,
 		// succeeded, result — every writer carries the framework identity.
 		const logA = new EventLog();
+		seedInto(logA, [{ role: "user", content: "go" }]);
 		for await (const _ev of loop({
 			adapter: createFauxProvider(scriptedCall("read_file", "r1", { path: "a.ts" })),
 			model: "faux",
 			registry: makeRegistry(),
 			log: logA,
-			messages: [{ role: "user", content: "go" }],
 			approvalPolicy: {
 				decide: async () => ({ action: "allow" as const, decidedBy: "reader" }),
 			},
@@ -196,12 +197,12 @@ describe("E1: an absent approval flow degrades honestly", () => {
 		// run 2: the human-ask path — request + decided (the approval
 		// channel's answer), then the executed call.
 		const logB = new EventLog();
+		seedInto(logB, [{ role: "user", content: "go" }]);
 		for await (const _ev of loop({
 			adapter: createFauxProvider(scriptedCall("shell", "s1", { command: "ls" })),
 			model: "faux",
 			registry: makeRegistry(),
 			log: logB,
-			messages: [{ role: "user", content: "go" }],
 			approvalPolicy: { decide: askAll },
 			resolveApproval: async () => ({ action: "allow" as const, decidedBy: "reader" }),
 		})) {

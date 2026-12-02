@@ -11,6 +11,7 @@ import type { ContinuationScope, Event } from "../src/protocol/events.js";
 import { loop } from "../src/kernel/loop.js";
 import { defineTool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
+import { seeded } from "./helpers/seed.js";
 
 const SCOPE: ContinuationScope = { providerId: "anthropic", apiId: "anthropic-messages", modelId: "claude-x" };
 
@@ -24,7 +25,7 @@ async function terminalOf(script: unknown[], scope?: ContinuationScope): Promise
 		},
 	};
 	const events: Event[] = [];
-	for await (const ev of loop({ adapter, model: "claude-x", registry, messages: [{ role: "user", content: "go" }], ...(scope !== undefined ? { continuationScope: scope } : {}) })) events.push(ev);
+	for await (const ev of loop({ adapter, model: "claude-x", registry, log: seeded([{ role: "user", content: "go" }]), ...(scope !== undefined ? { continuationScope: scope } : {}) })) events.push(ev);
 	const t = events.filter((e) => e.type === "terminal");
 	expect(t).toHaveLength(1);
 	return JSON.stringify((t[0] as { outcome: unknown }).outcome);
