@@ -26,12 +26,12 @@ list of things the core deliberately refuses to own.
 $ npm run size
 
 core:
-  packages/core/src/kernel/loop.ts      885
+  packages/core/src/kernel/loop.ts      886
   packages/core/src/protocol/events.ts  512
   packages/core/src/kernel/project.ts   298
   ...
-  total                                2125  / 2200
-  ✓ 75 lines of headroom remaining.
+  total                                2126  / 2200
+  ✓ 74 lines of headroom remaining.
 
 cli:
   apps/cli/src/index.ts     981
