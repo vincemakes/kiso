@@ -644,10 +644,16 @@ export class AgentSession {
 		// ON: the point is armed even without tiers (a session that never
 		// compacts still pays its debt at its next request); a settled batch
 		// lands here, through the run's own writer, before whatever the
-		// checkpoint logic returns; a committed checkpoint starts the next one
+		// checkpoint logic returns; a committed checkpoint starts the next one.
+		// On an overflow core reads a non-empty return as relief and retries,
+		// and records relieve nothing: the batch rides along only when the
+		// inner point actually shrank the context, else it stays held for a
+		// later point and the overflow ends the run
 		return async (events, messages, why) => {
-			const ready = this.#takeRecords(events);
+			const early = why === "overflow" ? null : this.#takeRecords(events);
 			const out = inner === undefined ? [] : await inner(events, messages, why);
+			const relief = out.some((e) => e.type === "summarized" || e.type === "microcompacted");
+			const ready = why === "overflow" && relief ? this.#takeRecords(events) : early;
 			const fired = out.find((e): e is EventInput & { type: "summarized" } => e.type === "summarized");
 			if (fired !== undefined) this.#startRecords(events, fired.coversToSeq, ready?.coversToSeq ?? -1);
 			return ready === null ? out : [ready, ...out];
