@@ -1,0 +1,280 @@
+/**
+ * #26 (design rev 1.6): a cold resume whose durable log ends in a no-call stop finishes that turn exactly as the fresh path
+ * did, with no request the uncrashed run would not make: the same terminal, the same admit order (takeOrSeal, then seal)
+ * and onStop. context_window follows the fresh overflow policy: compact once and retry once; the retry is spent only when a
+ * context_window stop was followed by relief (a summarized or microcompacted boundary), and a resume after that relief is the
+ * fresh retry iteration itself: no admission, no request-mode compaction, the same request bytes. Only the loop's behaviour
+ * is tested: the mechanics are private to loop.ts.
+ */
+import { describe, expect, it } from "vitest";
+import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
+import { ToolRegistry } from "../src/tools/registry.js";
+import { defineTool } from "../src/tools/tool.js";
+import { EventLog, loop, type AdmissionInput, type Event, type EventInput, type StopReason } from "../src/index.js";
+
+const stopTurn = (reason: StopReason) => ({ events: [{ type: "text_delta" as const, text: "t" }, { type: "stop" as const, reason }] });
+const say = (text: string) => ({ events: [{ type: "text_delta" as const, text }, { type: "stop" as const, reason: "end_turn" as const }] });
+
+interface Seen {
+	readonly requests: number;
+	readonly terminal: unknown;
+	readonly whys: string[];
+	readonly lifecycle: string[];
+	readonly admits: string[]; // every admission the loop asked for, in order, "take" included
+	readonly sent: string[]; // each request's messages, as JSON
+	readonly admitsAt: number[]; // how many admissions had been asked for when each request went out
+	readonly preLlm: number[]; // the `turns` onPreLlm was told before each request
+}
+
+/** Run `loop` over a log: `prefix` is what is already durable; `script` is what the model answers; `inputs` waits in the ingress. */
+async function run(prefix: readonly EventInput[], script: FauxScript, opts: { compact?: boolean; inputs?: readonly AdmissionInput[]; batch?: readonly EventInput[]; maxTurns?: number } = {}): Promise<Seen> {
+	const log = new EventLog();
+	for (const e of prefix) log.append(e);
+	const registry = new ToolRegistry();
+	registry.register(defineTool({ name: "read_file", description: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, execute: async () => ({ content: "contents", isError: false }) }));
+	const inner = createFauxProvider(script);
+	let requests = 0;
+	const whys: string[] = [];
+	const lifecycle: string[] = [];
+	const admits: string[] = [];
+	const sent: string[] = [];
+	const admitsAt: number[] = [];
+	const preLlm: number[] = [];
+	let waiting = [...(opts.inputs ?? [])];
+	const out: Event[] = [];
+	for await (const ev of loop({
+		adapter: { ...inner, stream: (o) => ((requests += 1), sent.push(JSON.stringify(o.messages)), admitsAt.push(admits.length), inner.stream(o)) },
+		model: "faux",
+		registry,
+		log,
+		...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
+		...(opts.compact === true
+			? { compact: async (_e: readonly Event[], _m: unknown, why: "request" | "overflow") => (whys.push(why), why === "overflow" ? [...(opts.batch ?? [{ type: "microcompacted", beforeSeq: 0 } as EventInput])] : []) }
+			: {}),
+		admit: async (mode) => {
+			admits.push(mode);
+			if (mode === "takeOrSeal" || mode === "seal") lifecycle.push(mode);
+			if (mode === "take") return [];
+			const taken = waiting;
+			if (mode === "takeOrSeal") waiting = [];
+			return mode === "seal" ? [] : taken;
+		},
+		hooks: { onStop: async (kind: string) => void lifecycle.push(`onStop:${kind}`), onPreLlm: async (p: { turns: number }) => void preLlm.push(p.turns) },
+	})) out.push(ev);
+	return { requests, terminal: out.find((e) => e.type === "terminal"), whys, lifecycle, admits, sent, admitsAt, preLlm };
+}
+
+const USER: EventInput = { type: "user_input", content: "go" };
+const text: EventInput = { type: "text_delta", text: "t" }; // the same text stopTurn() streams, so a resumed request can be compared byte for byte
+const stop = (reason: StopReason): EventInput => ({ type: "stop", reason });
+const relief: EventInput = { type: "microcompacted", beforeSeq: 0 };
+const summary: EventInput = { type: "summarized", coversToSeq: 0, summary: "s" };
+const records: EventInput = { type: "context_records", batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records: [] };
+const outcome = (s: Seen) => (s.terminal as { outcome: unknown } | undefined)?.outcome;
+
+describe("#26 parity: every no-call stop reason, compaction off", () => {
+	for (const reason of ["end_turn", "stop_sequence", "max_tokens", "refusal", "pause_turn", "content_filter", "error", "abort", "tool_use"] as const) {
+		it(`${reason}: the resumed run makes no request, and its terminal, seal and onStop equal the uncrashed run's`, async () => {
+			const uncrashed = await run([USER], [stopTurn(reason)]);
+			const resumed = await run([USER, text, stop(reason)], [say("MUST NOT BE ASKED")]);
+			expect(resumed.requests, "an extra model request").toBe(0);
+			expect(outcome(resumed)).toEqual(outcome(uncrashed));
+			expect(resumed.lifecycle).toEqual(uncrashed.lifecycle.slice(-resumed.lifecycle.length));
+			expect(resumed.lifecycle.filter((x) => x.startsWith("onStop"))).toHaveLength(1);
+		});
+	}
+
+	it("completed: the order is takeOrSeal, then onStop; input waiting is taken and the run continues (a legitimate request)", async () => {
+		const sealed = await run([USER, text, stop("end_turn")], [say("x")]);
+		expect(sealed.lifecycle).toEqual(["takeOrSeal", "seal", "onStop:completed"]);
+		const taken = await run([USER, text, stop("end_turn")], [say("answered the steer")], { inputs: [{ kind: "human", content: "steer" }] });
+		expect(taken.requests).toBe(1);
+		expect(taken.lifecycle.slice(0, 1)).toEqual(["takeOrSeal"]);
+		expect(outcome(taken)).toEqual({ kind: "completed" });
+	});
+
+	it("any other terminal: seal, then onStop, with no takeOrSeal", async () => {
+		const r = await run([USER, text, stop("max_tokens")], [say("x")], { inputs: [{ kind: "human", content: "steer" }] });
+		expect(r.lifecycle).toEqual(["seal", "onStop:max_tokens"]);
+		expect(r.requests).toBe(0);
+	});
+});
+
+const call: EventInput = { type: "tool_call_end", callId: "c1", name: "read_file", input: { path: "a" } };
+const result: EventInput = { type: "tool_result", callId: "c1", content: "contents", isError: false };
+
+describe("#26 the head scan is gated on the open turn having NO complete call", () => {
+	it("a stop(tool_use) WITH a complete call as the tail is not terminalized: the loop does what it did before (no scan)", async () => {
+		const r = await run([USER, call, stop("tool_use")], [say("the loop went on")]);
+		expect(outcome(r)).not.toMatchObject({ kind: "error", error: { code: "invalid_request" } });
+		expect(r.requests, "the scan did not fire, so the loop asked as before").toBe(1);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+	});
+
+	it("the same stop(tool_use) WITHOUT a call is the invalid terminal, with no request (a call-less turn)", async () => {
+		const r = await run([USER, text, stop("tool_use")], [say("x")]);
+		expect(r.requests).toBe(0);
+		expect(outcome(r)).toMatchObject({ kind: "error", error: { code: "invalid_request" } });
+	});
+
+	it("an EARLIER turn's call does not gate the scan: the final answer after a tool turn finishes with no request", async () => {
+		const r = await run([USER, call, stop("tool_use"), result, text, stop("end_turn")], [say("MUST NOT BE ASKED")]);
+		expect(r.requests).toBe(0);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+	});
+
+	it("a VOIDED draft's call (before a model_output_abandoned) does not gate it either", async () => {
+		const r = await run([USER, call, { type: "model_output_abandoned", voidFromSeq: 1, reason: "the provider stream failed before this turn committed" }, text, stop("end_turn")], [say("MUST NOT BE ASKED")]);
+		expect(r.requests).toBe(0);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+	});
+});
+
+describe("#26 parity: context_window follows the fresh overflow policy", () => {
+	it("no compaction available: the terminal, with no request", async () => {
+		const r = await run([USER, text, stop("context_window")], [say("x")]);
+		expect(r.requests).toBe(0);
+		expect(outcome(r)).toMatchObject({ kind: "error", error: { code: "context_overflow" } });
+	});
+
+	it("state A (stop, no relief): compact once with why=overflow, then the one retry, as the fresh path", async () => {
+		const uncrashed = await run([USER], [stopTurn("context_window"), say("recovered")], { compact: true });
+		const resumed = await run([USER, text, stop("context_window")], [say("recovered")], { compact: true });
+		expect(uncrashed.whys).toEqual(["request", "overflow"]);
+		expect(resumed.whys).toEqual(["overflow"]);
+		expect(resumed.requests).toBe(1);
+		expect(outcome(resumed)).toEqual(outcome(uncrashed));
+	});
+
+	it("state B (stop, relief, crash): the resumed retry IS the fresh retry iteration: no admission, no request-mode compaction, the same request bytes", async () => {
+		const fresh = await run([USER], [stopTurn("context_window"), say("recovered")], { compact: true });
+		const resumed = await run([USER, text, stop("context_window"), relief], [say("recovered")], { compact: true });
+		expect(fresh.whys).toEqual(["request", "overflow"]);
+		expect(fresh.sent).toHaveLength(2);
+		expect(resumed.requests, "the retry request itself").toBe(1);
+		// the admissions between the refused request and the retry, on the fresh path, and before the resumed retry: the same (none)
+		expect(fresh.admits.slice(fresh.admitsAt[0], fresh.admitsAt[1])).toEqual([]);
+		expect(resumed.admits.slice(0, resumed.admitsAt[0]), "no Site A and no Site C admission before the retry").toEqual([]);
+		expect(resumed.whys, "no why=request compaction, and the relief is not asked for twice").toEqual([]);
+		expect(resumed.sent[0], "byte-identical to the fresh retry request").toBe(fresh.sent[1]);
+		expect(outcome(resumed)).toEqual(outcome(fresh));
+	});
+
+	it("state B: the retry is spent, so a second overflow ends the run with no second free retry", async () => {
+		const resumed = await run([USER, text, stop("context_window"), relief], [stopTurn("context_window"), say("a second free retry would answer this")], { compact: true });
+		expect(resumed.requests).toBe(1);
+		expect(resumed.whys).toEqual([]);
+		expect(outcome(resumed)).toMatchObject({ kind: "error", error: { code: "context_overflow" } });
+	});
+
+	it("state B, bookkeeping after the relief (context_records) is not the retry's output: still pending", async () => {
+		const resumed = await run([USER, text, stop("context_window"), relief, records], [say("recovered")], { compact: true });
+		expect(resumed.admits.slice(0, resumed.admitsAt[0])).toEqual([]);
+		expect(resumed.whys).toEqual([]);
+		expect(outcome(resumed)).toEqual({ kind: "completed" });
+	});
+
+	it("a crash after only the records of a compaction batch (stop, context_records, crash): the relief is still owed, so compact(overflow) runs again, with no admission before the retry", async () => {
+		// the batch is emitted one event at a time, so the log can end between its events (records on: [context_records, summarized])
+		const resumed = await run([USER, text, stop("context_window"), records], [say("recovered")], { compact: true });
+		expect(resumed.whys, "the overflow compaction, not a request-mode one").toEqual(["overflow"]);
+		expect(resumed.admits.slice(0, resumed.admitsAt[0]), "no Site A and no Site C admission").toEqual([]);
+		expect(resumed.requests).toBe(1);
+		expect(outcome(resumed)).toEqual({ kind: "completed" });
+	});
+
+	it("a crash between two relief events of ONE batch, and after the whole batch: both are retry_pending (no compaction, no admission, the retry alone)", async () => {
+		for (const prefix of [[USER, text, stop("context_window"), records, relief], [USER, text, stop("context_window"), records, relief, summary]]) {
+			const resumed = await run(prefix, [say("recovered")], { compact: true });
+			expect(resumed.whys, `prefix of ${prefix.length} events`).toEqual([]);
+			expect(resumed.admits.slice(0, resumed.admitsAt[0])).toEqual([]);
+			expect(resumed.requests).toBe(1);
+			expect(outcome(resumed)).toEqual({ kind: "completed" });
+		}
+	});
+
+	it("state C (stop, relief, retry, stop again): the terminal context_overflow, with no request", async () => {
+		const resumed = await run([USER, text, stop("context_window"), relief, text, stop("context_window")], [say("x")], { compact: true });
+		expect(resumed.requests).toBe(0);
+		expect(resumed.whys).toEqual([]);
+		expect(outcome(resumed)).toMatchObject({ kind: "error", error: { code: "context_overflow" } });
+	});
+
+	it("proactive compaction before the first context_window does not spend the retry", async () => {
+		const resumed = await run([USER, relief, text, stop("context_window")], [say("recovered")], { compact: true });
+		expect(resumed.whys).toEqual(["overflow"]);
+		expect(outcome(resumed)).toEqual({ kind: "completed" });
+	});
+});
+
+describe("#26 turns are durable: the committed turns of the open run survive the crash", () => {
+	const toolTurn = { events: [{ type: "tool_call_end" as const, callId: "c1", name: "read_file", input: { path: "a" } }, { type: "stop" as const, reason: "tool_use" as const }] };
+
+	it("(a) maxTurns=1: the first request ends in stop(context_window), then a crash: fresh == resume == max_turns, with no overflow retry", async () => {
+		const fresh = await run([USER], [stopTurn("context_window"), say("x")], { compact: true, maxTurns: 1 });
+		const resumed = await run([USER, text, stop("context_window")], [say("x")], { compact: true, maxTurns: 1 });
+		expect(outcome(fresh)).toEqual({ kind: "max_turns", turns: 1 });
+		expect(fresh.whys, "the fresh path asked for no overflow compaction").toEqual(["request"]);
+		expect(outcome(resumed)).toEqual(outcome(fresh));
+		expect(resumed.requests, "no second request after the crash").toBe(0);
+		expect(resumed.whys).toEqual([]);
+	});
+
+	it("(b) a tool turn, then a context_window turn, then a crash: onPreLlm.turns and the remaining budget match the fresh path", async () => {
+		const prefix = [USER, call, stop("tool_use"), result, text, stop("context_window")];
+		const fresh = await run([USER], [toolTurn, stopTurn("context_window"), say("recovered")], { compact: true, maxTurns: 4 });
+		const resumed = await run(prefix, [say("recovered")], { compact: true, maxTurns: 4 });
+		expect(fresh.preLlm).toEqual([1, 2, 3]);
+		expect(resumed.preLlm, "the retry iteration's count, as fresh").toEqual([3]);
+		expect(outcome(resumed)).toEqual(outcome(fresh));
+		for (const maxTurns of [3, 2]) {
+			const f = await run([USER], [toolTurn, stopTurn("context_window"), say("recovered")], { compact: true, maxTurns });
+			const r = await run(prefix, [say("recovered")], { compact: true, maxTurns });
+			expect(outcome(r), `maxTurns ${maxTurns}`).toEqual(outcome(f));
+			expect(r.preLlm, `maxTurns ${maxTurns}`).toEqual(f.preLlm.slice(f.preLlm.length - r.preLlm.length));
+		}
+		expect(outcome(await run(prefix, [say("x")], { compact: true, maxTurns: 2 }))).toEqual({ kind: "max_turns", turns: 2 });
+	});
+
+	it("a tool turn, then a crash with a tool_result as the tail: the committed turn counts against maxTurns, as fresh", async () => {
+		const fresh = await run([USER], [toolTurn, say("x")], { maxTurns: 1 });
+		const resumed = await run([USER, call, stop("tool_use"), result], [say("x")], { maxTurns: 1 });
+		expect(outcome(fresh)).toEqual({ kind: "max_turns", turns: 1 });
+		expect(outcome(resumed)).toEqual(outcome(fresh));
+		expect(resumed.requests).toBe(0);
+	});
+
+	it("a completed turn at the budget does not take waiting input and continue: the head scan keeps the fresh path's maxTurns guard", async () => {
+		const r = await run([USER, text, stop("end_turn")], [say("MUST NOT BE ASKED")], { maxTurns: 1, inputs: [{ kind: "human", content: "steer" }] });
+		expect(r.requests).toBe(0);
+		expect(r.lifecycle).toEqual(["seal", "onStop:completed"]);
+	});
+
+	it("seed history (config.messages) holds no stop, so it is not counted: maxTurns=1 still allows the first request", async () => {
+		const out: Event[] = [];
+		for await (const ev of loop({
+			adapter: createFauxProvider([say("answered")]),
+			model: "faux",
+			registry: new ToolRegistry(),
+			messages: [{ role: "user", content: "hi" }, { role: "assistant", blocks: [{ type: "text", text: "hello" }] }, { role: "user", content: "again" }],
+			maxTurns: 1,
+		})) out.push(ev);
+		expect(out.find((e) => e.type === "terminal")).toMatchObject({ outcome: { kind: "completed" } });
+	});
+
+	it("a NEW run after a terminal starts its budget at 0: an earlier run's stops are not counted", async () => {
+		const term: EventInput = { type: "terminal", outcome: { kind: "completed" } };
+		const r = await run([USER, text, stop("end_turn"), term, USER], [say("ok")], { maxTurns: 1 });
+		expect(r.requests).toBe(1);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+	});
+});
+
+describe("#26 onStop across the stop to terminal window is AT-LEAST-ONCE", () => {
+	it("an observer that ran before the crash runs again on resume: it must not own correctness or a non-idempotent effect", async () => {
+		const first = await run([USER], [stopTurn("end_turn")]); // the uncrashed run called onStop once
+		const resumed = await run([USER, text, stop("end_turn")], [say("x")]); // the crash happened after the stop, so it may have run before too
+		expect(first.lifecycle.filter((x) => x.startsWith("onStop"))).toHaveLength(1);
+		expect(resumed.lifecycle.filter((x) => x.startsWith("onStop"))).toHaveLength(1);
+	});
+});

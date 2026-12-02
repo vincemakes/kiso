@@ -53,7 +53,10 @@ export interface HookHost {
 	onPostTool?(call: ToolCallPayload, result: ToolResult, ctx: HookContext): Promise<ToolResult>;
 	/** Lifecycle: the loop paused (human decision pending). */
 	onPause?(reason: string, ctx: HookContext): Promise<void>;
-	/** Lifecycle: the loop is about to stop. */
+	/** Lifecycle: the loop is about to stop.
+	 * AT-LEAST-ONCE across a crash (#26): when the process dies after a run's final stop and before its terminal, the
+	 * resumed run finishes that turn and calls this again. It is an observer: it must not own correctness or perform a
+	 * non-idempotent effect (one that cannot safely run twice); keep any such effect idempotent or keyed by the run. */
 	onStop?(reason: string, ctx: HookContext): Promise<void>;
 	/** Lifecycle: the loop is about to WAIT and retry the model request
 	 *  (ADR-0005 Amendment 2). Observation only — it cannot change the

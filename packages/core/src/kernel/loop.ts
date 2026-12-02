@@ -617,20 +617,42 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 		);
 	};
 
-	let turns = 0;
+	// #26: the turns the open run has COMMITTED (its durable stops, after the last terminal), so a cold resume keeps the budget and
+	// onPreLlm's count the fresh path had. Seeds never hold a stop. An uncommitted or thrown attempt is not durable: the filed residual.
+	let turns = openRun(log.all).filter((e) => e.type === "stop").length;
+	let firstPass = true; // the cold-start scan below runs once, however many turns are already committed
 	// ADR-0055 §3: the provider's refusal of the context, held for ONE
 	// compaction and ONE retry; a second refusal ends the run as before.
 	let overflow: StructuredError | null = null;
-	let overflowRetried = false;
+	// #26: where the one overflow retry stands, in the durable log's own terms (overflowRecoveryState), so a cold resume re-enters it
+	let phase: OverflowState = "none";
 	turn: while (true) {
 		if (aborted()) {
 			yield await terminal({ kind: "aborted", by: "user" });
 			return;
 		}
+		// #26: a cold resume re-enters the overflow retry where the durable log left it, and a log that ends in a no-call stop finishes
+		// that turn exactly as the fresh path did, before any request. First pass only: later, the stop is the fresh path's own.
+		if (firstPass) {
+			firstPass = false;
+			const tail = log.all.at(-1);
+			let calls = false; // a complete call in the turn that ended at the tail stop: that turn is the recovery plan's, never this scan's
+			for (let i = log.all.length - 2; i >= 0 && !["stop", "user_input", "terminal", "model_output_abandoned"].includes(log.all[i]!.type); i -= 1) calls ||= log.all[i]!.type === "tool_call_end";
+			const finish = tail?.type === "stop" && !calls;
+			const state = overflowRecoveryState(finish ? log.all.slice(0, -1) : log.all);
+			phase = state;
+			if (state === "needs_relief") overflow = CONTEXT_OVERFLOW; // the relief is still owed: the resume asks for it
+			if (finish) {
+				const after = afterNoCallStop(tail.reason, config.compact !== undefined, phase);
+				if (after.kind === "retry_overflow") { phase = "needs_relief"; overflow = after.error; }
+				else if (after.terminal.kind === "completed" && turns < maxTurns && (yield* admit("takeOrSeal")) > 0) continue;
+				else { yield await terminal(after.terminal); return; }
+			}
+		}
 		// ADR-0057 site A: the turn head — quiescent, eligible (maxTurns wins),
 		// and BEFORE the END_TURN scan, which stops at an admitted input. The
 		// overflow retry is left alone (request mode only).
-		const requestMode = overflow === null;
+		const requestMode = phase !== "needs_relief" && phase !== "retry_pending";
 		if (requestMode && turns < maxTurns) yield* admit("take");
 		// 0.42.0: a settled result tagged END_TURN in the OPEN turn — after
 		// the most recent stop, user_input or terminal — completes the run
@@ -652,7 +674,7 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 		turns += 1;
 
 		// ── ADR-0055 (A1b): the compaction point, before every request ──
-		if (config.compact !== undefined) {
+		if (config.compact !== undefined && phase !== "retry_pending") {
 			const added = await config.compact(log.all, messages, overflow === null ? "request" : "overflow");
 			for (const e of added) yield* emit(e);
 			if (overflow !== null && added.length === 0) {
@@ -662,6 +684,7 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 			overflow = null;
 			if (added.length > 0) messages = derive();
 		}
+		if (phase === "needs_relief" || phase === "retry_pending") phase = "spent"; // the one retry request goes out now
 		// ADR-0057 site C: what arrived during a request-mode compaction.
 		if (requestMode) yield* admit("take");
 
@@ -888,8 +911,8 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 					turnStart = log.lastSeq;
 					continue;
 				}
-				if (structured.code === "context_overflow" && config.compact !== undefined && !overflowRetried) {
-					overflowRetried = true;
+				if (structured.code === "context_overflow" && config.compact !== undefined && phase === "none") {
+					phase = "needs_relief";
 					overflow = structured;
 					continue turn;
 				}
@@ -993,12 +1016,13 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 		// A turn with no tool calls ends on its OWN stop reason (Phase B,
 		// Area 6) — never a blanket `completed`. Reached only once committed.
 		if (voided === null && pending.length === 0) {
-			const t = terminalForStop(lastStop);
-			if (t.kind === "error" && t.error.code === "context_overflow" && config.compact !== undefined && !overflowRetried) {
-				overflowRetried = true;
-				overflow = t.error;
+			const after = afterNoCallStop(lastStop, config.compact !== undefined, phase);
+			if (after.kind === "retry_overflow") {
+				phase = "needs_relief";
+				overflow = after.error;
 				continue;
 			}
+			const t = after.terminal;
 			// ADR-0057 site B: the run would end — take what arrived, or seal.
 			if (t.kind === "completed" && turns < maxTurns && (yield* admit("takeOrSeal")) > 0) continue;
 			yield await terminal(t);
@@ -1052,6 +1076,33 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 /** A non-retryable invalid_request terminal. */
 const invalid = (message: string): Terminal => ({ kind: "error", error: { code: "invalid_request", retryable: false, message } });
 
+const CONTEXT_OVERFLOW: StructuredError = { code: "context_overflow", retryable: false, message: "the model's context window was exceeded" };
+type OverflowState = "none" | "needs_relief" | "retry_pending" | "spent";
+type StopDisposition = { readonly kind: "terminal"; readonly terminal: Terminal } | { readonly kind: "retry_overflow"; readonly error: StructuredError };
+
+/** What a durable stop of a turn with NO tool calls leaves to do (#26). `phase` is the overflow state BEFORE the stop. */
+function afterNoCallStop(reason: StopReason | undefined, canCompact: boolean, phase: OverflowState): StopDisposition {
+	const terminal = terminalForStop(reason);
+	if (terminal.kind === "error" && terminal.error.code === "context_overflow" && canCompact && phase === "none") return { kind: "retry_overflow", error: terminal.error };
+	return { kind: "terminal", terminal };
+}
+
+/** The events of the open run: everything after the last terminal. */
+const openRun = (events: readonly Event[]): readonly Event[] => events.slice(events.map((e) => e.type).lastIndexOf("terminal") + 1);
+
+/** #26: the overflow retry's phase, read from the open run's durable log (after the last terminal). A context_window stop needs
+ *  relief (a summarized or microcompacted boundary after it; earlier proactive relief does not count); relief makes the retry
+ *  pending; any later model output means it was taken; a second context_window stop is the end. */
+function overflowRecoveryState(events: readonly Event[]): OverflowState {
+	let state: OverflowState = "none";
+	for (const e of openRun(events)) {
+		if (e.type === "stop" && e.reason === "context_window") state = state === "none" ? "needs_relief" : "spent";
+		else if (e.type === "summarized" || e.type === "microcompacted") state = state === "needs_relief" ? "retry_pending" : state;
+		else if (state === "retry_pending" && e.type !== "context_records" && e.type !== "context_bootstrap") state = "spent";
+	}
+	return state;
+}
+
 function terminalForStop(reason: StopReason | undefined): Terminal {
 	switch (reason) {
 		case "max_tokens":
@@ -1067,10 +1118,7 @@ function terminalForStop(reason: StopReason | undefined): Terminal {
 		case "content_filter":
 			return invalid("the provider's content filter triggered");
 		case "context_window":
-			return {
-				kind: "error",
-				error: { code: "context_overflow", retryable: false, message: "the model's context window was exceeded" },
-			};
+			return { kind: "error", error: CONTEXT_OVERFLOW };
 		case "tool_use":
 		case "function_call":
 			return invalid("provider stopped with a tool call that was never completed");
