@@ -405,3 +405,46 @@ append — 0 for a fragment, exactly 1 for everything else — and pins a
 failed STARTED sync (the handler never starts), a failed receipt sync
 (the run does not complete) and a failed fragment write (the append
 still throws).
+
+
+## Amendment 2 (2026-12-02, owner-approved, #26): a durable stop is the turn committed; resume finishes it without another request
+
+A run appends `stop` and, separately, `terminal`. A kill between the two left a committed turn with no terminal, and
+recovery found nothing to repair, fell to `CONTINUE_MODEL` and asked the model again: one extra request per crash for every
+stop reason, a second answer for `end_turn`, and a rewritten outcome (`max_tokens`, `error`, `refusal` and a user `abort`
+all became `completed`).
+
+**The rule.** A durable stop is that model turn committed. If the durable prefix holds no further work, recovery
+reproduces the fresh post-stop disposition without another model request. It lives in the loop's head, next to the scan
+that already finishes a settled END_TURN result on a cold resume, so the loop's own lifecycle code runs: the same
+dispositions and the same order, `admit("takeOrSeal")` (a `completed` turn only, and only under `maxTurns`) or
+`admit("seal")`, then `onStop`, then the terminal. The recovery plan is unchanged.
+
+1. **The gate.** The scan fires only when the turn that ended at the tail stop holds no complete tool call (no
+   `tool_call_end` since the previous stop, `user_input`, `terminal` or `model_output_abandoned`). A tail stop with calls
+   is the recovery plan's, as before.
+2. **`context_window` follows the fresh overflow policy.** One phase, read from the open run's durable log, replaces the
+   process-local flag: `none`; `needs_relief` (a `context_window` stop, no relief yet); `retry_pending` (relief, a
+   `summarized` or `microcompacted` boundary, after that stop; the retry request not yet sent); `spent`. Earlier
+   proactive relief does not count; `context_records` and `context_bootstrap` are bookkeeping, not the retry's output. A
+   resume in `retry_pending` goes straight to the retry request, byte-identical to the fresh one: no Site A admission, no
+   compaction, no Site C admission. A resume in `needs_relief` asks `compact("overflow")` again. A second
+   `context_window` stop is the terminal `context_overflow`.
+3. **Turns are durable.** `turns` starts as the open run's committed stops (after the last terminal), so a resume keeps
+   the `maxTurns` budget and the `turns` that `onPreLlm` reports. Seeds hold no stop and are not counted. A separate
+   first-pass flag runs the scan once.
+4. **`onStop` is AT-LEAST-ONCE across this window.** The observer may have run before the crash and runs again on resume.
+   It must not own correctness or perform a non-idempotent effect; keep any such effect idempotent or keyed by the run.
+
+**Behaviour change, stated.** A `resume()` of an open run used to restart its `maxTurns` budget and `onPreLlm`'s count at
+0. It now continues from the committed stops, as the fresh path does. The default `maxTurns` is unbounded (R3e), so only a
+caller that sets a bound sees it. Every other path that reaches the loop starts a new run after a terminal, where the
+count is 0 as before.
+
+**Not closed here, filed as its own finding.** An overflow can arrive as a thrown provider refusal, which writes no stop,
+so its relief and retry have no durable marker. The retry is bounded per recovery attempt; repeated crashes may repeatedly
+regain it. Closing it needs a durable marker, a protocol decision, and must precede any autonomous wake consumer.
+
+Gates: `packages/core/tests/stop-terminal-resume-26.test.ts` (the loop's dispositions, the lifecycle order, the overflow
+states, the gate, durable turns) and `packages/runtime/tests/stop-terminal-crash-26.test.ts` (the session path, all ten
+stop reasons). Core: 2151 → 2185 of 2200; no new export.
