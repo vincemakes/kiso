@@ -150,6 +150,15 @@ describe("4c — replayInto", () => {
 		expect(calls).toContain("notice no reply recorded — this is where it stopped");
 	});
 
+	it("#38: a draft void announces the abandoned draft; a refused-request marker (cause) has none to announce", () => {
+		for (const [extra, announced] of [[{}, true], [{ cause: "context_overflow" }, false]] as const) {
+			seq = 0;
+			const { body, calls } = recorder();
+			replayInto(body, [ev({ type: "user_input", content: "go" }), ev({ type: "model_output_abandoned", voidFromSeq: 0, reason: "r", ...extra })]);
+			expect(calls.includes("notice stream interrupted — the draft above is abandoned")).toBe(announced);
+		}
+	});
+
 	it("a compaction: the checkpoint folds the turns it covers with its summary, in place of the plain fold", () => {
 		seq = 0;
 		const { body, calls } = recorder();

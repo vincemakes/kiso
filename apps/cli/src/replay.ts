@@ -141,7 +141,7 @@ function replayTurn(body: ReplayBody, turn: readonly Ev[], tasks: readonly TaskI
 				break;
 			case "model_output_abandoned":
 				body.textEnd();
-				body.notice("stream interrupted — the draft above is abandoned");
+				if (e.cause === undefined) body.notice("stream interrupted — the draft above is abandoned"); // #38: a refused request (cause) has no draft to announce
 				break;
 			default:
 				break;

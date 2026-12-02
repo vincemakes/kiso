@@ -1161,7 +1161,7 @@ export async function consumeRun(
 				// this, the projection is clean while the screen welds two
 				// answers into one — the surface-lying class.
 				body.textEnd();
-				body.notice("stream interrupted — the draft above is abandoned");
+				if (ev.cause === undefined) body.notice("stream interrupted — the draft above is abandoned"); // #38: a refused request (cause) has no draft to announce
 				break;
 			case "usage": {
 				const delta = usageFromEvent(session.provider, ev, meter.carrier(), agentModel, session.baseUrl);

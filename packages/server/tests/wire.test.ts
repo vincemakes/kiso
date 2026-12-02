@@ -104,6 +104,11 @@ describe("R4: the projection", () => {
 		expect(toWireEvent(SAMPLES[19]!)).toEqual({ seq: 20, type: "draft_voided", voidFromSeq: 5, reason: "resume" });
 	});
 
+	it("#38: a marker with a cause projects to exactly the allowlisted fields (cause never reaches the wire)", () => {
+		const marked = { seq: 20, type: "model_output_abandoned", voidFromSeq: 5, reason: "resume", cause: "context_overflow" } as Event;
+		expect(toWireEvent(marked)).toEqual({ seq: 20, type: "draft_voided", voidFromSeq: 5, reason: "resume" });
+	});
+
 	it("a product-supplied sanitizer replaces the default", () => {
 		const wire = toWireEvent(SAMPLES[9]!, { sanitize: () => ({ redacted: true }) }) as { input: unknown };
 		expect(wire.input).toEqual({ redacted: true });

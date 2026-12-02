@@ -177,4 +177,19 @@ describe("D: byte-identical projection discipline", () => {
 		expect(JSON.stringify(withField), "via leaked into the projection — it is display provenance, not context").toBe(JSON.stringify(build(false)));
 		expect(JSON.stringify(withField)).not.toContain("/review");
 	});
+	it("⑧ #38 (R6): a model_output_abandoned marker's `cause` projects to the SAME bytes as the marker without it, after a reload", () => {
+		// the cause is the overflow recovery's durable fact, read by the loop; not one byte of it may reach a request
+		const build = (withField: boolean): ReturnType<typeof projectMessages> => {
+			const log = new EventLog();
+			log.append({ type: "user_input", content: "go" });
+			log.append({ type: "text_delta", text: "draft" });
+			log.append(withField ? { type: "model_output_abandoned", voidFromSeq: 0, reason: "r", cause: "context_overflow" } : { type: "model_output_abandoned", voidFromSeq: 0, reason: "r" });
+			log.append({ type: "text_delta", text: "ok" });
+			log.append({ type: "stop", reason: "end_turn" });
+			return projectMessages(JSON.parse(JSON.stringify(log.all)) as Parameters<typeof projectMessages>[0]);
+		};
+		const withField = build(true);
+		expect(JSON.stringify(withField)).toBe(JSON.stringify(build(false)));
+		expect(JSON.stringify(withField)).not.toContain("context_overflow");
+	});
 });

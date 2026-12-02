@@ -71,6 +71,7 @@ export async function finishChild(session: AgentSession, end: ChildEnd): Promise
 		toolCalls: events.filter((e) => e.type === "tool_call_end").length,
 		usage: {
 			completedResponses: usages.length,
+			// #38: counts a refused request (a marker with cause context_overflow) too: an attempt that did not commit, draft or not
 			abandonedAttempts: session.log.all.filter((e) => e.type === "model_output_abandoned").length,
 			inputTokens: sum("inputTokens"),
 			outputTokens: sum("outputTokens"),
