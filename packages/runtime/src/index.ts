@@ -35,6 +35,9 @@ export type { ApprovalRequest, CompactInfo, ContextPolicy, SessionConfig, Summar
 export { DEFAULT_CHECKPOINT_SECTIONS } from "./summarize.js";
 export type { CheckpointSection } from "./summarize.js";
 
+// the seed encoding (moved here from core: the kernel takes an already-seeded log)
+export { messagesToEvents } from "./seed.js";
+
 // run
 export { Run, RunClosedError } from "./run.js";
 // #24: the content of the result a call gets when an abort lands after its

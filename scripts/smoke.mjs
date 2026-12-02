@@ -88,12 +88,14 @@ function installTier(label, names, proj) {
 	installTier("runtime", ["@vincemakes/kiso-core", "@vincemakes/kiso-secrets", "@vincemakes/kiso-evals", "@vincemakes/kiso-runtime", "@vincemakes/kiso-tools-node"], proj);
 	writeFileSync(
 		join(proj, "smoke.mjs"),
-		`import { defineTool, ToolRegistry, loop, mapApiError } from "@vincemakes/kiso-core";
+		`import { defineTool, ToolRegistry, EventLog, loop, mapApiError } from "@vincemakes/kiso-core";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
-import { createAgent, SessionStore } from "@vincemakes/kiso-runtime";
+import { createAgent, messagesToEvents, SessionStore } from "@vincemakes/kiso-runtime";
 import { readFileTool } from "@vincemakes/kiso-tools-node";
 
-// 1. the raw loop
+// 1. the raw loop (the migration from loop({ messages }): seed an EventLog, then loop)
+const seedLog = new EventLog();
+for (const ev of messagesToEvents([{ role: "user", content: "What is 2+3?" }])) seedLog.append(ev);
 const registry = new ToolRegistry();
 registry.register(defineTool({
   name: "add",
@@ -109,7 +111,7 @@ for await (const ev of loop({
   ]),
   model: "faux",
   registry,
-  messages: [{ role: "user", content: "What is 2+3?" }],
+  log: seedLog,
 })) events.push(ev);
 const terminal = events.filter((e) => e.type === "terminal").at(-1);
 if (terminal?.outcome?.kind !== "completed") throw new Error("expected completed terminal, got " + JSON.stringify(terminal?.outcome));

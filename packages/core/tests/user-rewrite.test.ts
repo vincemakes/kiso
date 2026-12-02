@@ -24,6 +24,7 @@ import { defineTool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { createAgent, SessionStore } from "@vincemakes/kiso-runtime";
+import { seeded, seedInto } from "./helpers/seed.js";
 
 const TOOL_TURN: FauxScript = [
 	{ events: [{ type: "tool_call_end", callId: "c1", name: "web_search", input: {} }, { type: "stop", reason: "tool_use" }] },
@@ -58,12 +59,12 @@ describe("raw core loop (round 3)", () => {
 		const log = new EventLog();
 		const seen: Message[][] = [];
 		const events: Event[] = [];
+		seedInto(log, [{ role: "user", content: "original" }]);
 		for await (const ev of loop({
 			adapter: seenAdapter(seen, TOOL_TURN),
 			model: "faux",
 			registry: registryWith(),
 			log,
-			messages: [{ role: "user", content: "original" }],
 			hooks: {
 				onUserMessage: async (msg) => ({ ...msg, content: "replaced", source: "suggestion" as const }),
 			},
@@ -84,12 +85,12 @@ describe("raw core loop (round 3)", () => {
 
 	it("the hook's returned source is preserved through the projection", async () => {
 		const log = new EventLog();
+		seedInto(log, [{ role: "user", content: "original" }]);
 		for await (const _ev of loop({
 			adapter: createFauxProvider([{ events: [{ type: "stop", reason: "end_turn" }] }]),
 			model: "faux",
 			registry: registryWith(),
 			log,
-			messages: [{ role: "user", content: "original" }],
 			hooks: {
 				onUserMessage: async (msg) => ({ ...msg, content: "replaced", source: "suggestion" as const }),
 			},
@@ -107,15 +108,15 @@ describe("raw core loop (round 3)", () => {
 		const log = new EventLog();
 		const seen: Message[][] = [];
 		const events: Event[] = [];
+		seedInto(log, [
+				{ role: "user", content: "history that exists" },
+				{ role: "user", content: "vetoed input" },
+			]);
 		for await (const ev of loop({
 			adapter: seenAdapter(seen, [{ events: [{ type: "stop", reason: "end_turn" }] }]),
 			model: "faux",
 			registry: registryWith(),
 			log,
-			messages: [
-				{ role: "user", content: "history that exists" },
-				{ role: "user", content: "vetoed input" },
-			],
 			hooks: {
 				onUserMessage: async () => null, // veto the LAST message
 			},

@@ -18,8 +18,10 @@ import type { Adapter } from "../src/protocol/adapter.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { loop } from "../src/kernel/loop.js";
 import { parseRetryAfter } from "../src/errors.js";
+import type { UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
-const USER: Message = { role: "user", content: "go" };
+const USER: UserMessage = { role: "user", content: "go" };
 
 /** Throws the structured error on the first N calls, then streams end_turn. */
 function flaky(error: object, failures: number): { adapter: Adapter; calls: () => number; at: () => number[] } {
@@ -38,7 +40,7 @@ function flaky(error: object, failures: number): { adapter: Adapter; calls: () =
 
 async function run(adapter: Adapter, maxRetries: number, signal?: AbortSignal): Promise<Event[]> {
 	const out: Event[] = [];
-	for await (const ev of loop({ adapter, model: "faux", registry: new ToolRegistry(), messages: [USER], maxRetries, ...(signal !== undefined ? { signal } : {}) })) out.push(ev);
+	for await (const ev of loop({ adapter, model: "faux", registry: new ToolRegistry(), log: seeded([USER]), maxRetries, ...(signal !== undefined ? { signal } : {}) })) out.push(ev);
 	return out;
 }
 

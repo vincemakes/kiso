@@ -4,8 +4,9 @@
  * ADR-0002 says the log is the single truth. The loop previously maintained a
  * second, parallel `messages` array that could not be rebuilt from events
  * (user input had no event representation; compaction mutated in place).
- * These tests pin the replacement: `messagesToEvents` encodes seeds,
- * `projectMessages` decodes them back, and a real trajectory round-trips.
+ * These tests pin the replacement: `projectMessages` derives every adapter
+ * call from the log, and a real trajectory round-trips. (The seed encoding
+ * and its lossless round-trip tests live in the runtime.)
  */
 
 import { describe, expect, it } from "vitest";
@@ -13,7 +14,6 @@ import type { AssistantMessage, Message } from "../src/protocol/messages.js";
 import {
 	EventLog,
 	loop,
-	messagesToEvents,
 	projectMessages,
 } from "../src/index.js";
 import type { EventInput } from "../src/index.js";
@@ -21,71 +21,7 @@ import { createFauxProvider } from "@vincemakes/kiso-evals";
 import { defineTool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { standingPrune } from "./standing-prune.js";
-
-const seed: readonly Message[] = [
-	{ role: "user", content: "hello" },
-	{
-		role: "assistant",
-		blocks: [
-			{ type: "text", text: "let me look" },
-			{ type: "tool_use", callId: "c1", name: "web_search", input: { query: "kiso" } },
-		],
-	},
-	{ role: "tool", callId: "c1", content: "results", isError: false },
-];
-
-describe("messagesToEvents / projectMessages round-trip", () => {
-	it("decodes exactly what it encoded (user / assistant / tool)", () => {
-		expect(projectMessages(messagesToEvents(seed))).toEqual(seed);
-	});
-
-	it("is LOSSLESS: source, tags, image blocks, and text-block boundaries survive (Area 6)", () => {
-		const rich: readonly Message[] = [
-			{
-				role: "user",
-				content: [
-					{ type: "text", text: "describe this" },
-					{ type: "image", sourceType: "base64", data: "aGVsbG8=", mediaType: "image/png" },
-				],
-				source: "suggestion",
-			},
-			{
-				role: "assistant",
-				blocks: [
-					{ type: "text", text: "first block" },
-					{ type: "text", text: "second block" },
-					{ type: "tool_use", callId: "c1", name: "web_search", input: { query: "k" } },
-				],
-				source: "model",
-			},
-			{ role: "tool", callId: "c1", content: "results", isError: false, source: "tool_result", tags: ["do-not-compact"] },
-		];
-		expect(projectMessages(messagesToEvents(rich))).toEqual(rich);
-	});
-
-	it("user input has an explicit event — reconstructable without the seed array", () => {
-		const events = messagesToEvents([{ role: "user", content: "hi" }]);
-		expect(events.some((e) => e.type === "user_input")).toBe(true);
-		expect(projectMessages(events)).toEqual([{ role: "user", content: "hi" }]);
-	});
-
-	it("tool calls whose args failed to parse are dropped, not forged", () => {
-		const events = messagesToEvents([
-			{
-				role: "assistant",
-				blocks: [{ type: "tool_use", callId: "c1", name: "x", input: {} }],
-			},
-		]);
-		const projected = projectMessages(events);
-		// The assistant message survives; a tool message with no result must not appear.
-		expect(projected).toEqual([
-			{
-				role: "assistant",
-				blocks: [{ type: "tool_use", callId: "c1", name: "x", input: {} }],
-			},
-		]);
-	});
-});
+import { seeded, seedInto } from "./helpers/seed.js";
 
 describe("a real run's trajectory is its own truth", () => {
 	it("every adapter call receives exactly projectMessages(log.all)", async () => {
@@ -118,12 +54,12 @@ describe("a real run's trajectory is its own truth", () => {
 		};
 
 		const log = new EventLog();
+		seedInto(log, [{ role: "user", content: "search" }]);
 		for await (const _ev of loop({
 			adapter,
 			model: "faux",
 			registry,
 			log,
-			messages: [{ role: "user", content: "search" }],
 		})) {
 			// no-op
 		}
@@ -150,17 +86,15 @@ describe("a real run's trajectory is its own truth", () => {
 
 		// A long seeded history (15 user turns) — enough for microcompact's
 		// recent-window boundary to kick in on the next model call.
-		const seedTurns: Message[] = [];
-		for (let i = 0; i < 15; i++) {
-			seedTurns.push({ role: "user", content: `u${i}` });
-			seedTurns.push({
-				role: "assistant",
-				blocks: [{ type: "tool_use", callId: `c${i}`, name: "read_file", input: { path: `p${i}.ts` } }],
-			});
-			seedTurns.push({ role: "tool", callId: `c${i}`, content: "x".repeat(200), isError: false });
-		}
 		const log = new EventLog();
-		for (const ev of messagesToEvents(seedTurns)) log.append(ev);
+		for (let i = 0; i < 15; i++) {
+			log.append({ type: "user_input", content: `u${i}` });
+			log.append({ type: "assistant_start" });
+			log.append({ type: "tool_call_start", callId: `c${i}`, name: "read_file" });
+			log.append({ type: "tool_call_end", callId: `c${i}`, name: "read_file", input: { path: `p${i}.ts` } });
+			log.append({ type: "assistant_end" });
+			log.append({ type: "tool_result", callId: `c${i}`, content: "x".repeat(200), isError: false });
+		}
 
 		for await (const _ev of loop({
 			adapter: createFauxProvider([

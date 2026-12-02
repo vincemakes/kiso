@@ -11,6 +11,7 @@ import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { defineTool } from "../src/tools/tool.js";
 import { EventLog, loop, type AdmissionInput, type Event, type EventInput, type StopReason } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
 const stopTurn = (reason: StopReason) => ({ events: [{ type: "text_delta" as const, text: "t" }, { type: "stop" as const, reason }] });
 const say = (text: string) => ({ events: [{ type: "text_delta" as const, text }, { type: "stop" as const, reason: "end_turn" as const }] });
@@ -252,11 +253,21 @@ describe("#26 turns are durable: the committed turns of the open run survive the
 
 	it("seed history (config.messages) holds no stop, so it is not counted: maxTurns=1 still allows the first request", async () => {
 		const out: Event[] = [];
+		const seed = new EventLog();
+		for (const ev of [
+			{ type: "user_input", content: "hi" },
+			{ type: "assistant_start" },
+			{ type: "text_start" },
+			{ type: "text_delta", text: "hello" },
+			{ type: "text_end" },
+			{ type: "assistant_end" },
+			{ type: "user_input", content: "again" },
+		] satisfies EventInput[]) seed.append(ev);
 		for await (const ev of loop({
 			adapter: createFauxProvider([say("answered")]),
 			model: "faux",
 			registry: new ToolRegistry(),
-			messages: [{ role: "user", content: "hi" }, { role: "assistant", blocks: [{ type: "text", text: "hello" }] }, { role: "user", content: "again" }],
+			log: seed,
 			maxTurns: 1,
 		})) out.push(ev);
 		expect(out.find((e) => e.type === "terminal")).toMatchObject({ outcome: { kind: "completed" } });

@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { EventLog, loop, defineTool, ToolRegistry, type Adapter, type AbortSignalLike, type Event, type TerminalEvent, type Message, type Tool } from "@vincemakes/kiso-core";
 import { executionForCallId, executionLedger } from "../src/ledger.js";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
+import { seeded } from "./helpers/seed.js";
 
 const USER: Message = { role: "user", content: "go" };
 
@@ -42,12 +43,12 @@ async function runWithLog(
 	opts: Partial<Parameters<typeof loop>[0]> = {},
 ): Promise<readonly Event[]> {
 	const events: Event[] = [];
+	seeded([USER], log);
 	for await (const ev of loop({
 		adapter: createFauxProvider(script),
 		model: "faux",
 		registry,
 		log,
-		messages: [USER],
 		...opts,
 	})) {
 		events.push(ev);
@@ -252,7 +253,7 @@ describe("abort boundaries (Area 4)", () => {
 			adapter: flaky,
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			maxRetries: 5,
 			signal: ac.signal,
 		});
@@ -276,6 +277,7 @@ describe("abort boundaries (Area 4)", () => {
 				approveLater = () => resolve({ action: "allow" });
 			});
 		const events: Event[] = [];
+		seeded([USER], log);
 		const gen = loop({
 			adapter: createFauxProvider([
 				{ events: [{ type: "tool_call_end", callId: "c1", name: "web_search", input: { query: "k" } }, { type: "stop", reason: "tool_use" }] },
@@ -284,7 +286,6 @@ describe("abort boundaries (Area 4)", () => {
 			model: "faux",
 			registry,
 			log,
-			messages: [USER],
 			signal: ac.signal,
 			resolveApproval,
 			hooks: { onPreTool: async () => ({ action: "defer" as const }) },
@@ -349,7 +350,7 @@ describe("abort boundaries (Area 4)", () => {
 			]),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			signal: ac.signal,
 			// The kernel sees the composed chain (the runtime's composition) —
 			// here a single slow policy deciding per call.
@@ -397,7 +398,7 @@ describe("abort boundaries (Area 4)", () => {
 			adapter: canceling,
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			signal: ac.signal,
 		});
 		setTimeout(() => ac.abort(), 20);
@@ -418,6 +419,7 @@ describe("defer is a real pause (regression)", () => {
 			return decisions.get(decisionId)!;
 		};
 		const events: Event[] = [];
+		seeded([USER], log);
 		for await (const ev of loop({
 			adapter: createFauxProvider([
 				{ events: [{ type: "tool_call_end", callId: "c1", name: "web_search", input: { query: "k" } }, { type: "stop", reason: "tool_use" }] },
@@ -426,7 +428,6 @@ describe("defer is a real pause (regression)", () => {
 			model: "faux",
 			registry,
 			log,
-			messages: [USER],
 			resolveApproval,
 			hooks: { onPreTool: async () => ({ action: "defer" as const }) },
 		})) {

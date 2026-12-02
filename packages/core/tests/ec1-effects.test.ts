@@ -28,8 +28,10 @@ import type { Message } from "../src/protocol/messages.js";
 import { defineTool, type Tool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { loop } from "../src/kernel/loop.js";
+import type { UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
-const USER: Message = { role: "user", content: "go" };
+const USER: UserMessage = { role: "user", content: "go" };
 
 /** A handler that records its own entry and exit around a real delay — the
  *  only way to SEE an interleave rather than infer it. */
@@ -62,7 +64,7 @@ async function runTurn(registry: ToolRegistry, calls: { callId: string; name: st
 		]),
 		model: "faux",
 		registry,
-		messages: [USER],
+		log: seeded([USER]),
 	})) {
 		events.push(ev);
 	}

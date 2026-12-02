@@ -19,8 +19,10 @@ import type { Message } from "../src/protocol/messages.js";
 import { defineTool, type Tool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { loop } from "../src/kernel/loop.js";
+import type { UserMessage } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
-const USER: Message = { role: "user", content: "hi" };
+const USER: UserMessage = { role: "user", content: "hi" };
 
 /** The tool helper: a tool whose handler sleeps `ms` and records its
  *  start/end into the shared order. */
@@ -56,7 +58,7 @@ async function run(
 	extra: Partial<Parameters<typeof loop>[0]> = {},
 ): Promise<Event[]> {
 	const events: Event[] = [];
-	for await (const ev of loop({ adapter: createFauxProvider(script), model: "faux", registry, messages: [USER], ...extra })) {
+	for await (const ev of loop({ adapter: createFauxProvider(script), model: "faux", registry, log: seeded([USER]), ...extra })) {
 		events.push(ev);
 	}
 	return events;
@@ -156,7 +158,7 @@ describe("EC-1 (was 0.1.26 ④) — a commit-required call starts only AFTER the
 			),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 		})) {
 			events.push(ev);
 		}

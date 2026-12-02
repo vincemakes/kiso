@@ -10,6 +10,7 @@ import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loop, ToolRegistry, type Event } from "@vincemakes/kiso-core";
 import { createOpenAICompatProvider } from "../src/index.js";
+import { seeded } from "./helpers/seed.js";
 
 let server: Server;
 let port = 0;
@@ -31,7 +32,7 @@ afterEach(async () => {
 async function failure(config: Parameters<typeof createOpenAICompatProvider>[0], model: string): Promise<string> {
 	const adapter = createOpenAICompatProvider(config);
 	const out: Event[] = [];
-	for await (const ev of loop({ adapter, model, registry: new ToolRegistry(), messages: [{ role: "user", content: "go" }], maxRetries: 0 })) out.push(ev);
+	for await (const ev of loop({ adapter, model, registry: new ToolRegistry(), log: seeded([{ role: "user", content: "go" }]), maxRetries: 0 })) out.push(ev);
 	const term = out.find((e) => e.type === "terminal") as { outcome: { kind: string; error?: { message: string } } };
 	expect(term.outcome.kind).toBe("error");
 	return term.outcome.error?.message ?? "";

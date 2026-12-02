@@ -18,8 +18,10 @@ import { EventLog, loop } from "../src/index.js";
 import { defineTool } from "../src/tools/tool.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
+import type { UserMessage } from "../src/index.js";
+import { seeded, seedInto } from "./helpers/seed.js";
 
-const USER: Message = { role: "user", content: "go" };
+const USER: UserMessage = { role: "user", content: "go" };
 
 function registryWith(opts: { fail?: boolean; idempotent?: boolean; executed?: () => void } = {}) {
 	const registry = new ToolRegistry();
@@ -46,7 +48,7 @@ const terminalOf = (events: readonly Event[]) =>
 describe("C1: the turn is verified BEFORE any tool runs", () => {
 	async function runTurn(script: FauxScript, registry: ToolRegistry): Promise<readonly Event[]> {
 		const events: Event[] = [];
-		for await (const ev of loop({ adapter: createFauxProvider(script), model: "faux", registry, messages: [USER] })) {
+		for await (const ev of loop({ adapter: createFauxProvider(script), model: "faux", registry, log: seeded([USER]) })) {
 			events.push(ev);
 		}
 		return events;
@@ -169,6 +171,7 @@ describe("C3: a failed execution is a clean failure — the approval chain guard
 		);
 		const log = new EventLog();
 		const events: Event[] = [];
+		seedInto(log, [USER]);
 		for await (const ev of loop({
 			adapter: createFauxProvider([
 				{
@@ -183,7 +186,6 @@ describe("C3: a failed execution is a clean failure — the approval chain guard
 			model: "faux",
 			registry,
 			log,
-			messages: [USER],
 		})) {
 			events.push(ev);
 		}
@@ -214,7 +216,7 @@ describe("C3: a failed execution is a clean failure — the approval chain guard
 			]),
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 		})) {
 			events.push(ev);
 		}
@@ -240,7 +242,7 @@ describe("C4: onUserMessage veto and rewrite are the only facts later turns see"
 			adapter,
 			model: "faux",
 			registry,
-			messages: [USER],
+			log: seeded([USER]),
 			hooks: { onUserMessage: async () => null },
 		})) {
 			events.push(ev);
@@ -267,7 +269,7 @@ describe("C4: onUserMessage veto and rewrite are the only facts later turns see"
 			adapter,
 			model: "faux",
 			registry,
-			messages: [{ role: "user", content: "original" }],
+			log: seeded([{ role: "user", content: "original" }]),
 			hooks: {
 				onUserMessage: async (msg) => ({ ...msg, content: "rewritten-fact" }),
 			},

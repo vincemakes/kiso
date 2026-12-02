@@ -48,6 +48,7 @@ import {
 	type AdapterEvent,
 	type Event,
 } from "@vincemakes/kiso-core";
+import { seeded } from "./helpers/seed.js";
 
 const BASE_LOG = fileURLToPath(new URL("./fixtures/sessions/gen-f-0120-faux.jsonl", import.meta.url));
 
@@ -164,12 +165,12 @@ function scriptedAdapter(turns: readonly AdapterEvent[][], gapMs = 0): Adapter {
 async function replay(base: readonly Event[], registry: ToolRegistry, gapMs = 0): Promise<readonly Event[]> {
 	const user = base.find((e) => e.type === "user_input");
 	const log = new EventLog();
+	seeded([{ role: "user", content: user !== undefined && user.type === "user_input" ? user.content : "" }], log);
 	for await (const _ev of loop({
 		adapter: scriptedAdapter(turnsOf(base), gapMs),
 		model: "faux",
 		registry,
 		log,
-		messages: [{ role: "user", content: user !== undefined && user.type === "user_input" ? user.content : "" }],
 		approvalPolicy: { decide: async () => ({ action: "allow", decidedBy: "mode:default" }) },
 	})) {
 		// the durable log is the subject; the yielded stream is not
