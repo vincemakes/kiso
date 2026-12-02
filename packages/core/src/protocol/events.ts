@@ -982,8 +982,8 @@ const EVENT_VALIDATORS = {
 	context_records: (v: Record<string, unknown>) =>
 		typeof v.batchKey === "string" && v.batchKey !== "" && Number.isSafeInteger(v.coversFromSeq) && (v.coversFromSeq as number) >= -1 && isNonNegativeInt(v.coversToSeq) &&
 		(v.coversFromSeq as number) < (v.coversToSeq as number) && (v.coversToSeq as number) < (v.seq as number) && Array.isArray(v.records) && (v.projection === undefined || typeof v.projection === "string"),
-	// R-E 0.1.43: the void starts at a committed boundary BEFORE the marker —
-	// a marker that voids nothing (or itself) is corruption, not history.
+	// R-E 0.1.43: the void starts at a committed boundary BEFORE the marker, never at or after it. An empty range
+	// (voidFromSeq = seq - 1) is legal: a refused attempt with no draft (#38 cause).
 	model_output_abandoned: (v: Record<string, unknown>) => isNonNegativeInt(v.voidFromSeq) && typeof v.reason === "string" && (v.voidFromSeq as number) < (v.seq as number) && (v.cause === undefined || v.cause === "context_overflow"),
 	user_input_replaced: (v: Record<string, unknown>) =>
 		isNonNegativeInt(v.replaces) && (v.content === null || isContent(v.content)) && isSource(v),
