@@ -308,6 +308,22 @@ describe("#38 the marker: a thrown overflow refusal with a compactor is durable"
 		expect(outcome(drafted)).toEqual({ kind: "completed" });
 	});
 
+	it("a retryable context_overflow (the contract allows it) mid-stream takes the ordinary retry: a plain marker, no overflow relief, no extra durable turn", async () => {
+		const retryable = { events: [{ type: "text_delta" as const, text: "t" }, { type: "fail" as const, code: "context_overflow", retryable: true, message: "x" }] };
+		const r = await run([USER], [retryable, say("ok")], { compact: true, maxTurns: 4 });
+		const markers = r.events.filter((e) => e.type === "model_output_abandoned");
+		expect(markers).toHaveLength(1);
+		expect((markers[0] as { cause?: string }).cause).toBeUndefined();
+		expect(r.whys).not.toContain("overflow");
+		expect(r.requests).toBe(2);
+		expect(outcome(r)).toEqual({ kind: "completed" });
+		// a plain marker followed by a crash does not read as needs_relief: the resume asks for no overflow relief
+		const plain: EventInput = { type: "model_output_abandoned", voidFromSeq: 0, reason: "x" };
+		const resumed = await run([USER, text, plain], [say("ok")], { compact: true, maxTurns: 4 });
+		expect(resumed.whys).not.toContain("overflow");
+		expect(resumed.preLlm).toEqual([1]);
+	});
+
 	it("without a compactor the refusal is terminal and writes no marker", async () => {
 		const r = await run([USER], [overflowFail, say("MUST NOT BE ASKED")]);
 		expect(causeMarkers(r)).toHaveLength(0);

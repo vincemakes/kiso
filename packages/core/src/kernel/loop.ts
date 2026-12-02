@@ -877,11 +877,12 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 				// un-voided under the terminal — the next request projected it
 				// as committed history (ADR-0047 Gap B, live), and a dangling
 				// tool_call_end fed the provider-400 class (EC1-F1).
-				const overflowRefusal = structured.code === "context_overflow" && config.compact !== undefined;
+				const midStreamRetry = structured.retryable && attempts < maxRetries && !unsafeStartedInDraft(); // one condition: the cause marker is for a refusal this retry does not absorb
+				const overflowRefusal = structured.code === "context_overflow" && config.compact !== undefined && !midStreamRetry;
 				yield* abandonDraft("the provider stream failed before this turn committed", overflowRefusal ? "context_overflow" : undefined);
 				// F4 — the mid-stream retry: same classification, same per-turn
 				// budget (ADR-0005 Amendment 1: frame state, per-process).
-				if (structured.retryable && attempts < maxRetries && !unsafeStartedInDraft()) {
+				if (midStreamRetry) {
 					await announce(true);
 					await sleep(delay, signal); // the same abortable backoff, Retry-After honored
 					attempts += 1;
