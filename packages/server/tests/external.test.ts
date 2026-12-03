@@ -10,7 +10,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,7 +66,8 @@ async function writer(dir: string, id = "s"): Promise<{ readonly pid: number; re
 	return { pid: child.pid!, finish: () => (child.stdin!.write("go\n"), gone), kill: () => (child.kill("SIGKILL"), gone) };
 }
 
-async function host() {
+/** `model`: another than the writer's, so that opening the session here would record a new profile revision. */
+async function host(model = "faux") {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-external-"));
 	const store = new SessionStore(dir);
 	let opened = 0;
@@ -76,7 +77,7 @@ async function host() {
 		followMs: 25,
 		open: async () => {
 			opened += 1;
-			return createAgent({ model: "faux", store, tools: [wait], adapter: createFauxProvider([{ events: [{ type: "text_delta", text: "here" }, { type: "stop", reason: "end_turn" }] }, { events: [{ type: "text_delta", text: "here again" }, { type: "stop", reason: "end_turn" }] }]) });
+			return createAgent({ model, store, tools: [wait], adapter: createFauxProvider([{ events: [{ type: "text_delta", text: "here" }, { type: "stop", reason: "end_turn" }] }, { events: [{ type: "text_delta", text: "here again" }, { type: "stop", reason: "end_turn" }] }]) });
 		},
 	});
 	const handler = createHttpHandler(service, { authorize: () => true, keepaliveMs: 0 });
@@ -90,7 +91,7 @@ async function host() {
 		const res = await fetch(`${base}/${action}`, { method: "POST", body: JSON.stringify(body) });
 		return { status: res.status, body: (await res.json()) as WireError & Record<string, unknown> };
 	};
-	return { dir, store, service, state, post, opened: () => opened };
+	return { dir, store, service, base, state, post, opened: () => opened };
 }
 
 const until = async (pred: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> => {
@@ -141,6 +142,41 @@ describe("a run driven by another process (finding #42)", () => {
 		await until(() => seen.filter((e) => e.type === "terminal").length === 2);
 		expect(seen.map((e) => e.seq)).toEqual(seen.map((_, i) => i));
 		unsubscribe();
+	}, 30_000);
+
+	it("leaves every file of the session directory byte for byte while another process holds it", async () => {
+		const h = await host("faux-other"); // opening it here would write a new profile revision
+		const other = await writer(h.dir);
+		for (const [name, text] of [["s.inbox/m1.json", "{}"], ["s.tasks/t1/journal.jsonl", "{}\n"]] as const) {
+			mkdirSync(join(h.dir, name, ".."), { recursive: true });
+			writeFileSync(join(h.dir, name), text);
+		}
+		const files = digest(h.dir);
+		expect(files.map((f) => f.split(" ")[0])).toEqual(expect.arrayContaining(["s.jsonl", "s.meta.json", "s.inbox/m1.json", "s.tasks/t1/journal.jsonl"]));
+		await h.state();
+		const unsubscribe = await h.service.subscribe("s", -1, () => {});
+		await h.state();
+		await new Promise((r) => setTimeout(r, 100)); // some looks of the follow timer
+		await fetch(h.base + "/replay");
+		await h.service.pendingApprovals("s");
+		await h.service.uncertainExecutions("s");
+		unsubscribe();
+		await h.state();
+		expect(digest(h.dir)).toEqual(files);
+		expect(h.opened()).toBe(0);
+		await other.kill();
+	}, 30_000);
+
+	it("asks the store who holds the session once per snapshot", async () => {
+		const h = await host();
+		const other = await writer(h.dir);
+		const asked = vi.spyOn(h.store, "holder");
+		await h.state();
+		expect(asked).toHaveBeenCalledTimes(1);
+		await other.kill(); // an open run, no holder: the snapshot reads the uncertain executions too
+		asked.mockClear();
+		expect((await h.state()).uncertain).toHaveLength(1);
+		expect(asked).toHaveBeenCalledTimes(1);
 	}, 30_000);
 
 	it("rebuilds a session this process had opened before the other one wrote it", async () => {

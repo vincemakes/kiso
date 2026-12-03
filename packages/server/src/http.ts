@@ -150,9 +150,9 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 			running,
 			highWater: events.at(-1)?.seq ?? -1,
 			openRun,
-			pendingApprovals: await service.pendingApprovals(sessionId),
+			pendingApprovals: await service.pendingApprovals(sessionId, heldBy),
 			...(heldBy !== null ? { heldBy } : {}),
-			uncertain: !running && openRun !== null ? (await service.uncertainExecutions(sessionId)).map((u) => ({ executionId: u.executionId, callId: u.callId, name: u.name })) : [],
+			uncertain: !running && openRun !== null ? (await service.uncertainExecutions(sessionId, heldBy)).map((u) => ({ executionId: u.executionId, callId: u.callId, name: u.name })) : [],
 		};
 	};
 

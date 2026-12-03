@@ -402,15 +402,17 @@ export class SessionService {
 		return content;
 	}
 
-	/** Empty, and nothing opened, while another process holds the session: its questions are not this host's. */
-	async pendingApprovals(sessionId: string): Promise<readonly ApprovalRequest[]> {
-		if (this.heldElsewhere(sessionId) !== null) return [];
+	/** Empty, and nothing opened, while another process holds the session: its questions are not this host's. `holder` is
+	 *  `heldElsewhere`'s answer when the caller has just asked it (one snapshot asks once); omitted, it is asked here. */
+	async pendingApprovals(sessionId: string, holder: { readonly pid: number } | null = this.heldElsewhere(sessionId)): Promise<readonly ApprovalRequest[]> {
+		if (holder !== null) return [];
 		return (await this.#hold(sessionId)).session.pendingApprovals();
 	}
 
-	/** Empty while another process holds the session: what is executing there is running, not uncertain. */
-	async uncertainExecutions(sessionId: string): Promise<ReturnType<Session["uncertainExecutions"]>> {
-		if (this.heldElsewhere(sessionId) !== null) return [];
+	/** Empty while another process holds the session: what is executing there is running, not uncertain. `holder` as for
+	 *  `pendingApprovals`. */
+	async uncertainExecutions(sessionId: string, holder: { readonly pid: number } | null = this.heldElsewhere(sessionId)): Promise<ReturnType<Session["uncertainExecutions"]>> {
+		if (holder !== null) return [];
 		return (await this.#hold(sessionId)).session.uncertainExecutions();
 	}
 
