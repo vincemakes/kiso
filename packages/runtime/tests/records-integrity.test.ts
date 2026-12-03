@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Event } from "@vincemakes/kiso-core";
 import {
+	currentBatch,
 	deriveRecords,
 	parseQuote,
 	planReprojection,
@@ -248,11 +249,52 @@ describe("the digest and re-projection", () => {
 		expect(stateDigest(log, 3000)).not.toBe(stateDigest(log, 2000)); // the cap changes the bytes, so the digest
 	});
 	it("plans one migration for a legacy projection, then none once it is committed; a newer version is never overwritten", () => {
-		const first = planReprojection(log, null, 3000);
+		const legacy = log.map((e) => ({ ...e, projection: "- an old block" }) as unknown as Event); // legacy batches: no version
+		const first = planReprojection(legacy, 3000);
 		expect(first).toMatchObject({ kind: "write", reason: "migration", semanticsVersion: SEMANTICS_VERSION });
-		const digest = first.kind === "write" ? first.stateDigest : "";
-		expect(planReprojection(log, { semanticsVersion: SEMANTICS_VERSION, stateDigest: digest }, 3000)).toEqual({ kind: "none" });
-		expect(planReprojection(log, { semanticsVersion: SEMANTICS_VERSION + 1 }, 3000)).toEqual({ kind: "newer", version: SEMANTICS_VERSION + 1 });
+		const committed = first.kind === "write" ? { seq: 5000, type: "context_reprojected", semanticsVersion: first.semanticsVersion, projection: first.projection, reason: first.reason, stateDigest: first.stateDigest } : {};
+		expect(planReprojection([...legacy, committed as unknown as Event], 3000)).toEqual({ kind: "none" });
+		const newer = { seq: 5001, type: "context_reprojected", semanticsVersion: SEMANTICS_VERSION + 1, projection: "", reason: "migration", stateDigest: "z" };
+		expect(planReprojection([...legacy, newer as unknown as Event], 3000)).toEqual({ kind: "newer", version: SEMANTICS_VERSION + 1 });
+	});
+	it("(a) reads the EXACT event the kernel's rule selects: a later lower-version batch is not 'the latest projection'", () => {
+		const newer = { seq: 5001, type: "context_reprojected", semanticsVersion: SEMANTICS_VERSION + 1, projection: "", reason: "migration", stateDigest: "z" };
+		const laterLegacy = { seq: 5002, type: "context_records", batchKey: "late", coversFromSeq: 1500, coversToSeq: 1600, records: [], projection: "- late legacy" };
+		expect(planReprojection([...log, newer, laterLegacy] as unknown as Event[], 3000)).toEqual({ kind: "newer", version: SEMANTICS_VERSION + 1 });
+	});
+	it("(b) a batch committed under the current version is itself the current projection: no re-projection after it", () => {
+		const current = log.map((e) => ({ ...e, semanticsVersion: SEMANTICS_VERSION, projection: "- a v1 block" }) as unknown as Event);
+		expect(planReprojection(current, 3000)).toEqual({ kind: "none" });
+	});
+	it("a log with no record batch needs no re-projection", () => {
+		expect(planReprojection([{ seq: 0, type: "user_input", content: "hi" }] as unknown as Event[], 3000)).toEqual({ kind: "none" });
+	});
+	it("fails closed: a derivation that throws plans an empty projection, never a stale block", () => {
+		const broken = [{ seq: 9, type: "context_records", batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records: [null], projection: "- old" }] as unknown as Event[];
+		expect(planReprojection(broken, 3000)).toMatchObject({ kind: "write", projection: "" });
+	});
+});
+
+describe("a batch whose projection cannot be derived (fail closed)", () => {
+	const batchOf = (records: unknown[]) => ({ type: "context_records" as const, batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records });
+	it("commits as legacy (no version) with an empty projection, so the next request head re-plans it once", () => {
+		const out = currentBatch(batchOf([null]), [], 3000);
+		expect(out.projection).toBe("");
+		expect("semanticsVersion" in out).toBe(false);
+		const ok = currentBatch(batchOf([]), [], 3000);
+		expect(ok).toMatchObject({ semanticsVersion: SEMANTICS_VERSION, projection: "" });
+	});
+	it("the next head: a working derivation migrates it; a still-broken one writes \"\" once and is never re-planned (no loop, no stale block)", () => {
+		const good = rec("constraint", "Do not use Postgres for the job queue.", "Do not use Postgres for the job queue; the deployment must stay a single process.");
+		const failedGood = { ...currentBatch(batchOf([null]), [], 3000), records: [good], seq: 10 } as unknown as Event; // derivation failed at commit, works now
+		const plan = planReprojection([failedGood], 3000);
+		expect(plan).toMatchObject({ kind: "write", reason: "migration" });
+		expect(plan.kind === "write" && plan.projection).toContain("- constraint: Do not use Postgres");
+		const broken = { ...currentBatch(batchOf([null]), [], 3000), seq: 10 } as unknown as Event;
+		const first = planReprojection([broken], 3000);
+		expect(first).toMatchObject({ kind: "write", projection: "", stateDigest: "unavailable" });
+		const committed = first.kind === "write" ? { seq: 11, type: "context_reprojected", semanticsVersion: first.semanticsVersion, projection: first.projection, reason: first.reason, stateDigest: first.stateDigest } : {};
+		expect(planReprojection([broken, committed as unknown as Event], 3000)).toEqual({ kind: "none" });
 	});
 });
 

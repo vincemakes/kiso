@@ -22,7 +22,7 @@
  * samples, and whatever they do not read stays out of the projection.
  */
 import { createHash } from "node:crypto";
-import type { Event } from "@vincemakes/kiso-core";
+import { renderedRecordsEvent, type Event } from "@vincemakes/kiso-core";
 import { estimateTokens } from "./estimate-tokens.js";
 import type { SessionRecord } from "./session-records.js";
 
@@ -365,24 +365,57 @@ export function stateDigest(events: readonly Event[], capTokens: number): string
 	return createHash("sha256").update(canonical).digest("hex");
 }
 
-/** What the rendered projection was produced under; null for a legacy projection (version 0, no digest). */
-export type RenderedProjection = { readonly semanticsVersion: number; readonly stateDigest?: string } | null;
+/**
+ * A new batch, made current at once (condition b): committed under SEMANTICS_VERSION with the V1 projection that
+ * includes it. If that projection cannot be derived, the batch commits as LEGACY (no version) with "": never a stale
+ * block, and the next request head re-plans it once (a migration; a still-broken derivation then writes "" under the
+ * unavailable digest and is never planned again).
+ */
+export function currentBatch<B extends { readonly type: "context_records"; readonly records: readonly unknown[] }>(batch: B, events: readonly Event[], capTokens: number): B & { readonly projection: string; readonly semanticsVersion?: number } {
+	try {
+		const projection = renderProjectionV1(deriveRecords([...events, { ...batch, seq: Number.MAX_SAFE_INTEGER } as unknown as Event]), capTokens);
+		return { ...batch, projection, semanticsVersion: SEMANTICS_VERSION };
+	} catch {
+		const { semanticsVersion: _dropped, ...legacy } = batch as B & { semanticsVersion?: number };
+		return { ...(legacy as B), projection: "" };
+	}
+}
+
+/** The digest a fail-closed re-projection carries: its derivation threw, so its bytes are "" and it is never re-planned. */
+export const UNAVAILABLE_DIGEST = "unavailable";
 
 /**
  * Whether a re-projection must be committed before the next records-enabled
- * request, and its content. Idempotent: the same log, version and cap give
- * the same digest, and an already-current projection needs none. Monotonic: a
- * rendered projection of a NEWER version is never overwritten (the caller
- * refuses the log instead; see UnsupportedLogVersionError).
+ * request, and its content. It reads the EXACT event the kernel renders
+ * (`renderedRecordsEvent`: the highest semantics version, the last within it),
+ * never "the latest projection".
+ * - newer: the rendered projection is of a newer version; this runtime never
+ *   overwrites it (the caller pauses its own records writes for the session);
+ * - none: nothing to render yet; or the rendered event is a batch committed
+ *   under the current version (it is current by construction, condition b);
+ *   or a current re-projection with the same digest (idempotent); or a
+ *   fail-closed one (never re-planned, so it cannot loop);
+ * - write: a migration from a legacy projection, or a revalidation. A
+ *   derivation that throws plans "" (fail closed), never a stale block.
  */
 export function planReprojection(
 	events: readonly Event[],
-	rendered: RenderedProjection,
 	capTokens: number,
 ): { readonly kind: "none" } | { readonly kind: "newer"; readonly version: number } | { readonly kind: "write"; readonly semanticsVersion: number; readonly projection: string; readonly reason: "migration" | "revalidation"; readonly stateDigest: string } {
-	const version = rendered?.semanticsVersion ?? 0;
+	if (!events.some((e) => e.type === "context_records")) return { kind: "none" };
+	const selected = renderedRecordsEvent(events);
+	const version = selected?.semanticsVersion ?? 0;
 	if (version > SEMANTICS_VERSION) return { kind: "newer", version };
-	const digest = stateDigest(events, capTokens);
-	if (version === SEMANTICS_VERSION && rendered?.stateDigest === digest) return { kind: "none" };
-	return { kind: "write", semanticsVersion: SEMANTICS_VERSION, projection: renderProjectionV1(deriveRecords(events), capTokens), reason: version === 0 ? "migration" : "revalidation", stateDigest: digest };
+	if (version === SEMANTICS_VERSION && selected?.type === "context_records") return { kind: "none" };
+	if (version === SEMANTICS_VERSION && selected?.type === "context_reprojected" && selected.stateDigest === UNAVAILABLE_DIGEST) return { kind: "none" };
+	const reason = version === 0 ? "migration" : "revalidation";
+	let digest: string, projection: string;
+	try {
+		digest = stateDigest(events, capTokens);
+		projection = renderProjectionV1(deriveRecords(events), capTokens);
+	} catch {
+		return { kind: "write", semanticsVersion: SEMANTICS_VERSION, projection: "", reason: "revalidation", stateDigest: UNAVAILABLE_DIGEST };
+	}
+	if (version === SEMANTICS_VERSION && selected?.type === "context_reprojected" && selected.stateDigest === digest) return { kind: "none" };
+	return { kind: "write", semanticsVersion: SEMANTICS_VERSION, projection, reason, stateDigest: digest };
 }

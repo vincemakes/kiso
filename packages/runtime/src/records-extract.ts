@@ -10,7 +10,8 @@ import type { Event } from "@vincemakes/kiso-core";
 import { findSecret } from "@vincemakes/kiso-secrets";
 import { effectiveHistory } from "./effective-history.js";
 import type { EvidenceOwner, EvidenceRef } from "./provenance.js";
-import { admitRecord, RECORD_KINDS, reduceRecords, type RecordAuthority, type RecordCandidate, type SessionRecord } from "./session-records.js";
+import { admitRecord, RECORD_KINDS, type RecordAuthority, type RecordCandidate, type SessionRecord } from "./session-records.js";
+import { deriveRecords } from "./records-integrity.js";
 
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}… (${s.length - n} more chars)` : s);
 
@@ -158,7 +159,9 @@ export async function extractRange(args: {
 	readonly query: (messages: readonly { readonly role: "user" | "assistant"; readonly text: string }[]) => Promise<QueryResult>;
 }): Promise<ExtractionOutcome> {
 	const { events, owner, from, to } = args;
-	const prompt = extractionPrompt(reduceRecords(events).active, serializeRange(events, from, to));
+	// records integrity: the extractor sees every stored record the runtime has not retired (its own derivation), never a
+	// record retired by a model-proposed link alone
+	const prompt = extractionPrompt(deriveRecords(events).records.filter((d) => d.state !== "retired").map((d) => d.record), serializeRange(events, from, to));
 	let first: QueryResult;
 	try {
 		first = await args.query([{ role: "user", text: prompt }]);
