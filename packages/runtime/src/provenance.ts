@@ -50,6 +50,29 @@ function canonical(source: string): Mapped {
 }
 
 /**
+ * EVERY place `span` occurs in a person's text, as UTF-16 offsets into it,
+ * under the same canonical match as `locateQuote`. Internal: a quote that
+ * occurs more than once does not say which sentence it came from.
+ */
+export function occurrences(surface: string, span: string): readonly { readonly startOffset: number; readonly endOffset: number }[] {
+	const needle = canonical(span.trim()).text;
+	if (needle === "") return [];
+	const hay = canonical(surface);
+	const out: { startOffset: number; endOffset: number }[] = [];
+	for (let at = hay.text.indexOf(needle); at !== -1; at = hay.text.indexOf(needle, at + 1)) out.push({ startOffset: hay.starts[at]!, endOffset: hay.ends[at + needle.length - 1]! });
+	return out;
+}
+
+/** Every event that carries a person's own words, with exactly that text (a vetoed input has none). Internal. */
+export function humanSurfaces(events: readonly Event[]): readonly { readonly event: Event; readonly surface: string }[] {
+	const history = resolveHistory(events);
+	return events.flatMap((event) => {
+		const surface = humanAuthoredSurface(event, history);
+		return surface === null ? [] : [{ event, surface }];
+	});
+}
+
+/**
  * Locate `quote.span` (the candidate) in the human-authored surface of the
  * event at `quote.seq`. Returns the quote with `span` replaced by the exact
  * source bytes, or null when the seq carries no human-authored surface

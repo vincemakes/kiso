@@ -530,3 +530,39 @@ cannot be opened by an older kiso; the release notes say so.
 
 **Core cost.** `events.ts`, `project.ts` and `loop.ts`; on the size gate, core goes from 2126 to 2149 of 2200.
 Acceptance is the owner's, on the exact diff.
+
+## Amendment 2 (2026-12-03, Proposed): the deterministic user change channel
+
+**Why.** The frozen records-integrity round failed on one shape: the person revised a value, the extraction of that
+range answered with nothing, and the old fact stayed active. Every transition in Amendment 1 needs a record of the new
+statement, and only the model produced one.
+
+**F. A change channel read from the person's own words (extends Amendment 1 B and C).**
+- The reducer reads the person's typed inputs, up to the newest one in the log, with its own parser: **seven closed
+  forms**, each anchored to a whole sentence, English only. Code, quotations, examples, questions, conditions,
+  exceptions and past narrative are excluded; a retraction in the same message cancels or blocks the change.
+- A clear change retires the active fact and activates the new one in one step, as a **derived record**: never
+  persisted, identified by its source position and grammar version, admitted by the same checks as a model record. A
+  log with no record batch derives none.
+- **Only these forms move state.** A sentence that merely looks like a change is an audit signal.
+- Order is the position in the person's text, never the batch's commit position.
+- The forms are fitted to the measured phrasing and are not extended to raise recall. A change in other words that the
+  extractor also misses leaves the old fact active; so does a retraction sent in a later message.
+
+**G. Source position.** A user record's quote must occur exactly once in the person's text at its seq; otherwise it is
+held. A quote cut from an excluded or retracted sentence is held.
+
+**H. Admission.** A new record's text and quote are each at most 1,000 code points, refused whole when over, and
+neither may carry a secret. A committed record is never invalidated by the cap.
+
+**I. Links across versions (narrows Amendment 1 C).** Only a link in a batch without a semantics version can
+quarantine a chain. The runtime finds targets by identity, so a later link could only punish a verified record.
+
+**J. The extraction request.** "Active records" lists only active ones; conflicts, and readings that do not match
+their source, are listed apart as unresolved. The extractor's instructions are unchanged.
+
+**K. Versions.** Semantics version 2. The state is derived at every records-enabled request head; the digest is the
+state's identity and the render cache's key. A clear change therefore moves the block at the next request, and that
+request re-reads its tail past the block at the uncached price.
+
+**Core cost:** none. Records stay default off and the release isolation stays.

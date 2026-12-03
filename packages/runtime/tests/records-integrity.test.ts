@@ -43,17 +43,38 @@ const toRecord = (x: Fx): SessionRecord => ({
 	freshness: "durable",
 	supersedes: x.supersedes,
 });
-/** One context_records event per record, in order (the fixture keeps log order). */
-const logOf = (recs: readonly SessionRecord[]): Event[] =>
-	recs.map((r, i) => ({ seq: 1000 + i, type: "context_records", batchKey: `k${i}`, coversFromSeq: i - 1, coversToSeq: i, records: [r], projection: "" }) as unknown as Event);
+/**
+ * The person's inputs the quotes point at, rebuilt from the quotes themselves (the fixtures keep records only): one
+ * input per quoted seq, holding each distinct span once, as its own paragraph.
+ */
+const inputsOf = (recs: readonly SessionRecord[]): Event[] => {
+	const spans = new Map<number, string[]>();
+	for (const r of recs) if (r?.quote) spans.set(r.quote.seq, [...(spans.get(r.quote.seq) ?? []), r.quote.span]);
+	return [...spans].sort(([a], [b]) => a - b).map(([seq, all]) => {
+		let kept: string[] = [];
+		for (const span of all) if (!kept.some((k) => k.includes(span))) kept = [...kept.filter((k) => !span.includes(k)), span];
+		return { seq, type: "user_input", content: kept.join("\n\n") } as unknown as Event;
+	});
+};
+/** One context_records event per record, in order (the fixture keeps log order); `version` per batch, absent = legacy. */
+const logOf = (recs: readonly SessionRecord[], version: (i: number) => number | undefined = () => undefined): Event[] => [
+	...inputsOf(recs),
+	...recs.map((r, i) => ({ seq: 100_000 + i, type: "context_records", batchKey: `s:${i - 1}:${i}:none`, coversFromSeq: i - 1, coversToSeq: i, records: [r], projection: "", ...(version(i) === undefined ? {} : { semanticsVersion: version(i) }) }) as unknown as Event),
+];
 let n = 0;
-const rec = (kind: SessionRecord["kind"], text: string, span: string, supersedes: string[] = [], id = `x${++n}`): SessionRecord => toRecord({ id, kind, authority: "user", text, quote: { seq: 1, span }, supersedes });
+let said = 0; // each record quotes its own message, in the order the tests state them
+const rec = (kind: SessionRecord["kind"], text: string, span: string, supersedes: string[] = [], id = `x${++n}`): SessionRecord => toRecord({ id, kind, authority: "user", text, quote: { seq: ++said, span }, supersedes });
 const stateOf = (d: DerivedRecords, id: string) => d.records.find((x) => x.record.id === id)!;
 
-describe("RI-0 regressions (not independent evidence)", () => {
-	const s1 = deriveRecords(logOf(RI0.s1.map(toRecord)));
-	const s2 = deriveRecords(logOf(RI0.s2.map(toRecord)));
-	const s3 = deriveRecords(logOf(RI0.s3.map(toRecord)));
+const VARIANTS: [string, (i: number) => number | undefined][] = [
+	["all legacy batches", () => undefined],
+	["all versioned batches", () => SEMANTICS_VERSION],
+	["mixed batches", (i) => (i % 2 === 0 ? undefined : SEMANTICS_VERSION)],
+];
+describe.each(VARIANTS)("RI-0 regressions on %s (not independent evidence)", (_name, version) => {
+	const s1 = deriveRecords(logOf(RI0.s1.map(toRecord), version));
+	const s2 = deriveRecords(logOf(RI0.s2.map(toRecord), version));
+	const s3 = deriveRecords(logOf(RI0.s3.map(toRecord), version));
 
 	it("AI-1: a Kafka ban whose quote is a Cassandra ban gets no authority; the real Kafka ban is retired by its own revocation", () => {
 		expect(stateOf(s3, "r46701n1")).toMatchObject({ state: "needs-revalidation", why: "lexical-guard" });
@@ -71,7 +92,11 @@ describe("RI-0 regressions (not independent evidence)", () => {
 		expect(s1.ignored).toContainEqual(expect.objectContaining({ source: "r13155n3", target: "r8576n0", why: "different identities (a false merge)" }));
 	});
 	it("RI-3, RI-4: a permission for one technology never retires a ban on another in the same component", () => {
-		expect(stateOf(s1, "r36004n1").state).toBe("active"); // Redis ban, session cache
+		// Redis ban, session cache: the RabbitMQ link never retires it. The person's OWN Redis revocation, which no record
+		// carried (RI-3: extraction lost it), is now read from their message, so the ban is no longer left standing
+		expect(s1.ignored).toContainEqual(expect.objectContaining({ source: "r36490n0", target: "r36004n1", why: "different identities (a false merge)" }));
+		expect(s1.transitions.filter((t) => t.target === "r36004n1")).toEqual([expect.objectContaining({ effect: "revoked", by: expect.objectContaining({ id: "u41685s0" }) })]);
+		expect(stateOf(s1, "u41685s0").record.text).toBe("Update on the session cache: Redis is now allowed there.");
 		expect(stateOf(s1, "r36490n0").state).toBe("active"); // RabbitMQ allowed
 		expect(stateOf(s3, "r29561n1").state).toBe("active"); // SQLite ban, lock table
 		expect(stateOf(s3, "r30037n0").state).toBe("active"); // MongoDB allowed
@@ -217,6 +242,13 @@ describe("the legacy parser's chain rule", () => {
 		expect([stateOf(d, ban.id).state, stateOf(d, other.id).state]).toEqual(["active", "active"]);
 		expect(d.ignored).toContainEqual({ source: other.id, target: ban.id, why: "different identities (a false merge)" });
 	});
+	it("the link's own batch decides: legacy A, versioned B (unreadable) linking A, versioned C linking B: nothing is quarantined", () => {
+		const mid = rec("correction", "That rule is lifted.", "Postgres is fine now.", [ban.id]);
+		const last = rec("constraint", "Do not use Postgres for the job queue.", "Do not use Postgres for the job queue; the deployment must stay a single process.", [mid.id]);
+		const d = deriveRecords(logOf([ban, mid, last], (i) => (i === 0 ? undefined : SEMANTICS_VERSION)));
+		expect([ban, last].map((x) => stateOf(d, x.id).why)).toEqual(["folded", undefined]);
+		expect(stateOf(d, last.id).state).toBe("active");
+	});
 	it("a chain with one end that is not reconstructed is quarantined whole", () => {
 		const mid = rec("correction", "That rule is lifted.", "Postgres is fine now.", [ban.id]);
 		const last = rec("constraint", "Do not use Postgres for the job queue.", "Do not use Postgres for the job queue; the deployment must stay a single process.", [mid.id]);
@@ -243,8 +275,8 @@ describe("admission: Evidence Integrity on new candidates", () => {
 describe("the digest and re-projection", () => {
 	const ban = rec("constraint", "Do not use Postgres for the job queue.", "Do not use Postgres for the job queue; the deployment must stay a single process.");
 	const log = logOf([ban]);
-	it("is deterministic, and ignores every event that is not a committed record batch", () => {
-		const other = [{ seq: 5, type: "user_input", content: "hi" }, { seq: 6, type: "summarized", coversToSeq: 4, summary: "s" }] as unknown as Event[];
+	it("is deterministic; an event that changes no fact does not change it", () => {
+		const other = [{ seq: 900_000, type: "user_input", content: "hi" }, { seq: 900_001, type: "summarized", coversToSeq: 4, summary: "s" }] as unknown as Event[];
 		expect(stateDigest(log, 3000)).toBe(stateDigest([...log, ...other], 3000));
 		expect(stateDigest(log, 3000)).not.toBe(stateDigest(log, 2000)); // the cap changes the bytes, so the digest
 	});
@@ -262,9 +294,10 @@ describe("the digest and re-projection", () => {
 		const laterLegacy = { seq: 5002, type: "context_records", batchKey: "late", coversFromSeq: 1500, coversToSeq: 1600, records: [], projection: "- late legacy" };
 		expect(planReprojection([...log, newer, laterLegacy] as unknown as Event[], 3000)).toEqual({ kind: "newer", version: SEMANTICS_VERSION + 1 });
 	});
-	it("(b) a batch committed under the current version is itself the current projection: no re-projection after it", () => {
-		const current = log.map((e) => ({ ...e, semanticsVersion: SEMANTICS_VERSION, projection: "- a v1 block" }) as unknown as Event);
-		expect(planReprojection(current, 3000)).toEqual({ kind: "none" });
+	it("(b) a current-version batch whose bytes are what the log derives needs no re-projection; other bytes are re-derived", () => {
+		const batched = (projection: string) => log.map((e) => ({ ...e, semanticsVersion: SEMANTICS_VERSION, projection }) as unknown as Event);
+		expect(planReprojection(batched(renderProjectionV1(deriveRecords(log), 3000)), 3000)).toEqual({ kind: "none" });
+		expect(planReprojection(batched("- a stale block"), 3000)).toMatchObject({ kind: "write", reason: "revalidation" });
 	});
 	it("a log with no record batch needs no re-projection", () => {
 		expect(planReprojection([{ seq: 0, type: "user_input", content: "hi" }] as unknown as Event[], 3000)).toEqual({ kind: "none" });
@@ -287,7 +320,7 @@ describe("a batch whose projection cannot be derived (fail closed)", () => {
 	it("the next head: a working derivation migrates it; a still-broken one writes \"\" once and is never re-planned (no loop, no stale block)", () => {
 		const good = rec("constraint", "Do not use Postgres for the job queue.", "Do not use Postgres for the job queue; the deployment must stay a single process.");
 		const failedGood = { ...currentBatch(batchOf([null]), [], 3000), records: [good], seq: 10 } as unknown as Event; // derivation failed at commit, works now
-		const plan = planReprojection([failedGood], 3000);
+		const plan = planReprojection([...inputsOf([good]), failedGood], 3000);
 		expect(plan).toMatchObject({ kind: "write", reason: "migration" });
 		expect(plan.kind === "write" && plan.projection).toContain("- constraint: Do not use Postgres");
 		const broken = { ...currentBatch(batchOf([null]), [], 3000), seq: 10 } as unknown as Event;
