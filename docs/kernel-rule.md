@@ -30,8 +30,8 @@ core:
   packages/core/src/protocol/events.ts  512
   packages/core/src/kernel/project.ts   298
   ...
-  total                                2126  / 2200
-  ✓ 74 lines of headroom remaining.
+  total                                2149  / 2200
+  ✓ 51 lines of headroom remaining.
 
 cli:
   apps/cli/src/index.ts     981

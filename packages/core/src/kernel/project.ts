@@ -134,10 +134,16 @@ export function resolveHistory(events: readonly (Event | EventInput)[]): History
 	return { replaced, summary, status };
 }
 
-/** red step: the selection helper's surface with the OLD rule (the latest context_records projection); the next commit
- *  implements the version-first rule. */
+/** ADR-0063 M3 + records integrity: the record projection event that renders: the HIGHEST semantics version (legacy = 0),
+ *  and within it the LAST in iteration order, so a later batch of a lower version never displaces a newer re-projection.
+ *  It relies on `events` being in committed log order: it never compares seq. The runtime reads this same event. */
 export function renderedRecordsEvent(events: readonly (Event | EventInput)[]): ContextRecordsEvent | ContextReprojectedEvent | undefined {
-	return events.filter((e): e is ContextRecordsEvent => e.type === "context_records" && e.projection !== undefined).at(-1);
+	let selected: ContextRecordsEvent | ContextReprojectedEvent | undefined;
+	for (const e of events) {
+		const v = e.type === "context_reprojected" ? e.semanticsVersion : e.type === "context_records" && e.projection !== undefined ? (e.semanticsVersion ?? 0) : -1;
+		if (v >= 0 && v >= (selected === undefined ? -1 : selected.semanticsVersion ?? 0)) selected = e as ContextRecordsEvent | ContextReprojectedEvent;
+	}
+	return selected;
 }
 
 /**
@@ -301,8 +307,7 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 	};
 
 	let explicitAssistant = false;
-	// ADR-0063 M3: the latest committed record projection (stays active until superseded)
-	const records = events.reduce<string | undefined>((p, e) => (e.type === "context_records" && e.projection !== undefined ? e.projection : p), undefined);
+	const records = renderedRecordsEvent(events)?.projection;
 
 	for (const ev of events) {
 		// ADR-0044: covered events are replaced by their summary — seed
