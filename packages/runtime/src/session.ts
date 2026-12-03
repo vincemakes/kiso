@@ -57,6 +57,7 @@ import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "./
 import {
 	DROP_PLACEHOLDER,
 	estimateSummarySavings,
+	DEFAULT_CONTEXT_WINDOW,
 	KEEP_RECENT_ROUNDS,
 	KEEP_TOKENS_DEFAULT,
 	lastSummaryPoint,
@@ -90,7 +91,8 @@ import type { TaskManager } from "./tasks/manager.js";
 // sameness is the whole point (one ledger, one shape, no second path).
 import { RequestTracer, traceGuard } from "./trace/guard.js";
 import { EXTRACTOR_SYSTEM, extractRange, type ExtractionOutcome } from "./records-extract.js";
-import { recordCoverage, recordsBatch } from "./session-records.js";
+import { projectionCap, recordCoverage, recordsBatch } from "./session-records.js";
+import { deriveRecords, planReprojection, renderProjectionV1, SEMANTICS_VERSION } from "./records-integrity.js";
 import { stripRecordProjections, withoutRecordProjections } from "./records-isolation.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
@@ -651,13 +653,21 @@ export class AgentSession {
 		// inner point actually shrank the context, else it stays held for a
 		// later point and the overflow ends the run
 		return async (events, messages, why) => {
+			// records integrity: a projection of a NEWER semantics version is never overwritten, and no batch of ours may
+			// sit under it unseen; records writes pause for this session (the conversation goes on)
+			const plan = planReprojection(events, this.#recordsCap());
+			if (plan.kind === "newer") return inner === undefined ? [] : await inner(events, messages, why);
 			const early = why === "overflow" ? null : this.#takeRecords(events);
 			const out = inner === undefined ? [] : await inner(events, messages, why);
 			const relief = out.some((e) => e.type === "summarized" || e.type === "microcompacted");
 			const ready = why === "overflow" && relief ? this.#takeRecords(events) : early;
 			const fired = out.find((e): e is EventInput & { type: "summarized" } => e.type === "summarized");
 			if (fired !== undefined) this.#startRecords(events, fired.coversToSeq, ready?.coversToSeq ?? -1);
-			return ready === null ? out : [ready, ...out];
+			// a new batch is current by construction (condition b); otherwise a legacy or stale projection is re-derived
+			// HERE, through the run's writer at the request head, before the request. On an overflow a non-empty return
+			// reads as relief, so it rides along only with real relief, like a batch.
+			const reproject = ready === null && plan.kind === "write" && (why !== "overflow" || relief) ? [{ type: "context_reprojected", semanticsVersion: plan.semanticsVersion, projection: plan.projection, reason: plan.reason, stateDigest: plan.stateDigest } as EventInput] : [];
+			return [...(ready === null ? [] : [ready]), ...reproject, ...out];
 		};
 	}
 
@@ -789,9 +799,23 @@ export class AgentSession {
 		this.#recordsFlight = undefined;
 		if (outcome.kind !== "batch" || outcome.from !== recordCoverage(events)) return null;
 		const checkpoint = events.find((e) => e.type === "summarized" && e.coversToSeq === outcome.to)?.seq ?? "none";
-		// 0.58.0 release isolation (not the integrity fix): the batch stores an EXPLICIT empty projection. "" clears an
-		// earlier block in the kernel's projection; an omitted field would leave a stored one in force.
-		return recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records, "");
+		// records integrity: the batch is committed under the current semantics version with the V1 projection that
+		// includes it, so it is current at once. It stays isolated from every model request (records-isolation.ts) until
+		// RI-1 passes and the owner says go.
+		const batch = recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records, undefined, SEMANTICS_VERSION);
+		if (batch === null) return null;
+		let projection = "";
+		try {
+			projection = renderProjectionV1(deriveRecords([...events, { ...batch, seq: Number.MAX_SAFE_INTEGER } as Event]), this.#recordsCap());
+		} catch {
+			projection = ""; // fail closed: never a stale block
+		}
+		return { ...batch, projection };
+	}
+
+	/** The records projection's budget: 1% of the window in force. */
+	#recordsCap(): number {
+		return projectionCap(this.#tiersWindow ?? this.#config.contextPolicy?.tiers?.windowTokens ?? DEFAULT_CONTEXT_WINDOW);
 	}
 
 	/** M2b: a run's end pays its debt to the last settled seq; overlapped, landing at the next request. */

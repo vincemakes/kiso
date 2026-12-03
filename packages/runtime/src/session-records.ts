@@ -118,9 +118,9 @@ export function recordCoverage(events: readonly Event[]): number {
  * the cursor already reached the target (no batch for an empty range).
  * M2 never writes `projection`; M3 is its first legal writer.
  */
-export function recordsBatch(sessionId: string, coversFromSeq: number, coversToSeq: number, checkpoint: number | "none", records: readonly SessionRecord[], projection?: string): (EventInput & { type: "context_records" }) | null {
+export function recordsBatch(sessionId: string, coversFromSeq: number, coversToSeq: number, checkpoint: number | "none", records: readonly SessionRecord[], projection?: string, semanticsVersion?: number): (EventInput & { type: "context_records" }) | null {
 	if (coversFromSeq >= coversToSeq) return null;
-	return { type: "context_records", batchKey: batchKey(sessionId, coversFromSeq, coversToSeq, checkpoint), coversFromSeq, coversToSeq, records, ...(projection !== undefined ? { projection } : {}) };
+	return { type: "context_records", batchKey: batchKey(sessionId, coversFromSeq, coversToSeq, checkpoint), coversFromSeq, coversToSeq, records, ...(projection !== undefined ? { projection } : {}), ...(semanticsVersion !== undefined ? { semanticsVersion } : {}) };
 }
 
 /**
