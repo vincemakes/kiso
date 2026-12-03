@@ -230,3 +230,43 @@ describe("release isolation: the other paths into a request", () => {
 		expect(carriesBlock(t.requests)).toBe(false);
 	});
 });
+
+describe("records integrity wiring: effective history and the isolation read the kernel's own rule", () => {
+	const base = [
+		{ seq: 0, type: "user_input", content: "first" },
+		{ seq: 1, type: "text_delta", text: "a" },
+		{ seq: 2, type: "stop", reason: "end_turn" },
+		{ seq: 3, type: "user_input", content: "second" },
+		{ seq: 4, type: "text_delta", text: "b" },
+		{ seq: 5, type: "stop", reason: "end_turn" },
+		{ seq: 6, type: "summarized", coversToSeq: 2, summary: "the checkpoint" },
+	];
+	const legacy = { seq: 7, type: "context_records", batchKey: "k7", coversFromSeq: -1, coversToSeq: 2, records: [], projection: "- legacy block" };
+	const reproj = { seq: 8, type: "context_reprojected", semanticsVersion: 1, projection: "- v1 block", reason: "migration", stateDigest: "d" };
+	const lower = { seq: 9, type: "context_records", batchKey: "k9", coversFromSeq: 2, coversToSeq: 5, records: [], projection: "- later legacy block" };
+	const logs = [[...base, legacy], [...base, legacy, reproj], [...base, legacy, reproj, lower]].map((l) => l as unknown as Event[]);
+
+	it("parity: effective history and the kernel agree on which block renders, on every log shape", async () => {
+		const { parityMismatches } = await import("../src/effective-history.js");
+		const { renderedRecordsEvent } = await import("@vincemakes/kiso-core");
+		for (const events of logs) {
+			expect(parityMismatches(events)).toEqual([]);
+			const shown = projectMessages(events).flatMap((m) => (m.role === "user" && m.source === "system" ? [m.content] : []));
+			expect(shown).toEqual([renderedRecordsEvent(events)!.projection]);
+		}
+		expect(renderedRecordsEvent(logs[2]!)).toMatchObject({ type: "context_reprojected", semanticsVersion: 1, stateDigest: "d" }); // the exact event, never "the latest"
+	});
+
+	it("a context_reprojected is inert for the conversation: never a message of its own, only the selected block", () => {
+		const without = projectMessages(logs[0]!).filter((m) => !(m.role === "user" && m.source === "system"));
+		for (const events of logs.slice(1)) {
+			const msgs = projectMessages(events);
+			expect(msgs.filter((m) => !(m.role === "user" && m.source === "system"))).toEqual(without);
+			expect(msgs.filter((m) => m.role === "user" && m.source === "system")).toHaveLength(1);
+		}
+	});
+
+	it("while the isolation is in force, a re-projected block is stripped too", () => {
+		for (const events of logs.slice(1)) expect(stripRecordProjections(projectMessages(events), events).some((m) => m.role === "user" && m.source === "system")).toBe(false);
+	});
+});

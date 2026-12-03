@@ -26,6 +26,7 @@ import {
 	SUMMARY_FRAMING,
 	isRuntimeInput,
 	projectMessages,
+	renderedRecordsEvent,
 	resolveHistory,
 	type ContentBlock,
 	type Event,
@@ -290,7 +291,7 @@ export function effectiveHistory(events: readonly Event[], opts: { readonly audi
 export function parityMismatches(events: readonly Event[]): string[] {
 	const evidence = effectiveHistory(events).filter((e) => e.structuralStatus === "effective" && e.provenance.coveredBy === undefined);
 	const messages = projectMessages(events);
-	const records = events.reduce<string | undefined>((p, e) => (e.type === "context_records" && e.projection !== undefined ? e.projection : p), undefined);
+	const records = renderedRecordsEvent(events)?.projection; // the kernel's own rule (highest semantics version, last within it)
 	const cleared = events.some((e) => e.type === "compacted" || e.type === "microcompacted");
 	const pairs: [string, string[], string[]][] = [
 		[

@@ -625,11 +625,14 @@ export async function* loop(config: LoopConfig): AsyncGenerator<Event> {
 		// that turn exactly as the fresh path did, before any request. First pass only: later, the stop is the fresh path's own.
 		if (firstPass) {
 			firstPass = false;
-			const tail = log.all.at(-1);
+			// records integrity: trailing context_records / context_reprojected are metadata; ONE effective tail boundary before them
+			let end = log.all.length;
+			while (end > 0 && (log.all[end - 1]!.type === "context_records" || log.all[end - 1]!.type === "context_reprojected")) end -= 1;
+			const tail = log.all[end - 1];
 			let calls = false; // a complete call in the turn that ended at the tail stop: that turn is the recovery plan's, never this scan's
-			for (let i = log.all.length - 2; i >= 0 && !["stop", "user_input", "terminal", "model_output_abandoned"].includes(log.all[i]!.type); i -= 1) calls ||= log.all[i]!.type === "tool_call_end";
+			for (let i = end - 2; i >= 0 && !["stop", "user_input", "terminal", "model_output_abandoned"].includes(log.all[i]!.type); i -= 1) calls ||= log.all[i]!.type === "tool_call_end";
 			const finish = tail?.type === "stop" && !calls;
-			const state = overflowRecoveryState(finish ? log.all.slice(0, -1) : log.all);
+			const state = overflowRecoveryState(finish ? log.all.slice(0, end - 1) : log.all);
 			phase = state;
 			if (state === "exhausted" || (state === "needs_relief" && config.compact === undefined && openRun(log.all).some((e) => e.type === "model_output_abandoned" && e.cause === "context_overflow"))) { yield await terminal({ kind: "error", error: CONTEXT_OVERFLOW }); return; }
 			if (state === "needs_relief") overflow = CONTEXT_OVERFLOW; // the relief is still owed: the resume asks for it
@@ -1092,7 +1095,7 @@ function overflowRecoveryState(events: readonly Event[]): OverflowState {
 		if (e.type === "stop" && e.reason === "context_window") state = state === "none" ? "needs_relief" : "spent";
 		else if (e.type === "model_output_abandoned" && e.cause === "context_overflow") state = state === "none" ? "needs_relief" : "exhausted";
 		else if (e.type === "summarized" || e.type === "microcompacted") state = state === "needs_relief" ? "retry_pending" : state;
-		else if (state === "retry_pending" && e.type !== "context_records" && e.type !== "context_bootstrap") state = "spent";
+		else if (state === "retry_pending" && e.type !== "context_records" && e.type !== "context_reprojected" && e.type !== "context_bootstrap") state = "spent";
 	}
 	return state;
 }

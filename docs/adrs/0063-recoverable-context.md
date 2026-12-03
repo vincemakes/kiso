@@ -447,3 +447,86 @@ so that the acceptance names them too.
 - If the stable projection measurably costs success rate or VTS in the paired bench
   at M3, its placement or budget changes; durable decisions do not move back into
   the checkpoint chain.
+
+## Amendment 1 (2026-12-03, Proposed): records integrity, the model proposes and the runtime commits
+
+**Why.** RI-0 found 13 severe integrity cases in M3's stored records:
+- two records whose text said something their quote does not (Authority);
+- eleven `supersedes` links that retired a different, still-valid fact (Record).
+
+§ 5.1's authority-only check and § 5.2's quote-exists check both let a model output change authoritative memory.
+
+**The principle.** The model proposes records and state changes; the runtime validates them and commits state
+changes. A model output alone never gains the power to change authoritative memory.
+
+**A. Evidence Integrity (tightens § 5.2).** After the quote is located, the record's meaning must be supported by
+the quote span itself. This is a conservative support check, not semantic proof:
+- a lexical guard: the text's identifiers, numbers, paths and names occur in the span;
+- a closed, versioned parser that reconstructs the fact's identity from the span;
+- agreement of the text with that identity: tokens, polarity, value.
+
+Conditionals, exceptions, discussion, unresolved negation scope and cross-sentence references never get user
+authority automatically. A supported contradiction or an unsupported pattern drops the record, with a counted reason.
+A quote the parser cannot read still commits, stored, but it never takes part in a transition or the projection.
+
+**B. One taxonomy, typed identities (extends § 5).** The four kinds stay:
+
+| kind | fact type | identity |
+|---|---|---|
+| `constraint` | permission | (scope, subject, action, resource?); state allow/deny |
+| `decision` | setting | (scope, subject, property); state value |
+| `decision` | implementation-change | (scope, target, change); state decided. A person's quote supports "decided", never "implemented" |
+| `rejection` | approach | (scope, subject, approach); state reason |
+| `correction` | none: a transition | its target fact's identity, with an explicit revoke or revise intent |
+
+Identity is derived from the stored quote, so legacy and new records take the same path.
+
+**C. State Transition Integrity (replaces § 5.1's "accepts when validSupersession holds"; that table stays as a
+precondition).** A model-proposed `supersedes` is a candidate.
+- **A transition commits only when all of these hold:**
+  - the source has user authority after A;
+  - the source and the target share a verified identity;
+  - the source's span carries the intent;
+  - the target is active and earlier.
+
+  The runtime finds targets by identity. A verified revoke retires every active record of the identity.
+- **The derived states** are active, retired, needs-revalidation (stored, not projected) and conflict. Records are
+  never edited.
+- **Duplicates** fold.
+- **An unverified record** never invalidates a verified one.
+- **Two verified statements** that disagree with no transition put the fact into conflict. The projection renders
+  one guard line ("unresolved: … confirm with the person before acting on it"), which the cap never evicts.
+- **A correction never renders as a rule:** its fact's new state does.
+- **Legacy links** are verified only when both ends were reconstructed. A link with an unreadable end quarantines
+  its whole chain. No link is guessed.
+
+**D. Versioned semantics and re-projection (extends §§ 6 and 8).**
+- **Semantics carry a version.** `context_records` gains an optional `semanticsVersion` (absent = 0). A new event
+  `context_reprojected { semanticsVersion, projection, reason: migration | revalidation, stateDigest }` carries a
+  projection re-derived from the immutable log under a newer version.
+- **The kernel renders the projection of the highest version, and within it the last in committed log order**
+  (`renderedRecordsEvent`). A later batch of a lower version never displaces a newer re-projection. The runtime reads
+  the same selected event.
+- **`stateDigest`** is computed only from committed record batches, never from re-projections, so committing one
+  cannot loop.
+- **Fail closed.** If even an empty re-projection cannot be committed, the records-enabled request does not
+  proceed.
+- **Record metadata is inert for the conversation.** A trailing `context_records` or `context_reprojected` never
+  changes the cold start's reading of the last model stop, never becomes a message of its own, and never counts as a
+  turn.
+- **`context_records` keeps its non-empty-range invariant.**
+
+**E. Compatibility.** An older runtime meeting `context_reprojected` cannot open the log: its store rejects the
+unknown type. From this amendment on, a well-formed record with an unknown event type is an
+`UnsupportedLogVersionError` ("written by a newer kiso; upgrade to open it"), not corruption. A re-projected session
+cannot be opened by an older kiso; the release notes say so.
+
+**What this amendment does not change.**
+- The four kinds and § 5.1's authority table, which is kept as a precondition.
+- The provenance check, which is kept and extended.
+- The projection's placement.
+- Records stay default off. The stored projection stays isolated from every model request (0.58.0 release
+  isolation) until the wiring, the RI-0 replay and a frozen RI-1 pass.
+
+**Core cost.** `events.ts`, `project.ts` and `loop.ts`; on the size gate, core goes from 2126 to 2149 of 2200.
+Acceptance is the owner's, on the exact diff.

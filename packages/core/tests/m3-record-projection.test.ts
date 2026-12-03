@@ -43,3 +43,23 @@ describe("M3: the record projection renders after the checkpoint", () => {
 		expect(JSON.stringify(projectMessages(off))).toBe(JSON.stringify(projectMessages(log([...base, summarized]))));
 	});
 });
+
+describe("records integrity: the highest semantics version renders, then the latest by seq", () => {
+	const reproj = (seq: number, semanticsVersion: number, projection: string) => ({ seq, type: "context_reprojected", semanticsVersion, projection, reason: "migration", stateDigest: "d" });
+	const versioned = (seq: number, semanticsVersion: number, projection: string) => ({ ...batch(seq, projection), semanticsVersion });
+	const shown = (events: unknown[]) => projectMessages(log(events)).flatMap((m) => (m.role === "user" && m.source === "system" ? [m.content] : []));
+
+	it("a re-projection supersedes a legacy batch (version 0)", () => {
+		expect(shown([...base, summarized, batch(7, "- legacy"), reproj(8, 1, "- v1")])).toEqual(["- v1"]);
+	});
+	it("a later batch of a LOWER version never displaces a newer re-projection, however high its seq", () => {
+		expect(shown([...base, summarized, reproj(7, 2, "- v2"), versioned(8, 1, "- v1 later")])).toEqual(["- v2"]);
+		expect(shown([...base, summarized, reproj(7, 2, "- v2"), batch(8, "- legacy later")])).toEqual(["- v2"]);
+	});
+	it("within one version, the latest by seq wins (a newer batch of the same semantics)", () => {
+		expect(shown([...base, summarized, reproj(7, 1, "- v1 reprojected"), versioned(8, 1, "- v1 newer facts")])).toEqual(["- v1 newer facts"]);
+	});
+	it('an empty re-projection renders nothing ("" fails closed)', () => {
+		expect(shown([...base, summarized, batch(7, "- legacy"), reproj(8, 1, "")])).toEqual([]);
+	});
+});

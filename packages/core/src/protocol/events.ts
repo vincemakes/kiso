@@ -453,6 +453,18 @@ export interface ContextRecordsEvent {
 	readonly coversToSeq: number;
 	readonly records: readonly unknown[];
 	readonly projection?: string;
+	/** The runtime's records semantics that produced `projection`; absent = 0 (legacy). The kernel renders the highest. */
+	readonly semanticsVersion?: number;
+}
+
+/** Records integrity: the projection re-derived under a newer semantics version, appended; old batches keep their bytes. */
+export interface ContextReprojectedEvent {
+	readonly seq: number;
+	readonly type: "context_reprojected";
+	readonly semanticsVersion: number;
+	readonly projection: string;
+	readonly reason: "migration" | "revalidation";
+	readonly stateDigest: string;
 }
 
 /**
@@ -708,6 +720,7 @@ export type Event =
 	| MicroCompactEvent
 	| SummarizedEvent
 	| ContextRecordsEvent
+	| ContextReprojectedEvent
 	| ContextBootstrapEvent
 	| ModelOutputAbandoned
 	| TerminalEvent;
@@ -981,7 +994,10 @@ const EVENT_VALIDATORS = {
 	// ADR-0063 M2: the batch covers (from, to], a non-empty range before this event (from may be the −1 cursor); records are opaque.
 	context_records: (v: Record<string, unknown>) =>
 		typeof v.batchKey === "string" && v.batchKey !== "" && Number.isSafeInteger(v.coversFromSeq) && (v.coversFromSeq as number) >= -1 && isNonNegativeInt(v.coversToSeq) &&
-		(v.coversFromSeq as number) < (v.coversToSeq as number) && (v.coversToSeq as number) < (v.seq as number) && Array.isArray(v.records) && (v.projection === undefined || typeof v.projection === "string"),
+		(v.coversFromSeq as number) < (v.coversToSeq as number) && (v.coversToSeq as number) < (v.seq as number) && Array.isArray(v.records) && (v.projection === undefined || typeof v.projection === "string") &&
+		(v.semanticsVersion === undefined || isNonNegativeInt(v.semanticsVersion)),
+	context_reprojected: (v: Record<string, unknown>) =>
+		isNonNegativeInt(v.semanticsVersion) && typeof v.projection === "string" && (v.reason === "migration" || v.reason === "revalidation") && typeof v.stateDigest === "string" && v.stateDigest !== "",
 	// R-E 0.1.43: the void starts at a committed boundary BEFORE the marker, never at or after it. An empty range
 	// (voidFromSeq = seq - 1) is legal: a refused attempt with no draft (#38 cause).
 	model_output_abandoned: (v: Record<string, unknown>) => isNonNegativeInt(v.voidFromSeq) && typeof v.reason === "string" && (v.voidFromSeq as number) < (v.seq as number) && (v.cause === undefined || v.cause === "context_overflow"),

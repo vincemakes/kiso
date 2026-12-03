@@ -429,3 +429,43 @@ describe("#38 fix 1: the cause marker is a durable turn", () => {
 		expect(outcome(await run([USER, marker(0), relief], [say("ok")], { compact: true, maxTurns: 2 }))).toEqual({ kind: "completed" });
 	});
 });
+
+// Records integrity (core diff rev 2, Q2): trailing context_records / context_reprojected are metadata. They never change the
+// cold start's reading of the last model stop: the tail event, the backward scan for complete calls, and the overflow state that
+// excludes the final stop all read ONE effective tail boundary, before the metadata.
+describe("#26 + records integrity: trailing record metadata never changes recovery", () => {
+	const reproj: EventInput = { type: "context_reprojected", semanticsVersion: 1, projection: "", reason: "migration", stateDigest: "d" } as EventInput;
+	const tails: readonly (readonly EventInput[])[] = [[records], [reproj], [records, reproj, records]];
+	const same = (a: Seen, b: Seen, why: string) => {
+		expect(a.requests, `${why}: requests`).toBe(b.requests);
+		expect(outcome(a), `${why}: terminal`).toEqual(outcome(b));
+		expect(a.whys, `${why}: compactions`).toEqual(b.whys);
+		expect(a.lifecycle, `${why}: lifecycle`).toEqual(b.lifecycle);
+		expect(a.admits, `${why}: admissions`).toEqual(b.admits);
+		expect(a.sent, `${why}: request bytes`).toEqual(b.sent);
+		expect(a.preLlm, `${why}: turns told to onPreLlm (a re-projection is never a turn)`).toEqual(b.preLlm);
+	};
+
+	it("after end_turn: no request, the same terminal and lifecycle, with one or several metadata events", async () => {
+		const bare = await run([USER, text, stop("end_turn")], [say("MUST NOT BE ASKED")]);
+		for (const t of tails) same(await run([USER, text, stop("end_turn"), ...t], [say("MUST NOT BE ASKED")]), bare, `end_turn + ${t.map((e) => e.type)}`);
+		expect(bare.requests).toBe(0);
+	});
+
+	it("after context_window: the same overflow handling, compactor or not", async () => {
+		for (const compact of [true, false]) {
+			const bare = await run([USER, text, stop("context_window")], [say("recovered")], { compact });
+			for (const t of tails) same(await run([USER, text, stop("context_window"), ...t], [say("recovered")], { compact }), bare, `context_window (compact ${compact}) + ${t.map((e) => e.type)}`);
+		}
+	});
+
+	it("after a tool_use stop with a complete call: the loop goes on exactly as without the metadata", async () => {
+		const bare = await run([USER, call, stop("tool_use")], [say("went on")]);
+		for (const t of tails) same(await run([USER, call, stop("tool_use"), ...t], [say("went on")]), bare, `tool_use + ${t.map((e) => e.type)}`);
+	});
+
+	it("a crash right after a re-projection was committed at a request head: the resume asks once, as without it", async () => {
+		const bare = await run([USER], [say("answered")]);
+		same(await run([USER, reproj], [say("answered")]), bare, "user_input + context_reprojected");
+	});
+});
