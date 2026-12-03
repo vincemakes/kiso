@@ -1,9 +1,13 @@
 # ADR-0063: Recoverable Context — a lossy working context over lossless evidence, with durable decisions and on-demand recall
 
-- **Status:** Proposed (drafted 2026-11-24). Docs only; nothing here is built. The
-  owner approved the design direction and the stream's schedule on 2026-11-24;
-  acceptance of this record, and every core line it implies, are separate owner
-  decisions (§ 13).
+- **Status:** Proposed (drafted 2026-11-24). The owner approved the design
+  direction and the stream's schedule on 2026-11-24. Landed since, each under its
+  own owner ruling and default OFF: M2a session-record storage and rules (#551),
+  M2b extraction behind `contextPolicy.records` (#555), M3 the stored record
+  projection after the checkpoint (#560), a record batch never answering an
+  overflow alone (#561), and the crash test around the overflow point's batch
+  (#564). Acceptance of this record, and every core line it implies, remain
+  separate owner decisions (§ 13).
 - **Baseline:** `origin/main` 11e71495. Every code fact below was checked there.
 - **Lineage:** the compaction-and-memory evaluation of 2026-11-03, the P0 offline
   harness and its reports (2026-11-08), the owner's design conversation of
