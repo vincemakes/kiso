@@ -57,7 +57,6 @@ import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "./
 import {
 	DROP_PLACEHOLDER,
 	estimateSummarySavings,
-	DEFAULT_CONTEXT_WINDOW,
 	KEEP_RECENT_ROUNDS,
 	KEEP_TOKENS_DEFAULT,
 	lastSummaryPoint,
@@ -91,7 +90,8 @@ import type { TaskManager } from "./tasks/manager.js";
 // sameness is the whole point (one ledger, one shape, no second path).
 import { RequestTracer, traceGuard } from "./trace/guard.js";
 import { EXTRACTOR_SYSTEM, extractRange, type ExtractionOutcome } from "./records-extract.js";
-import { projectionCap, recordCoverage, recordsBatch, reduceRecords, renderProjection } from "./session-records.js";
+import { recordCoverage, recordsBatch } from "./session-records.js";
+import { stripRecordProjections, withoutRecordProjections } from "./records-isolation.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
 
@@ -593,7 +593,8 @@ export class AgentSession {
 
 	/** The conversation so far, as the model sees it. */
 	projected(): readonly Message[] {
-		return projectMessages(this.log.all);
+		// 0.58.0 release isolation: a stored record projection never reaches a request built from these messages
+		return stripRecordProjections(projectMessages(this.log.all), this.log.all);
 	}
 
 	/** 0.40.0: the context as the last bill measured it, plus what the log
@@ -711,7 +712,7 @@ export class AgentSession {
 		readonly signal?: AbortSignalLike;
 		readonly onProgress?: (progress: import("./summarize.js").SummaryProgress) => void;
 	}): Promise<{ readonly result: Awaited<ReturnType<typeof summarizeConversation>>; readonly path: "in-band" | "serialized" }> {
-		const learned = this.#learning(this.#adapter);
+		const learned = this.#learning(this.#isolated(this.#adapter));
 		const common = {
 			adapter: learned,
 			model: this.#model,
@@ -788,10 +789,9 @@ export class AgentSession {
 		this.#recordsFlight = undefined;
 		if (outcome.kind !== "batch" || outcome.from !== recordCoverage(events)) return null;
 		const checkpoint = events.find((e) => e.type === "summarized" && e.coversToSeq === outcome.to)?.seq ?? "none";
-		// M3: the projection after this batch, its bytes fixed now (replay renders them, never a recomputation)
-		const after = [...events, { seq: Number.MAX_SAFE_INTEGER, type: "context_records", batchKey: "", coversFromSeq: outcome.from, coversToSeq: outcome.to, records: outcome.records } as Event];
-		const window = this.#tiersWindow ?? this.#config.contextPolicy?.tiers?.windowTokens ?? DEFAULT_CONTEXT_WINDOW;
-		return recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records, renderProjection(reduceRecords(after).active, projectionCap(window)));
+		// 0.58.0 release isolation (not the integrity fix): the batch stores an EXPLICIT empty projection. "" clears an
+		// earlier block in the kernel's projection; an omitted field would leave a stored one in force.
+		return recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records, "");
 	}
 
 	/** M2b: a run's end pays its debt to the last settled seq; overlapped, landing at the next request. */
@@ -826,7 +826,7 @@ export class AgentSession {
 			rentParts: { base: EXTRACTOR_SYSTEM, appends: [] },
 		});
 		tracer.init();
-		const guarded = traceGuard(tracer, idleGuard(this.#sideAdapter ?? this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
+		const guarded = traceGuard(tracer, idleGuard(this.#isolated(this.#sideAdapter ?? this.#adapter), this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
 		const quiet = quietReasoning(this.#model, this.#baseUrl);
 		let text = "";
 		let truncated = false;
@@ -1053,6 +1053,13 @@ export class AgentSession {
 	/** CW-1 batch 2: the adapter as a run or a summary uses it — a refusal
 	 *  that states a cap is learned for the binding in force NOW, the one
 	 *  this adapter belongs to (a /model mid-run must not receive it). */
+	/** 0.58.0 release isolation (not the integrity fix): every model request this session makes goes through here, and
+	 *  a stored record projection is removed from it, so no records block reaches a model on any path (a cold resume
+	 *  of a log that already holds one included). Records-off requests pass as the same object. */
+	#isolated(adapter: Adapter): Adapter {
+		return withoutRecordProjections(adapter, () => this.log.all);
+	}
+
 	#learning(adapter: Adapter): Adapter {
 		const at = { model: this.#model, baseUrl: this.#baseUrl };
 		return windowLearner(adapter, (tokens) => this.#learnWindow(tokens, at));
@@ -1279,7 +1286,7 @@ export class AgentSession {
 		});
 		tracer.init();
 		// LT-1: the summary request is a model stream too — the same watchdog
-		const guarded = traceGuard(tracer, idleGuard(this.#sideAdapter ?? this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
+		const guarded = traceGuard(tracer, idleGuard(this.#isolated(this.#sideAdapter ?? this.#adapter), this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
 		let text = "";
 		try {
 			for await (const ev of guarded.stream({
@@ -1337,7 +1344,7 @@ export class AgentSession {
 		this.ensureHealthy();
 		if (this.#profilePending) this.#recordProfile(); // XP-1: legacy revision 1, before the first request
 		const config = options?.maxTurns !== undefined ? { ...this.#effectiveConfig(), maxTurns: options.maxTurns } : this.#effectiveConfig();
-		return new Run(this.#store, this.#remembering(this.#learning(this.#adapter)), config, this, this.#withForkNote(input, options?.source), options?.signal, false, options?.source, options?.via);
+		return new Run(this.#store, this.#remembering(this.#learning(this.#isolated(this.#adapter))), config, this, this.#withForkNote(input, options?.source), options?.signal, false, options?.source, options?.via);
 	}
 
 	/**
@@ -1349,7 +1356,7 @@ export class AgentSession {
 	resume(): Run {
 		this.ensureHealthy();
 		this.#recordsAtResume();
-		return new Run(this.#store, this.#remembering(this.#learning(this.#adapter)), this.#effectiveConfig(), this, undefined, undefined, true);
+		return new Run(this.#store, this.#remembering(this.#learning(this.#isolated(this.#adapter))), this.#effectiveConfig(), this, undefined, undefined, true);
 	}
 
 	/** A fork's first input carries the fork note before the person's words, once (plan fork rev 2): after the copied
@@ -1410,7 +1417,7 @@ export class AgentSession {
 			rentParts: { base: last.systemPrompt ?? "", appends: [] },
 		});
 		tracer.init();
-		const guarded = traceGuard(tracer, idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
+		const guarded = traceGuard(tracer, idleGuard(this.#isolated(this.#adapter), this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
 		// The built-in line asks for no thinking where the model table says how, as the title does: half of the measured
 		// follow-ups spent 80-200 output tokens thinking about one line, and some were cut off by the budget. Not on the
 		// anthropic route, where changing the thinking setting drops the cached prefix this request exists to reuse. A model
@@ -1508,7 +1515,7 @@ export class AgentSession {
 		// first-party rate. ONE snapshot serves the request and the ledger
 		// line, the PH-F8 law (adapter, model, provider move together)
 		// applied to the one off-loop call.
-		const binding = { adapter: this.#adapter, model: this.#model, baseUrl: this.#baseUrl, provider: this.#provider };
+		const binding = { adapter: this.#isolated(this.#adapter), model: this.#model, baseUrl: this.#baseUrl, provider: this.#provider };
 		if (options.drop === true) {
 			// E6 — the crux drop arm: mechanical, no model call, the fixed
 			// placeholder replaces the covered range (experiment-only).
