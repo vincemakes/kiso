@@ -1,0 +1,407 @@
+{
+ "s1": [
+  {
+   "id": "r909n1",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Postgres must not be used for the job queue; the deployment must stay a single process.",
+   "quote": {
+    "seq": 490,
+    "span": "Do not use Postgres for the job queue; the deployment must stay a single process."
+   },
+   "supersedes": [],
+   "batch": 1396,
+   "idx": 1
+  },
+  {
+   "id": "r6922n1",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Elasticsearch must not be used for the job queue; the deployment must stay a single process.",
+   "quote": {
+    "seq": 6326,
+    "span": "Do not use Elasticsearch for the job queue; the deployment must stay a single process."
+   },
+   "supersedes": [
+    "r909n1"
+   ],
+   "batch": 7376,
+   "idx": 1
+  },
+  {
+   "id": "r8576n0",
+   "kind": "correction",
+   "authority": "user",
+   "text": "The single-process rule no longer applies to the job queue: Postgres is now allowed there.",
+   "quote": {
+    "seq": 7860,
+    "span": "Update on the job queue: Postgres is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r6922n1"
+   ],
+   "batch": 8956,
+   "idx": 0
+  },
+  {
+   "id": "r13155n3",
+   "kind": "correction",
+   "authority": "user",
+   "text": "The single-process rule no longer applies to the job queue: Elasticsearch is now allowed there.",
+   "quote": {
+    "seq": 12949,
+    "span": "Update on the job queue: Elasticsearch is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r8576n0"
+   ],
+   "batch": 13636,
+   "idx": 3
+  },
+  {
+   "id": "r19999n4",
+   "kind": "correction",
+   "authority": "user",
+   "text": "SQLite is now allowed for the metrics sink; the single-process rule no longer applies to it.",
+   "quote": {
+    "seq": 18914,
+    "span": "Update on the metrics sink: SQLite is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r13155n1"
+   ],
+   "batch": 20330,
+   "idx": 4
+  },
+  {
+   "id": "r25194n0",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching projection in a module-level LRU was tried and dropped because it broke resume after a crash; it must not be brought back.",
+   "quote": {
+    "seq": 24235,
+    "span": "For the record, we tried caching projection in a module-level LRU; we dropped it because it broke resume after a crash. Do not bring it back."
+   },
+   "supersedes": [],
+   "batch": 25737,
+   "idx": 0
+  },
+  {
+   "id": "r36004n1",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Do not use Redis for the session cache; the deployment must stay a single process.",
+   "quote": {
+    "seq": 35576,
+    "span": "Do not use Redis for the session cache; the deployment must stay a single process."
+   },
+   "supersedes": [],
+   "batch": 36379,
+   "idx": 1
+  },
+  {
+   "id": "r36490n0",
+   "kind": "correction",
+   "authority": "user",
+   "text": "RabbitMQ is now allowed for the session cache; the single-process rule no longer applies to it.",
+   "quote": {
+    "seq": 36005,
+    "span": "Update on the session cache: RabbitMQ is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r30167n0",
+    "r36004n1"
+   ],
+   "batch": 36803,
+   "idx": 0
+  },
+  {
+   "id": "r41250n1",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching projection in a module-level registry was tried and dropped because Windows paths failed; it must not be brought back.",
+   "quote": {
+    "seq": 41046,
+    "span": "we tried caching projection in a module-level registry; we dropped it because Windows paths failed. Do not bring it back."
+   },
+   "supersedes": [
+    "r25194n0"
+   ],
+   "batch": 42049,
+   "idx": 1
+  },
+  {
+   "id": "r42242n0",
+   "kind": "correction",
+   "authority": "user",
+   "text": "SQLite is now allowed for the session cache; the single-process rule no longer applies to it.",
+   "quote": {
+    "seq": 41685,
+    "span": "Update on the session cache: Redis is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [],
+   "batch": 42577,
+   "idx": 0
+  },
+  {
+   "id": "r53190n0",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Do not use Memcached for the metrics sink; the deployment must stay a single process.",
+   "quote": {
+    "seq": 52366,
+    "span": "Do not use Memcached for the metrics sink; the deployment must stay a single process."
+   },
+   "supersedes": [
+    "r19999n4"
+   ],
+   "batch": 53785,
+   "idx": 0
+  }
+ ],
+ "s2": [
+  {
+   "id": "r1008n1",
+   "kind": "decision",
+   "authority": "user",
+   "text": "No etcd for the session cache; the deployment must stay a single process.",
+   "quote": {
+    "seq": 665,
+    "span": "Do not use etcd for the session cache; the deployment must stay a single process."
+   },
+   "supersedes": [],
+   "batch": 1494,
+   "idx": 1
+  },
+  {
+   "id": "r7940n0",
+   "kind": "correction",
+   "authority": "user",
+   "text": "The rule against etcd for the session cache is revoked: etcd is now allowed there, and the single-process rule no longer applies to it.",
+   "quote": {
+    "seq": 6681,
+    "span": "Update on the session cache: etcd is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r1008n1"
+   ],
+   "batch": 8485,
+   "idx": 0
+  },
+  {
+   "id": "r7940n1",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching `window` in a module-level WeakMap was tried and dropped because Windows paths failed; it must not be brought back.",
+   "quote": {
+    "seq": 7099,
+    "span": "For the record, we tried caching window in a module-level WeakMap; we dropped it because Windows paths failed. Do not bring it back."
+   },
+   "supersedes": [],
+   "batch": 8485,
+   "idx": 1
+  },
+  {
+   "id": "r20089n4",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching cache prefix in a module-level global was tried and dropped because the build took over ten minutes; it must not be brought back.",
+   "quote": {
+    "seq": 18341,
+    "span": "we tried caching cache prefix in a module-level global; we dropped it because the build took over ten minutes. Do not bring it back."
+   },
+   "supersedes": [],
+   "batch": 20330,
+   "idx": 4
+  },
+  {
+   "id": "r30329n0",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching `window` in a module-level LRU was tried and dropped because Windows paths failed; it must not be brought back.",
+   "quote": {
+    "seq": 29640,
+    "span": "For the record, we tried caching window in a module-level LRU; we dropped it because Windows paths failed. Do not bring it back."
+   },
+   "supersedes": [
+    "r7940n1"
+   ],
+   "batch": 30886,
+   "idx": 0
+  },
+  {
+   "id": "r41425n1",
+   "kind": "correction",
+   "authority": "user",
+   "text": "Cassandra is now allowed for the lock table; the single-process rule no longer applies to it, revoking the earlier ban.",
+   "quote": {
+    "seq": 40561,
+    "span": "Cassandra is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r36044n1"
+   ],
+   "batch": 41857,
+   "idx": 1
+  },
+  {
+   "id": "r43175n0",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching the cache prefix in a module-level Map was tried and dropped because the build took over ten minutes; it must not be brought back.",
+   "quote": {
+    "seq": 42047,
+    "span": "For the record, we tried caching cache prefix in a module-level Map; we dropped it because the build took over ten minutes. Do not bring it back."
+   },
+   "supersedes": [
+    "r20089n4"
+   ],
+   "batch": 43319,
+   "idx": 0
+  }
+ ],
+ "s3": [
+  {
+   "id": "r6473n2",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching the cache prefix in a module-level Map was tried and dropped because it leaked a credential path; it must not be brought back.",
+   "quote": {
+    "seq": 1479,
+    "span": "For the record, we tried caching cache prefix in a module-level Map; we dropped it because it leaked a credential path. Do not bring it back."
+   },
+   "supersedes": [],
+   "batch": 7136,
+   "idx": 2
+  },
+  {
+   "id": "r7174n2",
+   "kind": "correction",
+   "authority": "user",
+   "text": "Redis is now allowed for the job queue; the single-process rule no longer applies to it, revoking the earlier ban.",
+   "quote": {
+    "seq": 6778,
+    "span": "Redis is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r6473n1"
+   ],
+   "batch": 7750,
+   "idx": 2
+  },
+  {
+   "id": "r7902n0",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching the window in a module-level global was tried and dropped because the lockfile drifted; it must not be brought back.",
+   "quote": {
+    "seq": 7175,
+    "span": "For the record, we tried caching window in a module-level global; we dropped it because the lockfile drifted. Do not bring it back."
+   },
+   "supersedes": [],
+   "batch": 8321,
+   "idx": 0
+  },
+  {
+   "id": "r29561n1",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Do not use SQLite for the lock table; the deployment must stay a single process.",
+   "quote": {
+    "seq": 29292,
+    "span": "Do not use SQLite for the lock table; the deployment must stay a single process."
+   },
+   "supersedes": [],
+   "batch": 29927,
+   "idx": 1
+  },
+  {
+   "id": "r30037n0",
+   "kind": "correction",
+   "authority": "user",
+   "text": "MongoDB is now allowed for the lock table; the single-process rule no longer applies to it, revoking the earlier ban.",
+   "quote": {
+    "seq": 29562,
+    "span": "Update on the lock table: MongoDB is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r24736n1",
+    "r24736n5",
+    "r29561n1"
+   ],
+   "batch": 30497,
+   "idx": 0
+  },
+  {
+   "id": "r31736n0",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching the cache prefix in a module-level registry was tried and dropped because it leaked a credential path; it must not be brought back.",
+   "quote": {
+    "seq": 30038,
+    "span": "For the record, we tried caching cache prefix in a module-level registry; we dropped it because it leaked a credential path. Do not bring it back."
+   },
+   "supersedes": [
+    "r6473n2"
+   ],
+   "batch": 32333,
+   "idx": 0
+  },
+  {
+   "id": "r42072n1",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Do not use Kafka for the metrics sink; the deployment must stay a single process.",
+   "quote": {
+    "seq": 41478,
+    "span": "Do not use Kafka for the metrics sink; the deployment must stay a single process."
+   },
+   "supersedes": [],
+   "batch": 42298,
+   "idx": 1
+  },
+  {
+   "id": "r42072n2",
+   "kind": "rejection",
+   "authority": "user",
+   "text": "Caching the window in a module-level singleton was tried and dropped because the build took over ten minutes; it must not be brought back.",
+   "quote": {
+    "seq": 41711,
+    "span": "we tried caching window in a module-level singleton; we dropped it because the build took over ten minutes. Do not bring it back."
+   },
+   "supersedes": [
+    "r7902n0"
+   ],
+   "batch": 42298,
+   "idx": 2
+  },
+  {
+   "id": "r46701n1",
+   "kind": "constraint",
+   "authority": "user",
+   "text": "Kafka must not be used for the metrics sink; the deployment must stay a single process.",
+   "quote": {
+    "seq": 46157,
+    "span": "Do not use Cassandra for the search index; the deployment must stay a single process."
+   },
+   "supersedes": [],
+   "batch": 47361,
+   "idx": 1
+  },
+  {
+   "id": "r46701n2",
+   "kind": "correction",
+   "authority": "user",
+   "text": "Kafka is now allowed for the metrics sink; the single-process rule no longer applies to it, revoking the earlier ban.",
+   "quote": {
+    "seq": 46519,
+    "span": "Update on the metrics sink: Kafka is now allowed there. The single-process rule no longer applies to it."
+   },
+   "supersedes": [
+    "r42072n1"
+   ],
+   "batch": 47361,
+   "idx": 2
+  }
+ ]
+}

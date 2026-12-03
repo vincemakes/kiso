@@ -82,6 +82,14 @@ export class StoreCorruptionError extends Error {
 }
 
 /** A write that would duplicate or skip a seq — the handle is stale. */
+/** A well-formed record whose event type this runtime does not know: the log was written by a newer kiso. */
+export class UnsupportedLogVersionError extends Error {
+	constructor(readonly eventType: string, line: number) {
+		super(`session log line ${line} holds a "${eventType}" event, which this version of kiso does not know: it was written by a newer kiso; upgrade to open it`);
+		this.name = "UnsupportedLogVersionError";
+	}
+}
+
 export class StaleWriterError extends Error {
 	constructor(expected: number, got: number) {
 		super(`stale session handle: expected seq ${expected}, got ${got} — reload the session`);
