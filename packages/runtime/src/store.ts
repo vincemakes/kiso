@@ -82,6 +82,24 @@ export class StoreCorruptionError extends Error {
 }
 
 /** A write that would duplicate or skip a seq — the handle is stale. */
+/** Every event type this runtime knows; the Record type makes the list exhaustive and exact against core's union. */
+const KNOWN_EVENT_TYPES: Readonly<Record<Event["type"], true>> = {
+	assistant_start: true, assistant_end: true, text_start: true, text_delta: true, text_end: true, tool_call_start: true, tool_call_input_delta: true,
+	tool_call_end: true, tool_result: true, thinking: true, stop: true, usage: true, user_input: true, compacted: true,
+	tool_execution_started: true, tool_execution_succeeded: true, tool_execution_failed: true, tool_execution_resolved: true,
+	permission_requested: true, permission_decided: true, permission_expired: true, uncertain_pending: true, microcompacted: true,
+	context_bootstrap: true, summarized: true, context_records: true, model_output_abandoned: true, user_input_replaced: true, terminal: true,
+};
+
+/** A record-shaped line whose event carries a type this runtime does not know: that type, else null (corruption). */
+function unknownEventType(v: unknown): string | null {
+	if (typeof v !== "object" || v === null) return null;
+	const r = v as Record<string, unknown>;
+	if (typeof r.runId !== "string" || typeof r.ts !== "number" || typeof r.event !== "object" || r.event === null) return null;
+	const t = (r.event as Record<string, unknown>).type;
+	return typeof t === "string" && !Object.hasOwn(KNOWN_EVENT_TYPES, t) ? t : null;
+}
+
 /** A well-formed record whose event type this runtime does not know: the log was written by a newer kiso. */
 export class UnsupportedLogVersionError extends Error {
 	constructor(readonly eventType: string, line: number) {
@@ -530,6 +548,8 @@ export class SessionStore {
 				throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not JSON`);
 			}
 			if (!isRecord(parsed)) {
+				const unknown = unknownEventType(parsed);
+				if (unknown !== null) throw new UnsupportedLogVersionError(unknown, nonEmpty[k]! + 1);
 				throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not a session record`);
 			}
 			records.push(parsed);
