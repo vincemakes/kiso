@@ -160,3 +160,73 @@ describe("release isolation: records off is unchanged", () => {
 		expect(last.messages).toEqual(projectMessages(before));
 	});
 });
+
+// Regression set asked for at the #568 review: the strip removes ONLY a stored record projection.
+describe("release isolation: what is never removed", () => {
+	const BOOT = "Lease bootstrap: the work's starting state.";
+	const ev = (list: Record<string, unknown>[]) => list.map((e, seq) => ({ seq, ...e })) as unknown as Event[];
+
+	it("a context_bootstrap message stays, even when its bytes equal a stored record projection", () => {
+		const events = ev([
+			{ type: "context_bootstrap", meta: {}, projection: LEGACY },
+			{ type: "user_input", content: "hi" },
+			{ type: "context_records", batchKey: "k", coversFromSeq: -1, coversToSeq: 1, records: [], projection: LEGACY },
+		]);
+		const msgs = [{ role: "user" as const, content: LEGACY, source: "system" as const }, { role: "user" as const, content: "hi" }];
+		expect(stripRecordProjections(msgs, events)).toEqual(msgs);
+	});
+
+	it("a person's own message stays, even when it repeats a stored projection word for word; other program text stays", () => {
+		const events = ev([
+			{ type: "user_input", content: LEGACY },
+			{ type: "context_records", batchKey: "k", coversFromSeq: -1, coversToSeq: 0, records: [], projection: LEGACY },
+		]);
+		const person = { role: "user" as const, content: LEGACY };
+		const other = { role: "user" as const, content: "some other program text", source: "system" as const };
+		const block = { role: "user" as const, content: LEGACY, source: "system" as const };
+		expect(stripRecordProjections([person, other, block], events)).toEqual([person, other]);
+	});
+
+	it("a lease session with a stored projection: the first request opens with the bootstrap and carries no records block", async () => {
+		const dir = dirOf();
+		const store = new SessionStore(dir);
+		let seq = 0;
+		const put = (e: Record<string, unknown>) => store.append("s", "r1", { seq: seq++, ...e } as Event);
+		await put({ type: "context_bootstrap", meta: { leaseId: "L1" }, projection: BOOT });
+		await put({ type: "user_input", content: "Never use Redis for session state." });
+		await put({ type: "text_delta", text: "ok" });
+		await put({ type: "stop", reason: "end_turn" });
+		await put({ type: "terminal", outcome: { kind: "completed" } });
+		await put({ type: "summarized", coversToSeq: 4, summary: VALID_SUMMARY });
+		await put({ type: "context_records", batchKey: "s:0:4:5", coversFromSeq: 0, coversToSeq: 4, records: [], projection: LEGACY });
+		await store.closeAll();
+		const t = await open(dir, [say("hello")], [], true);
+		await t.drive("start the work");
+		expect(t.requests[0]!.messages[0]).toEqual({ role: "user", content: BOOT, source: "system" });
+		expect(carriesBlock(t.requests)).toBe(false);
+	});
+});
+
+describe("release isolation: the other paths into a request", () => {
+	it("records off, a manual compaction of a log holding a stored projection: the summary request carries no block", async () => {
+		const t = await open(dirOf(), [say("a"), say("b"), say(VALID_SUMMARY)], [], false, true);
+		await t.drive("one");
+		await t.drive("two");
+		await t.s.summarize({ keepRounds: 1 });
+		expect(t.events().filter((e) => e.type === "summarized")).toHaveLength(2);
+		expect(carriesBlock(t.requests)).toBe(false);
+	});
+
+	it("resume() of an interrupted run on a log holding a stored projection sends no block", async () => {
+		const dir = dirOf();
+		const store = new SessionStore(dir);
+		await seed(store, true);
+		const next = store.load("s").length;
+		await store.append("s", "r2", { seq: next, type: "user_input", content: "keep going" } as Event); // the run died before any answer
+		await store.closeAll();
+		const t = await open(dir, [say("resumed")], [], true);
+		for await (const _ of t.s.resume()) void _;
+		expect(t.requests.length).toBeGreaterThan(0);
+		expect(carriesBlock(t.requests)).toBe(false);
+	});
+});
