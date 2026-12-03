@@ -225,3 +225,18 @@ describe("the pairing invariant (P1 — the mid-stream interleaving)", () => {
 		expect(roles).toEqual(["user", "assistant", "tool", "assistant"]);
 	});
 });
+
+describe("records integrity: the context_reprojected event's shape", () => {
+	const ok = { seq: 3, type: "context_reprojected", semanticsVersion: 1, projection: "", reason: "migration", stateDigest: "abc" };
+	it("validates its fields; context_records takes an optional semanticsVersion", async () => {
+		const { isKisoEvent } = await import("../src/index.js");
+		expect(isKisoEvent(ok)).toBe(true);
+		expect(isKisoEvent({ ...ok, reason: "other" })).toBe(false);
+		expect(isKisoEvent({ ...ok, stateDigest: "" })).toBe(false);
+		expect(isKisoEvent({ ...ok, semanticsVersion: -1 })).toBe(false);
+		const batch = { seq: 5, type: "context_records", batchKey: "k", coversFromSeq: -1, coversToSeq: 2, records: [] };
+		expect(isKisoEvent({ ...batch, semanticsVersion: 1 })).toBe(true);
+		expect(isKisoEvent({ ...batch, semanticsVersion: 1.5 })).toBe(false);
+		expect(isKisoEvent({ ...batch, coversFromSeq: 2 })).toBe(false); // the non-empty-range invariant is unchanged
+	});
+});

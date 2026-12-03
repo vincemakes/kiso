@@ -25,7 +25,7 @@
  * persisted facts — the replay equals the live run. See ADR-0002.
  */
 
-import type { Event } from "../protocol/events.js";
+import type { ContextRecordsEvent, ContextReprojectedEvent, Event } from "../protocol/events.js";
 import type { EventInput } from "./event-log.js";
 import type {
 	AssistantBlock,
@@ -132,6 +132,12 @@ export function resolveHistory(events: readonly (Event | EventInput)[]): History
 		return ev.type !== "summarized" && ev.type !== "context_bootstrap" && summary !== undefined && seq > -1 && seq <= summary.to ? "covered" : "effective";
 	};
 	return { replaced, summary, status };
+}
+
+/** red step: the selection helper's surface with the OLD rule (the latest context_records projection); the next commit
+ *  implements the version-first rule. */
+export function renderedRecordsEvent(events: readonly (Event | EventInput)[]): ContextRecordsEvent | ContextReprojectedEvent | undefined {
+	return events.filter((e): e is ContextRecordsEvent => e.type === "context_records" && e.projection !== undefined).at(-1);
 }
 
 /**
