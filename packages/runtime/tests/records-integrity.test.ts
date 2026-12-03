@@ -262,7 +262,7 @@ describe("an event type this runtime does not know", () => {
 		const file = join(dir, "s.jsonl");
 		const lines = [
 			JSON.stringify({ runId: "r", ts: 1, event: { seq: 0, type: "user_input", content: "hi" } }),
-			JSON.stringify({ runId: "r", ts: 2, event: { seq: 1, type: "context_reprojected", semanticsVersion: 9, projection: "", reason: "migration", stateDigest: "x" } }),
+			JSON.stringify({ runId: "r", ts: 2, event: { seq: 1, type: "a_future_event_type", payload: 1 } }),
 		].join("\n") + "\n";
 		writeFileSync(file, lines);
 		expect(() => new SessionStore(dir).load("s")).toThrow(UnsupportedLogVersionError);
