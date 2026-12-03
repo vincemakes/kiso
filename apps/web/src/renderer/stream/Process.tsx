@@ -1,3 +1,4 @@
+import { MeAttachments } from "./Attachments.js";
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { TaskRow } from "../../shared/frames.js";
 import { clock, t, tokens } from "../i18n/index.js";
@@ -143,7 +144,8 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 				if (seg.kind === "line")
 					return seg.item.kind === "steer" ? (
 						<Fragment key={seg.item.id}>
-							<div className="steer">{seg.item.text}</div>
+							<MeAttachments pictures={seg.item.pictures} files={seg.item.files} />
+							{seg.item.text === "" && seg.item.pictures.length + seg.item.files.length > 0 ? null : <div className="steer">{seg.item.text}</div>}
 							<div className="read">{t.read}</div>
 						</Fragment>
 					) : seg.item.kind === "notice" ? (

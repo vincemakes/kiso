@@ -271,6 +271,8 @@
 /* the person's pictures, above their line */
 /* everything the person attached is one height (owner 2026-11-03: a picture and a file card side by side read as one row) */
 .me-pics { --att: 64px; display: flex; justify-content: flex-end; align-items: stretch; flex-wrap: wrap; gap: 6px; margin: 18px 0 -12px; }
+/* beside a line inside a run (read, or waiting) the pictures sit just above its words, never under them */
+.proc .me-pics, .pend .me-pics { margin: 0 0 3px; }
 .me-pic { width: var(--att); height: var(--att); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 .me-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* an attached file: a card on the pictures' row (its type, name and lines); the viewer shows its text over the window */
