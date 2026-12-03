@@ -276,7 +276,7 @@ describe("the digest and re-projection", () => {
 });
 
 describe("a batch whose projection cannot be derived (fail closed)", () => {
-	const batchOf = (records: unknown[]) => ({ type: "context_records", batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records }) as never;
+	const batchOf = (records: unknown[]) => ({ type: "context_records" as const, batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records });
 	it("commits as legacy (no version) with an empty projection, so the next request head re-plans it once", () => {
 		const out = currentBatch(batchOf([null]), [], 3000);
 		expect(out.projection).toBe("");

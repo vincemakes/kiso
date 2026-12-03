@@ -365,6 +365,22 @@ export function stateDigest(events: readonly Event[], capTokens: number): string
 	return createHash("sha256").update(canonical).digest("hex");
 }
 
+/**
+ * A new batch, made current at once (condition b): committed under SEMANTICS_VERSION with the V1 projection that
+ * includes it. If that projection cannot be derived, the batch commits as LEGACY (no version) with "": never a stale
+ * block, and the next request head re-plans it once (a migration; a still-broken derivation then writes "" under the
+ * unavailable digest and is never planned again).
+ */
+export function currentBatch<B extends { readonly type: "context_records"; readonly records: readonly unknown[] }>(batch: B, events: readonly Event[], capTokens: number): B & { readonly projection: string; readonly semanticsVersion?: number } {
+	try {
+		const projection = renderProjectionV1(deriveRecords([...events, { ...batch, seq: Number.MAX_SAFE_INTEGER } as unknown as Event]), capTokens);
+		return { ...batch, projection, semanticsVersion: SEMANTICS_VERSION };
+	} catch {
+		const { semanticsVersion: _dropped, ...legacy } = batch as B & { semanticsVersion?: number };
+		return { ...(legacy as B), projection: "" };
+	}
+}
+
 /** The digest a fail-closed re-projection carries: its derivation threw, so its bytes are "" and it is never re-planned. */
 export const UNAVAILABLE_DIGEST = "unavailable";
 

@@ -92,7 +92,7 @@ import type { TaskManager } from "./tasks/manager.js";
 import { RequestTracer, traceGuard } from "./trace/guard.js";
 import { EXTRACTOR_SYSTEM, extractRange, type ExtractionOutcome } from "./records-extract.js";
 import { projectionCap, recordCoverage, recordsBatch } from "./session-records.js";
-import { deriveRecords, planReprojection, renderProjectionV1, SEMANTICS_VERSION } from "./records-integrity.js";
+import { currentBatch, planReprojection } from "./records-integrity.js";
 import { stripRecordProjections, withoutRecordProjections } from "./records-isolation.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
@@ -802,15 +802,8 @@ export class AgentSession {
 		// records integrity: the batch is committed under the current semantics version with the V1 projection that
 		// includes it, so it is current at once. It stays isolated from every model request (records-isolation.ts) until
 		// RI-1 passes and the owner says go.
-		const batch = recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records, undefined, SEMANTICS_VERSION);
-		if (batch === null) return null;
-		let projection = "";
-		try {
-			projection = renderProjectionV1(deriveRecords([...events, { ...batch, seq: Number.MAX_SAFE_INTEGER } as Event]), this.#recordsCap());
-		} catch {
-			projection = ""; // fail closed: never a stale block
-		}
-		return { ...batch, projection };
+		const batch = recordsBatch(this.id, outcome.from, outcome.to, checkpoint, outcome.records);
+		return batch === null ? null : currentBatch(batch, events, this.#recordsCap());
 	}
 
 	/** The records projection's budget: 1% of the window in force. */
