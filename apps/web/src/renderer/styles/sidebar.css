@@ -37,7 +37,7 @@
 .item:hover { background: rgba(0, 0, 0, 0.045); }
 /* the open Work: one grey fill (no white card, no shadow) */
 .item.on { background: rgba(0, 0, 0, 0.065); }
-.item .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
 /* a row's dot is centred under its ⋯ (right 6 px + 13 px), so the hover swap does not jump (owner 2026-11-27) */
 .item .dot { margin-right: 6px; }
@@ -52,7 +52,12 @@
 /* a row with nested sessions folds them: the chevron after its title shows on hover (down while they show) and stays, pointing
    right, while they are folded, as a group head's does */
 .item .kid-fold { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; border-radius: 5px; color: var(--mute); }
-.row:hover .item, .row.menu-open .item { padding-right: 36px; } /* the row's ⋯ takes the right edge on hover: the title ends in … and the chevron stands left of it */
+/* finding #44: hover never narrows a title; a row with a control at its end (pull request, fold) keeps the ⋯'s slot, dot in it */
+.item:has(.pr-ico, .kid-fold) { position: relative; padding-right: 36px; }
+.item:has(.pr-ico, .kid-fold) .dot { position: absolute; right: 10px; }
+/* the words fade, not a paint over them: a cut title at its end, and on hover what runs under the ⋯ (--under: RowTip.tsx) */
+.row .tt[data-cut] { --fade: 24px; mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); }
+.row:hover .tt:is([data-cut], [data-covered]), .row.menu-open .tt:is([data-cut], [data-covered]) { mask-image: linear-gradient(to right, #000 calc(100% - var(--under, 0px) - var(--fade, 10px)), transparent calc(100% - var(--under, 0px))); }
 .item .kid-fold:hover { color: var(--ink); background: rgba(0, 0, 0, 0.06); }
 .item .kid-fold .chev { color: inherit; opacity: 0; transform: rotate(90deg); }
 .item:hover .kid-fold .chev, .item .kid-fold:focus-visible .chev, .item .kid-fold.shut .chev { opacity: 1; }
@@ -90,7 +95,7 @@
 .frow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 8px; color: var(--ink); font-size: 14.5px; text-align: left; transition: background 0.15s; }
 .frow:hover { background: rgba(0, 0, 0, 0.045); }
 .frow .i16 { color: var(--mute); }
-.frow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.frow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 .fin .item { padding-left: 34px; }
 .fin .item.child, .fin .kids-line { padding-left: 54px; }
 .fin .item.child::before, .fin .item.child.more::after, .fin .kids-line::before { left: 40px; }
@@ -117,5 +122,5 @@
 	.sidetoggle, .brand { z-index: 90; }
 	.chat { min-width: 0; }
 }
-/* finding #3: the whole title of a cut row, under it */
+/* findings #3 and #44: the whole title of a row that hides some of it */
 .row-tip { position: fixed; z-index: 160; max-width: 320px; padding: 6px 10px; border-radius: 8px; background: #1f1f22; color: #f4f4f5; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); animation: in 0.12s var(--ease) both; }

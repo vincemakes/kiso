@@ -206,7 +206,7 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 		// a folded parent shows the most urgent state of itself and what it folds
 		const urgent = shut ? [row, ...nested].reduce((a, b) => (RANK[stateOf(b)] > RANK[stateOf(a)] ? b : a)) : row;
 		return (
-		<div key={`${row.key}/${row.id}`} className={`row${same(menu?.row ?? null, row) ? " menu-open" : ""}`}>
+		<div key={`${row.key}/${row.id}`} className={`row${same(menu?.row ?? null, row) ? " menu-open" : ""}`} {...rowTip.row}>
 			{same(renaming, row) ? (
 				<div className={`item ${className}`}>
 					<input
@@ -225,7 +225,7 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 					/>
 				</div>
 			) : (
-				<button className={`item ${className}${active?.key === row.key && active.id === row.id ? " on" : ""}`} onClick={() => (rowTip.off(), onOpen(row))} onMouseEnter={rowTip.on} onMouseLeave={rowTip.off} data-work={row.id} data-state={row.state}>
+				<button className={`item ${className}${active?.key === row.key && active.id === row.id ? " on" : ""}`} onClick={() => onOpen(row)} data-work={row.id} data-state={row.state}>
 					<span className="tt">{row.title === "" ? t.untitled : row.title}</span>
 					{row.pr !== undefined ? (
 						<span className="pr-ico" role="link" data-pr-state={row.pr.state?.toLowerCase() ?? "unknown"} title={`${fmt(t.prOf, { n: row.pr.number })}${row.pr.state === undefined ? "" : ` · ${t.prStates.split("|")[["OPEN", "MERGED", "CLOSED"].indexOf(row.pr.state)]}`}`} data-act="row-pr" onClick={(e) => (e.stopPropagation(), open(row.pr!.url, "_blank", "noopener"))}>
@@ -285,7 +285,7 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 			const cut = more.includes(g.key) || roots.length <= PER_FOLDER ? g.works : g.works.slice(0, g.works.indexOf(roots[PER_FOLDER]!));
 			return (
 				<div key={g.key} className="fgrp" data-folder={g.key}>
-					<div className="row">
+					<div className="row" {...rowTip.row}>
 						<button className="frow" aria-expanded={open} data-act="fold-folder" onClick={() => foldFolder(g)}>
 							{open ? <I.folderOpen /> : <I.folder />}
 							<span className="tt">{g.folder}</span>
@@ -319,7 +319,7 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 				<Plus />
 				{t.newTask}
 			</button>
-			<div className="hlist">
+			<div className="hlist" {...rowTip.list}>
 				{error !== null && deleting === null && linking === null ? <div className="side-err" data-kind="work-error">{error}</div> : null}
 				{groupWorks(listed).map((group) => (
 					<section key={group.label} className={folds.includes(group.label) ? "shut" : ""}>
