@@ -75,4 +75,43 @@ check((await app.count("[data-field=output]")) === 2 && (await lb("[data-field=o
 const names = await q("[...document.querySelectorAll('[data-kind=made] [data-made], [data-field=output] .r-nm')].map((e) => e.textContent.trim())");
 check(names.length === 4 && new Set(names).size === 2 && names.some((n) => /^list_dir-\d+\.png$/.test(n)) && !names.some((n) => /tool returned/.test(n)), `each picture is listed by its own name (the tool's and the result's for an image block, the file's for a file), not by generic words (${names.join(", ")})`);
 await app.close();
+
+// finding #40: a picture pasted into a line sent while the run works (a steer): drawn while it waits, drawn once the run
+// has taken it, and in the log; taken back it returns to the box with the picture; two waiting lines sent now keep both
+const hold = (ms) => ({ events: [{ type: "delay", ms }, { type: "tool_call_end", callId: `h${ms}`, name: "list_dir", input: {} }, { type: "stop", reason: "tool_use" }] });
+const stdata = scratch("steer-pic");
+const st = await launchApp({ data: stdata, workspace: scratch("steer-pic-ws"), env: { KISO_WEB_SESSION: "sp", KISO_WEB_MODE: "full-access" }, fauxScript: [hold(3000), end("Seen."), hold(8000), end("Both seen.")] });
+const PASTE = png(240, 144, [[183, 121, 31], [36, 87, 197]]).toString("base64");
+const type = (v) => st.evaluate(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(v)}); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+const enter = () => st.evaluate("document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); true");
+const paste = async (line) => {
+	await type(line);
+	await st.evaluate(`(() => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('${PASTE}'), (c) => c.charCodeAt(0))], 'pasted.png', { type: 'image/png' })); document.querySelector('textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); return true; })()`);
+	await sleep(400);
+	await enter();
+};
+const widths = (sel) => st.evaluate(`[...document.querySelectorAll(${JSON.stringify(sel)})].map((i) => i.complete ? i.naturalWidth : 0).join()`);
+const inputsOf = () => readFileSync(join(stdata, "projects", readdirSync(join(stdata, "projects")).find((d) => readdirSync(join(stdata, "projects", d)).includes("sp.jsonl")), "sp.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event).filter((e) => e.type === "user_input");
+const picturesIn = (e) => (Array.isArray(e?.content) ? e.content.filter((b) => b.type === "image").length : 0);
+await st.evaluate(`window.__kiso.send("look around")`);
+await sleep(700);
+await paste("this is what I see");
+check(await waitUntil(async () => (await widths("[data-kind=pending-steer] img")) === "240", 2_000, 50), "a pasted picture in a waiting steer shows while it waits");
+await st.shot("40-1-steer-waiting");
+check(await waitUntil(async () => (await st.count("[data-kind=footer]")) === 1 && (await widths("[data-kind=process] [data-kind=me-pictures] img")) === "240", 20_000) && (await st.text("[data-kind=process] .steer")) === "this is what I see", "once the run has taken it, the line shows its picture, read from the log");
+check(picturesIn(inputsOf()[1]) === 1, "and the picture is in the line the run was given");
+await st.shot("40-2-steer-read");
+await st.evaluate(`window.__kiso.send("again")`);
+await sleep(700);
+await paste("take me back");
+await waitUntil(async () => (await st.count("[data-act=pending-cancel]")) === 1, 2_000, 50);
+await st.click("[data-act=pending-cancel]");
+check(await waitUntil(async () => (await st.evaluate("document.querySelector('textarea').value")) === "take me back" && (await widths("[data-kind=composer] img")) === "240", 3_000, 50), "taken back, the line returns to the box with its picture");
+await enter();
+await waitUntil(async () => (await st.count("[data-act=send-now]")) === 1, 2_000, 50);
+await paste("and this one");
+await waitUntil(async () => (await st.count("[data-kind=pending-steer]")) === 2, 2_000, 50);
+await st.click("[data-act=send-now]");
+check(await waitUntil(() => picturesIn(inputsOf().at(-1)) === 2, 15_000), "two waiting lines sent now go as one, with both pictures");
+await st.close();
 verdict();

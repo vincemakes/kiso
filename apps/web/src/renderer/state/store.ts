@@ -3,6 +3,7 @@ import type { WireInput } from "@vincemakes/kiso-protocol";
 import { initialState, reduce, type Input, type State } from "./model.js";
 import { fmt, t } from "../i18n/index.js";
 import { unadmittedInput } from "./unadmitted.js";
+import { draftOf, picturesOf, splitLine, type Attached } from "./line.js";
 import { withNote } from "./envnote.js";
 import type { View } from "./view.js";
 
@@ -31,9 +32,9 @@ export interface Session {
 	readonly send: (input: WireInput) => Promise<void>;
 	readonly steer: (input: WireInput) => Promise<void>;
 	/** the person's steers the run has not admitted yet, oldest first: drawn at once, gone when the run takes them */
-	readonly pending: () => readonly { readonly id: number; readonly text: string }[];
+	readonly pending: () => readonly { readonly id: number; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[];
 	/** take one waiting steer back (the others are steered again, in order); its text, for the box when editing */
-	readonly unsteer: (id: number) => Promise<string>;
+	readonly unsteer: (id: number) => Promise<ReturnType<typeof draftOf>>;
 	/** stop the step and send the waiting steers now, as the next turn */
 	readonly sendNow: () => Promise<void>;
 	readonly abort: () => Promise<void>;
@@ -64,9 +65,8 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	let scheduled = false;
 	let message: string | null = null;
 	// ADR-0057: a steer is admitted at the next safe boundary; until then the page draws it as waiting
-	let waiting: { readonly id: number; readonly input: WireInput; readonly text: string }[] = [];
+	let waiting: { readonly id: number; readonly input: WireInput; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[] = [];
 	let waitingId = 0;
-	const textOf = (input: WireInput): string => (typeof input === "string" ? input : input.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n"));
 	const setWaiting = (next: typeof waiting): void => ((waiting = next), listeners.forEach((l) => l()));
 	let messageTimer: ReturnType<typeof setTimeout> | undefined;
 	const flush = (): void => {
@@ -222,7 +222,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	/** A line for the live run, admitted at its next boundary; with no run to join, or one already closing, it starts a run of its own. */
 	const steerLine = async (text: WireInput): Promise<void> => {
 		const id = ++waitingId;
-		setWaiting([...waiting, { id, input: text, text: textOf(text) }]);
+		setWaiting([...waiting, { id, input: text, ...splitLine(typeof text === "string" ? text : [...text]), pictures: picturesOf(text) }]);
 		try {
 			await api.steer(withNote(options.key, options.sessionId, text));
 		} catch (e) {
@@ -264,7 +264,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			await api.retract();
 			setWaiting(keep);
 			for (const w of keep) await api.steer(withNote(options.key, options.sessionId, w.input));
-			return gone?.text ?? "";
+			return draftOf(gone?.input ?? "");
 		},
 		sendNow: () =>
 			act(async () => {
@@ -273,9 +273,9 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 				await api.retract();
 				setWaiting([]);
 				await api.abort();
-				// one next message, as the terminal's redirect makes it: the lines in their order. The stopped run may still be
-				// closing for a moment (409 in_flight): the line waits for it, up to 10 s, rather than being lost
-				await runWhenFree(withNote(options.key, options.sessionId, all.length === 1 ? all[0]!.input : all.map((w) => w.text).join("\n\n")));
+				// one next message, as the terminal's redirect makes it: the lines in their order, each with what was attached to it.
+				// The stopped run may still be closing for a moment (409 in_flight): the line waits for it, up to 10 s, rather than being lost
+				await runWhenFree(withNote(options.key, options.sessionId, unadmittedInput(all.map((w) => w.input))!));
 			}),
 		abort: () =>
 			act(async () => {

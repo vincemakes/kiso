@@ -3,7 +3,7 @@
 // its sender (here: a folder the sender was not given) is held for the person: it waits in the inbox, delivered to no one.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { launch, clientFor, scratch, checker, waitUntil } from "./lib.mjs";
+import { launch, launchApp, pageUrl, clientFor, scratch, checker, waitUntil, sleep } from "./lib.mjs";
 
 const { check, verdict } = checker("wake");
 const say = (text) => ({ events: [{ type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
@@ -34,4 +34,29 @@ check(/held for the person/.test(sent?.content ?? ""), "the sender is told the m
 const held = readdirSync(join(dir, "w-wide.inbox")).filter((n) => n.endsWith(".json")).map((n) => JSON.parse(readFileSync(join(dir, "w-wide.inbox", n), "utf8")));
 check(held.length === 1 && held[0].held === true && peers("w-wide").length === 0, "it waits in the receiver's inbox, held, and the receiver did not read it");
 host.child.kill("SIGKILL");
+
+// finding #41: a run a task's end woke while no page was watching: its footer says how long it took, read back later from the
+// log's own times (not the moment the page asked)
+const later = scratch("wake-later");
+const app = await launchApp({ data: later, workspace: scratch("wake-later-ws"), env: { KISO_WEB_SESSION: "w-late", KISO_WEB_MODE: "full-access", KISO_WEB_TASK_WAKE: "on", KISO_WEB_MIN_FG_MS: "0" }, fauxScript: [
+	{ events: [{ type: "tool_call_end", callId: "s1", name: "shell", input: { command: "sleep 4; echo built", foregroundMs: 500 } }, { type: "stop", reason: "tool_use" }] },
+	say("It builds in the background."),
+	{ events: [{ type: "delay", ms: 3000 }, { type: "text_delta", text: "The build is done." }, { type: "usage", inputTokens: 1000, outputTokens: 400, cacheRead: 900, cacheWrite: null, known: true }, { type: "stop", reason: "end_turn" }] },
+] });
+await app.evaluate(`window.__kiso.send("build it")`);
+await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 15_000);
+await app.closeTab();
+const log = () => readFileSync(join(later, "projects", readdirSync(join(later, "projects")).find((d) => readdirSync(join(later, "projects", d)).includes("w-late.jsonl")), "w-late.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+check(await waitUntil(() => log().filter((r) => r.event.type === "terminal").length === 2, 20_000), "the task's end woke the Work, with no page watching");
+await sleep(1_000);
+const woken = log().filter((r) => r.runId === log().at(-1).runId);
+const took = Math.round((woken.at(-1).ts - woken[0].ts) / 1000);
+const page = await app.chrome.open(pageUrl(app.host(), { session: "w-late" }));
+await waitUntil(async () => (await page.count("[data-kind=footer]")) === 2, 15_000);
+const footer = await page.evaluate("[...document.querySelectorAll('[data-kind=footer]')].at(-1).textContent");
+check(took >= 3 && footer.startsWith(`${took} s `), `the woken run's footer says its ${took} s: "${footer}"`);
+await page.shot("41-woken-turn-duration");
+await page.close();
+await app.chrome.close();
+app.host().child.kill("SIGTERM");
 verdict();

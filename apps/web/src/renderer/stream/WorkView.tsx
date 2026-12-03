@@ -1,3 +1,4 @@
+import { MeAttachments } from "./Attachments.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KeyContext, WorkContext } from "./links.js";
 import { PinnedContext } from "./Artifacts.js";
@@ -245,11 +246,12 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					))}
 					{session.pending().map((w) => (
 						<div key={w.id} className="pend" data-kind="pending-steer">
-							<div className="steer">{w.text}</div>
+							<MeAttachments pictures={w.pictures} files={w.files} />
+							{w.text === "" && w.pictures.length + w.files.length > 0 ? null : <div className="steer">{w.text}</div>}
 							<div className="pend-acts">
 								<button className="ab" title={t.copy} aria-label={t.copy} onClick={() => void navigator.clipboard?.writeText(w.text)} data-act="pending-copy"><Copy /></button>
 								{/* taken back, the line returns to the box */}
-								<button className="ab" title={t.pendingCancel} aria-label={t.pendingCancel} onClick={() => void session.unsteer(w.id).then((text) => dispatchEvent(new CustomEvent("kiso:restore", { detail: text })))} data-act="pending-cancel"><I.close /></button>
+								<button className="ab" title={t.pendingCancel} aria-label={t.pendingCancel} onClick={() => void session.unsteer(w.id).then((back) => dispatchEvent(new CustomEvent("kiso:restore", { detail: back })))} data-act="pending-cancel"><I.close /></button>
 								<button className="pend-now" onClick={() => void session.sendNow()} data-act="send-now">{t.sendNow}</button>
 							</div>
 							<div className="pend-note">{t.pendingNote}</div>

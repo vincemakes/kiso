@@ -3,6 +3,9 @@ import type { AtFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "
 import { noticeOf } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
+import { contentText, picturesAt, splitLine, type Attached } from "./line.js";
+
+export type { Attached };
 
 /**
  * The stream's model: wire events and host frames in, the turns the stream draws out. A pure reducer
@@ -61,8 +64,8 @@ export interface Ask {
 	decision: "open" | "approved" | "denied";
 }
 
-/** A line the person added while the run was live (a steer). */
-export interface Steer { readonly kind: "steer"; readonly id: string; readonly seq: number; readonly text: string }
+/** A line the person added while the run was live (a steer), with what they attached to it. */
+export interface Steer { readonly kind: "steer"; readonly id: string; readonly seq: number; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }
 
 /** A runtime notice the model was given (a task ended): drawn as a quiet line, never as the person's. */
 export interface Notice {
@@ -141,37 +144,6 @@ const currentTurn = (s: State): Turn | undefined => s.turns.at(-1);
 /** The "moved to the background" sentence the shell's result carries. */
 const BACKGROUND = /\bbackground task (t\d+)\b/;
 
-export interface Attached {
-	readonly name: string;
-	readonly text: string;
-}
-
-/** Notes before a line for the model, never shown as the person's: a fork's (runtime fork.ts forkNote) and the host's Environment update (state/envnote.ts). */
-
-/** An attached file as the composer sends it: a text block of its own, `<name>:` then the text in a fence. */
-const FILE_BLOCK = /^([^\n`]+):\n```\n([\s\S]*)\n```$/;
-
-/** The person's line split for showing it: what they typed and the files they attached (a line with no attachment is a plain
- *  string, so a fence typed in it stays text; in a line of blocks each block of the file shape is one). */
-export function splitLine(content: unknown): { readonly text: string; readonly files: readonly Attached[] } {
-	if (!Array.isArray(content)) return { text: contentText(content), files: [] };
-	const files: Attached[] = [];
-	let text = "";
-	for (const b of content as readonly { type?: string; text?: unknown }[]) {
-		if (b?.type !== "text" || /^(This session was forked from the session |Environment update from kiso \()/.test(String(b.text ?? ""))) continue;
-		const m = FILE_BLOCK.exec(String(b.text ?? ""));
-		if (m !== null) files.push({ name: m[1]!, text: m[2]! });
-		else text += String(b.text ?? "");
-	}
-	return { text, files };
-}
-
-function contentText(content: unknown): string {
-	if (typeof content === "string") return content;
-	if (Array.isArray(content)) return content.map((b) => (b !== null && typeof b === "object" && (b as { type?: string }).type === "text" ? String((b as { text?: unknown }).text ?? "") : "")).join("");
-	return "";
-}
-
 function closeThinking(turn: Turn, ts: number | null): void {
 	for (const item of turn.items) if (item.kind === "thinking" && item.endedAt === null) item.endedAt = ts ?? Date.now();
 }
@@ -211,13 +183,12 @@ export function reduce(s: State, input: Input): State {
 				return s;
 			}
 			if (turn !== undefined && turn.phase === "running") {
-				const item: Steer = { kind: "steer", id: `u${e.seq}`, seq: e.seq, text };
+				const item: Steer = { kind: "steer", id: `u${e.seq}`, seq: e.seq, ...splitLine(e.content), pictures: picturesAt(e.seq, e.content) };
 				turn.items.push(item);
 				note(item);
 			} else {
-				const pictures = Array.isArray(e.content) ? (e.content as readonly { type?: string }[]).flatMap((b, n) => (b.type === "image" ? [`log:${e.seq}/${n}`] : [])) : [];
 				const line = splitLine(e.content);
-				s.turns.push({ id: `t${e.seq}`, user: line.text, pictures, files: line.files, items: [], phase: "running", startedAt: null, endedAt: null, outcome: null, detail: null, live: null, footer: null, endSeq: null });
+				s.turns.push({ id: `t${e.seq}`, user: line.text, pictures: picturesAt(e.seq, e.content), files: line.files, items: [], phase: "running", startedAt: null, endedAt: null, outcome: null, detail: null, live: null, footer: null, endSeq: null });
 			}
 			return s;
 		}
