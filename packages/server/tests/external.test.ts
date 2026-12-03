@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineTool, type Event } from "@vincemakes/kiso-core";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
@@ -97,9 +97,10 @@ async function host(model = "faux") {
 const until = async (pred: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> => {
 	for (const end = Date.now() + ms; !(await pred()); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) throw new Error("timed out");
 };
-/** Every file of the session directory but the locks, by content. */
+/** Every file of the session directory but the locks, by content, named with "/" on every platform. */
 const digest = (dir: string): string[] =>
 	(readdirSync(dir, { recursive: true }) as string[])
+		.map((n) => n.split(sep).join("/"))
 		.filter((n) => !n.includes(".lock") && statSync(join(dir, n)).isFile())
 		.sort()
 		.map((n) => `${n} ${createHash("sha256").update(readFileSync(join(dir, n))).digest("hex")}`);
