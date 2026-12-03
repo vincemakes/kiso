@@ -44,6 +44,7 @@
   "TaskTransition",
   "TrustDecision",
   "TrustRecord",
+  "UnsupportedLogVersionError",
   "addFolder",
   "canonicalizeUsage",
   "createAgent",

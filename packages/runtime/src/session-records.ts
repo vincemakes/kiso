@@ -15,6 +15,7 @@
 import type { Event, EventInput } from "@vincemakes/kiso-core";
 import { estimateTokens } from "./estimate-tokens.js";
 import { locateQuote, type EvidenceOwner, type EvidenceRef, type Quote } from "./provenance.js";
+import { verifyRecord } from "./records-integrity.js";
 
 export const RECORD_KINDS = ["constraint", "decision", "rejection", "correction"] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
@@ -59,7 +60,13 @@ export function admitRecord(events: readonly Event[], owner: EvidenceOwner, id: 
 	const freshness = c.freshness ?? "durable";
 	if (c.authority !== "user") return { record: { ...c, id, freshness, authority: "model" } };
 	const located = c.quote !== undefined && c.quote.owner === owner ? locateQuote(events, c.quote) : null;
-	if (located !== null) return { record: { ...c, id, freshness, quote: located } };
+	if (located !== null) {
+		// records integrity (rev 2 § 3): the quote must also SUPPORT the text. An unparsed quote still commits (stored,
+		// auditable; the reducer keeps it out of the projection); a supported fact that the text contradicts does not.
+		const v = verifyRecord({ text: c.text, authority: "user", quote: located });
+		if ("unverified" in v && v.unverified !== "unparsed") return { dropped: v.unverified };
+		return { record: { ...c, id, freshness, quote: located } };
+	}
 	return { dropped: "user quote failed the provenance check" };
 }
 

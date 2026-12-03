@@ -45,7 +45,7 @@ export { Run, RunClosedError } from "./run.js";
 export { ABORTED_BEFORE_EXECUTION } from "./aborted-calls.js";
 
 // store
-export { SessionStore, StaleWriterError, StoreCorruptionError } from "./store.js";
+export { SessionStore, StaleWriterError, StoreCorruptionError, UnsupportedLogVersionError } from "./store.js";
 export { ForkRefusedError } from "./fork.js";
 export { addFolder, EnvironmentRefusedError, isEnvironmentNote, readEnvironment, removeFolder } from "./environment.js";
 export type { EnvironmentState } from "./environment.js";
