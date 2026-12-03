@@ -81,7 +81,6 @@ export class StoreCorruptionError extends Error {
 	}
 }
 
-/** A write that would duplicate or skip a seq — the handle is stale. */
 /** Every event type this runtime knows; the Record type makes the list exhaustive and exact against core's union. */
 const KNOWN_EVENT_TYPES: Readonly<Record<Event["type"], true>> = {
 	assistant_start: true, assistant_end: true, text_start: true, text_delta: true, text_end: true, tool_call_start: true, tool_call_input_delta: true,
@@ -108,6 +107,7 @@ export class UnsupportedLogVersionError extends Error {
 	}
 }
 
+/** A write that would duplicate or skip a seq — the handle is stale. */
 export class StaleWriterError extends Error {
 	constructor(expected: number, got: number) {
 		super(`stale session handle: expected seq ${expected}, got ${got} — reload the session`);
