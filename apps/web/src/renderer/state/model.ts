@@ -361,11 +361,3 @@ export function split(turn: Turn): { process: Item[]; answer: Text | null; openA
 /** The process region is folded when the run has ended, not before: a
  *  streaming answer does not fold it. */
 export const folded = (turn: Turn, userChoice: boolean | undefined): boolean => userChoice ?? turn.phase === "ended";
-
-/** A run is live when the host says so; a turn that never got its terminal after a restart is interrupted. */
-export const isLive = (s: State): boolean => {
-	const last = s.turns.at(-1);
-	return last?.phase === "running" && (s.snapshot === null || s.snapshot.running);
-};
-
-export const isInterrupted = (s: State): boolean => s.turns.at(-1)?.phase === "running" && s.snapshot !== null && !s.snapshot.running && s.snapshot.openRun !== null;

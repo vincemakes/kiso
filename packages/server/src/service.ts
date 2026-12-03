@@ -1,8 +1,9 @@
 import type { ContentBlock, Event, MessageSource, UserInputVia } from "@vincemakes/kiso-core";
 import type { Agent, ApprovalRequest, Run, Session, SessionStore } from "@vincemakes/kiso-runtime";
-import { openRunId } from "@vincemakes/kiso-runtime/internal";
-import { DrainingError, InFlightError, NotRunningError, OpenRunError, StoreMismatchError } from "./errors.js";
+import { LockedError, openRunId } from "@vincemakes/kiso-runtime/internal";
+import { DrainingError, HeldElsewhereError, InFlightError, NotRunningError, OpenRunError, StoreMismatchError } from "./errors.js";
 import { executionDelta } from "./execution.js";
+import { Followers } from "./follow.js";
 import { type Listener, tail } from "./tail.js";
 
 /**
@@ -43,6 +44,9 @@ export interface SessionServiceOptions {
 	 *  `reopen`). Everything product-specific — prompt, tools, extensions,
 	 *  permission policy — is decided in here. */
 	readonly open: (sessionId: string) => Promise<Agent>;
+	/** How often a watched session that is not running here is checked for lines another process appended, in ms.
+	 *  Default 500. No watcher, no timer. */
+	readonly followMs?: number;
 	readonly hooks?: {
 		/** Product-level parking beyond the kernel's own approvals — the ask
 		 *  extension's pending questions are the known case. A non-empty
@@ -122,14 +126,13 @@ interface Held {
 	readonly id: string;
 	agent: Agent;
 	session: Session;
-	readonly listeners: Set<Listener>;
 	live: Run | null;
 	pumping: Promise<void> | null;
 	executing: number;
 	highWater: number;
-	/** The last seq fanned out to `listeners`. Everything after it on the
-	 *  open log is owed to them, whoever appended it. */
-	published: number;
+	/** An append was refused because another process holds the lock: this session's log is ahead of the disk and it
+	 *  writes no more. It is forgotten and built again from the store at the next use. */
+	lost: boolean;
 	/** Set once a settled run's terminal was not found on the service's store. */
 	mismatch: StoreMismatchError | null;
 	/** ADR-0057: what the latest run accepted and never admitted, keyed by its terminal. */
@@ -144,12 +147,15 @@ export class SessionService {
 	readonly #opening = new Map<string, Promise<Held>>();
 	/** id → the held session, once open. */
 	readonly #held = new Map<string, Held>();
+	/** id → who is watching it, held here or not. */
+	readonly #followers: Followers;
 	#draining = false;
 
 	constructor(options: SessionServiceOptions) {
 		this.#store = options.store;
 		this.#open = options.open;
 		this.#hooks = options.hooks ?? {};
+		this.#followers = new Followers(options.followMs ?? 500, (id) => this.#follow(id));
 	}
 
 	// ---- the registry -------------------------------------------------------
@@ -160,7 +166,7 @@ export class SessionService {
 		const opening = (async (): Promise<Held> => {
 			const agent = await this.#open(sessionId);
 			const session = await agent.session({ id: sessionId });
-			const held: Held = { id: sessionId, agent, session, listeners: new Set(), live: null, pumping: null, executing: 0, highWater: -1, published: session.log.lastSeq, mismatch: null, unadmitted: null };
+			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lost: false, mismatch: null, unadmitted: null };
 			this.#held.set(sessionId, held);
 			return held;
 		})();
@@ -173,10 +179,52 @@ export class SessionService {
 		}
 	}
 
+	/**
+	 * The live process other than this one that holds the session's write lock, or null (finding #42). Always null while a run
+	 * is live here. It also drops a session this process had opened and another has since written (or holds): its log in memory
+	 * is no longer the session's, so the next use builds it again from the store. Nothing is opened or written.
+	 */
+	heldElsewhere(sessionId: string): { readonly pid: number } | null {
+		const held = this.#held.get(sessionId);
+		if (held !== undefined && held.live !== null) return null;
+		const holder = this.#store.holder(sessionId);
+		if (held !== undefined && (held.lost || holder !== null || this.#behind(held))) this.#forget(sessionId);
+		return holder;
+	}
+
+	/** The store holds more of this session than the open log does: another process appended. */
+	#behind(held: Held): boolean {
+		return (this.#store.load(held.id).at(-1)?.event.seq ?? -1) > held.session.log.lastSeq;
+	}
+
+	#forget(sessionId: string): void {
+		this.#held.delete(sessionId);
+		this.#opening.delete(sessionId);
+	}
+
+	/** Before anything that writes: refused while another process holds the session, and never on a stale log. */
+	#writable(sessionId: string): void {
+		const holder = this.heldElsewhere(sessionId);
+		if (holder !== null) throw new HeldElsewhereError(sessionId, holder.pid);
+	}
+
+	/** One look at a watched session that is not running here: what the store has past the last line sent, from whoever
+	 *  wrote it. */
+	#follow(sessionId: string): void {
+		const held = this.#held.get(sessionId);
+		if (held !== undefined && held.live !== null) return;
+		const records = this.#store.load(sessionId);
+		if ((records.at(-1)?.event.seq ?? -1) <= this.#followers.sent(sessionId)) return;
+		// dropped BEFORE the lines go out: a listener that reads the log back (`events`) must find them there
+		if (held !== undefined && this.#behind(held)) this.#forget(sessionId);
+		this.#followers.publish(sessionId, records.map((r) => r.event));
+	}
+
 	/** Rebuild an IDLE session from the factory — the product's definition
 	 *  changed (its tool set, its prompt) and the next run should see it.
 	 *  Observers are carried over. Refuses while a run is in flight. */
 	async reopen(sessionId: string): Promise<void> {
+		if (this.heldElsewhere(sessionId) !== null) return; // nothing here to rebuild: the next use builds it
 		const held = await this.#hold(sessionId);
 		if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
 		const agent = await this.#open(sessionId);
@@ -188,32 +236,19 @@ export class SessionService {
 		held.session = session;
 	}
 
-	/** Fan out every event on the open log after `published`, in seq order.
-	 *  A run's events arrive through `#pump`, but a verdict given while no
-	 *  run is live (`resolveUncertain`, an offline `approve`) is appended
-	 *  straight to the log; reading the log here — not the one event in
-	 *  hand — is what keeps an event appended outside a run from being
+	/** Fan out every event on the open log that the watchers have not had, in seq order. A run's events arrive through
+	 *  `#pump`, but a verdict given while no run is live (`resolveUncertain`, an offline `approve`) is appended straight to
+	 *  the log; reading the log here — not the one event in hand — is what keeps an event appended outside a run from being
 	 *  skipped when a run's next event reaches a subscriber first. */
 	#publish(held: Held): void {
-		const log = held.session.log.all;
-		// the log's seq is its index (EventLog refuses a discontinuity)
-		for (let i = held.published + 1; i < log.length; i++) {
-			const event = log[i]!;
-			held.published = event.seq;
-			for (const listener of [...held.listeners]) {
-				try {
-					listener(event);
-				} catch {
-					held.listeners.delete(listener); // a throwing observer leaves; the run does not
-				}
-			}
-		}
+		this.#followers.publish(held.id, held.session.log.all);
 	}
 
 	// ---- runs -----------------------------------------------------------------
 
 	#pump(held: Held, run: Run): RunHandle {
 		held.live = run;
+		this.#followers.pause(held.id);
 		const pumping = (async (): Promise<void> => {
 			try {
 				for await (const event of run) {
@@ -224,11 +259,15 @@ export class SessionService {
 					held.highWater = Math.max(held.highWater, event.seq);
 					this.#publish(held);
 				}
+			} catch (err) {
+				if (err instanceof LockedError) held.lost = true; // taken between the check and the first append
+				throw err;
 			} finally {
 				if (held.live === run) {
 					held.live = null;
 					held.pumping = null;
 					held.executing = 0;
+					this.#followers.resume(held.id);
 				}
 			}
 			// the one-truth check: what this run wrote must be on the store the
@@ -289,6 +328,7 @@ export class SessionService {
 	 *  `resumeFirst`) or `DrainingError`. */
 	async run(sessionId: string, input: string | readonly ContentBlock[], options: RunOptions = {}): Promise<RunHandle> {
 		if (this.#draining) throw new DrainingError();
+		this.#writable(sessionId);
 		const held = await this.#hold(sessionId);
 		if (held.mismatch !== null) throw held.mismatch;
 		if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
@@ -305,6 +345,7 @@ export class SessionService {
 	 *  approval that has since been answered) to its terminal. */
 	async resume(sessionId: string): Promise<RunHandle> {
 		if (this.#draining) throw new DrainingError();
+		this.#writable(sessionId);
 		const held = await this.#hold(sessionId);
 		if (held.mismatch !== null) throw held.mismatch;
 		if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
@@ -320,6 +361,7 @@ export class SessionService {
 	 *  the run open until it returns — the kernel does not kill tools). The
 	 *  `onAbort` hook runs on the abort, not on the settle. */
 	async abort(sessionId: string, options: { readonly force?: boolean } = {}): Promise<AbortOutcome> {
+		if (this.heldElsewhere(sessionId) !== null) return { kind: "idle" }; // no run here to stop
 		const held = await this.#hold(sessionId);
 		const run = held.live;
 		if (run === null) return { kind: "idle" };
@@ -340,6 +382,7 @@ export class SessionService {
 	 *  to consume the answer (the process that asked is gone): the decision
 	 *  is durable, and `resume()` is what makes the run continue. */
 	async approve(sessionId: string, decisionId: string, allow: boolean, reason?: string): Promise<{ readonly needsResume: boolean }> {
+		this.#writable(sessionId);
 		const held = await this.#hold(sessionId);
 		const wasLive = held.live !== null;
 		await held.session.approve(decisionId, allow, reason);
@@ -352,17 +395,24 @@ export class SessionService {
 	/** ADR-0062 § 10b: take back the session's last line (the session's rule says when): its content, or null. The veto is
 	 *  appended with no run live, so it is published here, as an idle verdict is. */
 	async rewind(sessionId: string): Promise<string | readonly ContentBlock[] | null> {
+		this.#writable(sessionId);
 		const held = await this.#hold(sessionId);
 		const content = await held.session.rewind();
 		if (content !== null) this.#publish(held);
 		return content;
 	}
 
-	async pendingApprovals(sessionId: string): Promise<readonly ApprovalRequest[]> {
+	/** Empty, and nothing opened, while another process holds the session: its questions are not this host's. `holder` is
+	 *  `heldElsewhere`'s answer when the caller has just asked it (one snapshot asks once); omitted, it is asked here. */
+	async pendingApprovals(sessionId: string, holder: { readonly pid: number } | null = this.heldElsewhere(sessionId)): Promise<readonly ApprovalRequest[]> {
+		if (holder !== null) return [];
 		return (await this.#hold(sessionId)).session.pendingApprovals();
 	}
 
-	async uncertainExecutions(sessionId: string): Promise<ReturnType<Session["uncertainExecutions"]>> {
+	/** Empty while another process holds the session: what is executing there is running, not uncertain. `holder` as for
+	 *  `pendingApprovals`. */
+	async uncertainExecutions(sessionId: string, holder: { readonly pid: number } | null = this.heldElsewhere(sessionId)): Promise<ReturnType<Session["uncertainExecutions"]>> {
+		if (holder !== null) return [];
 		return (await this.#hold(sessionId)).session.uncertainExecutions();
 	}
 
@@ -370,6 +420,7 @@ export class SessionService {
 	 *  still await one; the host resumes when it reaches zero — the service
 	 *  does not start runs on its own. */
 	async resolveUncertain(sessionId: string, executionId: string, resolution: "rerun" | "abandoned"): Promise<{ readonly remaining: number }> {
+		this.#writable(sessionId);
 		const held = await this.#hold(sessionId);
 		await held.session.resolveUncertain(executionId, resolution);
 		if (held.live === null) this.#publish(held);
@@ -380,10 +431,18 @@ export class SessionService {
 
 	/** Every event after `after` — the ones on disk now, then the live ones
 	 *  as they land — exactly once each, in order. Returns the unsubscribe.
-	 *  The replay reads the OPEN session's own log, never a second copy. */
+	 *  The replay reads the OPEN session's own log, never a second copy. A session another process holds is not opened:
+	 *  it is read from the store, and followed there for as long as someone watches. */
 	async subscribe(sessionId: string, after: number, listener: Listener): Promise<() => void> {
-		const held = await this.#hold(sessionId);
-		return tail(() => held.session.log.all.filter((e) => e.seq > after), held.listeners, after, listener);
+		const held = this.heldElsewhere(sessionId) === null ? await this.#hold(sessionId) : null;
+		const log = held?.session.log.all ?? this.events(sessionId);
+		const channel = this.#followers.join(sessionId, log.at(-1)?.seq ?? -1);
+		const leave = tail(() => log.filter((e) => e.seq > after), channel, after, listener);
+		this.#followers.arm(sessionId, this.isRunning(sessionId));
+		return () => {
+			leave();
+			this.#followers.left(sessionId);
+		};
 	}
 
 	/** The durable log after `after`. An open session answers from its own
@@ -493,6 +552,7 @@ export class SessionService {
 		}
 		this.#held.clear();
 		this.#opening.clear();
+		this.#followers.clear();
 	}
 }
 

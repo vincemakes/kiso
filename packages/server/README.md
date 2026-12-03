@@ -95,6 +95,16 @@ The transport (routes, SSE framing, `Last-Event-ID`, keepalive, status
 codes), the agent factory, and any per-session product state it feeds the
 factory. The service is the part that was the same in every host.
 
+## A session another process drives
+
+A session whose write lock another live process holds (a terminal run, a
+second host) is not opened here. `heldElsewhere(id)` names the holder's
+pid; the snapshot carries it as `heldBy`, with nothing pending or
+uncertain; `subscribe` reads and follows the store while someone watches
+(`followMs`, default 500); `run`, `resume`, `approve`, `resolveUncertain`
+and `rewind` throw `HeldElsewhereError` (409 `locked` over HTTP). Once the
+holder lets go the session is built again from the store.
+
 ## The HTTP + SSE transport — `@vincemakes/kiso-server/http`
 
 `createHttpHandler(service, { authorize, augment?, frames?, prepareInput?, projection?, keepaliveMs? })`
@@ -103,7 +113,7 @@ answers the agent routes under `prefix` (default `/v1/sessions`) and
 returns false for everything else. Status codes and framing are decided
 here once: `id: <seq>` / `event: <type>` / `data: <WireEvent>`, an `: open`
 preamble, `Last-Event-ID` and `?after`, a keepalive; `in_flight` and
-`open_run` are 409, `draining` 503, `forbidden` 403. Wire events are the
+`open_run` and `locked` are 409, `draining` 503, `forbidden` 403. Wire events are the
 projection in `@vincemakes/kiso-protocol` — never the durable event.
 `authorize` is required: there is no default that allows. `openRun`, `openRuns`, and `events()` on a session the service has not opened read the durable store and THROW when its log is unreadable; they never disguise corruption as an empty result — call them inside a try/catch in a host callback. `highWater()` is process-local and does not read the store. `prepareInput`
 may answer a request itself — write the product's own status and body to

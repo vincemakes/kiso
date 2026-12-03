@@ -6,7 +6,7 @@ import { PanelContext } from "./panels/context.js";
 import { Panels } from "./panels/Panels.js";
 import { PanelMenu } from "./panels/Menu.js";
 import type { PanelKind, PanelMode } from "./state/panels.js";
-import { isLive } from "./state/model.js";
+import { isLive } from "./state/live.js";
 import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
 import { Loading, WorkView } from "./stream/WorkView.js";

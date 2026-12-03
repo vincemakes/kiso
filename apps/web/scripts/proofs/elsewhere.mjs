@@ -1,0 +1,68 @@
+// finding #42: a run another kiso process is driving. A second host on the same data is that process (it holds the Work's
+// write lock). The page says where the run is, follows it, offers no Resume and no send, and writes nothing to the Work;
+// once the process is done the result stands and the box sends again; killed mid-run it reads as interrupted, and a
+// Resume the host refuses says why. Screenshots go outside.
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { checker, clientFor, launch, launchApp, pageUrl, scratch, sleep, waitUntil } from "./lib.mjs";
+
+const { check, verdict } = checker("elsewhere");
+const data = scratch("else-data");
+const workspace = scratch("else-ws");
+const slow = [{ events: [{ type: "text_delta", text: "part one, " }, { type: "delay", ms: 12_000 }, { type: "text_delta", text: "part two" }, { type: "stop", reason: "end_turn" }] }];
+const script = join(data, "other.json");
+writeFileSync(script, JSON.stringify(slow));
+const env = { KISO_WEB_MODE: "full-access" };
+const app = await launchApp({ data, workspace, fauxScript: [{ events: [{ type: "text_delta", text: "resumed here" }, { type: "stop", reason: "end_turn" }] }], env: { ...env, KISO_WEB_SESSION: "ext" } });
+const other = () => launch({ data, workspace, env: { ...env, KISO_WEB_FAUX: script } });
+const gone = (h) => new Promise((r) => (h.child.exitCode !== null || h.child.signalCode !== null ? r() : h.child.once("exit", r)));
+const key = (await fetch(`${app.host().origin}/desk/history`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json())).current.key;
+const project = join(data, "projects", key);
+/** The Work's own files but its lock, by content. */
+const files = (id) => readdirSync(project, { recursive: true }).filter((n) => n.startsWith(`${id}.`) && !n.includes(".lock") && statSync(join(project, n)).isFile()).sort().map((n) => `${n} ${createHash("sha256").update(readFileSync(join(project, n))).digest("hex")}`).join("\n");
+const put = (tab, v) => tab.evaluate(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(v)}); t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+
+// 1. the page is already open on the Work when the other process starts a run on it
+await waitUntil(() => app.evaluate("window.__kiso !== undefined"));
+let writer = await other();
+await clientFor(writer).session("ext").run("go");
+check(await waitUntil(async () => (await app.text("[data-kind=answer]")) === "part one,"), "the page follows what the other process writes");
+check(await waitUntil(async () => ((await app.text("[data-kind=elsewhere]")) ?? "").includes(`pid ${writer.pid}`)), "it says the run is in another kiso process, naming the pid");
+check((await app.count("[data-kind=resume]")) === 0 && (await app.count("[data-kind=verdicts]")) === 0 && (await app.count("[data-act=stop]")) === 0, "no interrupted card, no Resume, no verdict, no Stop");
+await put(app, "not yet");
+check(await waitUntil(async () => ((await app.text("[data-kind=held]")) ?? "").includes(`pid ${writer.pid}`)) && (await app.evaluate("document.querySelector('[data-act=send]').disabled")), "the box says why it cannot send yet");
+const before = files("ext");
+const second = await app.chrome.open(pageUrl(app.host(), { session: "ext" }));
+check(await waitUntil(async () => (await second.count("[data-kind=elsewhere]")) === 1) && (await second.text("[data-kind=answer]")) === "part one,", "a page opened mid-run shows the same");
+await sleep(2_500);
+check(before !== "" && files("ext") === before, "opening and watching it wrote nothing to the Work's files");
+await second.close();
+await app.front();
+await app.shot("42-1-running-elsewhere");
+check(await waitUntil(async () => (await app.text("[data-kind=answer]")) === "part one, part two" && (await app.count("[data-kind=footer]")) === 1, 30_000), "the result appears when the other process finishes");
+check(await waitUntil(async () => (await app.count("[data-kind=elsewhere]")) === 0 && /once that process exits/.test((await app.text("[data-kind=held]")) ?? "")), "the run is over; the process still has the Work open, and the box says so");
+writer.child.kill("SIGTERM");
+await gone(writer);
+check(await waitUntil(async () => (await app.count("[data-kind=held]")) === 0 && !(await app.evaluate("document.querySelector('[data-act=send]').disabled"))), "once it exits the box sends again, with no reload");
+await app.shot("42-2-finished-elsewhere");
+
+// 2. the other process is killed mid-run
+writer = await other();
+await clientFor(writer).session("ext2").run("go");
+const tab = await app.chrome.open(pageUrl(app.host(), { session: "ext2" }));
+check(await waitUntil(async () => (await tab.count("[data-kind=elsewhere]")) === 1), "a second Work, running elsewhere");
+writer.child.kill("SIGKILL");
+await gone(writer);
+await tab.front();
+check(await waitUntil(async () => (await tab.count("[data-kind=resume]")) === 1 && (await tab.count("[data-kind=elsewhere]")) === 0), "killed: within a few seconds it reads as interrupted, with Resume");
+await tab.shot("42-3-killed-resume");
+await tab.evaluate(`window.__refuse = 1; const f = window.fetch; window.fetch = (u, o) => (o?.method === "POST" && /\\/resume(\\?|$)/.test(String(u)) && window.__refuse-- > 0 ? Promise.resolve(new Response(JSON.stringify({ code: "locked", message: "session ext2 is held by another kiso process (pid 4242)" }), { status: 409 })) : f(u, o)); true`);
+await tab.click("[data-act=resume]");
+check(await waitUntil(async () => /pid 4242/.test((await tab.text("[data-kind=message]")) ?? "") && !(await tab.evaluate("document.querySelector('[data-act=resume]').disabled"))), "a refused Resume says who holds the Work, and the button works again");
+await tab.shot("42-4-resume-refused");
+await tab.click("[data-act=resume]");
+check(await waitUntil(async () => (await tab.text("[data-kind=answer]")) === "resumed here" && (await tab.count("[data-kind=footer]")) === 1, 20_000), "Resume then finishes it here");
+await tab.close();
+await app.close();
+verdict();

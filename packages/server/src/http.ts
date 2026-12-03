@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Event } from "@vincemakes/kiso-core";
 import { RunClosedError } from "@vincemakes/kiso-runtime";
+import { LockedError } from "@vincemakes/kiso-runtime/internal";
 import type { AbortReply, SessionState, WireError, WireErrorCode, WireFrame, WireInput, WireSource } from "@vincemakes/kiso-protocol";
-import { DrainingError, InFlightError, NotRunningError, OpenRunError } from "./errors.js";
+import { DrainingError, InFlightError, NotRunningError, OpenRunError, HeldElsewhereError } from "./errors.js";
 import type { SessionService } from "./service.js";
 import { type ProjectionOptions, toWireEvent } from "./wire.js";
 
@@ -95,6 +96,7 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 	};
 	/** The service's refusals → the wire's codes. */
 	const refuse = (res: ServerResponse, err: unknown): void => {
+		if (err instanceof HeldElsewhereError || err instanceof LockedError) return fail(res, 409, "locked", err.message);
 		if (err instanceof InFlightError) return fail(res, 409, "in_flight", err.message, err.runId);
 		if (err instanceof OpenRunError) return fail(res, 409, "open_run", err.message, err.runId);
 		if (err instanceof DrainingError) return fail(res, 503, "draining", err.message);
@@ -138,6 +140,8 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 	/** ADR-0038: an execution is uncertain only in the crash window: no run is live here and one was left open. A call still
 	 *  executing in a live run has started and not ended too, but it is running, not uncertain. */
 	const state = async (sessionId: string): Promise<SessionState> => {
+		// finding #42: asked first, so a session another process drives is neither opened nor read from a stale log
+		const heldBy = service.heldElsewhere(sessionId);
 		const events = service.events(sessionId);
 		const running = service.isRunning(sessionId);
 		const openRun = service.openRun(sessionId);
@@ -146,8 +150,9 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 			running,
 			highWater: events.at(-1)?.seq ?? -1,
 			openRun,
-			pendingApprovals: await service.pendingApprovals(sessionId),
-			uncertain: !running && openRun !== null ? (await service.uncertainExecutions(sessionId)).map((u) => ({ executionId: u.executionId, callId: u.callId, name: u.name })) : [],
+			pendingApprovals: await service.pendingApprovals(sessionId, heldBy),
+			...(heldBy !== null ? { heldBy } : {}),
+			uncertain: !running && openRun !== null ? (await service.uncertainExecutions(sessionId, heldBy)).map((u) => ({ executionId: u.executionId, callId: u.callId, name: u.name })) : [],
 		};
 	};
 

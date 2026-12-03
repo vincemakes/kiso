@@ -112,6 +112,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	// refreshes overlap (the page's load, an action, an event): only the answer to the latest question counts, or an early answer
 	// arriving late (the run not started yet) would hide a live run (no Stop beside an approval)
 	let asked = 0;
+	let heldTimer: ReturnType<typeof setTimeout> | undefined;
 	const refresh = async (): Promise<void> => {
 		const mine = (asked += 1);
 		try {
@@ -120,6 +121,9 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			target ??= snapshot.highWater;
 			loaded ||= lastSeq >= target;
 			push({ kind: "snapshot", state: snapshot });
+			// finding #42: while another process holds the Work, ask again: it can let go (or be killed) without writing a line
+			clearTimeout(heldTimer);
+			if (snapshot.heldBy !== undefined && ctl !== null) heldTimer = setTimeout(() => void refresh(), 2_000);
 			stale = false;
 			catchUp();
 		} catch (error) {
@@ -204,6 +208,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		flush();
 		ctl.abort();
 		ctl = null;
+		clearTimeout(heldTimer);
 		removeEventListener("online", wake);
 		removeEventListener("focus", wake);
 		document.removeEventListener("visibilitychange", wake);
@@ -217,7 +222,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			void refresh();
 		}
 	};
-	const resume = (): Promise<void> => act(() => api.resume());
+	const resume = (): Promise<void> => act(() => api.resume()).catch((e: unknown) => say(e instanceof Error ? e.message : String(e))); // never a silent refusal (finding #42)
 	/** A new run for a line, waiting (up to 10 s) while the run before it is still closing (409 in_flight), rather than losing the line. */
 	/** A line for the live run, admitted at its next boundary; with no run to join, or one already closing, it starts a run of its own. */
 	const steerLine = async (text: WireInput): Promise<void> => {

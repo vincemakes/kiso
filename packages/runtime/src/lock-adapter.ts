@@ -63,7 +63,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { closeSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
@@ -162,6 +162,44 @@ function processState(pid: number): string | null {
 export function heldElsewhere(lockPath: string): boolean {
 	const pid = readLockIdentity(lockPath)?.pid;
 	return pid !== undefined && pid !== process.pid && isAlive(pid);
+}
+
+/** finding #42: the pid of the live process other than this one that holds the lock at `lockPath`, or null. Beyond
+ *  `heldElsewhere`'s liveness, a process that STARTED AFTER the lock was written cannot have written it (the pid was reused),
+ *  so it is not reported. A read only: acquire does not apply that rule (ADR-0050 §PID reuse stands). One `ps` answers both
+ *  questions, since a host asks this on every look at a held session. */
+export function foreignHolder(lockPath: string): number | null {
+	const pid = readLockIdentity(lockPath)?.pid;
+	if (pid === undefined || pid === process.pid) return null;
+	try {
+		process.kill(pid, 0);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code !== "EPERM") return null;
+	}
+	const seen = stateAndStart(pid);
+	if (seen === null) return pid; // unreadable: judged alive, and the holder (the fail-safe side, as in isAlive)
+	if (seen.state.includes("E") || seen.state.includes("Z")) return null; // exiting or unreaped: dead (ADR-0050 Amendments 1, 2)
+	let written: number;
+	try {
+		written = statSync(lockPath).mtimeMs;
+	} catch {
+		return null; // the lock went away between the two reads
+	}
+	// `lstart` states whole seconds and the two clocks are read apart: a margin, on the side of reporting the holder
+	return seen.started !== null && seen.started > written + 2_000 ? null : pid;
+}
+
+/** The process's state string and when it started (`ps -o state= -o lstart=`, an absolute local time; null when that form
+ *  does not parse), or null when `ps` cannot say (none on this system, a vanished process). */
+function stateAndStart(pid: number): { readonly state: string; readonly started: number | null } | null {
+	try {
+		const row = /^(\S+)\s*(.*)$/.exec(execFileSync("ps", ["-o", "state=", "-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] }).trim());
+		if (row === null) return null;
+		const started = Date.parse(row[2]!);
+		return { state: row[1]!, started: Number.isFinite(started) ? started : null };
+	} catch {
+		return null;
+	}
 }
 
 /**

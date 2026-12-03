@@ -141,12 +141,17 @@ export interface SessionState {
 	readonly openRun: string | null;
 	readonly pendingApprovals: readonly WireApproval[];
 	readonly uncertain: readonly WireUncertain[];
+	/** Present only while another process holds the session's write lock: an open run is that process's, not one cut off,
+	 *  and every write here is refused with `locked`. `running`, `pendingApprovals` and `uncertain` speak for this host
+	 *  only and are then false and empty. */
+	readonly heldBy?: { readonly pid: number };
 }
 
 // ---- errors, one shape -----------------------------------------------------------
 
-/** `idle` / `closed` (ADR-0057): a steer found no live run, or a run whose ingress had sealed. */
-export type WireErrorCode = "in_flight" | "open_run" | "draining" | "idle" | "closed" | "not_found" | "bad_request" | "forbidden" | "internal";
+/** `idle` / `closed` (ADR-0057): a steer found no live run, or a run whose ingress had sealed. `locked`: another process
+ *  holds the session's write lock. */
+export type WireErrorCode = "in_flight" | "open_run" | "draining" | "idle" | "closed" | "locked" | "not_found" | "bad_request" | "forbidden" | "internal";
 
 export interface WireError {
 	readonly code: WireErrorCode;
