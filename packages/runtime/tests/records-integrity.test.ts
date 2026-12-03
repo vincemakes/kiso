@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Event } from "@vincemakes/kiso-core";
 import {
+	currentBatch,
 	deriveRecords,
 	parseQuote,
 	planReprojection,
@@ -271,6 +272,29 @@ describe("the digest and re-projection", () => {
 	it("fails closed: a derivation that throws plans an empty projection, never a stale block", () => {
 		const broken = [{ seq: 9, type: "context_records", batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records: [null], projection: "- old" }] as unknown as Event[];
 		expect(planReprojection(broken, 3000)).toMatchObject({ kind: "write", projection: "" });
+	});
+});
+
+describe("a batch whose projection cannot be derived (fail closed)", () => {
+	const batchOf = (records: unknown[]) => ({ type: "context_records", batchKey: "b", coversFromSeq: -1, coversToSeq: 1, records }) as never;
+	it("commits as legacy (no version) with an empty projection, so the next request head re-plans it once", () => {
+		const out = currentBatch(batchOf([null]), [], 3000);
+		expect(out.projection).toBe("");
+		expect("semanticsVersion" in out).toBe(false);
+		const ok = currentBatch(batchOf([]), [], 3000);
+		expect(ok).toMatchObject({ semanticsVersion: SEMANTICS_VERSION, projection: "" });
+	});
+	it("the next head: a working derivation migrates it; a still-broken one writes \"\" once and is never re-planned (no loop, no stale block)", () => {
+		const good = rec("constraint", "Do not use Postgres for the job queue.", "Do not use Postgres for the job queue; the deployment must stay a single process.");
+		const failedGood = { ...currentBatch(batchOf([null]), [], 3000), records: [good], seq: 10 } as unknown as Event; // derivation failed at commit, works now
+		const plan = planReprojection([failedGood], 3000);
+		expect(plan).toMatchObject({ kind: "write", reason: "migration" });
+		expect(plan.kind === "write" && plan.projection).toContain("- constraint: Do not use Postgres");
+		const broken = { ...currentBatch(batchOf([null]), [], 3000), seq: 10 } as unknown as Event;
+		const first = planReprojection([broken], 3000);
+		expect(first).toMatchObject({ kind: "write", projection: "", stateDigest: "unavailable" });
+		const committed = first.kind === "write" ? { seq: 11, type: "context_reprojected", semanticsVersion: first.semanticsVersion, projection: first.projection, reason: first.reason, stateDigest: first.stateDigest } : {};
+		expect(planReprojection([broken, committed as unknown as Event], 3000)).toEqual({ kind: "none" });
 	});
 });
 

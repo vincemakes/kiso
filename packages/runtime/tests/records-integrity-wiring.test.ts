@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
-import { renderedRecordsEvent, type Adapter, type AdapterEvent, type Event, type StreamOptions } from "@vincemakes/kiso-core";
+import { projectMessages, renderedRecordsEvent, type Adapter, type AdapterEvent, type Event, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
 import { EXTRACTOR_SYSTEM } from "../src/records-extract.js";
 import { SEMANTICS_VERSION } from "../src/records-integrity.js";
@@ -37,7 +37,7 @@ async function seedLegacy(store: SessionStore, extra: Record<string, unknown>[] 
 	for (const e of extra) await put(e);
 }
 
-function harness(dir: string, main: FauxScript, answers: string[] = []) {
+function harness(dir: string, main: FauxScript, answers: string[] = [], tiers = true) {
 	const faux = createFauxProvider(main);
 	const requests: StreamOptions[] = [];
 	const extractions: StreamOptions[] = [];
@@ -50,7 +50,7 @@ function harness(dir: string, main: FauxScript, answers: string[] = []) {
 		},
 	};
 	const store = new SessionStore(dir);
-	const agent = createAgent({ model: "faux", store, tools: [], adapter, systemPrompt: "test", contextPolicy: { tiers: { windowTokens: 200_000 }, records: { enabled: true } } });
+	const agent = createAgent({ model: "faux", store, tools: [], adapter, systemPrompt: "test", contextPolicy: { ...(tiers ? { tiers: { windowTokens: 200_000 } } : {}), records: { enabled: true } } });
 	return { requests, extractions, store, agent, events: () => store.load("s").map((x) => x.event) };
 }
 const drive = async (s: { run(i: string): AsyncIterable<unknown> }, input: string) => {
@@ -110,6 +110,34 @@ describe("wiring: a legacy log is re-projected once, at a request head, before t
 		await drive(s, "first");
 		expect(reprojections(t.events())).toHaveLength(1); // only the newer one already there
 	});
+});
+
+describe("wiring: the re-projection lands at the FIRST request head, independent of compaction", () => {
+	for (const tiers of [true, false]) {
+		it(`tiers ${tiers ? "on" : "off"}, no compaction in the run: committed before the first request, and that request (pre-strip) carries the v1 block, not the legacy one`, async () => {
+			const dir = mkdtempSync(join(tmpdir(), "kiso-wire-"));
+			const pre = new SessionStore(dir);
+			await seedLegacy(pre);
+			await pre.closeAll();
+			const t = harness(dir, [say("a")], [], tiers);
+			const s = await t.agent.session({ id: "s" });
+			await drive(s, "first");
+			const ev = t.events();
+			expect(ev.filter((e) => e.type === "summarized")).toHaveLength(1); // only the seeded checkpoint: nothing compacted
+			const r = reprojections(ev);
+			expect(r).toHaveLength(1);
+			const answer = ev.find((e) => e.type === "text_delta" && e.seq > r[0]!.seq)!;
+			// what the kernel assembled for that first request: the log up to its head (the strip, #568, is bypassed here)
+			const head = ev.filter((e) => e.seq < answer.seq);
+			const block = projectMessages(head).flatMap((m) => (m.role === "user" && m.source === "system" ? [m.content] : []));
+			expect(block).toHaveLength(1);
+			expect(block[0]).toContain("- constraint: Do not use Redis for the job queue.");
+			expect(block[0]).not.toContain("stale legacy block");
+			expect(renderedRecordsEvent(head)).toBe(r[0]);
+			expect(t.requests).toHaveLength(1);
+			expect(carriesBlock(t.requests)).toBe(false); // and the model still received none
+		});
+	}
 });
 
 describe("wiring: a new batch is current at once (condition b)", () => {
