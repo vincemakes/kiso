@@ -57,7 +57,8 @@ export interface Sentence {
 
 const EXAMPLE = /\b(for example|e\.g\.|suppose|imagine|hypothetically|says|said|wrote)\b|\breads(?: that\b|:)/i;
 const NARRATIVE = /\b(tried|was|were|used to|yesterday|last (?:week|month|time)|earlier we)\b/i;
-const RETRACTION = /\b(never mind|ignore that|scratch that|just kidding|not yet|don'?t do that)\b/i;
+/** "not yet" is not here: it is ordinary prose ("the docs are not yet updated"), and reading it as a retraction left the old value in force. */
+const RETRACTION = /\b(never mind|ignore that|scratch that|just kidding|don'?t do that)\b/i;
 /** A retraction that says nothing else, or only what to keep: it points at the change right before it. */
 const POINTED = /^(?:never mind|scratch that|ignore that|just kidding|don'?t do that)(?:[.!]?$|, keep\b)/i;
 const QUOTE_MARKS = /["\u201C\u201D]/g;

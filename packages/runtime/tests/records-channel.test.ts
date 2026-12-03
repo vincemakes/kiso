@@ -257,7 +257,7 @@ describe("cancellation inside one message", () => {
 			expect(signals(d)).toContain("cancelled");
 			expect(block(t.events)).toContain(SET);
 		});
-	for (const message of [`${REVISE} Change the batch size for the uploader to 7. Never mind.`, `${TO} Here is the log. Never mind.`, `${TO} Never mind the logging.`, `${TO} Not yet.`])
+	for (const message of [`${REVISE} Change the batch size for the uploader to 7. Never mind.`, `${TO} Here is the log. Never mind.`, `${TO} Never mind the logging.`])
 		it(`pointing unclear, nothing before it applies: ${JSON.stringify(message)}`, () => {
 			const { d, old } = after(SET, message);
 			expect(old.state).toBe("active");
@@ -282,6 +282,13 @@ describe("cancellation inside one message", () => {
 		t.say("Never mind, keep 9112.");
 		expect(activeTexts(deriveRecords(t.events))).toEqual(["Change the batch size for the indexer to 5501."]);
 	});
+	for (const rest of ["The docs are not yet updated.", "I have not yet run the tests.", "Not yet."])
+		it(`"not yet" is not a retraction: the change before it applies (${rest})`, () => {
+			const { d, old } = after(SET, `${REVISE} ${rest}`);
+			expect(old.state).toBe("retired");
+			expect(activeTexts(d)).toEqual([REVISE]);
+			expect(d.signals).toEqual([]);
+		});
 	it("a change after the retraction stands", () => {
 		const { d } = after(SET, `${TO} Scratch that. ${REVISE}`);
 		expect(activeTexts(d)).toEqual([REVISE]);
