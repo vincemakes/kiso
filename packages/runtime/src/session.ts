@@ -92,7 +92,7 @@ import type { TaskManager } from "./tasks/manager.js";
 import { RequestTracer, traceGuard } from "./trace/guard.js";
 import { EXTRACTOR_SYSTEM, extractRange, type ExtractionOutcome } from "./records-extract.js";
 import { projectionCap, recordCoverage, recordsBatch } from "./session-records.js";
-import { currentBatch, planReprojection } from "./records-integrity.js";
+import { currentBatch, planReprojection, type RenderMemo } from "./records-integrity.js";
 import { stripRecordProjections, withoutRecordProjections } from "./records-isolation.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
@@ -246,6 +246,10 @@ export function cleanTitle(text: string): string {
 	const cut = [...bare].length > 60 ? `${[...bare].slice(0, 59).join("")}…` : bare;
 	return /[\p{L}\p{N}]/u.test(cut) ? cut : "";
 }
+
+/** The re-projection event a plan asks for, or nothing. */
+const reprojected = (plan: ReturnType<typeof planReprojection>): EventInput[] =>
+	plan.kind === "write" ? [{ type: "context_reprojected", semanticsVersion: plan.semanticsVersion, projection: plan.projection, reason: plan.reason, stateDigest: plan.stateDigest } as EventInput] : [];
 
 /** ADR-0057 §5 (3e D1): a steer detaches a foreground command only once it
  *  is this old — a command about to end on its own is left to end. */
@@ -655,7 +659,7 @@ export class AgentSession {
 		return async (events, messages, why) => {
 			// records integrity: a projection of a NEWER semantics version is never overwritten, and no batch of ours may
 			// sit under it unseen; records writes pause for this session (the conversation goes on)
-			const plan = planReprojection(events, this.#recordsCap());
+			const plan = planReprojection(events, this.#recordsCap(), this.#recordsMemo);
 			if (plan.kind === "newer") return inner === undefined ? [] : await inner(events, messages, why);
 			const early = why === "overflow" ? null : this.#takeRecords(events);
 			const out = inner === undefined ? [] : await inner(events, messages, why);
@@ -666,10 +670,17 @@ export class AgentSession {
 			// a new batch is current by construction (condition b); otherwise a legacy or stale projection is re-derived
 			// HERE, through the run's writer at the request head, before the request. On an overflow a non-empty return
 			// reads as relief, so it rides along only with real relief, like a batch.
-			const reproject = ready === null && plan.kind === "write" && (why !== "overflow" || relief) ? [{ type: "context_reprojected", semanticsVersion: plan.semanticsVersion, projection: plan.projection, reason: plan.reason, stateDigest: plan.stateDigest } as EventInput] : [];
-			return [...(ready === null ? [] : [ready]), ...reproject, ...out];
+			const batch = ready === null ? [] : [ready];
+			if (fired === undefined) return [...batch, ...(ready === null && (why !== "overflow" || relief) ? reprojected(plan) : []), ...out];
+			// a new checkpoint widens what the change channel reads: the plan is made over it, so the first request after the
+			// summary already carries a change the summary hid
+			const after = [...events, ...[...batch, ...out].map((e, i) => ({ ...e, seq: (events.at(-1)?.seq ?? -1) + 1 + i }) as Event)];
+			return [...batch, ...out, ...reprojected(planReprojection(after, this.#recordsCap(), this.#recordsMemo))];
 		};
 	}
+
+	/** The last records projection this session rendered, by digest. */
+	readonly #recordsMemo: RenderMemo = {};
 
 	/** The checkpoint logic of the compaction point (ADR-0055), unchanged by M2b. */
 	#checkpointPoint(run: Parameters<AgentSession["compactionPoint"]>[0]): ((events: readonly Event[], messages: readonly Message[], why: "request" | "overflow") => Promise<readonly EventInput[]>) | undefined {

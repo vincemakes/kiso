@@ -14,8 +14,11 @@
  */
 import type { Event, EventInput } from "@vincemakes/kiso-core";
 import { estimateTokens } from "./estimate-tokens.js";
-import { locateQuote, type EvidenceOwner, type EvidenceRef, type Quote } from "./provenance.js";
+import { humanSurfaces, locateQuote, occurrences, type EvidenceOwner, type EvidenceRef, type Quote } from "./provenance.js";
+import { MAX_RECORD_CHARS, recordRefusal } from "./records-admission.js";
 import { verifyRecord } from "./records-integrity.js";
+
+export { MAX_RECORD_CHARS };
 
 export const RECORD_KINDS = ["constraint", "decision", "rejection", "correction"] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
@@ -28,6 +31,8 @@ export interface SessionRecord {
 	readonly text: string;
 	readonly authority: RecordAuthority;
 	readonly quote?: Quote;
+	/** where the quote sits in the person's text at `quote.seq` (UTF-16 offsets); present only when it occurs exactly once */
+	readonly position?: { readonly startOffset: number; readonly endOffset: number };
 	readonly evidence: readonly EvidenceRef[];
 	readonly scope?: { readonly paths?: readonly string[]; readonly symbols?: readonly string[]; readonly subsystem?: string };
 	readonly freshness: "durable" | "historical-observation" | "needs-revalidation";
@@ -57,15 +62,21 @@ export type Admission = { readonly record: SessionRecord; readonly dropped?: und
 export function admitRecord(events: readonly Event[], owner: EvidenceOwner, id: string, c: RecordCandidate): Admission {
 	if (!(RECORD_KINDS as readonly string[]).includes(c.kind)) return { dropped: `unknown kind ${c.kind}` };
 	if (c.text.trim() === "") return { dropped: "empty text" };
+	const refused = recordRefusal(c.text, c.quote?.span);
+	if (refused !== null) return { dropped: refused };
 	const freshness = c.freshness ?? "durable";
-	if (c.authority !== "user") return { record: { ...c, id, freshness, authority: "model" } };
+	const { position: _claimed, ...rest } = c; // a position is the runtime's to find, never a candidate's to assert
+	if (c.authority !== "user") return { record: { ...rest, id, freshness, authority: "model" } };
 	const located = c.quote !== undefined && c.quote.owner === owner ? locateQuote(events, c.quote) : null;
 	if (located !== null) {
 		// records integrity (rev 2 § 3): the quote must also SUPPORT the text. An unparsed quote still commits (stored,
 		// auditable; the reducer keeps it out of the projection); a supported fact that the text contradicts does not.
 		const v = verifyRecord({ text: c.text, authority: "user", quote: located });
 		if ("unverified" in v && v.unverified !== "unparsed") return { dropped: v.unverified };
-		return { record: { ...c, id, freshness, quote: located } };
+		const bytes = recordRefusal(c.text, located.span); // the committed bytes are the source's, not the candidate's
+		if (bytes !== null) return { dropped: bytes };
+		const at = occurrences(humanSurfaces(events).find((s) => s.event.seq === located.seq)!.surface, located.span);
+		return { record: { ...rest, id, freshness, quote: located, ...(at.length === 1 ? { position: at[0]! } : {}) } };
 	}
 	return { dropped: "user quote failed the provenance check" };
 }

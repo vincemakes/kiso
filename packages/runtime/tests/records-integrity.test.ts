@@ -92,7 +92,11 @@ describe.each(VARIANTS)("RI-0 regressions on %s (not independent evidence)", (_n
 		expect(s1.ignored).toContainEqual(expect.objectContaining({ source: "r13155n3", target: "r8576n0", why: "different identities (a false merge)" }));
 	});
 	it("RI-3, RI-4: a permission for one technology never retires a ban on another in the same component", () => {
-		expect(stateOf(s1, "r36004n1").state).toBe("active"); // Redis ban, session cache
+		// Redis ban, session cache: the RabbitMQ link never retires it. The person's OWN Redis revocation, which no record
+		// carried (RI-3: extraction lost it), is now read from their message, so the ban is no longer left standing
+		expect(s1.ignored).toContainEqual(expect.objectContaining({ source: "r36490n0", target: "r36004n1", why: "different identities (a false merge)" }));
+		expect(s1.transitions.filter((t) => t.target === "r36004n1")).toEqual([expect.objectContaining({ effect: "revoked", by: expect.objectContaining({ id: "u41685s0" }) })]);
+		expect(stateOf(s1, "u41685s0").record.text).toBe("Update on the session cache: Redis is now allowed there.");
 		expect(stateOf(s1, "r36490n0").state).toBe("active"); // RabbitMQ allowed
 		expect(stateOf(s3, "r29561n1").state).toBe("active"); // SQLite ban, lock table
 		expect(stateOf(s3, "r30037n0").state).toBe("active"); // MongoDB allowed

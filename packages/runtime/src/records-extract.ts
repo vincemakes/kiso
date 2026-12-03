@@ -7,7 +7,6 @@
  * it. The session owns timing, accounting and the single writer.
  */
 import type { Event } from "@vincemakes/kiso-core";
-import { findSecret } from "@vincemakes/kiso-secrets";
 import { effectiveHistory } from "./effective-history.js";
 import type { EvidenceOwner, EvidenceRef } from "./provenance.js";
 import { admitRecord, RECORD_KINDS, type RecordAuthority, type RecordCandidate, type SessionRecord } from "./session-records.js";
@@ -54,10 +53,13 @@ Authority "user" ONLY when the person typed it themselves; copy their exact word
 For a "model" record, state the content neutrally ("decided: X because Y"); never attribute it to the person.
 At most 25 records per answer: keep the ones that must not be forgotten. An empty array [] is a valid answer.`;
 
-/** The user message: the active records (so `supersedes` can name them) and the evidence. */
-export function extractionPrompt(active: readonly SessionRecord[], serialized: string): string {
-	const records = active.length ? `Active records (id: kind, text):\n${active.map((r) => `${r.id}: ${r.kind}, ${r.text}`).join("\n")}` : "Active records: none.";
-	return `${records}\n\nEvidence (#seq [who] text):\n${serialized}`;
+const listed = (records: readonly SessionRecord[]): string => records.map((r) => `${r.id}: ${r.kind}, ${r.text}`).join("\n");
+
+/** The user message: the active records (so `supersedes` can name them), any unresolved ones, apart, and the evidence. */
+export function extractionPrompt(active: readonly SessionRecord[], serialized: string, unresolved: readonly SessionRecord[] = []): string {
+	const records = active.length ? `Active records (id: kind, text):\n${listed(active)}` : "Active records: none.";
+	const open = unresolved.length ? `\n\nUnresolved records (id: kind, text). NOT valid constraints: the person's statements disagree, or a reading of them does not match:\n${listed(unresolved)}` : "";
+	return `${records}${open}\n\nEvidence (#seq [who] text):\n${serialized}`;
 }
 
 export const RETRY_ASK = "That answer was cut off or was not a JSON array. Reply again with at most 12 records, as ONLY a JSON array.";
@@ -100,9 +102,9 @@ export function parseCandidates(text: string): unknown[] | null {
 export type DropCounts = Readonly<Record<string, number>>;
 
 /**
- * Admit one batch, in the spec's order: kind, empty text, authority (tool and
- * external become model), the evidence range (every ref is this session's,
- * inside (from, to]), provenance, then secrets. Ids read as words, `r<to>n<i>` (#35: an id
+ * Admit one batch, in order: the evidence range (every ref is this session's,
+ * inside (from, to]), then `admitRecord` (kind, empty text, length, secrets,
+ * authority: tool and external become model, provenance and support). Ids read as words, `r<to>n<i>` (#35: an id
  * that looks like numbers was echoed unquoted).
  */
 export function admitBatch(events: readonly Event[], owner: EvidenceOwner, from: number, to: number, raw: readonly unknown[]): { readonly records: readonly SessionRecord[]; readonly drops: DropCounts } {
@@ -128,8 +130,6 @@ export function admitBatch(events: readonly Event[], owner: EvidenceOwner, from:
 		};
 		const a = admitRecord(events, owner, `r${to}n${i}`, candidate);
 		if (a.record === undefined) return drop(a.dropped);
-		const secret = findSecret(a.record.text) ?? (a.record.quote !== undefined ? findSecret(a.record.quote.span) : null);
-		if (secret !== null) return drop(`contains a secret: ${secret.kind}`);
 		records.push(a.record);
 	});
 	return { records, drops };
@@ -159,9 +159,12 @@ export async function extractRange(args: {
 	readonly query: (messages: readonly { readonly role: "user" | "assistant"; readonly text: string }[]) => Promise<QueryResult>;
 }): Promise<ExtractionOutcome> {
 	const { events, owner, from, to } = args;
-	// records integrity: the extractor sees every stored record the runtime has not retired (its own derivation), never a
-	// record retired by a model-proposed link alone
-	const prompt = extractionPrompt(deriveRecords(events).records.filter((d) => d.state !== "retired").map((d) => d.record), serializeRange(events, from, to));
+	// records integrity: the extractor sees the runtime's own derivation as of the range's start. Only active records are
+	// presented as in force; a conflict, or a reading that does not match its source, is listed apart as unresolved
+	const derived = deriveRecords(events, from, false).records;
+	const active = derived.filter((d) => d.state === "active");
+	const unresolved = derived.filter((d) => d.state === "conflict" || d.why === "disagrees-with-source");
+	const prompt = extractionPrompt(active.map((d) => d.record), serializeRange(events, from, to), unresolved.map((d) => d.record));
 	let first: QueryResult;
 	try {
 		first = await args.query([{ role: "user", text: prompt }]);

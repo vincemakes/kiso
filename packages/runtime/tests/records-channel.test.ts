@@ -431,7 +431,10 @@ describe("one sentence read by both paths: neither duplicated nor overwritten", 
 		expect(d.records.find((x) => x.record.quote?.seq === a)).toMatchObject({ state: "retired" });
 	});
 	it("an unverified model record on the sentence leaves the derived record standing", () => {
-		const d = both((b) => model(b, REVISE, REVISE, { authority: "model", quote: undefined, supersedes: ["m1"] }));
+		const d = both((b) => {
+			const { quote: _none, ...unquoted } = model(b, REVISE, REVISE, { authority: "model", supersedes: ["m1"] });
+			return unquoted;
+		});
 		expect(channel(d)).toEqual([expect.objectContaining({ state: "active" })]);
 	});
 	it("a model supersedes naming a derived id is not a link", () => {
