@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { t } from "../i18n/index.js";
-import { isLive, type State } from "../state/model.js";
+import { fmt, t } from "../i18n/index.js";
+import type { State } from "../state/model.js";
+import { isLive } from "../state/live.js";
 import { Warn } from "./Icons.js";
 
 /** What the uncertain execution was, from the step that made the call. */
@@ -18,7 +19,7 @@ function what(state: State, callId: string, name: string): string {
 }
 
 /** An interrupted run: the host went away before it finished. Resuming continues it where the log stopped. */
-export function ResumeCard({ onResume }: { readonly onResume: () => void }): ReactNode {
+export function ResumeCard({ onResume }: { readonly onResume: () => Promise<void> }): ReactNode {
 	const [sent, setSent] = useState(false);
 	return (
 		<div className="ask resume" data-kind="resume">
@@ -32,11 +33,21 @@ export function ResumeCard({ onResume }: { readonly onResume: () => void }): Rea
 				data-act="resume"
 				onClick={() => {
 					setSent(true);
-					onResume();
+					void onResume().finally(() => setSent(false)); // refused: the host's words are shown, and the button works again
 				}}
 			>
 				{t.resume}
 			</button>
+		</div>
+	);
+}
+
+/** finding #42: the open run belongs to a live process elsewhere (a terminal, another host): the page follows its log. */
+export function ElsewhereCard({ pid }: { readonly pid: number }): ReactNode {
+	return (
+		<div className="ask" data-kind="elsewhere">
+			<div className="h">{fmt(t.elsewhere, { pid })}</div>
+			<div className="vnote">{t.elsewhereNote}</div>
 		</div>
 	);
 }

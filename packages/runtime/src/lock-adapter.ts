@@ -63,7 +63,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { closeSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
@@ -162,6 +162,34 @@ function processState(pid: number): string | null {
 export function heldElsewhere(lockPath: string): boolean {
 	const pid = readLockIdentity(lockPath)?.pid;
 	return pid !== undefined && pid !== process.pid && isAlive(pid);
+}
+
+/** finding #42: the pid of the live process other than this one that holds the lock at `lockPath`, or null. Beyond
+ *  `heldElsewhere`'s liveness, a process that STARTED AFTER the lock was written cannot have written it (the pid was reused),
+ *  so it is not reported. A read only: acquire does not apply that rule (ADR-0050 §PID reuse stands). */
+export function foreignHolder(lockPath: string): number | null {
+	const pid = readLockIdentity(lockPath)?.pid;
+	if (pid === undefined || pid === process.pid || !isAlive(pid)) return null;
+	const started = startedAt(pid);
+	let written: number;
+	try {
+		written = statSync(lockPath).mtimeMs;
+	} catch {
+		return null; // the lock went away between the two reads
+	}
+	// `lstart` states whole seconds and the two clocks are read apart: a margin, on the side of reporting the holder
+	return started !== null && started > written + 2_000 ? null : pid;
+}
+
+/** When the process started (`ps -o lstart=`, an absolute local time), or null when it cannot be read (no `ps`, a vanished
+ *  process, an unparsed form): the caller then keeps the process as the holder. */
+function startedAt(pid: number): number | null {
+	try {
+		const at = Date.parse(execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] }).trim());
+		return Number.isFinite(at) ? at : null;
+	} catch {
+		return null;
+	}
 }
 
 /**

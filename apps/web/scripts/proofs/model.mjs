@@ -3,7 +3,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, clientFor, scratch, checker, sleep, waitUntil } from "./lib.mjs";
-import { initialState, reduce, split, folded, isInterrupted, isLive } from "../../dist/renderer/state/model.js";
+import { initialState, reduce, split, folded } from "../../dist/renderer/state/model.js";
+import { isInterrupted, isLive } from "../../dist/renderer/state/live.js";
 import { holdBack, parse, render } from "../../dist/renderer/state/markdown.js";
 import { editDiff } from "../../dist/renderer/state/diff.js";
 import { peerOf } from "../../dist/renderer/state/peers.js";

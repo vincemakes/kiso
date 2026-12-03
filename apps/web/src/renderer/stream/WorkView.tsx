@@ -5,11 +5,11 @@ import { PinnedContext } from "./Artifacts.js";
 import { Composer } from "./Composer.js";
 import { useLink } from "./LinkLine.js";
 import { Turn } from "./Turn.js";
-import { isInterrupted, isLive } from "../state/model.js";
+import { elsewhereOf, isInterrupted, isLive } from "../state/live.js";
 import { READING } from "../state/reading.js";
 import type { Session } from "../state/store.js";
-import { ResumeCard, VerdictPanel, uncertainOf } from "./Interrupt.js";
-import { t } from "../i18n/index.js";
+import { ElsewhereCard, ResumeCard, VerdictPanel, uncertainOf } from "./Interrupt.js";
+import { t, fmt } from "../i18n/index.js";
 import { Copy, I } from "./Icons.js";
 import { InboxRows } from "./PeerRows.js";
 import { askInput, isAsking } from "./AskCard.js";
@@ -69,12 +69,14 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const version = useSyncExternalStore(session.subscribe, session.version);
 	const down = useLink(session);
 	const { turns, tasks } = session.state;
-	const running = isLive(session.state);
+	const elsewhere = elsewhereOf(session.state); // finding #42: another process holds the Work: watched, nothing answered, stopped or sent here
+	const live = isLive(session.state);
+	const running = live && elsewhere === null;
 	// ADR-0062 S3: with exactly one approval open, a typed line declines it (if it is still open once the line is in) and becomes the next instruction (queued first, so
 	// it is admitted once at the boundary after the decline); with several open, none is declined and the line waits as a steer
-	const open = isInterrupted(session.state) ? [] : (turns.at(-1)?.items ?? []).filter((i) => i.kind === "ask" && i.decision === "open"); // a run cut off (Resume): its old approval is dead, typing declines nothing
+	const open = isInterrupted(session.state) || elsewhere !== null ? [] : (turns.at(-1)?.items ?? []).filter((i) => i.kind === "ask" && i.decision === "open"); // a run cut off (Resume): its old approval is dead, typing declines nothing
 	// ADR-0062 § 10c: a question waiting: the stream ends on "Needs your input", and a typed line is its Other (S2)
-	const asking = isAsking(turns) && !isInterrupted(session.state); // a question in a run cut off waits for Resume, not for an answer
+	const asking = isAsking(turns) && !isInterrupted(session.state) && elsewhere === null; // a question in a run cut off waits for Resume, not for an answer
 	const [workKey, workId] = [useContext(KeyContext), useContext(WorkContext)];
 	// ADR-0062 § 10b: the last line, stopped before it did anything, comes back to the box with its attachments
 	const rewindOf = (turn: (typeof turns)[number]): { onRewind?: (() => void) | null } =>
@@ -84,7 +86,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const suggestion = useFollowUp(turns.at(-1));
 	const interrupted = isInterrupted(session.state);
 	const uncertain = uncertainOf(session.state).length > 0; // never while a run is live (ADR-0038)
-	const held = uncertain ? t.verdictFirst : null;
+	const held = elsewhere !== null ? fmt(live ? t.elsewhereSend : t.elsewhereIdle, { pid: elsewhere }) : uncertain ? t.verdictFirst : null;
 	const message = session.message();
 	// Stick to the bottom while the person is there. Once they scroll up, the view is never moved for them: whatever the content does
 	// (a step grows, the process folds at the end), the line they were reading stays where it was, and a "Latest" pill offers the way down.
@@ -242,7 +244,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					) : null}
 					{turns.length > 0 ? lead : null}
 					{turns.map((turn, i) => (
-						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" ? rewindOf(turn) : {})} />
+						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} />
 					))}
 					{session.pending().map((w) => (
 						<div key={w.id} className="pend" data-kind="pending-steer">
@@ -260,7 +262,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{asking ? <div className="needs" data-kind="needs-input"><span className="dot" />{t.needsInput}</div> : null}
 					<InboxRows seen={new Set(turns.flatMap((u) => u.items.flatMap((i) => (i.kind === "peer" ? [i.messageId] : []))))} after={open.length > 0} />
 					<div ref={spacer} aria-hidden="true" />
-					{uncertain ? <VerdictPanel state={session.state} onVerdict={(id, r) => void session.verdict(id, r)} /> : interrupted ? <ResumeCard onResume={() => void session.resume()} /> : null}
+					{elsewhere !== null && live ? <ElsewhereCard pid={elsewhere} /> : uncertain ? <VerdictPanel state={session.state} onVerdict={(id, r) => void session.verdict(id, r)} /> : interrupted ? <ResumeCard onResume={() => session.resume()} /> : null}
 				</div>
 			</div>
 			{behind && turns.length > 0 ? (

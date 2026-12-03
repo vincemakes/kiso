@@ -70,6 +70,7 @@ import {
 	nativeLockAdapter,
 	type LockAdapter,
 	type LockHandle,
+	foreignHolder,
 } from "./lock-adapter.js";
 import { isEnvironmentNote } from "./environment.js";
 
@@ -332,6 +333,21 @@ export class SessionStore {
 		if (handle === undefined) return;
 		this.#lockHandles.delete(sessionId);
 		handle.release();
+	}
+
+	/**
+	 * The live process OTHER than this one that holds `sessionId`'s write lock, or null (finding #42): what a host asks before
+	 * it calls an open run interrupted, or writes to a session another process is driving.
+	 *
+	 * A READ: it takes no lock and writes nothing, and the answer can be stale the moment it returns, so it never stands in for
+	 * the lock (an append still takes it, and refuses with `LockedError`). It can err both ways. A dead holder's pid worn by a
+	 * new process is recognised by that process having started after the lock was written; where the start time cannot be
+	 * read, such a process is still reported. And the takeover rules do not use this check: a session read as free here can
+	 * still refuse an append, naming the pid.
+	 */
+	holder(sessionId: string): { readonly pid: number } | null {
+		const pid = foreignHolder(this.lockPathFor(sessionId));
+		return pid === null ? null : { pid };
 	}
 
 	// ── append: lock, open, repair, CAS, write, fsync ────────────────────

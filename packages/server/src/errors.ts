@@ -65,3 +65,14 @@ export class NotRunningError extends Error {
 		this.sessionId = sessionId;
 	}
 }
+
+/** Another process holds the session's write lock (finding #42): nothing may be written here until it lets go. */
+export class HeldElsewhereError extends Error {
+	constructor(
+		readonly sessionId: string,
+		readonly pid: number,
+	) {
+		super(`session ${sessionId} is held by another kiso process (pid ${pid}): nothing can be written to it from here until that process is done`);
+		this.name = "HeldElsewhereError";
+	}
+}

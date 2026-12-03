@@ -127,7 +127,7 @@ export function createSpace(options: SpaceOptions): Space {
 	};
 	const ask = (sessionId: string, text: string): void => {
 		const session = sessions.get(sessionId);
-		if (session === undefined) return;
+		if (session === undefined || store.holder(sessionId) !== null) return; // finding #42: another process has the Work
 		tries.set(sessionId, (tries.get(sessionId) ?? 0) + 1);
 		const failed = (): void => ensureTitle(sessionId);
 		void session.title(text, { signal: AbortSignal.timeout(15_000) }).then((name) => (name === "" ? failed() : (titleIfUnnamed(options.dir, sessionId, name), autoTitles.set(sessionId, name))), failed);
@@ -143,7 +143,7 @@ export function createSpace(options: SpaceOptions): Space {
 	const followUp = (sessionId: string, seq: number): Promise<string> => {
 		const session = sessions.get(sessionId);
 		const end = [...service.events(sessionId)].reverse().find((e) => e.type === "terminal");
-		if (options.followUps !== true || session === undefined || service.isRunning(sessionId) || end?.seq !== seq || end.outcome.kind !== "completed") return Promise.resolve("");
+		if (options.followUps !== true || session === undefined || service.isRunning(sessionId) || store.holder(sessionId) !== null || end?.seq !== seq || end.outcome.kind !== "completed") return Promise.resolve("");
 		// work still going in the background: the run is not the end of it, so no "next message" is guessed
 		if (tasks.managerFor(sessionId).list().some((t) => t.endedAt === undefined)) return Promise.resolve("");
 		const at = `${sessionId}:${seq}`;
@@ -298,6 +298,7 @@ export function createSpace(options: SpaceOptions): Space {
 	const frames: NonNullable<HttpHandlerOptions["frames"]> = (sessionId, push) => {
 		let last = "";
 		const tick = (): void => {
+			if (!opened.has(sessionId)) return; // finding #42: a Work only watched (another process drives it) mounts no task manager here
 			try {
 				const rows = rowsOf(tasks.managerFor(sessionId));
 				// elapsed time of a running task changes every tick; the state does not
@@ -342,6 +343,7 @@ export function createSpace(options: SpaceOptions): Space {
 		// the first line taken back takes its title with it: the next line names the Work (owner's dogfood, F15)
 		rewind: async (sessionId) => ((back) => (back !== null && firstText(sessionId) === "" && untitle(options.dir, sessionId, autoTitles.get(sessionId)) && (titled.delete(sessionId), tries.delete(sessionId)), back))(await service.rewind(sessionId)),
 		poke: async (sessionId) => {
+			if (service.heldElsewhere(sessionId) !== null) return "waiting"; // its own process reads its inbox
 			await service.pendingApprovals(sessionId); // opens the Work if it is not open yet
 			return sessions.get(sessionId)?.pokePeers() ?? "waiting";
 		},
