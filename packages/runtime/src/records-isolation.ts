@@ -19,6 +19,8 @@ import type { Adapter, Event, Message, StreamOptions, UserMessage } from "@vince
 const storedBlocks = (events: readonly Event[]): ReadonlySet<string> => {
 	const blocks = new Set<string>();
 	for (const e of events) if (e.type === "context_records" && typeof e.projection === "string" && e.projection !== "") blocks.add(e.projection);
+	// a lease bootstrap is never a records block, even if its bytes happened to match one
+	for (const e of events) if (e.type === "context_bootstrap") blocks.delete(e.projection);
 	return blocks;
 };
 
