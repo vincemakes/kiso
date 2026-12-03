@@ -164,6 +164,35 @@ describe("wiring: a new batch is current at once (condition b)", () => {
 	});
 });
 
+describe("wiring: a clear change in the raw tail moves the block before the next model request, with no compaction", () => {
+	it("the first request after the person's change no longer claims the old value; the model still receives no block", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-wire-"));
+		const pre = new SessionStore(dir);
+		const old = "Use 9112 as the batch size for the indexer.";
+		const now = "Use 5501 instead as the batch size for the indexer.";
+		let seq = 0;
+		const put = (e: Record<string, unknown>) => pre.append("s", "r1", { seq: seq++, ...e } as Event);
+		await put({ type: "user_input", content: old });
+		await put({ type: "text_delta", text: "ok" });
+		await put({ type: "stop", reason: "end_turn" });
+		await put({ type: "terminal", outcome: { kind: "completed" } });
+		const record = { id: "r3n0", kind: "decision", text: old, authority: "user", quote: { owner: "session/s", seq: 0, span: old }, evidence: [{ owner: "session/s", seq: 0 }], freshness: "durable" };
+		await put({ type: "context_records", batchKey: "s:-1:3:none", coversFromSeq: -1, coversToSeq: 3, records: [record], projection: `Session records: x\n\n- decision: ${old}`, semanticsVersion: SEMANTICS_VERSION });
+		await pre.closeAll();
+		const t = harness(dir, [say("a")], [], false);
+		const s = await t.agent.session({ id: "s" });
+		await drive(s, now);
+		const ev = t.events();
+		expect(ev.filter((e) => e.type === "summarized")).toHaveLength(0);
+		const answer = ev.filter((e) => e.type === "text_delta").at(-1)!;
+		const block = renderedRecordsEvent(ev.filter((e) => e.seq < answer.seq))!.projection!;
+		expect(block).toContain(`- decision: ${now}`);
+		expect(block).not.toContain("9112");
+		expect(t.requests).toHaveLength(1);
+		expect(carriesBlock(t.requests)).toBe(false);
+	});
+});
+
 describe("wiring: the extractor sees what the runtime derived", () => {
 	it("a record a model-proposed false link retired under the old reducer is still listed for the extractor", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "kiso-wire-"));
