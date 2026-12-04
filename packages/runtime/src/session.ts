@@ -228,8 +228,8 @@ export const FOLLOW_UP_ASK = [
 export function followUpLine(text: string): string {
 	const lines = text.split("\n").map((l) => l.trim()).filter((l) => l !== "");
 	const bare = (lines[0] ?? "").replace(/^["'`\u201c\u2018\u300c]+|["'`\u201d\u2019\u300d]+$/g, "").trim();
-	// the ways of saying "nothing" in words
-	if (bare === "" || /^(nothing|none|\(nothing\)|\u65e0|\uff08\u65e0\uff09|\u7a7a)$/i.test(bare)) return "";
+	// the ways of saying "nothing" in words, with or without a closing stop
+	if (bare === "" || /^(nothing|none|\(nothing\)|\u65e0|\uff08\u65e0\uff09|\u7a7a)[.!\u3002\uff01]?$/i.test(bare)) return "";
 	if (lines.length > 1 || /[*#`]|^\s*[-\u2022]\s|^\d+[.)]\s/.test(bare) || [...bare].length > 100) return "";
 	// length: characters without spaces for a line with Chinese in it, else words
 	if (/[\u3400-\u9fff\uf900-\ufaff]/.test(bare)) {
