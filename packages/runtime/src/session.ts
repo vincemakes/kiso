@@ -205,17 +205,44 @@ function summaryReasoning(model: string, baseUrl: string | undefined): { reasoni
 
 type WireSetting = { readonly thinking?: "adaptive" | "enabled" | "disabled"; readonly effort?: string };
 
-/** The follow-up's built-in ask (Session.followUp with no `ask`): the line the person may send next. No language is
- *  named: without the clause, Chinese conversations still gave Chinese lines (measured, owner 2026-11-03). */
-export const FOLLOW_UP_ASK =
-	"Write the one message the person is most likely to send you next, as they would type it, and nothing else. Write it in their voice, as their reply to you: in it, \"I\" is the person and \"you\" is you. If the work is done and nothing naturally follows, answer with nothing.";
+/** The follow-up's built-in ask (Session.followUp with no `ask`): a prediction of the short message the person may
+ *  send next, allowed to be empty. An ask for "the next message" restated the agent's open questions, approved risky
+ *  steps and made up the person's decisions (finding #46, owner 2026-12-04). No language is named: "their own words
+ *  and language" carries it. */
+export const FOLLOW_UP_ASK = [
+	"Predict the next message the person would most naturally type to you now, in their own words and language.",
+	"Reply with only that message, or with nothing at all.",
+	"- Keep it short: 1 to 12 words in English, or 2 to 30 characters in Chinese. One sentence, no quotes, no markdown.",
+	"- It is the person speaking to you (\"run the tests\", \"hold off on the commit\"), never you speaking to them.",
+	"- If you just recommended one option, predict the person taking it, briefly (\"go with B\").",
+	"- If you asked several questions or offered options without a clear recommendation, reply with nothing. Never restate your questions.",
+	"- Do not add a new idea, ask a question, praise or evaluate.",
+	"- Do not approve spending, sending, publishing, pushing, merging or deleting on the person's behalf: reply with nothing instead.",
+	"- If the work is done and nothing obvious follows, or your last turn failed or misread the request, reply with nothing.",
+].join("\n");
 
-/** The built-in follow-up's answer as a line: its first non-empty line, without quotes around it; "" for none, and ""
- *  for a line over 200 characters (a cut message is not one the person would send, so it is dropped, not shortened). */
+/** The built-in follow-up's answer as a line: its one line, without quotes around it; "" (no suggestion) for none, and
+ *  "" for anything that is not one short message of the person's: more than one line or sentence, markdown, over 12
+ *  words (over 100 characters; in Chinese, outside 2 to 30 characters), a question, the assistant's voice, or praise or
+ *  thanks. A rejected answer is dropped, not cut or repaired: a changed message is not one the person would send. */
 export function followUpLine(text: string): string {
-	const first = text.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
-	const bare = first.replace(/^["'`\u201c\u2018\u300c]+|["'`\u201d\u2019\u300d]+$/g, "").trim();
-	return [...bare].length > 200 ? "" : bare;
+	const lines = text.split("\n").map((l) => l.trim()).filter((l) => l !== "");
+	const bare = (lines[0] ?? "").replace(/^["'`\u201c\u2018\u300c]+|["'`\u201d\u2019\u300d]+$/g, "").trim();
+	// the ways of saying "nothing" in words, with or without a closing stop
+	if (bare === "" || /^(nothing|none|\(nothing\)|\u65e0|\uff08\u65e0\uff09|\u7a7a)[.!\u3002\uff01]?$/i.test(bare)) return "";
+	if (lines.length > 1 || /[*#`]|^\s*[-\u2022]\s|^\d+[.)]\s/.test(bare) || [...bare].length > 100) return "";
+	// length: characters without spaces for a line with Chinese in it, else words
+	if (/[\u3400-\u9fff\uf900-\ufaff]/.test(bare)) {
+		const n = [...bare.replace(/\s/g, "")].length;
+		if (n < 2 || n > 30) return "";
+	} else if (bare.split(/\s+/).length > 12) return "";
+	// a second sentence (a sentence end followed by more text; a dot inside a name or path is not one), or a question
+	if (/[.!?](?=\s+\S)|[\u3002\uff01\uff1f](?=.)/.test(bare) || /[?\uff1f]$/.test(bare)) return "";
+	// the assistant speaking: "I'll", "let me", "I can", and the same openings in Chinese
+	if (/^(i'll|i will|let me|i can|sure,|okay, i|\u597d\u7684[,\uff0c]?\u6211|\u6211\u6765|\u6211\u4f1a|\u6211\u53ef\u4ee5|\u6211\u5148)/i.test(bare)) return "";
+	// praise or thanks
+	if (/^(great|perfect|nice|awesome|thanks|thank you|\u592a\u597d\u4e86|\u5b8c\u7f8e|\u5f88\u597d|\u4e0d\u9519|\u8c22\u8c22)/i.test(bare)) return "";
+	return bare;
 }
 
 /** The built-in follow-up's room when its thinking cannot be turned off: a one-line answer after the model's own thinking. */
