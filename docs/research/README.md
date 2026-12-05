@@ -10,3 +10,6 @@ its negative results as plainly as its positive ones.
 - [Programmatic tool calling](programmatic-tool-calling.md): `ctx.invoke`,
   parallel calls inside a program, what the measurements said, and why the
   line is archived.
+- [Natural-language memory revisions](natural-language-memory-revisions.md):
+  structured operations against session records, evidence reconciled at
+  read time, the held-out results, and why the line is closed.
