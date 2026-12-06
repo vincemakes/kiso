@@ -15,6 +15,7 @@
 import { resolveContinuationScope } from "./provider/manifest.js";
 import { assessProfileDrift, buildProfile, profilePath, readProfile, writeProfile } from "./profile.js";
 import { EventLog, ToolRegistry, type Adapter, type HookHost, type KisoExtension, type Tool } from "@vincemakes/kiso-core";
+import { recallTool } from "./recall.js";
 import { AgentSession, type SessionConfig } from "./session.js";
 import type { SessionStore } from "./store.js";
 import { snapshotCheckpointSections } from "./summarize.js";
@@ -64,6 +65,10 @@ export interface AgentDefinition {
 	 *  table differs from the recorded one the next profile revision records it. A refused open writes nothing. Absent: the
 	 *  host does not say (an SDK caller), and the mark and the revisions are left alone. */
 	readonly sessionsTools?: boolean;
+	/** ADR-0063 M1: register the `recall` tool, which searches and re-reads the calling session's own log. Registered once,
+	 *  with the static tools, so its spec is in every session's tool table from the first request and fixed for the
+	 *  session's life. The coding hosts (terminal and web) turn it on; absent or false, no tool and no byte changes. */
+	readonly recall?: boolean;
 	/** Lazy provider: "anthropic" | "openai-compat" | "openai-responses"
 	 *  (imports the peer package). */
 	readonly provider?: "anthropic" | "openai-compat" | "openai-responses";
@@ -122,6 +127,8 @@ export class AgentRuntime {
 	/** 0.51.0: the context policy sessions receive — `checkpointSections` validated and copied at construction (a host that mutates its array afterwards changes nothing); every other field stays the host's own reference, as before. */
 	readonly #contextPolicy: import("./session.js").ContextPolicy | undefined;
 	readonly #registry: ToolRegistry;
+	/** M1: the latest session opened under each id, for `recall` to read its log. */
+	readonly #liveSessions = new Map<string, AgentSession>();
 	readonly #adapterPromise: Promise<Adapter>;
 
 	constructor(definition: AgentDefinition) {
@@ -130,6 +137,8 @@ export class AgentRuntime {
 		this.#contextPolicy = sections === undefined || definition.contextPolicy === undefined ? definition.contextPolicy : { ...definition.contextPolicy, checkpointSections: sections };
 		this.#registry = new ToolRegistry();
 		for (const tool of definition.tools) this.#registry.register(tool);
+		// ADR-0063 M1: the session's own log, read live at each call (a name collision with a host tool throws here)
+		if (definition.recall === true) this.#registry.register(recallTool((id) => (id === undefined ? undefined : this.#liveSessions.get(id)?.log.all)));
 		// E1: extension tools join the registry — a collision with a built-in
 		// name throws here, at agent creation: a loud startup failure.
 		for (const ext of definition.extensions ?? []) {
@@ -307,6 +316,7 @@ export class AgentRuntime {
 		}
 		const session = new AgentSession(options.id, log, store, adapter, config, lastUsageAt);
 		session.setSideAdapter(this.#definition.sideAdapter);
+		if (this.#definition.recall === true) this.#liveSessions.set(options.id, session);
 		return session;
 	}
 }

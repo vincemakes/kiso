@@ -23,6 +23,8 @@ export interface CompositionParts {
 	tools: readonly import("@vincemakes/kiso-core").Tool<any>[];
 	/** the CLI's routing rows (CODING_TOOL_RULES), as the session receives them */
 	toolRules: ReadonlyArray<{ readonly tool: string; readonly line: string }>;
+	/** ADR-0063 M1: both coding hosts register the runtime's recall tool */
+	recall: boolean;
 	extensions: readonly { name: string; systemPrompt?: { append: string } }[];
 }
 

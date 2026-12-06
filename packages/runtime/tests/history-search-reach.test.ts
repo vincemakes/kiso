@@ -4,8 +4,8 @@
  * ratchet sample requests; this gate proves the stronger statement: no
  * shipped source imports effective history or retrieval, so no run, no
  * request and no tool table can reach them. The only importer allowed is
- * retrieval itself (of effective history). M1 (the recall tool) is the
- * round that changes this list, with its own BM-1 § 3 tool-schema gates.
+ * retrieval itself (of effective history). M1 (the recall tool) changed
+ * this list, with its own tool-schema gates (the rent snapshot).
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -22,7 +22,10 @@ const INTERNAL = /["'][^"']*\/(effective-history|history-search)(\.js)?["']/;
 // when `contextPolicy.records.enabled` (default off; the m2b wiring test pins
 // that off makes no extraction call and changes no request byte), and its
 // request is a side call of its own, never a run's request.
-const ALLOWED = new Set(["packages/runtime/src/history-search.ts", "packages/runtime/src/provenance.ts", "packages/runtime/src/records-extract.ts"]);
+// ADR-0063 M1: the public recall tool wraps retrieval; it is registered only
+// when a host sets `AgentDefinition.recall` (the coding hosts do), and its
+// one request surface is its tool spec (the rent snapshot's tool:recall).
+const ALLOWED = new Set(["packages/runtime/src/history-search.ts", "packages/runtime/src/provenance.ts", "packages/runtime/src/records-extract.ts", "packages/runtime/src/recall.ts"]);
 
 function sources(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {

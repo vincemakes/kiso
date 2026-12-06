@@ -1,18 +1,18 @@
 /**
  * ADR-0063 M0.5 — internal historical retrieval over effective history.
  *
- * A runtime function, not a model tool: it serves record debugging, the
- * retention evaluation (E1) and later the constraint matcher (M5). Nothing
- * on a run's path imports it, so it cannot move a request byte; the
- * reachability gate (history-search-reach.test.ts) holds that mechanically.
+ * A runtime function: it serves record debugging, the retention evaluation
+ * (E1), later the constraint matcher (M5), and since M1 the public `recall`
+ * tool (recall.ts), its one importer on a run's path; the reachability gate
+ * (history-search-reach.test.ts) holds that list mechanically.
  *
  * NO SECOND INTERPRETER. Every hit is an `EffectiveEvidence` exactly as
  * `effectiveHistory` returns it; this module only filters and orders that
  * list. It never re-reads raw events, never re-derives a status, a pairing
  * or a text block.
  *
- * The query shape is the one the public `recall` tool (M1) will take, so M1
- * wraps this function rather than writing a second search:
+ * The public `recall` tool (M1) wraps this function and `readAround`
+ * rather than writing a second search:
  *
  * - `query`: literal terms, case-insensitive substring match over the
  *   evidence content (a tool result's: its tool's name too); a "quoted
@@ -29,6 +29,11 @@
  *   covered evidence included with `coveredBy`; `"audit"` returns every
  *   status, the original text of a replaced input included.
  *
+ * `exclude` (runtime-only, M1): evidence dropped from the searchable list
+ * BEFORE the query or seq lookup, so it never counts toward `total`, never
+ * takes a `limit` slot and is never a neighbour. `recall` passes its own
+ * calls and results here. It is not a model-facing parameter.
+ *
  * `limit` is a positive integer; anything else is refused (RangeError).
  * Both given: the evidence at `seq` that also matches `query`. Neither, or
  * a query with no terms: nothing — never "the whole history".
@@ -43,7 +48,11 @@ export type HistoryQuery = {
 	readonly mode?: "effective" | "audit";
 	/** Hits returned; `total` still counts every match. Default 20. */
 	readonly limit?: number;
+	/** Runtime-only: evidence removed before the lookup (see the header). */
+	readonly exclude?: EvidenceExclusion;
 };
+
+export type EvidenceExclusion = (e: EffectiveEvidence) => boolean;
 
 export type HistorySearch = { readonly hits: readonly EffectiveEvidence[]; readonly total: number };
 
@@ -57,23 +66,65 @@ export function queryTerms(query: string): string[] {
 	return terms;
 }
 
+/**
+ * The one searchable list both the search and the neighbour read draw from:
+ * effective history, the mode's statuses, minus `exclude`, in log order.
+ */
+export function searchableEvidence(events: readonly Event[], opts: { readonly mode?: "effective" | "audit"; readonly exclude?: EvidenceExclusion } = {}): EffectiveEvidence[] {
+	const audit = opts.mode === "audit";
+	const exclude = opts.exclude;
+	return effectiveHistory(events, { audit }).filter((e) => (audit || e.structuralStatus === "effective") && (exclude === undefined || !exclude(e)));
+}
+
+/** Does this evidence carry `seq`: its own event, or a text block whose span holds it? */
+function carries(e: EffectiveEvidence, seq: number): boolean {
+	return e.seq <= seq && seq <= (e.throughSeq ?? e.seq);
+}
+
 export function searchHistory(events: readonly Event[], q: HistoryQuery): HistorySearch {
 	const limit = q.limit ?? 20;
 	if (!Number.isInteger(limit) || limit < 1) throw new RangeError(`searchHistory: limit must be a positive integer, got ${limit}`);
 	const terms = q.query === undefined ? [] : queryTerms(q.query);
 	if (terms.length === 0 && q.seq === undefined) return { hits: [], total: 0 };
-	const audit = q.mode === "audit";
-	const evidence = effectiveHistory(events, { audit });
 	const matches: EffectiveEvidence[] = [];
-	for (const e of evidence) {
-		if (!audit && e.structuralStatus !== "effective") continue;
-		if (q.seq !== undefined && !(e.seq <= q.seq && q.seq <= (e.throughSeq ?? e.seq))) continue;
-		// A result's tool name is searchable with its content; a call's content starts with it.
-		const text = (e.kind === "tool" && e.provenance.tool !== undefined ? `${e.provenance.tool}\n${e.content}` : e.content).toLowerCase();
-		if (terms.every((t) => text.includes(t))) matches.push(e);
+	for (const e of searchableEvidence(events, { ...(q.mode !== undefined ? { mode: q.mode } : {}), ...(q.exclude !== undefined ? { exclude: q.exclude } : {}) })) {
+		if (q.seq !== undefined && !carries(e, q.seq)) continue;
+		if (terms.every((t) => searchText(e).includes(t))) matches.push(e);
 	}
 	// Newest first; the sort is stable, so one seq keeps log order (an audit
 	// replacement before its effective text).
 	const newestFirst = matches.sort((a, b) => b.seq - a.seq);
 	return { hits: newestFirst.slice(0, limit), total: newestFirst.length };
+}
+
+/** The lower-cased text a query matches: a result's tool name is searchable with its content; a call's content starts with it. */
+export function searchText(e: EffectiveEvidence): string {
+	return (e.kind === "tool" && e.provenance.tool !== undefined ? `${e.provenance.tool}\n${e.content}` : e.content).toLowerCase();
+}
+
+export type Neighbourhood = {
+	/** The evidence carrying the seq (effective mode: at most one). Empty: the seq carries no searchable evidence. */
+	readonly anchors: readonly EffectiveEvidence[];
+	/** Up to `before` searchable items before the anchor, in log order. */
+	readonly before: readonly EffectiveEvidence[];
+	/** Up to `after` searchable items after the anchor, in log order. */
+	readonly after: readonly EffectiveEvidence[];
+};
+
+/**
+ * M1's re-read: the evidence at `seq` and its neighbours in the same
+ * searchable list `searchHistory` reads (effective mode), so an excluded
+ * item is never counted as a neighbour. A seq that carries no evidence
+ * returns no anchor and no neighbour, never a substitute.
+ */
+export function readAround(events: readonly Event[], q: { readonly seq: number; readonly before?: number; readonly after?: number; readonly exclude?: EvidenceExclusion }): Neighbourhood {
+	const before = q.before ?? 0;
+	const after = q.after ?? 0;
+	for (const n of [before, after]) if (!Number.isInteger(n) || n < 0) throw new RangeError(`readAround: before/after must be non-negative integers, got ${n}`);
+	const list = searchableEvidence(events, q.exclude !== undefined ? { exclude: q.exclude } : {});
+	const first = list.findIndex((e) => carries(e, q.seq));
+	if (first < 0) return { anchors: [], before: [], after: [] };
+	let last = first;
+	while (last + 1 < list.length && carries(list[last + 1]!, q.seq)) last += 1;
+	return { anchors: list.slice(first, last + 1), before: list.slice(Math.max(0, first - before), first), after: list.slice(last + 1, last + 1 + after) };
 }

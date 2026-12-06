@@ -95,6 +95,7 @@ describe("E3 — R7 star: the script's prediction equals a real session's record
 			systemPrompt: parts.base,
 			tools: parts.tools,
 			toolRules: parts.toolRules,
+			recall: parts.recall,
 			extensions: parts.extensions,
 			adapter: createFauxProvider([{ events: [{ type: "text_delta", text: "hi" }, { type: "stop", reason: "end_turn" }] }]),
 		});
@@ -120,6 +121,8 @@ describe("E3 — R7 star: the script's prediction equals a real session's record
 		// withdrawn by #271 before it shipped; RG-F3 no longer applies)
 		expect(predicted.some((l) => l.surface === "tool:task_stop")).toBe(true);
 		expect(predicted.some((l) => l.surface === "tool:wait")).toBe(false);
+		// ADR-0063 M1: the coding composition carries recall, after the static tools
+		expect(predicted.map((l) => l.surface).filter((s) => s.startsWith("tool:")).slice(-2)).toEqual(["tool:recall", "tool:delegate"]);
 		// E5: the task extension left the default — against a bare home the
 		// composition carries NO extension appends (its only former append
 		// was the task guidance, system:ext:task 394c). The empty class is

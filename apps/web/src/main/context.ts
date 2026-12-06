@@ -1,5 +1,5 @@
 import { kisoHome } from "@vincemakes/kiso-runtime";
-import { tiersFor } from "@vincemakes/kiso-runtime/internal";
+import { RECALL_SPEC, tiersFor } from "@vincemakes/kiso-runtime/internal";
 import { CODING_TOOL_RULES, composeSystemPrompt, SYSTEM_PROMPT } from "@vincemakes/kiso-code/policy";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import { promptOf, protectedFiles, type PermissionMode } from "./agent.js";
@@ -11,7 +11,8 @@ export function contextParts(workspace: string, tier: PermissionMode, window: nu
 	const bytes = (s: string): number => Buffer.byteLength(s, "utf8");
 	const prompt = promptOf(workspace, tier);
 	const instructions = Math.max(0, bytes(composeSystemPrompt(workspace, protectedFiles())) - bytes(SYSTEM_PROMPT));
-	const tools = createCodingTools({ workspaceRoot: workspace, excludeRoots: [kisoHome()], secretEnvNames: [], protectedFiles: protectedFiles() });
+	// the Work's agent registers recall beside the coding tools (ADR-0063 M1)
+	const tools = [...createCodingTools({ workspaceRoot: workspace, excludeRoots: [kisoHome()], secretEnvNames: [], protectedFiles: protectedFiles() }), RECALL_SPEC];
 	const tiers = window === null ? null : tiersFor(window, 0);
 	return {
 		system: bytes(prompt) - instructions + CODING_TOOL_RULES.reduce((n, r) => n + bytes(r.line) + 1, 0),
