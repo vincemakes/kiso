@@ -126,11 +126,13 @@ is the only place that decides which text carries user authority:
   history: literal terms, paths, symbols, tool names, user and assistant text. It
   serves record debugging, the evaluation and later the constraint matcher, and does
   not touch the tool table.
-- **M1 — the public `recall` tool**, last in V1 (amended 2026-12-06, Amendment 3):
+- **M1 — the public `recall` tool**, last in V1 (amended 2026-12-06, Amendments 3 and 4):
   `recall({ query?: string; seq?: number; before?: number; after?: number; limit?: number })`.
-  - **Search** (`query`): literal terms, all required in one record (case-insensitive
-    substring, a "quoted phrase" is one term), newest first; `limit` 10 by default,
-    20 at most. **Re-read** (`seq`): the record at that seq plus up to `before` /
+  - **Search** (`query`): literal terms (case-insensitive substring, a "quoted phrase"
+    is one term, repeated terms counted once); a record containing at least one term
+    is a candidate, ranked by relevance with the frozen score of Amendment 4 (rarer and
+    more terms first, the person's own words slightly favoured, recency only breaks
+    ties); `limit` 10 by default, 20 at most. Each hit states `matched i/n`. **Re-read** (`seq`): the record at that seq plus up to `before` /
     `after` (each 0 by default, 10 at most) effective neighbours, in log order.
   - **No `mode: "audit"` on the model surface.** Replaced, vetoed and abandoned
     content stays for debugging and evaluation, through M0.5's function.
@@ -142,7 +144,7 @@ is the only place that decides which text carries user authority:
     the shared evidence path that the search and the neighbour read both use.
   - **Two truncation rules:** a search hit is a snippet of at most 300 chars around
     the first matched term, and a call returns at most 8,000 chars, dropping the
-    oldest hits; the header gives the total. A re-read item is cut at 2,000 chars with
+    lowest-scored hits (Amendment 4); the header gives the total. A re-read item is cut at 2,000 chars with
     "(N more chars)", the call at 8,000; the anchor is always returned, neighbours are
     kept by distance (−1, +1, −2, +2, …) and rendered in log order, and the header
     says how many requested neighbours were dropped.
@@ -613,3 +615,57 @@ closed six decisions; this amendment records the ones that change § 4 and § 11
 
 **Core cost:** none. No `project.ts` change, no `#seq` in placeholders, no summary or
 compressor change; records stay default off.
+
+## Amendment 4 (2026-12-06, Proposed): M1.1, recall's ranked search
+
+**Why.** The paid A/R product test of M1 (kiso-doc `result-m1-ar-2026-12-06.md`) showed
+the agent calls recall but rarely finds the person's original words: literal AND with
+newest-first ordering buries them under later restatements, and 29.6% of the real
+queries returned nothing. An offline replay of the 186 real queries found that
+any-term candidates with IDF ranking and a moderate user-authority prior triple the
+person's source in the top 10 (9 → 27) with no top-10 loss on a regression set. The
+M1.1 spec (kiso-doc `spec-m1.1-recall-ranking-2026-12-06.md`, rev 0.1, approved by the
+owner and an external review) closed four decisions (E1–E4); this amendment records
+what changes § 4. M1.1 improves lexical retrieval where a lexical bridge exists; it
+does not claim semantic paraphrase retrieval.
+
+- **Candidates: any term.** `recall`'s search takes every searchable record that
+  contains at least one query term, replacing literal AND for `recall` only. Terms are
+  `queryTerms(query)` made unique. Self-exclusion still comes first: effective history
+  → drop recall's own calls and results → candidates → ranking → total, limit.
+- **The score and order are frozen** (`rankHistory` in `history-search.ts`; the tests
+  pin all of it):
+
+  ```
+  T      = unique(queryTerms(query))
+  N      = |searchable list at call time|            (after self-exclusion)
+  df(t)  = |{ e in the list : searchText(e) contains t }|
+  idf(t) = ln(1 + (N − df(t) + 0.5) / (df(t) + 0.5))
+  m(e)   = |{ t in T : searchText(e) contains t }|   (candidates: m(e) ≥ 1)
+  lex(e) = Σ idf(t) over the t in T that e contains
+  score  = lex(e) × 1.5 if e.authority = "user", else lex(e)
+  order  = score desc, then m(e) desc, then seq desc
+  ```
+
+  No term frequency, no length normalization, no index, no embedding, no model call,
+  and no source-diversity or quota rerank.
+- **Result format.** Each search item line ends with `matched i/n` (n = |T|). The status
+  line states the order: "N records contain at least one term; showing K, ranked by
+  relevance (more and rarer terms first, the person's own words slightly favoured), not
+  by time." Over the 8,000-char cap the lowest-scored hits are dropped (was: the
+  oldest). The header, the re-read, the refusals and the caps (300 / 2,000 / 8,000) are
+  unchanged.
+- **The description** is the M1.1 spec's § 2.4 text, which adds the paraphrase hint and
+  the bridge instruction (an assistant or tool hit → read around it for the person's
+  own words); the `query` parameter says a record needs at least one term. The rent
+  snapshot records the growth with the spec as its ruling.
+- **`searchHistory` is unchanged.** It keeps its literal-AND, newest-first contract for
+  its internal users (E1, M5). There is still no second interpreter: two retrieval
+  policies over one reading of history.
+- **Gate** (§ 11): the M1.1 spec's § 4 — the functional tests in the PR, the free
+  offline gates through the real build, then one paid A/R re-run with the frozen bar
+  (mean R − A ≥ +20 points, R mean ≥ 50%, R not below A at either point, stale
+  violations 0, no correct → stale regression).
+
+**Core cost:** none. Runtime only; no summary or compressor change; records stay default
+off.

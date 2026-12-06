@@ -48,7 +48,7 @@ describe("M1: both hosts register the same recall spec", () => {
 		]);
 		for (const r of termResults) {
 			expect(r.content.startsWith(RECALL_HEADER)).toBe(true);
-			expect(r.content).toContain("total 1 match;"); // the prompt only: r1's call and result never count
+			expect(r.content).toContain("1 record contains at least one term;"); // the prompt only: r1's call and result never count
 		}
 		const term = recallEntry(sessions, "term");
 		expect(term).toBeDefined();
@@ -68,7 +68,7 @@ describe("M1: both hosts register the same recall spec", () => {
 		for await (const ev of session.run("the okapi rule: no deploys on Friday")) void ev;
 		const webResult = session.log.all.find((e) => e.type === "tool_result") as unknown as Result;
 		expect(webResult.isError).toBe(false);
-		expect(webResult.content).toContain("#0 · user · authority=user\nthe okapi rule: no deploys on Friday");
+		expect(webResult.content).toContain("#0 · user · authority=user · matched 1/1\nthe okapi rule: no deploys on Friday");
 		await agent.close();
 
 		expect(recallEntry(store.root, "web")).toEqual(term);

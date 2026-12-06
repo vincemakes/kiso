@@ -40,7 +40,7 @@
 		},
 		{
 			"surface": "tool:recall",
-			"chars": 1384
+			"chars": 1474
 		},
 		{
 			"surface": "tool:delegate",
@@ -52,8 +52,8 @@
 		}
 	],
 	"total": {
-		"chars": 10497,
-		"estTokens": 2630
+		"chars": 10587,
+		"estTokens": 2653
 	},
 	"history": [
 		{
@@ -115,6 +115,12 @@
 			"chars": 10497,
 			"estTokens": 2630,
 			"why": "kiso-doc spec-m1-recall-2026-12-06.md rev 0.1 (owner + external review approved 2026-12-06, D1 (a)): M1 registers the public recall tool in every coding session from the first request — tool:recall +1384 chars; gated by spec section 5 plus the release T3/T5/T6 bench"
+		},
+		{
+			"date": "2026-12-06",
+			"chars": 10587,
+			"estTokens": 2653,
+			"why": "kiso-doc spec-m1.1-recall-ranking-2026-12-06.md rev 0.1 (owner + external review approved 2026-12-06, E3): M1.1 replaces the recall description with the spec section 2.4 wording (any-term ranked search, the paraphrase hint, the bridge sentence) and the query parameter no longer says all terms are required — tool:recall +90 chars; gated by spec section 4 (functional tests, the leader's offline gates, the paid A/R re-run)"
 		}
 	]
 }
