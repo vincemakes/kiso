@@ -1,5 +1,11 @@
 # Natural-language memory revisions: a research line, measured and closed
 
+> **Status (2026-12-06): closed, and superseded by a recall-first direction.** This note is a research postmortem.
+> Nothing new is built from it. Its lasting results are the event log as the only historical truth, the provenance and
+> seq system, and one boundary: a model's reading of history is not promoted to durable, authoritative state. Later
+> work on memory starts from searching and re-reading the original session history (recall), not from maintaining
+> extracted facts.
+
 This note covers kiso's research into session records: durable facts that a session keeps across compaction, such
 as "do not use X for component Y" or "use 300 as the timeout". The hard part is **revision**. When a person changes,
 lifts or takes back an earlier decision in ordinary words, the record that holds it must follow, and nothing else may
