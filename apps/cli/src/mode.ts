@@ -102,8 +102,9 @@ export const MODE_NOTE: Readonly<Record<Mode, string>> = {
 export const DONT_ASK_NOTE = "never asks: what would ask is refused and the run goes on";
 
 /** The read-only tool set (plan): reading is allowed, everything else
- *  denied with the guiding reason. */
-const READ_TOOLS = new Set(["read_file", "list_dir", "search_text", "read_skill"]);
+ *  denied with the guiding reason. ADR-0063 M1: recall reads only the
+ *  session's own log, so it asks no one where reads ask no one. */
+const READ_TOOLS = new Set(["read_file", "list_dir", "search_text", "read_skill", "recall"]);
 /** ADR-0058 (3b, D2): stopping a task this session started asks no one —
  *  stopping is the safe direction — in every tier but manual. */
 const STOP_TOOLS = new Set(["task_stop"]);

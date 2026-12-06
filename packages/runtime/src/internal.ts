@@ -41,6 +41,8 @@ export * from "./request-budget.js";
 export { isForkNote } from "./fork.js";
 // ADR-0062: the sessions extension's tool specs, used by the web host
 export * from "./sessions-tools.js";
+// ADR-0063 M1: the recall tool's spec (the web host's context breakdown) and the handler over a log (offline checks)
+export { RECALL_HEADER, RECALL_LIMITS, RECALL_NAME, RECALL_SPEC, recall, recallTool, type RecallInput } from "./recall.js";
 export { INBOX_LIMITS, InboxRefusedError, fileRevision, peerMessageId, readInbox, retriedSendCallId, releaseMessage, removeMessage, dropHeldMessage, writeMessage, type PeerFile, type PeerMessage } from "./inbox.js";
 export type { PeerOutcome } from "./peer-delivery.js";
 export { ChainBudget, MAX_CHAIN_WAKES, completionMessage, completionNotice, currentChain, reachesFurther, runStarter, startInitiation, type CompletionState, type Reach } from "./chains.js";

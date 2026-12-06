@@ -128,6 +128,8 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		systemPrompt: promptOf(workspace, options.tier()),
 		toolRules: CODING_TOOL_RULES,
 		tools: [...createCodingTools(toolOptions)],
+		// ADR-0063 M1: the same recall tool the terminal registers
+		recall: true,
 		// the terminal's chain, in its order: the guards that deny speak first
 		// ADR-0062 Amendment 1: the Work follows this host's table
 		sessionsTools: options.sessions !== undefined,

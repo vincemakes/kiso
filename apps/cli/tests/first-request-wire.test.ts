@@ -92,8 +92,11 @@ describe("Plan A gate 2: the first request on the wire", () => {
 			if (savedDelegation === undefined) delete process.env.KISO_DELEGATION_CONFIG_JSON;
 			else process.env.KISO_DELEGATION_CONFIG_JSON = savedDelegation;
 		});
+		const { recallTool } = await import("../../../packages/runtime/dist/recall.js");
 		const registry = new ToolRegistry();
 		for (const t of parts.tools) registry.register(t);
+		// ADR-0063 M1: the agent registers recall right after the static tools
+		if (parts.recall) registry.register(recallTool(() => undefined));
 		for (const ext of parts.extensions) {
 			for (const t of (ext as { tools?: never[] }).tools ?? []) registry.register(t);
 		}

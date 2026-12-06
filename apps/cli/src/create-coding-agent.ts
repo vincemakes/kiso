@@ -324,6 +324,8 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		// they touch is canonicalized inside cwd, escapes are refused.
 		tools: [...createCodingTools(codingToolOptions())], // DC-49 — the options live in state.ts, shared with the `!` command's runner
 		toolRules: CODING_TOOL_RULES, // R1: the product's rows, in the runtime's table
+		// ADR-0063 M1: the session's own history, searchable and re-readable after any compaction (the web sets it too)
+		recall: true,
 		// Modes: the five tiers ride the E1 policy chain (mode:<tier>
 		// extensions, current tier first) — the old static PERMISSION_POLICY
 		// is gone, its semantics live in the "default" tier. The banner

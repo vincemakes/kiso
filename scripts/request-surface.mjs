@@ -66,6 +66,9 @@ const { createCodingTools } = require("@vincemakes/kiso-tools-node");
 const { buildRentLedger } = await import("../packages/runtime/dist/trace/rent.js");
 // RG-F2: the generated table, by the runtime's own function
 const { composeToolTable } = await import("../packages/runtime/dist/compose.js");
+// ADR-0063 M1: the coding hosts set `recall: true`; the agent registers the
+// runtime's own tool right after the static tools (agent.ts)
+const { recallTool } = await import("../packages/runtime/dist/recall.js");
 const { ToolRegistry } = await import("@vincemakes/kiso-core");
 
 /** The default bench composition — exactly what the CLI builds for an
@@ -101,6 +104,8 @@ export async function defaultCompositionParts({ home } = {}) {
 			// edit_file / write_file and their revision guideline from the table.
 			tools: createCodingTools({ workspaceRoot: process.cwd(), tasks: () => undefined, observedRevision: () => undefined }),
 			toolRules: CODING_TOOL_RULES,
+			// ADR-0063 M1: both coding hosts register recall (create-coding-agent.ts, web agent.ts)
+			recall: true,
 			extensions: [mcp, skills, subagent],
 		};
 	} finally {
@@ -118,6 +123,7 @@ export async function predictDefaultRentLedger(model, { home } = {}) {
 	const parts = await defaultCompositionParts({ home });
 	const registry = new ToolRegistry();
 	for (const tool of parts.tools) registry.register(tool);
+	if (parts.recall) registry.register(recallTool(() => undefined));
 	for (const ext of parts.extensions) {
 		for (const tool of ext.tools ?? []) registry.register(tool);
 		registry.registerLive(() => ext.tools ?? []);
