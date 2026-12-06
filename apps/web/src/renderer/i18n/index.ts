@@ -6,16 +6,18 @@ export const t: Strings = en;
 /** Fill `{name}` slots in a string. */
 export const fmt = (template: string, values: Readonly<Record<string, string | number>>): string => template.replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? ""));
 
-/** 0:07, 1:05 — seconds as a clock. */
+/** 0:07, 1:05, and from an hour 1:02:19 (no day unit: 25:00:00) — seconds as a clock. */
 export const clock = (ms: number): string => {
 	const s = Math.max(0, Math.round(ms / 1000));
-	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+	const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
+	const ss = String(s % 60).padStart(2, "0");
+	return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 };
 
-/** 8 s, 1 min 5 s — a duration in words. */
+/** 8 s, 1 min 5 s, and from an hour 1 h 2 min 19 s (every unit below the largest; no day unit: 25 h 0 min 0 s) — a duration in words. */
 export const span = (ms: number): string => {
 	const s = Math.max(0, Math.round(ms / 1000));
-	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+	return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min ${s % 60} s`;
 };
 
 /** just now, 42s ago, 3m ago, 5h ago, 2d ago, then the date (Oct 3): when something happened, one rule everywhere. */

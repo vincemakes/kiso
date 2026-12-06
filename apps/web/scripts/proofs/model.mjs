@@ -8,6 +8,7 @@ import { isInterrupted, isLive } from "../../dist/renderer/state/live.js";
 import { holdBack, parse, render } from "../../dist/renderer/state/markdown.js";
 import { editDiff } from "../../dist/renderer/state/diff.js";
 import { peerOf } from "../../dist/renderer/state/peers.js";
+import { clock, span } from "../../dist/renderer/i18n/index.js";
 
 const { check, verdict } = checker("model");
 const call = (callId, name, input) => ({ type: "tool_call_end", callId, name, input });
@@ -134,4 +135,8 @@ check(li("- [ ] a\n- [x] b").map((i) => i.task).join() === "false,true" && li("1
 	const [, a, b] = st.turns[0].items;
 	check(st.turns[0].items[0].taskId === "t7" && a.subject === "Watch the build" && b.subject === undefined, "a task_stop step carries its task's name; an unknown id keeps the id");
 }
+// finding #47: an hour or more has its hour (no day unit); below an hour nothing changes
+const secs = (n) => n * 1000;
+for (const [n, c, w] of [[0, "0:00", "0 s"], [59, "0:59", "59 s"], [60, "1:00", "1 min 0 s"], [3599, "59:59", "59 min 59 s"], [3600, "1:00:00", "1 h 0 min 0 s"], [3605, "1:00:05", "1 h 0 min 5 s"], [3739, "1:02:19", "1 h 2 min 19 s"], [90000, "25:00:00", "25 h 0 min 0 s"]])
+	check(clock(secs(n)) === c && span(secs(n)) === w, `${n} s reads ${c} on a clock and ${w} in words: got ${clock(secs(n))} and ${span(secs(n))}`);
 verdict();
