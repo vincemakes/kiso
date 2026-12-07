@@ -74,6 +74,8 @@ export interface WebAgentOptions {
 	readonly sessions?: KisoExtension;
 	/** ADR-0062 § 10c: ask_user, given the web's ui.ask */
 	readonly ask?: KisoExtension;
+	/** Cross-session History v1: a session project recall never reads (the folder's deleted-Work tombstone, `Settings.buried`). */
+	readonly excludeFromProjectRecall?: (sessionId: string) => boolean;
 }
 
 /** The credential store is never served to a model: file tools and shell checks share this list. */
@@ -129,7 +131,8 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		toolRules: CODING_TOOL_RULES,
 		tools: [...createCodingTools(toolOptions)],
 		// ADR-0063 M1: the same recall tool the terminal registers
-		recall: true,
+		// Cross-session History v1: project scope off until its evaluation passes (spec D2); the deleted-Work predicate is wired already
+		recall: { project: false, ...(options.excludeFromProjectRecall !== undefined ? { excludeFromProjectRecall: options.excludeFromProjectRecall } : {}) },
 		// the terminal's chain, in its order: the guards that deny speak first
 		// ADR-0062 Amendment 1: the Work follows this host's table
 		sessionsTools: options.sessions !== undefined,
