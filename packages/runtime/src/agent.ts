@@ -14,7 +14,7 @@
 
 import { resolveContinuationScope } from "./provider/manifest.js";
 import { assessProfileDrift, buildProfile, profilePath, readProfile, writeProfile } from "./profile.js";
-import { EventLog, ToolRegistry, type Adapter, type HookHost, type KisoExtension, type Tool } from "@vincemakes/kiso-core";
+import { EventLog, ToolRegistry, type Adapter, type Event, type HookHost, type KisoExtension, type Tool } from "@vincemakes/kiso-core";
 import { recallTool } from "./recall.js";
 import { AgentSession, type SessionConfig } from "./session.js";
 import type { SessionStore } from "./store.js";
@@ -67,8 +67,9 @@ export interface AgentDefinition {
 	readonly sessionsTools?: boolean;
 	/** ADR-0063 M1: register the `recall` tool, which searches and re-reads the calling session's own log. Registered once,
 	 *  with the static tools, so its spec is in every session's tool table from the first request and fixed for the
-	 *  session's life. The coding hosts (terminal and web) turn it on; absent or false, no tool and no byte changes. */
-	readonly recall?: boolean;
+	 *  session's life. The coding hosts (terminal and web) turn it on; absent or false, no tool and no byte changes.
+	 *  `{ project: true }` (Cross-session History v1) also lets it search and re-read the other sessions of this folder. */
+	readonly recall?: boolean | RecallOptions;
 	/** Lazy provider: "anthropic" | "openai-compat" | "openai-responses"
 	 *  (imports the peer package). */
 	readonly provider?: "anthropic" | "openai-compat" | "openai-responses";
@@ -121,6 +122,15 @@ export interface AgentDefinition {
 	readonly extensions?: readonly KisoExtension[];
 }
 
+/** Cross-session History v1: `recall`'s host options. `{ project: false }` is `true`: this session's history only, the spec and
+ *  every result unchanged. `project: true` adds `scope: "project"` and `session` (the spec gains them and one paragraph): the
+ *  sessions of the calling session's own folder (its store root), never wider. */
+export interface RecallOptions {
+	readonly project: boolean;
+	/** A session the host excludes from project recall (the web: a deleted Work's tombstone): never listed, searched or read. */
+	readonly excludeFromProjectRecall?: (sessionId: string) => boolean;
+}
+
 /** @deprecated the canonical name is `Agent` (root export, 1.1.0); this alias is removed in the next major. */
 export class AgentRuntime {
 	readonly #definition: AgentDefinition;
@@ -138,7 +148,16 @@ export class AgentRuntime {
 		this.#registry = new ToolRegistry();
 		for (const tool of definition.tools) this.#registry.register(tool);
 		// ADR-0063 M1: the session's own log, read live at each call (a name collision with a host tool throws here)
-		if (definition.recall === true) this.#registry.register(recallTool((id) => (id === undefined ? undefined : this.#liveSessions.get(id)?.log.all)));
+		const recall = definition.recall;
+		if (recall === true || (typeof recall === "object" && recall !== null)) {
+			const live = (id: string): readonly Event[] | undefined => this.#liveSessions.get(id)?.log.all;
+			// Cross-session History v1: the project is this store's root; a session open here is read from its live log
+			const project =
+				typeof recall === "object" && recall.project === true
+					? { store: definition.store, live, ...(recall.excludeFromProjectRecall !== undefined ? { excludeFromProjectRecall: recall.excludeFromProjectRecall } : {}) }
+					: undefined;
+			this.#registry.register(recallTool((id) => (id === undefined ? undefined : live(id)), project));
+		}
 		// E1: extension tools join the registry — a collision with a built-in
 		// name throws here, at agent creation: a loud startup failure.
 		for (const ext of definition.extensions ?? []) {
@@ -316,7 +335,7 @@ export class AgentRuntime {
 		}
 		const session = new AgentSession(options.id, log, store, adapter, config, lastUsageAt);
 		session.setSideAdapter(this.#definition.sideAdapter);
-		if (this.#definition.recall === true) this.#liveSessions.set(options.id, session);
+		if (this.#definition.recall !== undefined && this.#definition.recall !== false) this.#liveSessions.set(options.id, session);
 		return session;
 	}
 }

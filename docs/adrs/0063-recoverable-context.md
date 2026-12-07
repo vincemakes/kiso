@@ -670,3 +670,85 @@ does not claim semantic paraphrase retrieval.
 
 **Core cost:** none. Runtime only; no summary or compressor change; records stay default
 off.
+
+## Amendment 5 (2026-12-07, Proposed): Cross-session History v1 (project-scope recall)
+
+**Why.** Recall (M1, M1.1) searches and re-reads one session's own log. The question
+"where did this happen before" often points at an earlier session of the same project.
+The Cross-session History spec (kiso-doc `spec-cross-session-history-2026-12-07.md`,
+rev 0.1, approved by the owner and an external review for free implementation) closed
+D1–D8, with D6 replaced by its § 14.3; this amendment records what changes § 4. It is
+historical evidence search with provenance. It never judges which past decision is in
+force now: an old and a new decision are both returned, each with its session, title
+and date, and the retrieval layer never picks one.
+
+- **Project** (D1): the calling session's own store folder (`SessionStore.root`, the
+  per-workspace folder of 0.40.0), never wider. A `_unknown` session sees `_unknown`; a
+  `KISO_SESSIONS_DIR` pin sees the pinned folder. Cross-project reading is impossible by
+  construction.
+- **Opt-in** (D2): `AgentDefinition.recall` accepts `true | { project: boolean,
+  excludeFromProjectRecall? }`. `true` and `{ project: false }` are the same tool.
+  Default OFF: both hosts ship `{ project: false }`. Turning it on in a host is a
+  separate owner ruling, after a model-call evaluation. With it off, the tool spec, the
+  first request and every result are byte-identical to before.
+- **Arguments** (§ 14.4, frozen): `scope` defaults to `"session"`, which is today's
+  behaviour byte for byte. `query` + `scope: "project"` searches the folder;
+  `session` + `seq` re-reads in that session; `session` + `query` searches that one
+  session. `scope: "project"` with `session`, and `session` alone, are refused with a
+  reason. An id outside the folder, deleted or excluded gets one refusal that never says
+  whether it exists elsewhere. The limits are M1's (10 / 20 hits, 10 neighbours, 8,000
+  chars).
+- **Lifecycle** (D3): archived sessions are included (archive is a sidebar mark, the
+  files stay). Deleted sessions are excluded through a host predicate with a
+  runtime-neutral name, `excludeFromProjectRecall(id)`; the web passes its deleted-Work
+  tombstone, so a delete a kill cut short is never searched. A moved workspace is a new
+  folder; project scope does not follow it.
+- **Fork dedupe** (D4, § 14.1): explicit lineage only. A fork's items at seq ≤ its
+  recorded `afterSeq` (`readForkOrigin`) are dropped only while its parent is in the
+  query's searchable set AND was actually read in that query; a parent that is missing,
+  excluded or unreadable leaves the fork's copy as the only evidence, and it stays. A
+  chain applies the rule per edge. Never by equal seq, equal content or a hash.
+- **Index** (D5, § 14.2): a scan plus a derived evidence cache, one file per session
+  (`<root>/history/<id>.evidence.jsonl`) holding the log's fingerprint (byte size and
+  last committed seq) and its effective-evidence rows. It is rebuilt on any mismatch,
+  safe to delete, and never read by projection, replay or recovery. A session open in
+  the agent is read from its live log. A lexical prefilter is designed only when the
+  warm P95 misses 2 s in real product use; a session count never triggers it.
+- **Ranking** (D7): one interpreter, every item from `effectiveHistory` through
+  `searchableEvidence`. Amendment 4's IDF and user prior, unchanged, computed over the
+  union of the searched sessions. Order: score desc, matched count desc, session
+  recency (meta `updatedAt`) desc, seq desc. Recency is only a tie-break.
+- **Secrets** (§ 14.3, replaces D6): in project scope, every item `findSecret` matches,
+  and every tool result whose call's path argument `isCredentialPath` names, is excluded
+  before ranking. The status line reports only a count; the text is never shown and
+  never written to the cache. Session scope is unchanged and does not filter.
+- **Result**: project results open with their own header ("historical records from past
+  sessions of this project … a later session may have changed any decision; check newer
+  sessions … before acting"); each item line names `session=<id>`, the session's title
+  and a date; the description gains one paragraph, only when the opt-in is on.
+
+**Limitations, stated.**
+
+- Matching is lexical: a semantic paraphrase with no shared literal is not guaranteed to
+  be found (the free gate measures, and does not gate, Chinese and English paraphrase
+  rows).
+- Credential filtering in project scope is best-effort: the kiso-secrets detector and
+  credential-path tool results. A shell read of a credential file (`cat` of one) and a
+  free-text secret with no named shape are not caught.
+- Measured, warm median / P95 on synthetic folders with a 1 MB median session:
+  100 sessions 23 / 30 ms; 1,000 sessions 330 / 421 ms (peak RSS about 949 MB, a known
+  limitation); 10,000 sessions 3.2 / 4.6 s, over the 2 s P95 bar, so a prefilter will
+  be needed at that size. The cold cache rebuild took 0.8 s, 9.5 s and 104 s. The
+  largest real folder measured: 25 / 29 ms warm.
+- The CLI's folder migration does not move the cache; an orphaned cache is never read
+  and is rebuilt where the log now lives.
+- An item's date is its session's last activity, not the item's own time.
+
+**Gate** (§ 11): the spec's § 14.5 free gate (deterministic fixture, no model): lexical
+targets in the top 10 at 100%, fork duplicates 0, deleted or excluded hits 0,
+out-of-folder ids refused, self-pollution 0, read-around exact, stale cache after an
+append 0, secret-shaped evidence 0 with the count, and `scope` omitted equal to today.
+No paid round yet; a host enabling it follows hand-run sessions and its own ruling.
+
+**Core cost:** none. Runtime and the two hosts' wiring only; effective history,
+`resolveHistory` and the store format are untouched.

@@ -146,10 +146,7 @@ export function rankHistory(events: readonly Event[], q: { readonly query: strin
 	const list = searchableEvidence(events, q.exclude !== undefined ? { exclude: q.exclude } : {});
 	const texts = list.map(searchText);
 	const n = list.length;
-	const idf = terms.map((t) => {
-		const df = texts.reduce((c, s) => (s.includes(t) ? c + 1 : c), 0);
-		return Math.log(1 + (n - df + 0.5) / (df + 0.5));
-	});
+	const idf = terms.map((t) => termIdf(n, texts.reduce((c, s) => (s.includes(t) ? c + 1 : c), 0)));
 	const ranked: RankedHit[] = [];
 	list.forEach((e, i) => {
 		let lex = 0;
@@ -160,10 +157,20 @@ export function rankHistory(events: readonly Event[], q: { readonly query: strin
 				matched += 1;
 			}
 		});
-		if (matched > 0) ranked.push({ evidence: e, score: e.authority === "user" ? lex * USER_AUTHORITY_PRIOR : lex, matched });
+		if (matched > 0) ranked.push({ evidence: e, score: priorScore(lex, e), matched });
 	});
 	ranked.sort(rankOrder);
 	return { hits: ranked.slice(0, limit), total: ranked.length, terms };
+}
+
+/** The frozen IDF of one term (Amendment 4): `n` searchable items, `df` of them contain it. The one definition; the project-scope ranking (Cross-session History v1) computes it over the union. */
+export function termIdf(n: number, df: number): number {
+	return Math.log(1 + (n - df + 0.5) / (df + 0.5));
+}
+
+/** The frozen authority prior applied to a lexical score: user authority × 1.5, anything else unchanged. */
+export function priorScore(lex: number, e: EffectiveEvidence): number {
+	return e.authority === "user" ? lex * USER_AUTHORITY_PRIOR : lex;
 }
 
 /** The lower-cased text a query matches: a result's tool name is searchable with its content; a call's content starts with it. */
@@ -187,10 +194,14 @@ export type Neighbourhood = {
  * returns no anchor and no neighbour, never a substitute.
  */
 export function readAround(events: readonly Event[], q: { readonly seq: number; readonly before?: number; readonly after?: number; readonly exclude?: EvidenceExclusion }): Neighbourhood {
+	return readAroundIn(searchableEvidence(events, q.exclude !== undefined ? { exclude: q.exclude } : {}), q);
+}
+
+/** `readAround` over a searchable list already drawn (a past session's, Cross-session History v1): the same lookup, the same neighbours. */
+export function readAroundIn(list: readonly EffectiveEvidence[], q: { readonly seq: number; readonly before?: number; readonly after?: number }): Neighbourhood {
 	const before = q.before ?? 0;
 	const after = q.after ?? 0;
 	for (const n of [before, after]) if (!Number.isInteger(n) || n < 0) throw new RangeError(`readAround: before/after must be non-negative integers, got ${n}`);
-	const list = searchableEvidence(events, q.exclude !== undefined ? { exclude: q.exclude } : {});
 	const first = list.findIndex((e) => carries(e, q.seq));
 	if (first < 0) return { anchors: [], before: [], after: [] };
 	let last = first;

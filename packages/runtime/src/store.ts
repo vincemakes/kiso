@@ -230,6 +230,49 @@ export function sessionTitle(records: readonly StoreRecord[]): string {
 	return (substantive ?? asked[0]!).replace(/[\r\n\t ]+/g, " ").trim().slice(0, 60);
 }
 
+/**
+ * The strict replay of a log's text: the committed records, a partial final line dropped, anything else refused
+ * (StoreCorruptionError, UnsupportedLogVersionError). `load` reads through it; so does the project-scope evidence cache
+ * (Cross-session History v1), which reads another session's log without holding its records in a store.
+ */
+export function parseCommitted(raw: string): StoreRecord[] {
+	const lines = raw.split("\n");
+	const nonEmpty: number[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (lines[i] !== "") nonEmpty.push(i);
+	}
+	// round 2: a line WITHOUT a trailing newline is NOT committed — whether
+	// or not it happens to parse. load and append must agree: append's
+	// torn-tail repair truncates exactly what load refuses to return.
+	const tolerantTail = !raw.endsWith("\n");
+	const records: StoreRecord[] = [];
+	for (let k = 0; k < nonEmpty.length; k++) {
+		const line = lines[nonEmpty[k]!]!;
+		const isLast = k === nonEmpty.length - 1;
+		if (isLast && tolerantTail) break; // uncommitted — drop it
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(line);
+		} catch {
+			throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not JSON`);
+		}
+		if (!isRecord(parsed)) {
+			const unknown = unknownEventType(parsed);
+			if (unknown !== null) throw new UnsupportedLogVersionError(unknown, nonEmpty[k]! + 1);
+			throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not a session record`);
+		}
+		records.push(parsed);
+	}
+
+	for (let i = 0; i < records.length; i++) {
+		const seq = records[i]!.event.seq;
+		if (seq !== i) {
+			throw new StoreCorruptionError(`seq discontinuity: expected ${i}, got ${seq}`);
+		}
+	}
+	return records;
+}
+
 export class SessionStore {
 	readonly root: string;
 	readonly #fds = new Map<string, number>();
@@ -543,41 +586,7 @@ export class SessionStore {
 	}
 
 	#loadWhole(raw: string): StoreRecord[] {
-		const lines = raw.split("\n");
-		const nonEmpty: number[] = [];
-		for (let i = 0; i < lines.length; i++) {
-			if (lines[i] !== "") nonEmpty.push(i);
-		}
-		// round 2: a line WITHOUT a trailing newline is NOT committed — whether
-		// or not it happens to parse. load and append must agree: append's
-		// torn-tail repair truncates exactly what load refuses to return.
-		const tolerantTail = !raw.endsWith("\n");
-		const records: StoreRecord[] = [];
-		for (let k = 0; k < nonEmpty.length; k++) {
-			const line = lines[nonEmpty[k]!]!;
-			const isLast = k === nonEmpty.length - 1;
-			if (isLast && tolerantTail) break; // uncommitted — drop it
-			let parsed: unknown;
-			try {
-				parsed = JSON.parse(line);
-			} catch {
-				throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not JSON`);
-			}
-			if (!isRecord(parsed)) {
-				const unknown = unknownEventType(parsed);
-				if (unknown !== null) throw new UnsupportedLogVersionError(unknown, nonEmpty[k]! + 1);
-				throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not a session record`);
-			}
-			records.push(parsed);
-		}
-
-		for (let i = 0; i < records.length; i++) {
-			const seq = records[i]!.event.seq;
-			if (seq !== i) {
-				throw new StoreCorruptionError(`seq discontinuity: expected ${i}, got ${seq}`);
-			}
-		}
-		return records;
+		return parseCommitted(raw);
 	}
 
 	has(sessionId: string): boolean {

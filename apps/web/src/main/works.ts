@@ -28,7 +28,7 @@ async function remove(space: Space, settings: Settings, session: string): Promis
 }
 
 /** A Work's files in its folder, as a delete removes them (the log first: a Work without one is no longer listed). */
-const filesOf = (session: string): string[] => [`${session}.jsonl`, `${session}.lock`, `${session}.meta.json`, `${session}.environment.json`, `${session}.environment.json.lock`, `${session}.inbox`, `${session}.tasks`, `${session}.files`, join("traces", `${session}.jsonl`)];
+const filesOf = (session: string): string[] => [`${session}.jsonl`, `${session}.lock`, `${session}.meta.json`, `${session}.environment.json`, `${session}.environment.json.lock`, `${session}.inbox`, `${session}.tasks`, `${session}.files`, join("traces", `${session}.jsonl`), join("history", `${session}.evidence.jsonl`)];
 
 /**
  * #21 (and #28): a delete that a kill cut short (the tombstone written, some files not yet removed) is finished when the folder is

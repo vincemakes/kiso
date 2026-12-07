@@ -182,6 +182,7 @@ export function createSpace(options: SpaceOptions): Space {
 				...(options.toolLimits !== undefined ? { toolLimits: options.toolLimits } : {}),
 				...(sessionsExt !== undefined ? { sessions: sessionsExt } : {}),
 				...(options.ask !== undefined ? { ask: await options.ask.extension() } : {}),
+				...(options.buried !== undefined ? { excludeFromProjectRecall: options.buried } : {}),
 				onSession: (sessionId, session) => {
 					sessions.set(sessionId, session);
 					setTimeout(() => ensureTitle(sessionId), 0); // a Work opened again after a restart, still unnamed
