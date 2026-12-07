@@ -20,6 +20,7 @@
 - **Companions:** ADR-0026 (byte-stable projection), ADR-0055 (compaction; the
   exceptions in § 9 are recorded there too), ADR-0051 Amendment 3 (declared
   projection supersessions), BM-1 (gating).
+- **Reader's page:** [Recoverable History v1](../recoverable-history.md), what `recall` recovers and where it stops.
 
 ## 1. Context
 
