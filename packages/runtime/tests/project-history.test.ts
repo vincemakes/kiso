@@ -232,6 +232,24 @@ describe("Cross-session History v1: the free gate (spec rev 0.1 § 14.5)", () =>
 		expect(noParent.filter((h) => h[0] === "s1-decisions")).toEqual([]);
 	});
 
+	it("fork dedupe cuts only against a parent actually read: a parent whose log is corrupt leaves the fork's prefix searchable", () => {
+		for (const warm of [false, true]) {
+			const p = project();
+			if (warm) ask(p, { query: "staging", scope: "project" }); // caches built first: the corruption must still win
+			const path = join(p.root, "s1-decisions.jsonl");
+			const lines = readFileSync(path, "utf8").split("\n");
+			lines[1] = "{not a record";
+			writeFileSync(path, lines.join("\n"));
+			const r = ask(p, { query: "lib/vendor-q7/codec.ts", scope: "project", limit: 20 });
+			const got = hitsOf(r).map(key);
+			// S1 is listed but unreadable: F1's copied prefix is the only evidence and stays; F2 still drops its copy of F1
+			expect(got).toContain(`${p.f1}#${p.t.port![1]}`);
+			expect(got).toContain(`${p.f1}#${p.t.portSaid![1]}`);
+			expect(got.filter((k) => k.startsWith("s1-decisions#") || k.startsWith(`${p.f2}#`))).toEqual([]);
+			expect(statusOf(RECALL_PROJECT_HEADER, r)).toContain("1 session could not be read and was skipped.");
+		}
+	});
+
 	it("deleted or excluded sessions: 0 hits, and reading one is refused exactly like an id that does not exist", () => {
 		const p = project();
 		expect(projectSessions(p.host())).not.toContain("d1-deleted");

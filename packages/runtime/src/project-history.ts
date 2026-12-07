@@ -294,18 +294,43 @@ export function rankProject(
 	let sessions = 0;
 	const df = terms.map(() => 0);
 	const candidates: { session: SessionRef; evidence: EffectiveEvidence; hit: number[] }[] = [];
-	for (const id of q.sessions) {
+	// § 14.1: a fork's prefix is cut only against a parent that was actually READ in this query. A parent listed in the
+	// searchable set whose log then fails to read contributes nothing, so the fork's copy is the only evidence and stays.
+	// Parents are therefore read before their forks (lineage is acyclic: a fork is made from an existing session); the
+	// rows of one session at a time stay the only ones in memory.
+	const origins = new Map<string, { readonly session: string; readonly afterSeq: number }>();
+	if (q.dedupe) {
+		for (const id of q.sessions) {
+			const origin = readForkOrigin(host.store.root, id);
+			if (origin !== null && origin.session !== id && q.searchable.has(origin.session)) origins.set(id, origin);
+		}
+	}
+	const listed = new Set(q.sessions);
+	const done = new Set<string>();
+	const read = new Set<string>();
+	const order: string[] = [];
+	for (let pending = [...q.sessions]; pending.length > 0; ) {
+		const ready = pending.filter((id) => {
+			const parent = origins.get(id)?.session;
+			return parent === undefined || !listed.has(parent) || done.has(parent);
+		});
+		// a lineage cycle cannot be written by fork; if a sidecar claims one, read the rest without waiting (no cut is applied
+		// against a parent that has not been read)
+		const step = ready.length > 0 ? ready : pending;
+		for (const id of step) done.add(id);
+		order.push(...step);
+		pending = pending.filter((id) => !done.has(id));
+	}
+	for (const id of order) {
 		const h = readSessionHistory(host, id, q.exclude);
 		if (h === null) {
 			unreadable += 1;
 			continue;
 		}
 		sessions += 1;
-		let cut = -1;
-		if (q.dedupe) {
-			const origin = readForkOrigin(host.store.root, id);
-			if (origin !== null && origin.session !== id && q.searchable.has(origin.session)) cut = origin.afterSeq;
-		}
+		read.add(id);
+		const origin = origins.get(id);
+		const cut = origin !== undefined && read.has(origin.session) ? origin.afterSeq : -1;
 		const ref: SessionRef = { id, updatedAt: h.updatedAt, derivedTitle: h.derivedTitle };
 		for (const e of h.rows) {
 			if (e.seq <= cut) continue;
