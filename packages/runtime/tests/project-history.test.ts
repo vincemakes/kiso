@@ -17,7 +17,7 @@
  */
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxTurn } from "@vincemakes/kiso-evals";
 import type { Event } from "@vincemakes/kiso-core";
@@ -263,10 +263,13 @@ describe("Cross-session History v1: the free gate (spec rev 0.1 § 14.5)", () =>
 
 	it("out-of-folder ids are refused (100%), without saying whether they exist elsewhere", () => {
 		const p = project();
-		const ids = ["o1-elsewhere", "../" + p.other.split("/").pop() + "/o1-elsewhere", "no-such-session", "", "a/b", 42 as unknown as string];
+		// the other folder by its name (basename: a Windows path does not split on "/"), and the absolute path itself
+		const ids = ["o1-elsewhere", `../${basename(p.other)}/o1-elsewhere`, join(p.other, "o1-elsewhere"), "no-such-session", "", "a/b", "x".repeat(140), 42 as unknown as string];
 		const texts = ids.map((id) => statusOf(RECALL_PROJECT_HEADER, ask(p, { session: id, seq: 0 })));
 		for (const s of texts) expect(s).toMatch(/^Refused: there is no session .*in this project's history to read\./);
-		const template = (s: string, id: unknown) => (typeof id === "string" ? s.replace(`"${id}" `, "") : s);
+		// the id as the refusal quotes it: raw, cut to 100 characters with "…" (recall.ts `echo`); an absolute path can be longer
+		const quoted = (id: string) => `"${id.length <= 100 ? id : `${id.slice(0, 99)}…`}" `;
+		const template = (s: string, id: unknown) => (typeof id === "string" ? s.replace(quoted(id), "") : s);
 		expect(new Set(texts.map((s, i) => template(s, ids[i]))).size).toBe(1);
 		expect(ask(p, { session: "o1-elsewhere", query: "pelican-77" }).content).not.toContain("Elsewhere");
 	});
