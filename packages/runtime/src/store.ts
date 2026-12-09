@@ -657,11 +657,19 @@ export class SessionStore {
 	 */
 	close(sessionId: string): Promise<void> {
 		this.pathFor(sessionId); // id validated before ANY file side effect
-		const closing = this.#closing.get(sessionId);
-		if (closing !== undefined) return closing;
-		this.#closed.add(sessionId);
-		const barrier = this.#closeOnce(sessionId);
-		this.#closing.set(sessionId, barrier);
+		let barrier = this.#closing.get(sessionId);
+		if (barrier === undefined) {
+			this.#closed.add(sessionId);
+			barrier = this.#closeOnce(sessionId);
+			this.#closing.set(sessionId, barrier);
+		}
+		for (const listener of closeListeners.get(this) ?? []) {
+			try {
+				listener(sessionId);
+			} catch {
+				// a listener's failure never changes the close: the barrier is already running
+			}
+		}
 		return barrier;
 	}
 
@@ -781,6 +789,20 @@ function lastCommittedSeq(fd: number): number | undefined {
 		if (readLen >= size) return undefined;
 		chunk *= 2;
 	}
+}
+
+/** First-party (`./internal`, never the root): who hears a session close: every `close(id)` call, as it returns its barrier. The agent uses
+ *  it to drop its live-session entry (recall's live-log read); kept off the class so the public `SessionStore` does not move. */
+const closeListeners = new WeakMap<SessionStore, Set<(sessionId: string) => void>>();
+export function onSessionClose(store: SessionStore, listener: (sessionId: string) => void): () => void {
+	let listeners = closeListeners.get(store);
+	if (listeners === undefined) closeListeners.set(store, (listeners = new Set()));
+	listeners.add(listener);
+	return () => void listeners.delete(listener);
+}
+/** First-party test probe: how many close listeners a store holds. */
+export function sessionCloseListenerCount(store: SessionStore): number {
+	return closeListeners.get(store)?.size ?? 0;
 }
 
 /** The store's own refusal of an append because the session is being closed: not an error of the close itself. */

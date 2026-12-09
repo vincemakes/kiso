@@ -20,7 +20,8 @@
 - **Companions:** ADR-0026 (byte-stable projection), ADR-0055 (compaction; the
   exceptions in § 9 are recorded there too), ADR-0051 Amendment 3 (declared
   projection supersessions), BM-1 (gating).
-- **Reader's page:** [Recoverable History v1](../recoverable-history.md), what `recall` recovers and where it stops.
+- **Reader's page:** [Recoverable History v1](../recoverable-history.md), what `recall` recovers and where it stops;
+  its section [Cross-session History (opt-in)](../recoverable-history.md#cross-session-history-opt-in) covers Amendment 5.
 
 ## 1. Context
 
@@ -672,6 +673,8 @@ does not claim semantic paraphrase retrieval.
 off.
 
 ## Amendment 5 (2026-12-07, Proposed): Cross-session History v1 (project-scope recall)
+
+Reader's page: [Cross-session History (opt-in)](../recoverable-history.md#cross-session-history-opt-in).
 
 **Why.** Recall (M1, M1.1) searches and re-reads one session's own log. The question
 "where did this happen before" often points at an earlier session of the same project.

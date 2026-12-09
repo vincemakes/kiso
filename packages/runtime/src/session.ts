@@ -282,6 +282,21 @@ const reprojected = (plan: ReturnType<typeof planReprojection>): EventInput[] =>
  *  is this old — a command about to end on its own is left to end. */
 export const AUTO_DETACH_MIN_AGE_MS = 2_000;
 
+/** First-party (`./internal`, never the root): the agent's live-session map hears each settled run of a session and asks
+ *  whether one is in flight, to drop a closed session once nothing runs in it. Kept off the class so the public `Session`
+ *  surface does not move. */
+const runSettledListeners = new WeakMap<AgentSession, Set<() => void>>();
+let activeRunCount: (session: AgentSession) => number;
+export function sessionHasActiveRun(session: AgentSession): boolean {
+	return activeRunCount(session) > 0;
+}
+export function onSessionRunSettled(session: AgentSession, listener: () => void): () => void {
+	let listeners = runSettledListeners.get(session);
+	if (listeners === undefined) runSettledListeners.set(session, (listeners = new Set()));
+	listeners.add(listener);
+	return () => void listeners.delete(listener);
+}
+
 export class AgentSession {
 	readonly id: string;
 	readonly log: EventLog;
@@ -548,6 +563,12 @@ export class AgentSession {
 		this.#recordsAtRunEnd();
 		this.#delivery?.onRunSettled(run); // the slot is free: a wake may follow
 		this.#peers?.onRunSettled(run);
+		for (const listener of runSettledListeners.get(this) ?? []) listener();
+	}
+
+	static {
+		// the first-party probe below reads the private run set; a static block keeps it off the public class
+		activeRunCount = (session) => session.#activeRuns.size;
 	}
 
 	// ── ADR-0058 (3c): the session's tasks reach the model ────────────────
