@@ -19,6 +19,13 @@
  *    next append self-refuses honestly, and a fresh store re-acquires so
  *    the session continues. The residual is pinned by this gate, not by
  *    argument (ADR-0050 §residual).
+ * 5. the restore window (ADR-0050 Amendment 3) — a false-dead reader holds
+ *    the LIVE holder's moved file while the holder's first possession check
+ *    runs: the path is absent, not foreign. The check waits for the path to
+ *    name someone, the reader restores, and the holder writes; the reader is
+ *    refused naming the holder. Before the amendment the holder refused
+ *    itself and the reader then refused against the restored file: ZERO
+ *    writers (framing-lock CI flake, 2026-10-24 and 2026-12-08).
  *
  * The cascade choreography uses the adapter's TEST-ONLY affordances
  * (KISO_LOCK_TEST_* env, default off — ADR-0050): the false-dead reader
@@ -27,13 +34,13 @@
  * ready-marker files.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { SessionStore } from "../src/index.js";
-import { LockedError, nativeLockAdapter } from "../src/lock-adapter.js";
+import { type LockAdapter, LockedError, nativeLockAdapter } from "../src/lock-adapter.js";
 
 function tempStore(): { dir: string; store: SessionStore } {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-nlr-"));
@@ -252,4 +259,94 @@ process.exit(0);
 		expect(fresh.load(id).map((r) => r.event.seq)).toEqual([0, 1, 2]);
 		await fresh.closeAll();
 	});
+});
+
+describe("the restore window — an absent path is undecided, not lost (ADR-0050 Amendment 3)", () => {
+	it("a false-dead reader holds the live holder's moved file during the holder's first possession check: the holder writes, the reader is refused naming it", async () => {
+		// The framing-lock three-process race failed twice on Linux CI with
+		// ZERO winners: one contender refused WITHOUT a pid (the post-acquire
+		// possession check in the store), the other two refused naming THAT
+		// contender's pid. This is that interleaving, choreographed.
+		const dir = mkdtempSync(join(tmpdir(), "kiso-nlr-restore-"));
+		const id = "s";
+		const lockPath = join(dir, `${id}.lock`);
+		const readyDir = join(dir, "ready");
+		mkdirSync(readyDir);
+		writeFileSync(lockPath, JSON.stringify({ pid: 99999999, token: "dead" }));
+
+		// 1. The false-dead reader X reads the dead identity and is frozen
+		//    before its rename-away.
+		const contender = `
+import { SessionStore } from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const store = new SessionStore(${JSON.stringify(dir)});
+try {
+  await store.append("s", "rX", { seq: 0, type: "stop", reason: "end_turn" });
+  console.log("X-APPENDED");
+} catch (e) {
+  console.log("X-REJECTED:" + e.message);
+} finally {
+  await store.closeAll();
+}
+`;
+		const { spawn } = await import("node:child_process");
+		const x = spawn(process.execPath, ["--input-type=module", "-e", contender], {
+			stdio: ["ignore", "pipe", "pipe"],
+			env: {
+				...process.env,
+				KISO_LOCK_TEST_READY_DIR: readyDir,
+				KISO_LOCK_TEST_PAUSE_READ_MS: "1000",
+				KISO_LOCK_TEST_PAUSE_TAKEOVER_MS: "500",
+			},
+		});
+		let out = "";
+		x.stdout.on("data", (d: Buffer) => (out += d.toString()));
+		x.stderr.on("data", (d: Buffer) => (out += d.toString()));
+		// Registered now: X can exit while the holder's check is still running.
+		const xClosed = once(x, "close");
+		// A failed step must not leave X stopped: reap it by its pid.
+		onTestFinished(() => {
+			if (x.exitCode === null && x.signalCode === null) x.kill("SIGKILL");
+		});
+		await waitFor(join(readyDir, `read-${x.pid}`));
+		process.kill(x.pid!, "SIGSTOP");
+
+		// 2. The holder takes over the dead file. Between its acquire and its
+		//    first possession check, X wakes and moves the holder's LIVE file
+		//    away: the path is absent while X holds the file in its takeover
+		//    pause, and X will restore it (the moved identity is not the one
+		//    it judged dead).
+		let windowSeen = false;
+		const lockAdapter: LockAdapter = {
+			name: "restore-window",
+			async acquire(path, sessionId, cancelled) {
+				const handle = await nativeLockAdapter.acquire(path, sessionId, cancelled);
+				process.kill(x.pid!, "SIGCONT");
+				await waitFor(join(readyDir, `takeover-${x.pid}`));
+				process.kill(x.pid!, "SIGSTOP");
+				windowSeen = !existsSync(path);
+				// X resumes at once and restores within its takeover pause;
+				// the check runs NOW, while the path is still absent.
+				process.kill(x.pid!, "SIGCONT");
+				return handle;
+			},
+		};
+		const holder = new SessionStore(dir, { lockAdapter });
+		const appended = holder.append(id, "rH", { seq: 0, type: "stop", reason: "end_turn" }).then(
+			() => "APPENDED",
+			(e: Error) => `REJECTED:${e.message}`,
+		);
+		expect(await appended).toBe("APPENDED");
+		expect(windowSeen).toBe(true); // the check really ran inside the window
+
+		// 3. X restored the holder's file, re-read it, and was refused by a
+		//    live foreign holder: this process.
+		await xClosed;
+		expect(out.trim()).toBe(`X-REJECTED:session s is locked by another writer (pid ${process.pid})`);
+
+		// Exactly one writer: the holder's record is the only one, and the
+		// holder still holds the lock for its next append.
+		await holder.append(id, "rH", { seq: 1, type: "stop", reason: "end_turn" });
+		expect(new SessionStore(dir).load(id).map((r) => r.event.seq)).toEqual([0, 1]);
+		await holder.closeAll();
+	}, 30_000);
 });
