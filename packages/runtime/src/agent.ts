@@ -16,8 +16,8 @@ import { resolveContinuationScope } from "./provider/manifest.js";
 import { assessProfileDrift, buildProfile, profilePath, readProfile, writeProfile } from "./profile.js";
 import { EventLog, ToolRegistry, type Adapter, type Event, type HookHost, type KisoExtension, type Tool } from "@vincemakes/kiso-core";
 import { recallTool } from "./recall.js";
-import { AgentSession, type SessionConfig } from "./session.js";
-import type { SessionStore } from "./store.js";
+import { AgentSession, onSessionRunSettled, sessionHasActiveRun, type SessionConfig } from "./session.js";
+import { onSessionClose, type SessionStore } from "./store.js";
 import { snapshotCheckpointSections } from "./summarize.js";
 
 export interface PermissionRule {
@@ -131,14 +131,53 @@ export interface RecallOptions {
 	readonly excludeFromProjectRecall?: (sessionId: string) => boolean;
 }
 
+/** First-party (`./internal`, never the root): how many sessions the agent holds for recall's live-log read. A test probe. */
+let liveSessionCount: (agent: AgentRuntime) => number;
+export function agentLiveSessionCount(agent: AgentRuntime): number {
+	return liveSessionCount(agent);
+}
+
+/** The agent's step when its store closes a session (set by the class's static block: it is private). */
+let retireSession: (agent: AgentRuntime, sessionId: string) => void;
+/** Removes the close listener of an agent the host dropped without `close()`. */
+const forgetCollected = new FinalizationRegistry<() => void>((unsubscribe) => unsubscribe());
+
+/** Hear the store's session closes for one agent. A store outlives its agents, and a host may drop an agent without
+ *  `close()` (the web builds one per Work open and per rebuild on one shared store, and never closes them: `close()` closes
+ *  the whole store). So the listener holds the agent only through a WeakRef: the store never reaches an agent, its registry
+ *  or its sessions, and the listener goes once the agent is collected. The returned function removes it at once (`close()`). */
+function hearCloses(store: SessionStore, agent: AgentRuntime): () => void {
+	const ref = new WeakRef(agent);
+	const unsubscribe = onSessionClose(store, (id) => {
+		const live = ref.deref();
+		if (live === undefined) unsubscribe();
+		else retireSession(live, id);
+	});
+	forgetCollected.register(agent, unsubscribe, unsubscribe);
+	return () => {
+		forgetCollected.unregister(unsubscribe);
+		unsubscribe();
+	};
+}
+
 /** @deprecated the canonical name is `Agent` (root export, 1.1.0); this alias is removed in the next major. */
 export class AgentRuntime {
 	readonly #definition: AgentDefinition;
 	/** 0.51.0: the context policy sessions receive — `checkpointSections` validated and copied at construction (a host that mutates its array afterwards changes nothing); every other field stays the host's own reference, as before. */
 	readonly #contextPolicy: import("./session.js").ContextPolicy | undefined;
 	readonly #registry: ToolRegistry;
-	/** M1: the latest session opened under each id, for `recall` to read its log. */
+	/** M1: the latest session opened under each id, for `recall` to read its log while it is open here. 0.60: an entry
+	 *  leaves when its session is closed (`store.close(id)`, or `close()` here) and no run of it is in flight; a close that
+	 *  lands during a run takes the entry out when that run settles. Before, every session an agent opened stayed. */
 	readonly #liveSessions = new Map<string, AgentSession>();
+	/** Sessions closed while a run of theirs was in flight: their entry leaves when that run settles. */
+	readonly #closedWhileRunning = new WeakSet<AgentSession>();
+	/** Removes this agent's close listener from the store; `close()` calls it. */
+	#stopHearingCloses: (() => void) | undefined;
+	static {
+		liveSessionCount = (agent) => agent.#liveSessions.size;
+		retireSession = (agent, sessionId) => agent.#retire(sessionId);
+	}
 	readonly #adapterPromise: Promise<Adapter>;
 
 	constructor(definition: AgentDefinition) {
@@ -157,6 +196,7 @@ export class AgentRuntime {
 					? { store: definition.store, live, ...(recall.excludeFromProjectRecall !== undefined ? { excludeFromProjectRecall: recall.excludeFromProjectRecall } : {}) }
 					: undefined;
 			this.#registry.register(recallTool((id) => (id === undefined ? undefined : live(id)), project));
+			this.#stopHearingCloses = hearCloses(definition.store, this);
 		}
 		// E1: extension tools join the registry — a collision with a built-in
 		// name throws here, at agent creation: a loud startup failure.
@@ -188,7 +228,18 @@ export class AgentRuntime {
 	/** Release every held fd and writer lock (E group: the CLI closes on exit). A Promise since 2026-11-25: it waits for the appends
 	 *  in flight and their syncs; await it before exiting or removing a session's files. */
 	close(): Promise<void> {
+		this.#stopHearingCloses?.();
+		this.#stopHearingCloses = undefined;
+		for (const id of [...this.#liveSessions.keys()]) this.#retire(id);
 		return this.#definition.store.closeAll();
+	}
+
+	/** A session was closed: drop its live entry now, or, while a run of it is in flight, when that run settles. */
+	#retire(id: string): void {
+		const session = this.#liveSessions.get(id);
+		if (session === undefined) return;
+		if (sessionHasActiveRun(session)) this.#closedWhileRunning.add(session);
+		else this.#liveSessions.delete(id);
 	}
 
 	/** Load an existing session from disk, or create a fresh one.
@@ -335,7 +386,12 @@ export class AgentRuntime {
 		}
 		const session = new AgentSession(options.id, log, store, adapter, config, lastUsageAt);
 		session.setSideAdapter(this.#definition.sideAdapter);
-		if (this.#definition.recall !== undefined && this.#definition.recall !== false) this.#liveSessions.set(options.id, session);
+		if (this.#definition.recall !== undefined && this.#definition.recall !== false) {
+			this.#liveSessions.set(options.id, session);
+			onSessionRunSettled(session, () => {
+				if (this.#closedWhileRunning.has(session) && this.#liveSessions.get(options.id) === session) this.#liveSessions.delete(options.id);
+			});
+		}
 		return session;
 	}
 }

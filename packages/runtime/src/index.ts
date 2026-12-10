@@ -22,6 +22,8 @@
 // agent
 export { AgentRuntime, AgentRuntime as Agent, createAgent } from "./agent.js";
 export type { AgentDefinition, PermissionPolicy, PermissionRule } from "./agent.js";
+// 0.60 (F-0590-1): `AgentDefinition.recall` is `boolean | RecallOptions`; a host that builds the options needs the name.
+export type { RecallOptions } from "./agent.js";
 
 // session
 export { AgentSession, AgentSession as Session } from "./session.js";
