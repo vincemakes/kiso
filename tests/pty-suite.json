@@ -106,6 +106,7 @@
   "apps/cli/tests/recall-hosts.test.ts",
   "apps/cli/tests/reload-pty.test.ts",
   "apps/cli/tests/resume-clear.test.ts",
+  "apps/cli/tests/resume-prompt-argv.test.ts",
   "apps/cli/tests/resume-replay-pty.test.ts",
   "apps/cli/tests/resume-workspace-scope-pty.test.ts",
   "apps/cli/tests/retry-row-pty.test.ts",
