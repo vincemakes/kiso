@@ -229,3 +229,43 @@ against the whole-string match. The controlled zombie repro and the
 npx-shape gate stay green unchanged; the 1.0.1 release is deprecated
 (the R-G precedent) and 1.0.2 ships the correction. Signed by the
 review, 2026-08-12.
+
+## Amendment 3 (2026-12-09): an absent path is undecided, not lost
+
+**The finding.** The framing-lock three-process race failed on Linux CI
+twice (2026-10-24, PR #343; 2026-12-08, release PR #585) with ZERO
+writers. One contender refused WITHOUT a pid, which only the store's
+post-acquire possession check produces: it had acquired. The other two
+refused naming THAT contender's pid. The interleaving is the §residual
+false-dead reader with no third contender: X reads the dead identity;
+the holder H takes it over and links its own; X renames H's LIVE file
+away, sees it is not the identity it judged, and restores it. H's first
+`verify()` ran inside that restore window, read an absent path, and
+refused. X's restore then succeeded, and X (and everyone else) refused
+against H's file while H lived. The session wrote nothing.
+
+**The amendment.** While a handle is held its path is never deleted (a
+release leaves the empty marker, and a released handle never checks),
+so an ABSENT path is only ever a contender's rename-away in flight.
+`verify()` now waits, bounded (1 s), for the path to exist, then compares
+pid AND token strictly as before. If X restores, H holds and writes. If a
+third contender links in first, H is displaced and refuses, exactly as
+§residual says. The bound only matters when the mover died inside its
+window; the wait blocks for 1 ms at a time and never spins.
+
+**What this reverses.** Decision "verify: failure is a STRICT refusal,
+no retry, no wait heuristic" is narrowed: a path naming a different
+identity (or the empty marker) is still refused at once, with no retry.
+Only absence, which names no one, is waited on.
+
+**What does not move.** The acquire protocol, the identity format, the
+fsync-before-link order, the released marker, the liveness probe, and
+the §residual displacement cascade are unchanged. The check-then-write
+gap (a holder that passed `verify()` can be displaced before its write
+lands; the expected-seq CAS is the remaining guard) is not addressed
+here.
+
+**The gate.** `native-lock-race.test.ts`, "the restore window": X is
+frozen inside its takeover pause holding H's moved file while H's first
+append runs. Red against the strict read (H refuses with the CI message),
+green with the bounded wait (H writes; X is refused naming H's pid).

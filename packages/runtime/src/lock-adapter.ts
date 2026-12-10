@@ -27,7 +27,10 @@
  *   name this handle's pid AND token. Failure is a STRICT refusal — no
  *   retry, no wait heuristic (ADR-0050: the guard must be reason-able; a
  *   displaced holder fails honestly and the session resumes from a fresh
- *   store — never two writers).
+ *   store — never two writers). An ABSENT path is not a failure but an
+ *   undecided state — a contender's rename-away in flight — so the check
+ *   first waits, bounded, for the path to exist, then compares strictly
+ *   (Amendment 3, see ABSENT_PATH_WAIT_MS).
  *
  * release — rename my file away, confirm it is mine, leave the EMPTY
  *   released marker (the path is never deleted — a contender must be able
@@ -63,7 +66,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { closeSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
@@ -266,6 +269,29 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const HELD_KEY = Symbol.for("kiso.lock-adapter.held-tokens");
 const held: Set<string> = ((globalThis as Record<symbol, unknown>)[HELD_KEY] ??= new Set<string>()) as Set<string>;
 
+/**
+ * ADR-0050 Amendment 3: how long a possession check waits for an ABSENT
+ * lock path to name someone again. A holder's path is never deleted (a
+ * release leaves the empty marker, and a released handle never checks), so
+ * while a handle is held the path is absent only inside a contender's
+ * rename-away: a false-dead reader moved the LIVE file and is about to
+ * restore it (or a third contender links in first and the holder is
+ * displaced). Both outcomes are microseconds away unless the mover is
+ * descheduled; reading the gap as "lost" refused a holder whose file then
+ * came back, and the mover then refused against that file: zero writers.
+ * The bound only matters when the mover died inside its window.
+ */
+const ABSENT_PATH_WAIT_MS = 1_000;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
+/** Returns `lockPath` once it exists, or after ABSENT_PATH_WAIT_MS. Synchronous on purpose: verify() is, and the
+ *  decision path stays free of awaits (a blocking 1 ms wait, not a spin). */
+function waitForPath(lockPath: string): string {
+	const deadline = Date.now() + ABSENT_PATH_WAIT_MS;
+	while (!existsSync(lockPath) && Date.now() < deadline) Atomics.wait(pause, 0, 0, 1);
+	return lockPath;
+}
+
 class NativeLockHandle implements LockHandle {
 	readonly pid: number;
 	readonly token: string;
@@ -282,7 +308,7 @@ class NativeLockHandle implements LockHandle {
 
 	verify(): boolean {
 		if (this.#released) return false;
-		const now = readLockIdentity(this.#lockPath);
+		const now = readLockIdentity(waitForPath(this.#lockPath));
 		return now !== null && now.pid === this.pid && now.token === this.token;
 	}
 
