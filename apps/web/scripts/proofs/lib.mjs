@@ -106,6 +106,7 @@ async function socket(url) {
 
 /** A headless Chrome over the DevTools protocol. Under all.mjs (KISO_WEB_CHROME_PORT) the run's one Chrome, in a browser context of this
  *  proof's own (its cookies and storage, disposed with it); alone, a Chrome of its own with its own profile, which dies with the proof. */
+// --use-mock-keychain: a fresh profile never asks the macOS keychain for its encryption key (one system prompt per proof run otherwise)
 export async function startChrome() {
 	let port = Number(process.env.KISO_WEB_CHROME_PORT ?? 0);
 	let child;
@@ -114,7 +115,7 @@ export async function startChrome() {
 	if (port === 0) {
 		sweep();
 		profile = scratch("chrome");
-		child = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--window-size=1100,760", "--disable-gpu", ...(process.env.CI === "true" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
+		child = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--window-size=1100,760", "--disable-gpu", "--use-mock-keychain", ...(process.env.CI === "true" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 		writeFileSync(join(profile, "owner.pid"), String(process.pid));
 		writeFileSync(join(profile, "chrome.pid"), String(child.pid));
 		unbind = dieWith(child);
