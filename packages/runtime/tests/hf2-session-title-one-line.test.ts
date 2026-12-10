@@ -28,7 +28,10 @@ describe("HF-2 — sessionTitle projects the first prompt to one line", () => {
 	});
 	it("the 60-character cut applies to the projected line, never before it", () => {
 		const t = sessionTitle([rec(`${"x".repeat(58)}\n${"y".repeat(10)}`)]);
-		expect(t).toHaveLength(60);
+		// finding #45: the projected line is what gets cut, and the cut is the shared one — the boundary's space is
+		// dropped and the "…" is spent out of the 60, never added past it
+		expect(t).toBe(`${"x".repeat(58)}\u2026`);
+		expect([...t].length).toBeLessThanOrEqual(60);
 		expect(t).not.toContain("\n");
 	});
 	it("an opener followed by the real prompt still picks the real one, projected", () => {

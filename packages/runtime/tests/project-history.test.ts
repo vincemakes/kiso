@@ -180,7 +180,8 @@ describe("Cross-session History v1: the free gate (spec rev 0.1 § 14.5)", () =>
 		// equal scores (both user, both terms): the more recent session first; the caller's own question is newest of all
 		expect(got.slice(0, 3)).toEqual(["s3-caller#0", key(p.t.revision!), key(p.t.port!)]);
 		expect(r.content).toContain(`#${p.t.revision![1]} · session=s2-revision · "Change of plan: the staging port is now 9443, not 8443." · 2026-11-05 · user · authority=user · matched 2/2`);
-		expect(r.content).toContain(`#${p.t.port![1]} · session=s1-decisions · "Set the staging port to 8443 and keep the codec in lib/vendo" · 2026-11-01 · user · authority=user · matched 2/2`);
+		// finding #45: the title is the shared cut — a word boundary and "…", never a halved word ("lib/vendo")
+		expect(r.content).toContain(`#${p.t.port![1]} · session=s1-decisions · "Set the staging port to 8443 and keep the codec in\u2026" · 2026-11-01 · user · authority=user · matched 2/2`);
 		// no claim of current truth
 		expect(r.content).not.toMatch(/current decision|in force|supersed/i);
 	});

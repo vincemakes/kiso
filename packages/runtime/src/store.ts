@@ -73,6 +73,7 @@ import {
 	foreignHolder,
 } from "./lock-adapter.js";
 import { isEnvironmentNote } from "./environment.js";
+import { truncateTitle } from "./title.js";
 
 /** History that does not parse as a contiguous kiso trajectory. */
 export class StoreCorruptionError extends Error {
@@ -227,7 +228,9 @@ export function sessionTitle(records: readonly StoreRecord[]): string {
 	// family). Projected at the source, where the value is produced, so
 	// the three consumers cannot differ: a break or a tab is one space,
 	// runs collapse, and the cut applies to the projected line.
-	return (substantive ?? asked[0]!).replace(/[\r\n\t ]+/g, " ").trim().slice(0, 60);
+	// Finding #45: the cut is the shared one — a word boundary and "…" —
+	// never a bare slice that halves the last word with nothing to mark it.
+	return truncateTitle((substantive ?? asked[0]!).replace(/[\r\n\t ]+/g, " ").trim());
 }
 
 /**
