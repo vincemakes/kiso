@@ -1490,7 +1490,7 @@ async function main(): Promise<void> {
 			listScope = flag.slice(2) as "all" | "current";
 		}
 	}
-	const [command, arg] = args;
+	const [command, arg, argPrompt] = args;
 	// round 8: faux mode is the keyless demo script — an exhausted script must
 	// exit non-zero, never masquerade as a successful provider run. The
 	// verdict comes from createCodingAgent's config resolution now (a config
@@ -1651,9 +1651,11 @@ async function main(): Promise<void> {
 					console.error("usage: kiso resume <sessionId> [\"prompt\"]");
 					process.exit(2);
 				}
-				// argv[4] is the optional prompt; argv[3] is the session id
-				// (argv = [node, script, resume, id, prompt?]).
-				const prompt = process.argv[4];
+				// finding #49: the optional prompt is the positional after the id,
+				// read from the same parsed args as the id. A raw argv index
+				// shifted with every flag before it (`kiso --mode full-access
+				// resume <id> "continue"` sent `resume` as the turn).
+				const prompt = argPrompt;
 				// the tasks round (owner, 2026-10-06): the first frames, before the
 				// bar is bound, offer no key ladder (§7.8 retired it) — set while
 				// the dock is not yet up, so nothing is drawn until enter() paints
