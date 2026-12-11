@@ -1,7 +1,7 @@
 /**
  * the ergonomics batch B4 (pure move) — the E1/E2 composition helpers, moved verbatim
- * from session.ts: the extension system-prompt appends, the extension
- * hook composition (the existing come first), and the loop's microcompact config lookup.
+ * from session.ts: the extension system-prompt appends and the extension
+ * hook composition (the existing come first).
  */
 
 import type { Adapter, ApprovalChain, Event, HookContext, HookHost, KisoExtension, PolicyVerdict, StreamOptions, ToolRegistry } from "@vincemakes/kiso-core";
@@ -200,40 +200,6 @@ export function composeHooks(existing: HookHost | undefined, extensions: readonl
 		};
 	}
 	return out;
-}
-
-/**
- * E2/E6: the loop's microcompact config — the session's own microcompact
- * wins; otherwise the FIRST extension providing a compaction config
- * supplies it. An extension config without a threshold contributes nothing
- * (a boundary needs a threshold to ever fire).
- * E6 (candidate B): the session's contextPolicy.microcompact override beats
- * the session's own config (a tuned policy wins over the CLI default), and
- * its minTurns no-fire guard — below that many completed user inputs the
- * boundary config is OMITTED: a short task never pays a break it cannot
- * amortize (the E5-F1 accounting).
- */
-export function microcompactFor(
-	config: SessionConfig,
-	log?: readonly Event[],
-): { readonly thresholdTokens: number; readonly keepResults?: number } | undefined {
-	const policy = config.contextPolicy?.microcompact;
-	const effective: { readonly thresholdTokens: number; readonly keepResults?: number } | undefined =
-		policy !== undefined
-			? { thresholdTokens: policy.thresholdTokens, ...(policy.keepResults !== undefined ? { keepResults: policy.keepResults } : {}) }
-			: config.microcompact;
-	if (policy?.minTurns !== undefined && log !== undefined) {
-		const userInputs = log.filter((e) => e.type === "user_input").length;
-		if (userInputs < policy.minTurns) return undefined;
-	}
-	if (effective !== undefined) return effective;
-	for (const ext of config.extensions ?? []) {
-		const c = ext.compaction;
-		if (c !== undefined && c.thresholdTokens !== undefined) {
-			return { thresholdTokens: c.thresholdTokens, ...(c.keepResults !== undefined ? { keepResults: c.keepResults } : {}) };
-		}
-	}
-	return undefined;
 }
 
 /**

@@ -37,7 +37,7 @@ HOLDOUT="$B/t6-holdout/boundary.test.mjs"
 emit() { # $1=verdict  $2=json body
 	# An explicit `if`, not `[ -n "$OUT" ] && printf ...`: under `set -e` an
 	# AND-OR list whose left side is false IS the statement status, and the
-	# one-argument call (run-e5-leg0.sh, run-e6-leg0.sh) takes exactly that
+	# one-argument call (run-e5-leg0.sh) takes exactly that
 	# branch. It survives on this shell; it should not depend on which shell.
 	if [ -n "$OUT" ]; then
 		printf '{"verdict":"%s","predicate":%s,%s}\n' "$1" "$VERIFY_PREDICATE" "$2" > "$OUT/verify.json"

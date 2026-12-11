@@ -27,18 +27,14 @@ refuses the context gets one compaction and one retry.
 mid-history clearing breaks the prompt cache on every clear. The
 `microcompacted` event and its projection stay; the tiers use a prune only
 when a summary cannot complete, and only where the break-even rule says it
-pays. Library callers that configure `microcompact: { thresholdTokens }`
-explicitly keep its old standing behaviour, now run by the runtime.
+pays. The standing threshold for library callers
+(`microcompact: { thresholdTokens }`) is retired (ADR-0055 Amendment 5): a
+host that wants automatic compaction sets `contextPolicy.tiers`.
 
-A model the registry has no window for falls back to 200,000, and its
-threshold to 100,000. That is a stated unknown, not a measurement: the
-registry never guesses. CAPACITY (what the model can hold) and POLICY (when
-we choose to clear) are separate questions that this single fallback
-currently answers together, and the 2:1 ratio between them has never been
-measured.
-Library users opt in with `microcompact: { thresholdTokens }` in
-`createAgent`. When a session's projected context crosses the threshold,
-the runtime appends **one** `microcompacted` boundary event through the
+A model the registry has no window for falls back to 200,000. That is a
+stated unknown, not a measurement: the registry never guesses.
+
+A prune appends **one** `microcompacted` boundary event through the
 kernel's compaction point —
 never a per-turn progressive clearing. The projection then derives the
 compacted view deterministically: tool results older than the boundary

@@ -39,24 +39,11 @@ export const SUMMARY_GUARD = "Only output the summary. Do not continue the conve
  *  MARKED with the discarded character count — never silent. */
 export const SUMMARY_RESULT_MAX_CHARS = 2000;
 
-/**
- * E6 (g) — the reserve arithmetic (the pre-registered numbers): the
- * armed trigger is WINDOW − RESERVE, never a fixed low absolute (the
- * e6probe's fixed 1300 fired 16-19× a session — the pathology the
- * window math kills). The reserve is what ONE fire must buy back:
- * the summary's own output budget (4,000), the kept-suffix token
- * floor (20,000, item (f)), and the current run's in-flight context
- * while the post-fire projection settles (8,000).
- */
+/** The output budget of a summary call that is not the manual gesture
+ *  (see `MANUAL_SUMMARY_BUDGET`), and the kept-suffix token floor (E6
+ *  item (f)) a cut falls back to when no window is known. */
 export const SUMMARY_MAX_OUTPUT = 4000;
 export const KEEP_TOKENS_DEFAULT = 20000;
-export const IN_FLIGHT_HEADROOM = 8000;
-/** ONE NUMBER, TWO CONSUMERS. `SUMMARY_MAX_OUTPUT` is both the summary
- *  call's output budget AND a term of this reserve — the reserve buys
- *  back room for exactly that much summary. Change one and you have
- *  changed the other; see `MANUAL_SUMMARY_BUDGET` for why the manual
- *  gesture's larger budget does NOT reach the auto policy that reads this. */
-export const POLICY_RESERVE = SUMMARY_MAX_OUTPUT + KEEP_TOKENS_DEFAULT + IN_FLIGHT_HEADROOM;
 
 /**
  * 0.39.2 — the output budget of a MANUAL `/compact`, and it is MEASURED.
@@ -86,12 +73,8 @@ export const POLICY_RESERVE = SUMMARY_MAX_OUTPUT + KEEP_TOKENS_DEFAULT + IN_FLIG
  * a genuinely runaway summary can cost: a checkpoint larger than this has
  * stopped being a summary.
  *
- * MANUAL ONLY, and that is the patch boundary. The auto policy's
- * `POLICY_RESERVE` assumes `SUMMARY_MAX_OUTPUT`; giving the policy a larger
- * budget without moving its reserve would let a fire leave less room than
- * the reserve promised, and moving the reserve moves every session's
- * compaction trigger — BM-1 §3's compaction tier, where the paired bench
- * blocks. That belongs to A1b, and the measurement above is its input.
+ * MANUAL ONLY: the in-run tiers size their own reserve from the endpoint's
+ * output cap (`outputReserve`, compaction-policy.ts).
  */
 export const MANUAL_SUMMARY_BUDGET = 32_000;
 
@@ -107,21 +90,6 @@ export class SummaryBudgetExhausted extends Error {
 				: `the summary turn ended with max_tokens — it needed more than its ${budget}-token output budget, not a complete turn`,
 		);
 	}
-}
-
-/** The reference context-window scale (the flash-family window); the
- *  env overrides. The default arming point is 120,000 − 32,000 =
- *  88,000 — a post-fire projection (≥ 24k) can never re-cross it, so
- *  the session settles after one fire. */
-export const DEFAULT_CONTEXT_WINDOW = 120000;
-
-/** The armed trigger for a context window: window − POLICY_RESERVE. A
- *  window below the reserve arms a NEGATIVE trigger — the session
- *  never fires (the honest inert refusal: the window cannot hold even
- *  the post-fire projection, so the policy stays off, never clamped
- *  into pretending). */
-export function policyTriggerFromWindow(windowTokens: number = DEFAULT_CONTEXT_WINDOW): number {
-	return windowTokens - POLICY_RESERVE;
 }
 
 /**
@@ -692,12 +660,6 @@ async function summaryAttempt(options: SummarizeConversationOptions): Promise<Su
 	}
 	return { text: trimmed, usage };
 }
-
-/** E6 — the crux-experiment drop arm: the covered turns are replaced by
- *  this fixed placeholder with NO model call. Experiment-only (the
- *  contextPolicy drop mode); the adopted shape — if the crux evidence
- *  earns it — is a distinct `dropped` event family, not this text. */
-export const DROP_PLACEHOLDER = "[e6-crux: the covered turns were dropped without a summary; continue from the kept turns and this placeholder]";
 
 /**
  * The last summary point: the previous `summarized` event's coversToSeq,

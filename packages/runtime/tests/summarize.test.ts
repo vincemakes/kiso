@@ -9,14 +9,10 @@ import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import type { Adapter, AdapterEvent, Event, EventInput, Message, StreamOptions, ToolCallEnd } from "@vincemakes/kiso-core";
 import {
-	DEFAULT_CONTEXT_WINDOW,
 	estimateSummarySavings,
-	IN_FLIGHT_HEADROOM,
 	KEEP_RECENT_ROUNDS,
 	KEEP_TOKENS_DEFAULT,
 	lastSummaryPoint,
-	POLICY_RESERVE,
-	policyTriggerFromWindow,
 	serializeCovered,
 	SUMMARY_GUARD,
 	SUMMARY_IN_BAND,
@@ -579,27 +575,5 @@ describe("E6 (f) — the keep budget (rounds AND tokens)", () => {
 		// The kept rounds 3-6 ≈ 500 tokens — a 500-token floor is met at the
 		// round rule's own boundary.
 		expect(summaryBoundarySeq(events, KEEP_RECENT_ROUNDS, 500)).toBe(5);
-	});
-});
-
-describe("E6 (g) — the trigger is window minus the reserve (the pre-registered numbers)", () => {
-	it("the reserve decomposes into the summary output budget, the keep-token floor, and the in-flight headroom", () => {
-		expect(SUMMARY_MAX_OUTPUT).toBe(4000);
-		expect(KEEP_TOKENS_DEFAULT).toBe(20000);
-		expect(IN_FLIGHT_HEADROOM).toBe(8000);
-		expect(POLICY_RESERVE).toBe(32000);
-		expect(POLICY_RESERVE).toBe(SUMMARY_MAX_OUTPUT + KEEP_TOKENS_DEFAULT + IN_FLIGHT_HEADROOM);
-	});
-
-	it("policyTriggerFromWindow computes window minus the reserve; the default window scale is 120k (the 88k arming point)", () => {
-		expect(DEFAULT_CONTEXT_WINDOW).toBe(120000);
-		expect(policyTriggerFromWindow(DEFAULT_CONTEXT_WINDOW)).toBe(88000);
-		expect(policyTriggerFromWindow(34000)).toBe(2000);
-	});
-
-	it("a window below the reserve arms a negative trigger — the session never fires (the honest inert refusal, not a clamp)", () => {
-		// The post-fire projection (≥24k) cannot fit in such a window — the
-		// policy stays inert rather than pretending otherwise.
-		expect(policyTriggerFromWindow(10000)).toBe(-22000);
 	});
 });

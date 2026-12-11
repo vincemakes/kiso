@@ -26,7 +26,6 @@
   "apps/cli/tests/compact-cli.test.ts",
   "apps/cli/tests/config-e2e.test.ts",
   "apps/cli/tests/config-round-trip.test.ts",
-  "apps/cli/tests/context-policy-env.test.ts",
   "apps/cli/tests/credentials.test.ts",
   "apps/cli/tests/ctx1-three-entry-points.test.ts",
   "apps/cli/tests/cx1-f5-task-file.test.ts",

@@ -157,30 +157,6 @@ describe("the custom list reaches every entry point", () => {
 		expect(requests[1]!.systemPrompt).toBe(resolveCheckpoint(snapshotCheckpointSections(VIDEO)).prompt);
 	});
 
-	it("the run-start auto-summary (contextPolicy.summary) uses it", async () => {
-		const store = new SessionStore(mkdtempSync(join(tmpdir(), "kiso-cps-rs-")));
-		let seq = 0;
-		for (let i = 0; i < 7; i++) {
-			await store.append("s", "r1", { seq: seq++, type: "user_input", content: `turn ${i}` });
-			await store.append("s", "r1", { seq: seq++, type: "tool_call_end", callId: `r${i}`, name: "read_file", input: { path: `f${i}.md` } });
-			await store.append("s", "r1", { seq: seq++, type: "tool_result", callId: `r${i}`, content: "text ".repeat(50), isError: false });
-		}
-		await store.append("s", "r1", { seq: seq++, type: "usage", inputTokens: 600_000, outputTokens: 1_000, cacheRead: 599_700, cacheWrite: null, known: true });
-		await store.append("s", "r1", { seq: seq++, type: "stop", reason: "end_turn" });
-		await store.append("s", "r1", { seq: seq++, type: "terminal", outcome: { kind: "completed" } });
-		const faux = createFauxProvider([say(VIDEO_SUMMARY), say("done.")]);
-		const requests: StreamOptions[] = [];
-		const adapter = { stream: (o: StreamOptions) => (requests.push(o), faux.stream(o)) } as Adapter;
-		const agent = createAgent({ model: "faux", store, tools: [], adapter, contextPolicy: { checkpointSections: VIDEO, summary: { triggerTokens: 500_000, keepRounds: 2, keepTokens: 50 } } });
-		const session = await agent.session({ id: "s" });
-		for await (const _ of session.run("more")) {
-			// the run lands in the store
-		}
-		expect(store.load("s").filter((r) => r.event.type === "summarized")).toHaveLength(1);
-		// the run-start summary is asked in-band, on the run's own prefix
-		expect(last(requests[0]!)).toBe(resolveCheckpoint(snapshotCheckpointSections(VIDEO)).inBand);
-	});
-
 	it("the in-run tier (in-band) uses it", async () => {
 		const store = new SessionStore(mkdtempSync(join(tmpdir(), "kiso-cps-tier-")));
 		const BIG = "line of source text\n".repeat(2_000);

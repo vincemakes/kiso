@@ -56,13 +56,11 @@ import { truncateTitle } from "./title.js";
 import { summarizeEvents } from "./session-summary.js";
 import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "./provider/metadata.js";
 import {
-	DROP_PLACEHOLDER,
 	estimateSummarySavings,
 	KEEP_RECENT_ROUNDS,
 	KEEP_TOKENS_DEFAULT,
 	lastSummaryPoint,
 	MAX_SUMMARY_FAILURES,
-	policyTriggerFromWindow,
 	serializeCovered,
 	MANUAL_SUMMARY_BUDGET,
 	SUMMARY_MAX_OUTPUT,
@@ -79,10 +77,10 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { estimateTokens } from "./estimate-tokens.js";
 import { StaleWriterError, type SessionStore, type StoreRecord } from "./store.js";
-import { composeHooks, composeSystemPrompt, microcompactFor, runBasePrompt } from "./compose.js";
+import { composeHooks, composeSystemPrompt, runBasePrompt } from "./compose.js";
 import { checkpointBoundarySeq } from "./checkpoint.js";
 import { ABORTED_BEFORE_EXECUTION, unansweredAbortedCalls } from "./aborted-calls.js";
-import { breakEvenFactor, guardedPruneSeq, KEEP_COMPACTABLE_RESULTS, microcompactBoundarySeq, outputReserve, phaseEnd, runsACheck, tierReason, tiersFor } from "./compaction-policy.js";
+import { breakEvenFactor, guardedPruneSeq, outputReserve, phaseEnd, runsACheck, tierReason, tiersFor } from "./compaction-policy.js";
 import { Run } from "./run.js";
 import { TaskDelivery, type TaskDeliveryOptions } from "./tasks/delivery.js";
 import { PeerDelivery, type PeerDeliveryOptions, type PeerOutcome } from "./peer-delivery.js";
@@ -317,12 +315,6 @@ export class AgentSession {
 	#continuationScope: ContinuationScope | undefined;
 	// XP-1: the selected axes; resolved per request (next-turn semantics).
 	#reasoning: ReasoningSetting;
-	// CTX-1: the compaction threshold is derived from the LIVE model's window,
-	// so it is a passenger on the binding like the four above. PH-F8 fixed
-	// exactly this class — a frozen startup value still in use after a switch
-	// — for the model id, the provider, the endpoint and the scope. The
-	// threshold was one field over and was never asked.
-	#microcompact: { readonly thresholdTokens: number } | undefined;
 	// XP-1: a legacy session records revision 1 at the next explicit
 	// selection or first request — never eagerly at open.
 	#profilePending: boolean;
@@ -413,8 +405,6 @@ export class AgentSession {
 		this.#baseUrl = config.baseUrl;
 		this.#continuationScope = config.continuationScope;
 		this.#reasoning = config.reasoning ?? { thinking: "default", effort: "default" };
-		// CTX-1: starts as the startup policy, then follows the binding.
-		this.#microcompact = config.microcompact;
 		this.#profilePending = config.profilePending === true;
 		this.#newSession = config.newSession;
 		this.#followHost = config.followHost;
@@ -427,10 +417,9 @@ export class AgentSession {
 	 *  fresh per call so an in-flight run keeps the config it started with
 	 *  — the same boundary setAdapter has always drawn. */
 	#effectiveConfig(): SessionConfig {
-		const { provider: _startup, baseUrl: _startupUrl, continuationScope: _startupScope, microcompact: _startupMicro, ...rest } = this.#config;
+		const { provider: _startup, baseUrl: _startupUrl, continuationScope: _startupScope, ...rest } = this.#config;
 		return {
 			...rest,
-			...(this.#microcompact !== undefined ? { microcompact: this.#microcompact } : {}),
 			model: this.#model,
 			...(this.#provider !== undefined ? { provider: this.#provider } : {}),
 			...(this.#baseUrl !== undefined ? { baseUrl: this.#baseUrl } : {}),
@@ -661,16 +650,13 @@ export class AgentSession {
 
 	/**
 	 * ADR-0055 Amendment 1 (A1b) — the kernel's compaction point for ONE run,
-	 * or undefined when nothing in-run is armed (the kernel then never asks).
+	 * or undefined when no tiers are set (the kernel then never asks).
 	 *
 	 * With `contextPolicy.tiers`: the §1a figure against the tiers — soft
 	 * waits for a phase end (A3), hard and emergency fire now, an overflow
 	 * fires once. The summary is in-band (A2) with ONE fallback to the
 	 * serialised form; if both fail, an emergency or an overflow may prune
 	 * once (A4b), and otherwise nothing happens and the run goes on.
-	 *
-	 * Without tiers, an EXPLICITLY configured `microcompact` keeps its old
-	 * standing prune here, for SDK callers — the kernel no longer has one.
 	 */
 	compactionPoint(run: {
 		/** 0.42.0: a thunk — evaluated ONCE per in-band summary (the run's per-attempt snapshot). */
@@ -686,15 +672,9 @@ export class AgentSession {
 	/** The checkpoint logic of the compaction point (ADR-0055). */
 	#checkpointPoint(run: Parameters<AgentSession["compactionPoint"]>[0]): ((events: readonly Event[], messages: readonly Message[], why: "request" | "overflow") => Promise<readonly EventInput[]>) | undefined {
 		const tiersPolicy = this.#config.contextPolicy?.tiers;
-		const legacy = tiersPolicy === undefined ? microcompactFor(this.#effectiveConfig(), this.log.all) : undefined;
-		if (tiersPolicy === undefined && legacy === undefined) return undefined;
+		if (tiersPolicy === undefined) return undefined;
 		return async (events, messages, why) => {
 			const used = this.contextAnchor(events) ?? estimateTokens(messages);
-			if (tiersPolicy === undefined) {
-				if (legacy === undefined || used <= legacy.thresholdTokens) return [];
-				const beforeSeq = microcompactBoundarySeq(events, legacy.keepResults ?? KEEP_COMPACTABLE_RESULTS);
-				return beforeSeq === undefined ? [] : [{ type: "microcompacted", beforeSeq }];
-			}
 			const window = this.#tiersWindow ?? tiersPolicy.windowTokens;
 			const t = tiersFor(window, this.#outputReserve());
 			const isCheck = tiersPolicy.isCheck ?? ((command: string) => runsACheck(command));
@@ -912,12 +892,9 @@ export class AgentSession {
 		/** 0.40.0: the config profile that named this binding; absent = none
 		 *  (a direct provider/model, or an SDK caller) — recorded as null. */
 		readonly profileName?: string | null;
-		/** CTX-1: the compaction threshold follows the live model's window.
-		 *  Absent KEEPS the current one — a caller that does not know the new
-		 *  model's window must not silently reset the policy to nothing. */
-		readonly microcompact?: { readonly thresholdTokens: number };
-		/** A1b: the new model's window, for the in-run tiers. Absent keeps the
-		 *  current one, as `microcompact` does. */
+		/** A1b: the new model's window, for the in-run tiers. Absent KEEPS the
+		 *  current one — a caller that does not know the new model's window
+		 *  must not silently reset it. */
 		readonly contextWindow?: number;
 	}): void {
 		// 0.40.0: another model counts tokens differently — the last bill
@@ -933,31 +910,10 @@ export class AgentSession {
 		this.#continuationScope = binding.scope;
 		this.#reasoning = binding.reasoning ?? { thinking: "default", effort: "default" };
 		this.#profileName = binding.profileName ?? null;
-		if (binding.microcompact !== undefined) this.#microcompact = binding.microcompact;
 		if (binding.contextWindow !== undefined) this.#tiersWindow = binding.contextWindow;
 		// XP-1: an explicit selection is DURABLE — the setting survives
 		// /resume because a revision records it now, not at some later flush.
 		this.#recordProfile();
-	}
-
-	/**
-	 * CTX-1: the compaction threshold alone, with NO profile revision.
-	 *
-	 * `setModelBinding` is the atomic switch — the adapter and everything
-	 * that must travel with it, recorded durably. This is the other door:
-	 * a session OPENED onto a model the process was not configured for.
-	 * `/resume` restores the recorded model, which can be any model the
-	 * session ever used, while the threshold came from whatever model this
-	 * process started on. Resuming a 1M session from a 200k start left it
-	 * clearing tool results at 100,000.
-	 *
-	 * It writes no revision because nothing was selected: the caller is
-	 * bringing the policy into line with a model already in force, not
-	 * choosing one. Recording a revision here would write a new profile on
-	 * every open.
-	 */
-	setMicrocompactThreshold(thresholdTokens: number): void {
-		this.#microcompact = { thresholdTokens };
 	}
 
 	/** CW-1 batch 2: the adapter as a run or a summary uses it — a refusal
@@ -1005,7 +961,7 @@ export class AgentSession {
 	}
 
 	/** A1b: the window the in-run tiers are drawn from, for a restored or
-	 *  re-bound session (the CLI's one binding step calls both). */
+	 *  re-bound session. */
 	setContextWindow(windowTokens: number): void {
 		this.#tiersWindow = windowTokens;
 	}
@@ -1363,7 +1319,7 @@ export class AgentSession {
 		// registry says the model can turn it off. Absent — the auto
 		// policy — the call is byte-identical to before; see
 		// `MANUAL_SUMMARY_BUDGET` for the measurement and for why.
-		options: { keepRounds?: number; keepTokens?: number; signal?: AbortSignalLike; onStart?: (info: CompactInfo) => void; drop?: boolean; focus?: string; manualBudget?: boolean; onProgress?: (progress: import("./summarize.js").SummaryProgress) => void } = {},
+		options: { keepRounds?: number; keepTokens?: number; signal?: AbortSignalLike; onStart?: (info: CompactInfo) => void; focus?: string; manualBudget?: boolean; onProgress?: (progress: import("./summarize.js").SummaryProgress) => void } = {},
 	): Promise<SummarizeResult | null> {
 		this.ensureHealthy();
 		const keepRounds = options.keepRounds ?? KEEP_RECENT_ROUNDS;
@@ -1418,39 +1374,33 @@ export class AgentSession {
 		// line, the PH-F8 law (adapter, model, provider move together)
 		// applied to the one off-loop call.
 		const binding = { adapter: this.#adapter, model: this.#model, baseUrl: this.#baseUrl, provider: this.#provider };
-		if (options.drop === true) {
-			// E6 — the crux drop arm: mechanical, no model call, the fixed
-			// placeholder replaces the covered range (experiment-only).
-			summary = DROP_PLACEHOLDER;
-		} else {
-			// ADR-0055 A2 (the lead's ruling on the /compact gap): the checkpoint
-			// is asked IN-BAND on the prefix a run sends — the session's base
-			// prompt, the tool table, the extension appends, the registry's
-			// tools, the session's reasoning — so a /compact on a warm session
-			// reads its context at the cache-hit price; the serialised form is
-			// the one fallback. The budget is unchanged: measured for the
-			// manual gesture, fixed for the policy (0.39.2).
-			const cfg = this.#effectiveConfig();
-			const systemPrompt = composeSystemPrompt(runBasePrompt(cfg.systemPrompt, cfg.registry, cfg.toolRules ?? [], cfg.toolTable ?? "on"), cfg.extensions ?? []);
-			const wire = cfg.reasoning === undefined ? undefined : resolveReasoning(binding.model, cfg.reasoning, binding.baseUrl);
-			const { result: call, path } = await this.#checkpointCall({
-				messages: this.projected(),
-				inBand: {
-					...(systemPrompt !== undefined ? { systemPrompt } : {}),
-					tools: cfg.registry.snapshot().specs,
-					...(options.focus !== undefined ? { focus: options.focus } : {}),
-				},
-				...(wire !== undefined && wire.ok && Object.keys(wire.wire).length > 0 ? { reasoning: wire.wire } : {}),
-				serialized: () => serializedInput,
-				serializedReasoning: options.manualBudget === true,
-				budget: options.manualBudget === true ? MANUAL_SUMMARY_BUDGET : SUMMARY_MAX_OUTPUT,
-				...(options.signal !== undefined ? { signal: options.signal } : {}),
-				...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {}),
-			});
-			summaryPath = path;
-			summary = call.text;
-			usage = call.usage;
-		}
+		// ADR-0055 A2 (the lead's ruling on the /compact gap): the checkpoint
+		// is asked IN-BAND on the prefix a run sends — the session's base
+		// prompt, the tool table, the extension appends, the registry's
+		// tools, the session's reasoning — so a /compact on a warm session
+		// reads its context at the cache-hit price; the serialised form is
+		// the one fallback. The budget is unchanged: measured for the
+		// manual gesture, fixed for the policy (0.39.2).
+		const cfg = this.#effectiveConfig();
+		const systemPrompt = composeSystemPrompt(runBasePrompt(cfg.systemPrompt, cfg.registry, cfg.toolRules ?? [], cfg.toolTable ?? "on"), cfg.extensions ?? []);
+		const wire = cfg.reasoning === undefined ? undefined : resolveReasoning(binding.model, cfg.reasoning, binding.baseUrl);
+		const { result: call, path } = await this.#checkpointCall({
+			messages: this.projected(),
+			inBand: {
+				...(systemPrompt !== undefined ? { systemPrompt } : {}),
+				tools: cfg.registry.snapshot().specs,
+				...(options.focus !== undefined ? { focus: options.focus } : {}),
+			},
+			...(wire !== undefined && wire.ok && Object.keys(wire.wire).length > 0 ? { reasoning: wire.wire } : {}),
+			serialized: () => serializedInput,
+			serializedReasoning: options.manualBudget === true,
+			budget: options.manualBudget === true ? MANUAL_SUMMARY_BUDGET : SUMMARY_MAX_OUTPUT,
+			...(options.signal !== undefined ? { signal: options.signal } : {}),
+			...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {}),
+		});
+		summaryPath = path;
+		summary = call.text;
+		usage = call.usage;
 		// The post-call boundary check: an abort that landed while the
 		// adapter returned must NOT persist — "nothing happened".
 		if (options.signal !== undefined && options.signal.aborted) throw cancelled();
@@ -1481,66 +1431,6 @@ export class AgentSession {
 			}
 		}
 		return { coversToSeq: boundary, summary, savedTokens: estimateSummarySavings(covered, summary) };
-	}
-
-	/**
-	 * E6 — the run-start context policy (candidate A + the crux drop arm).
-	 * Called at the start of every FRESH run, BEFORE its user_input lands:
-	 * when the policy is armed and the projected context crosses the
-	 * trigger (and enough uncovered rounds exist — the keepRounds gate
-	 * inside summarize), one `summarized` fact is persisted through the
-	 * existing summarize() path. The boundary then rides the LAST recorded
-	 * run and the run's first request projects the compressed view.
-	 * Restraint: a short session never crosses the trigger — firing is a
-	 * net loss by the E5-F1 accounting (a break that cannot amortize).
-	 * Failure is swallowed: the compaction is an optimization — "nothing
-	 * happened" must never break the user's turn.
-	 */
-	async maybeApplyContextPolicy(signal?: AbortSignalLike): Promise<void> {
-		const policy = this.#config.contextPolicy;
-		if (policy === undefined) return;
-		// A1b: with the in-run tiers armed, the kernel's compaction point
-		// decides before every request, the first one included.
-		if (policy.tiers !== undefined) return;
-		const mode = policy.drop ?? policy.summary;
-		if (mode === undefined) return;
-		// E6 (g): the trigger is exactly one of triggerTokens (absolute)
-		// or windowTokens (window − POLICY_RESERVE, the product arming).
-		// The undefined guard is the belt: `projected <= undefined` is
-		// ALWAYS false, so a naive gate would fall THROUGH and fire
-		// unconditionally — an unresolved trigger must never fire.
-		const triggerTokens =
-			mode.windowTokens !== undefined ? policyTriggerFromWindow(mode.windowTokens) : mode.triggerTokens;
-		if (triggerTokens === undefined) return;
-		// E6 (h): the circuit breaker — after maxFailures consecutive
-		// summary failures the auto policy stands down for the rest of
-		// the session (a persistent failure — a broken provider, a
-		// hostile model — must never wedge the session into paying the
-		// summary call every run).
-		const maxFailures = mode.maxFailures ?? MAX_SUMMARY_FAILURES;
-		if (this.#summaryFailures >= maxFailures) return;
-		if (this.contextUsed() <= triggerTokens) return;
-		try {
-			await this.summarize({
-				keepRounds: mode.keepRounds ?? KEEP_RECENT_ROUNDS,
-				// E6 (f): the keep budget is rounds AND tokens — the policy
-				// layer applies the 20k floor by default (small sessions are
-				// inert: the E5-F1 restraint, token-shaped).
-				keepTokens: mode.keepTokens ?? KEEP_TOKENS_DEFAULT,
-				...(signal !== undefined ? { signal } : {}),
-				...(policy.drop !== undefined ? { drop: true } : {}),
-			});
-			// A persisted fire resets the breaker — the failures were a
-			// transient blip, the budget starts fresh.
-			this.#summaryFailures = 0;
-		} catch {
-			// the compaction failed — the session is unchanged and the run
-			// proceeds with the full context (the ADR-0044 "nothing
-			// happened" crash semantics, policy-shaped). The failure counts
-			// toward the breaker (both adapter failures and (b) rejections
-			// land here).
-			this.#summaryFailures += 1;
-		}
 	}
 
 	// ── Phase D: approvals ───────────────────────────────────────────────
@@ -1808,17 +1698,17 @@ export class AgentSession {
 }
 
 /**
- * E6 — the session context policy (all optional; absent = the pre-E6
- * behavior, zero change). The policy is INJECTION-side only: every action
- * persists a durable fact (`summarized`, `microcompacted`) whose projection
- * shrinks the SENT view — the durable log's bytes never change (the E5
- * discipline). Actions land at RUN START, never mid-run (D5); the manual
- * /compact affordance point.
+ * The session context policy (all optional; absent = no automatic
+ * compaction). The policy is INJECTION-side only: every action persists a
+ * durable fact (`summarized`, `microcompacted`) whose projection shrinks
+ * the SENT view — the durable log's bytes never change (the E5
+ * discipline). ADR-0055 Amendment 5: the in-run tiers are the one
+ * automatic compactor; the E6 run-start arms are retired.
  */
 export interface ContextPolicy {
 	/**
-	 * 0.51.0 — the sections of every checkpoint this session writes (the run-start
-	 * auto-summary, the in-run tiers, the manual compact). Static data: a list of
+	 * 0.51.0 — the sections of every checkpoint this session writes (the
+	 * in-run tiers, the manual compact). Static data: a list of
 	 * `{ heading, instruction }`, rendered in place of the coding outline; EVERY
 	 * listed heading must appear as its own `## <heading>` line or the checkpoint
 	 * is rejected (the usual route: serialized retry, then the breaker). Absent:
@@ -1828,60 +1718,10 @@ export interface ContextPolicy {
 	 */
 	readonly checkpointSections?: readonly CheckpointSection[];
 	/**
-	 * A — the auto-summary: at run start, when the projected context
-	 * crosses the trigger AND enough uncovered rounds exist, the
-	 * existing summarize() path persists ONE `summarized` fact. The
-	 * keepRounds gate is the amortization structure — a fire needs
-	 * keepRounds+1 uncovered rounds, so each boundary is preceded by
-	 * that much content and followed by the kept rounds' requests to
-	 * amortize the break (the E5-F1 accounting).
-	 *
-	 * E6 (g): the trigger is EXACTLY ONE of triggerTokens (an absolute,
-	 * the legacy override) or windowTokens (the product arming — the
-	 * runtime computes window − POLICY_RESERVE; never a fixed low
-	 * absolute). keepTokens floors the kept suffix (the (f) budget;
-	 * the default KEEP_TOKENS_DEFAULT applies when absent). maxFailures
-	 * sets the (h) circuit breaker (the default MAX_SUMMARY_FAILURES
-	 * applies when absent).
-	 */
-	readonly summary?: {
-		readonly triggerTokens?: number;
-		readonly windowTokens?: number;
-		readonly keepRounds?: number;
-		readonly keepTokens?: number;
-		readonly maxFailures?: number;
-	};
-	/**
-	 * C — the crux-experiment drop arm (EXPERIMENT-ONLY, never a default):
-	 * the same trigger persists the same-shaped fact with a fixed
-	 * placeholder and NO model call — the covered turns leave the sent
-	 * context at zero generation cost. When present, it REPLACES the
-	 * summary mode (one conversation-layer compactor at a time). The
-	 * adopted shape — if the crux evidence earns it — is a distinct
-	 * `dropped` event family, not this placeholder text. Same trigger
-	 * shapes, keep budget, and breaker as the summary arm.
-	 */
-	readonly drop?: {
-		readonly triggerTokens?: number;
-		readonly windowTokens?: number;
-		readonly keepRounds?: number;
-		readonly keepTokens?: number;
-		readonly maxFailures?: number;
-	};
-	/**
-	 * B — the session-aware microcompact: the threshold/keep-window
-	 * override the session's own microcompact (a tuned policy wins over
-	 * the CLI default). minTurns is the no-fire guard: below that many
-	 * completed user inputs the boundary config is OMITTED from the loop
-	 * — a short task never pays a break it cannot amortize.
-	 */
-	readonly microcompact?: { readonly thresholdTokens: number; readonly keepResults?: number; readonly minTurns?: number };
-	/**
 	 * ADR-0055 Amendment 1 (A1b) — the IN-RUN tiers, drawn from the window:
 	 * soft `min(0.5·w, 400K)` waits for a phase end, hard `min(0.8·w, 700K)`
 	 * and emergency `w − reserve` fire at the next request, an overflow once.
-	 * Present, the kernel asks before every request; the run-start summary
-	 * and the standing microcompact above do not apply. `isCheck` is the
+	 * Present, the kernel asks before every request. `isCheck` is the
 	 * phase detector's rule 1 (default: the runner table).
 	 */
 	readonly tiers?: {
@@ -1957,9 +1797,7 @@ export interface SessionConfig {
 	readonly maxTurns?: number;
 	readonly maxTokens?: number;
 	readonly temperature?: number;
-	/** C area: microcompact threshold — passed through to the loop verbatim. */
-	readonly microcompact?: { readonly thresholdTokens: number };
-	/** E6: the session context policy (run-start actions, injection-side only). */
+	/** The session context policy (the in-run tiers, the checkpoint sections). */
 	readonly contextPolicy?: ContextPolicy;
 	readonly maxRetries?: number;
 	/** LT-1: the stream watchdog's idle bound (ms); default 120 s, 0 off. */

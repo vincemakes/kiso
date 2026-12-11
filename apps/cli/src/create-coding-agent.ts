@@ -35,7 +35,7 @@ import { adapterOptionsFor } from "./auth/adapter-options.js";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
 import { sweepStaleMergeDirs } from "./temp-sweep.js";
 import { CODING_TOOL_RULES, composeSystemPrompt } from "./coding-prompt.js";
-import { createAgent, loadExtensions, loadProjectExtensions, readEnvironment, SessionStore, type AgentDefinition, type ContextPolicy } from "@vincemakes/kiso-runtime";
+import { createAgent, loadExtensions, loadProjectExtensions, readEnvironment, SessionStore, type AgentDefinition } from "@vincemakes/kiso-runtime";
 import type { ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import { preferences, startingEffort } from "./preferences.js";
 
@@ -48,53 +48,6 @@ function streamIdleFromEnv(): number | undefined {
 	if (raw === undefined || raw === "") return undefined;
 	const n = Number(raw);
 	return Number.isFinite(n) && n >= 0 ? n : undefined;
-}
-
-/**
- * E6: the run-start context policy, OFF unless env-armed (invalid values
- * are ABSENT, never a crash — the autoCompactFromEnv convention).
- * The product arming is KISO_CONTEXT_WINDOW → window − POLICY_RESERVE
- * (the window rides the config as windowTokens; the runtime owns the
- * arithmetic — never a fixed low absolute). KISO_POLICY_SUMMARY_TRIGGER
- * survives ONLY as the legacy absolute override when no window is set
- * (bench back-compat); the window wins when both are set.
- * KISO_POLICY_SUMMARY_KEEP (rounds) and KISO_POLICY_SUMMARY_KEEP_TOKENS
- * override the runtime defaults (KEEP_RECENT_ROUNDS = 4,
- * KEEP_TOKENS_DEFAULT = 20,000) — emitted only when set.
- * KISO_POLICY_SUMMARY_MAX_FAILURES overrides the (h) circuit-breaker
- * default (MAX_SUMMARY_FAILURES = 3).
- * KISO_POLICY_DROP=1 switches the armed mode to the crux C arm
- * (mechanical drop — same trigger/keep envs); KISO_POLICY_MICROCOMPACT
- * arms the session-aware override (MIN_TURNS = the no-fire guard).
- */
-export function contextPolicyFromEnv(): ContextPolicy | undefined {
-	const summaryTrigger = positiveIntEnv("KISO_POLICY_SUMMARY_TRIGGER");
-	const contextWindow = positiveIntEnv("KISO_CONTEXT_WINDOW");
-	const microcompactTrigger = positiveIntEnv("KISO_POLICY_MICROCOMPACT");
-	if (summaryTrigger === undefined && contextWindow === undefined && microcompactTrigger === undefined) return undefined;
-	return {
-		...(summaryTrigger === undefined && contextWindow === undefined ? {} : {
-			[(process.env.KISO_POLICY_DROP === "1" ? "drop" : "summary")]: {
-				...(contextWindow !== undefined ? { windowTokens: contextWindow } : summaryTrigger !== undefined ? { triggerTokens: summaryTrigger } : {}),
-				...kv("keepRounds", "KISO_POLICY_SUMMARY_KEEP"),
-				...kv("keepTokens", "KISO_POLICY_SUMMARY_KEEP_TOKENS"),
-				...kv("maxFailures", "KISO_POLICY_SUMMARY_MAX_FAILURES"),
-			},
-		}),
-		...(microcompactTrigger !== undefined ? { microcompact: { thresholdTokens: microcompactTrigger, ...kv("keepResults", "KISO_POLICY_MICROCOMPACT_KEEP"), ...kv("minTurns", "KISO_POLICY_MICROCOMPACT_MIN_TURNS") } } : {}),
-	};
-}
-
-/** { [key]: value } when the env int is set — the spread-friendly optional field. */
-function kv(key: string, env: string): { [key: string]: number } | undefined {
-	const v = positiveIntEnv(env);
-	return v !== undefined ? { [key]: v } : {};
-}
-
-/** Parse a positive-int env var — absent or invalid is undefined (no crash). */
-function positiveIntEnv(name: string): number | undefined {
-	const n = Number.parseInt(process.env[name] ?? "", 10);
-	return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 /**
@@ -288,8 +241,6 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 	];
 	setCurrentAgentExtensions(extensions);
 
-	// E6: the run-start context policy (captured once — exactOptionalPropertyTypes).
-	const contextPolicy = contextPolicyFromEnv();
 	const idleFromEnv = streamIdleFromEnv(); // read once: a narrowed const, not a call per spread
 	const retriesFromEnv = maxRetriesFromEnv();
 	const definition: AgentDefinition = {
@@ -338,7 +289,6 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		// standing microcompact at half the window is gone (A4). Phase rule
 		// 1 reads the user's configured checks first, then the runner table.
 		contextPolicy: {
-			...(contextPolicy ?? {}),
 			tiers: {
 				windowTokens: contextWindowTokens(),
 				isCheck: (command: string) => runsACheck(command, Object.values(merged.checks ?? {})),

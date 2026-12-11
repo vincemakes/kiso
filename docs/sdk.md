@@ -44,7 +44,7 @@ stayed **public**; `lock-adapter`, `recovery`, `compose`, `summarize`, and
 
 ### Checkpoint sections (`contextPolicy.checkpointSections`, 0.51.0)
 
-Every summary kiso writes (the run-start auto-summary, the in-run tiers, the
+Every summary kiso writes (the in-run tiers, the
 manual compact) is a checkpoint with fixed sections. The default is the coding
 outline: Goal, Constraints, User requests, Files and changes, Errors and fixes,
 Current work, Next steps. A host whose long sessions record something else
