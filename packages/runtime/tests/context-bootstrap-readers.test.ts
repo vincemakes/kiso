@@ -1,9 +1,10 @@
 /**
- * ADR-0064 A2 — a lease session's bootstrap in the runtime (A2 spec § 4.4,
- * § 4.5, § 6): the door writes it only into an empty log; a lease session's
- * checkpoint never takes it as material; a lease session cannot be forked;
- * a log holding only the bootstrap resumes into an ordinary first run; and
- * effective history lists it as runtime evidence no quote can come from.
+ * ADR-0064 A2 (retired by Amendment 1) — what the runtime's readers still do
+ * with a `context_bootstrap` at event 0. Nothing writes one any more: the
+ * lease door left with the actor package, so the log here is seeded by hand.
+ * A checkpoint never takes the bootstrap as material; such a session cannot
+ * be forked; a log holding only the bootstrap resumes into an ordinary first
+ * run; and effective history lists it as runtime evidence.
  */
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,8 +15,6 @@ import type { Adapter, Message, StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, ForkRefusedError, SessionStore } from "../src/index.js";
 import { effectiveHistory, parityMismatches } from "../src/effective-history.js";
 import { forkSession } from "../src/fork.js";
-import { BootstrapRefusedError, bootstrapOf, writeBootstrap } from "../src/lease.js";
-import { locateQuote } from "../src/provenance.js";
 
 const BOOT = "Work snapshot at revision 4, taken when this session started. BOOTSTRAP-MARKER-7c1";
 const VALID_SUMMARY = ["## Goal", "g", "## Constraints", "c", "## User requests", "u", "## Files and changes", "f", "## Errors and fixes", "none", "## Current work", "w", "## Next steps", "n"].join("\n");
@@ -26,7 +25,7 @@ const textOf = (messages: readonly Message[]): string => JSON.stringify(messages
 
 async function leaseSession(script: Parameters<typeof createFauxProvider>[0]) {
 	const store = fresh();
-	await writeBootstrap(store, "s", { meta: { leaseId: "L1", workId: "w1" }, projection: BOOT });
+	await store.append("s", "bootstrap", { seq: 0, type: "context_bootstrap", meta: { leaseId: "L1", workId: "w1" }, projection: BOOT });
 	const faux = createFauxProvider(script);
 	const requests: StreamOptions[] = [];
 	const adapter = { stream: (opts: StreamOptions) => (requests.push(opts), faux.stream(opts)) } as Adapter;
@@ -34,19 +33,6 @@ async function leaseSession(script: Parameters<typeof createFauxProvider>[0]) {
 	const session = await agent.session({ id: "s" });
 	return { store, session, requests };
 }
-
-describe("the bootstrap door", () => {
-	it("writes event 0 of an empty log, and refuses a log that has any event", async () => {
-		const store = fresh();
-		await writeBootstrap(store, "s", { meta: { leaseId: "L1" }, projection: BOOT });
-		expect(bootstrapOf(store, "s")).toEqual({ meta: { leaseId: "L1" }, projection: BOOT });
-		await expect(writeBootstrap(store, "s", { meta: { leaseId: "L2" }, projection: "again" })).rejects.toBeInstanceOf(BootstrapRefusedError);
-		const other = fresh();
-		await other.append("o", "r1", { seq: 0, type: "user_input", content: "hi" });
-		await expect(writeBootstrap(other, "o", { meta: {}, projection: BOOT })).rejects.toBeInstanceOf(BootstrapRefusedError);
-		expect(bootstrapOf(other, "o")).toBeUndefined();
-	});
-});
 
 describe("a log holding only the bootstrap", () => {
 	it("resumes into an ordinary first run: nothing recovered, the request opens with the bootstrap", async () => {
@@ -122,14 +108,13 @@ describe("a lease session cannot be forked (A2 spec § 4.5)", () => {
 });
 
 describe("effective history", () => {
-	it("lists the bootstrap as runtime evidence with no human authority; no quote can come from it; parity holds", async () => {
+	it("lists the bootstrap as runtime evidence with no human authority; parity holds", async () => {
 		const { store, session } = await leaseSession([say("hello")]);
 		for await (const _ of session.run("go")) {
 			// one run
 		}
 		const events = store.load("s").map((r) => r.event);
 		expect(effectiveHistory(events)[0]).toMatchObject({ seq: 0, kind: "runtime", authority: "runtime", content: BOOT });
-		expect(locateQuote(events, { owner: "session/s", seq: 0, span: "Work snapshot" })).toBeNull();
 		expect(parityMismatches(events)).toEqual([]);
 	});
 });

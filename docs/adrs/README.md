@@ -169,7 +169,9 @@ not another recalibration)
   criteria with authority and the 0063 provenance check; evidence-bound
   completion; work-owned effect identity bound at prepare and joined to the
   runtime's execution ledger. Freezes `EvidenceOwner` / `EvidenceRef =
-  { owner, seq }`. No core change in A1. Built by stage A1 (#542).
+  { owner, seq }`. No core change in A1. Built by stage A1 (#542). RETIRED
+  by Amendment 3 (2026-12-11): the owner's dogfood verdict was FAIL; the
+  package and the runtime's `./lease` and `./evidence` doors are removed.
   Amendment 1 (A2): session leases in the work log, and one core event,
   `context_bootstrap` (at most one, at seq 0, never covered; +11 core
   lines, approved as measured). Amendment 2 (A3a): reasoned wake (wake events,
