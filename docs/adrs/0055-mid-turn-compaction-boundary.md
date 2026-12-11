@@ -937,3 +937,71 @@ declared projection supersessions (ADR-0051 Amendment 3 (b)).
 
 The trigger change (one trigger, `auto | percent | reserve`) is reserved as
 Amendment 4 of this ADR and is not part of 0063.
+
+## Amendment 5 (2026-12-11, Proposed): the tiers are the one automatic compactor
+
+The number 4 stays reserved for the trigger change named above.
+
+**What was there.** Three ways to compact automatically outside the tiers
+were still in the runtime after Amendment 1:
+
+- `contextPolicy.summary`, the run-start auto-summary (E6 candidate A);
+- `contextPolicy.drop`, the run-start drop arm, marked experiment-only in
+  its own comment (the E6 crux arm);
+- the standing prune: `contextPolicy.microcompact` (E6 candidate B), the
+  `microcompact` field of an agent, a session and a model binding, the
+  session's `setMicrocompactThreshold`, and an extension's `compaction`
+  config.
+
+With `contextPolicy.tiers` set, none of the three runs: the run-start step
+returns at once and the standing lookup is skipped. Both first-party hosts
+always set tiers, and every known host that sets a context policy sets
+tiers (checked in the local host repositories on 2026-12-11). The terminal
+armed the three only from seven `KISO_POLICY_*` environment variables, and
+their values were spread under a policy that also set tiers, so they had no
+effect in the product. Their remaining users were six bench scripts of the
+E6 round and the tests of the arms themselves.
+
+**D1. They leave.** The three policy fields, the `microcompact` field on
+the agent definition, the session config and the model binding,
+`setMicrocompactThreshold`, the runtime's run-start step and standing
+lookup, the terminal's `contextPolicyFromEnv` and the seven variables, the
+six bench scripts, and the tests of the arms. A session without tiers has
+no automatic compaction; a manual compact works as before.
+
+**D2. This overturns one sentence of Amendment 1, A4.** A4 removed the
+standing trigger from the product and kept it for library callers that
+configure `microcompact: { thresholdTokens }` ("now run by the runtime",
+docs/context.md). That retention ends here, because no known caller uses
+it and a subsystem stays on main only with a shipping consumer, a
+persisted format to read, or a current invariant to hold. The rest of A4
+stands: the `microcompacted` event, its projection, the do-not-compact
+tag, and the prune as the tiers' emergency under the break-even guard.
+
+**D3. E6 as a shipped option is retired; its record stays.** The E6 round's
+results, plans and reports are unchanged. `KISO_CONTEXT_WINDOW` stays as
+the window override.
+
+**D4. Old logs read the same.** `microcompacted` and `summarized` events
+written by the retired paths project exactly as before; nothing in the
+projection, the store or recovery changes. A summary written by the drop
+arm is an ordinary `summarized` event whose text is the placeholder.
+
+**D5. One line is left for a separate decision.** The extension type in
+core still declares `compaction?: { thresholdTokens, keepResults }`. After
+this amendment nothing reads it. Removing it is a kernel change, and the
+owner rules on it separately.
+
+**For hosts: breaking.** `ContextPolicy.summary`, `ContextPolicy.drop`,
+`ContextPolicy.microcompact`, `AgentDefinition.microcompact`,
+`SessionConfig.microcompact`, the `microcompact` field of
+`setModelBinding`, and `AgentSession.setMicrocompactThreshold` no longer
+exist. A host that wants automatic compaction sets `contextPolicy.tiers`.
+
+**Evidence.** Request bytes over eight tiers scenarios (32 requests) are
+identical before and after. No paired bench: with tiers set the removed
+code could not run, so no request, tool schema or projection can differ.
+
+**When to overturn this.** A host with a real need for compaction without
+a known window brings that need; the answer is designed then, from that
+host's evidence, not kept in advance.

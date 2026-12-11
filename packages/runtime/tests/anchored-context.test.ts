@@ -68,49 +68,6 @@ describe("the estimate undercounts; the bill does not", () => {
 	});
 });
 
-describe("both triggers read the anchored figure", () => {
-	it("the auto-summary policy FIRES on a bill over its trigger, though the estimate is far under it", async () => {
-		const store = new SessionStore(mkdtempSync(join(tmpdir(), "kiso-anchor-policy-")));
-		await seed(store, 600_000);
-		const agent = createAgent({
-			model: "faux",
-			store,
-			tools: [],
-			adapter: createFauxProvider([{ events: [{ type: "text_delta", text: VALID_SUMMARY }, { type: "stop", reason: "end_turn" }] }, ...ONE_TURN]),
-			contextPolicy: { summary: { triggerTokens: 500_000, keepRounds: 2, keepTokens: 50 } },
-		});
-		const session = await agent.session({ id: "s" });
-		await drain(session.run("more"));
-		expect(store.load("s").filter((r) => r.event.type === "summarized")).toHaveLength(1);
-	});
-
-	it("...and stays quiet on a bill under it", async () => {
-		const store = new SessionStore(mkdtempSync(join(tmpdir(), "kiso-anchor-policy-q-")));
-		await seed(store, 400_000);
-		const agent = createAgent({
-			model: "faux",
-			store,
-			tools: [],
-			adapter: createFauxProvider(ONE_TURN),
-			contextPolicy: { summary: { triggerTokens: 500_000, keepRounds: 2, keepTokens: 50 } },
-		});
-		const session = await agent.session({ id: "s" });
-		await drain(session.run("more"));
-		expect(store.load("s").some((r) => r.event.type === "summarized")).toBe(false);
-	});
-
-	it("the kernel's microcompact trigger FIRES on a bill over window/2, and stays quiet under it", async () => {
-		for (const [billed, fires] of [[600_000, true], [400_000, false]] as const) {
-			const store = new SessionStore(mkdtempSync(join(tmpdir(), "kiso-anchor-mc-")));
-			await seed(store, billed);
-			const agent = createAgent({ model: "faux", store, tools: [], adapter: createFauxProvider(ONE_TURN), microcompact: { thresholdTokens: 500_000 } });
-			const session = await agent.session({ id: "s" });
-			await drain(session.run("more"));
-			expect(store.load("s").some((r) => r.event.type === "microcompacted"), `billed ${billed}`).toBe(fires);
-		}
-	});
-});
-
 describe("the anchor, and every reason to refuse it", () => {
 	const total = (u: Usage): number => (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
 	const usage = (seq: number, known = true): Event => ({ seq, type: "usage", inputTokens: known ? 1_000 : null, outputTokens: known ? 10 : null, cacheRead: null, cacheWrite: null, known });

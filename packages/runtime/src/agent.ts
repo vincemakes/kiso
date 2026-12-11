@@ -94,9 +94,7 @@ export interface AgentDefinition {
 	readonly maxTurns?: number;
 	readonly maxTokens?: number;
 	readonly temperature?: number;
-	/** C area: microcompact threshold — passed through to every session. */
-	readonly microcompact?: { readonly thresholdTokens: number };
-	/** E6: the session context policy (run-start actions, injection-side only). */
+	/** The session context policy (the in-run tiers, the checkpoint sections). */
 	readonly contextPolicy?: import("./session.js").ContextPolicy;
 	readonly maxRetries?: number;
 	/** LT-1: the stream watchdog — milliseconds between adapter events
@@ -366,7 +364,6 @@ export class AgentRuntime {
 			...(this.#definition.maxTurns !== undefined ? { maxTurns: this.#definition.maxTurns } : {}),
 			...(this.#definition.maxTokens !== undefined ? { maxTokens: this.#definition.maxTokens } : {}),
 			...(this.#definition.temperature !== undefined ? { temperature: this.#definition.temperature } : {}),
-			...(this.#definition.microcompact !== undefined ? { microcompact: this.#definition.microcompact } : {}),
 			...(this.#contextPolicy !== undefined ? { contextPolicy: this.#contextPolicy } : {}),
 			...(this.#definition.maxRetries !== undefined ? { maxRetries: this.#definition.maxRetries } : {}),
 			...(this.#definition.streamIdleMs !== undefined ? { streamIdleMs: this.#definition.streamIdleMs } : {}),

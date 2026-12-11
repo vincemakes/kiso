@@ -646,7 +646,7 @@ else
 fi
 # The second argument is the sidecar directory: t6-verify.sh writes the
 # per-check detail to $WORK/verify.json while `verify` stays one word, which
-# is what every consumer of it reads (extract-t6.py, run-e6hard.sh, ...).
+# is what every consumer of it reads (extract-t6.py, ...).
 if [ -n "$INSTANCE" ]; then
   # THE CONCEALED VERDICT. First the leg's FINAL text, from the arm's own
   # record (final-answer.mjs) — every leg writes it, family E reads it; an

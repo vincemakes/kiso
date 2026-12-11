@@ -46,7 +46,7 @@ import { isProtectedPath, protectedIdentity, PROTECTED_REFUSAL } from "@vincemak
 import { OFFERED_MODES, applyModeState, envModeLayer, getDontAsk, modeDisplay, parseMode, resolveModeLayers, type ModeLayer } from "./mode.js";
 import { activeStoreDir, setActiveStoreDir, agentModel, atFiles, body, bodyLog, kisoHome, workspaceRoot, projectRoot, ownSessionsDir, setOpenSessionFolder, builtInExtensions, currentFaux, dock, loadedExtensions, mergedConfig, mergedTempPaths, modelChoice, projectExtensions, configModels, configuredWindow, agentBaseUrl, currentModelName, currentAgentExtensions, sessionStoreRef, sessionsDir, setAgentModel, setBody, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setLiveSession, protectedFiles, setMergedConfig, setModelChoice, setSessionStore, userExtensions, VERSION, type LineInput, lastBinding, acceptDrift, setAcceptDrift, loadedSkillsCatalog, queuedSwitchLines } from "./state.js";
 import { fauxSkip, readFauxScript } from "./faux-glue.js";
-import { barFor, chat, contextWindowTokens, displayCtxRatio, microcompactThresholdFor, statusModelLabel } from "./chat.js";
+import { barFor, chat, contextWindowTokens, displayCtxRatio, statusModelLabel } from "./chat.js";
 import { preferences, usePreferences } from "./preferences.js";
 import { settingsLayers, setChildTurnBudget, setPrintRun, stopAllTasks, tasksFor } from "./state.js";
 import { tasksForDisplay } from "./task-notice.js";
@@ -65,7 +65,6 @@ import { tmpdir, homedir } from "node:os";
 import { clipboardImage } from "./clipboard.js";
 import { cardsFromListings } from "./session-cards.js";
 import { createCodingAgent } from "./create-coding-agent.js";
-export { contextPolicyFromEnv } from "./create-coding-agent.js";
 export { SYSTEM_PROMPT, CODING_TOOL_RULES, composeSystemPrompt, readProjectInstructions } from "./coding-prompt.js";
 
 // The moved exports stay reachable from this entry — the test imports
@@ -857,7 +856,6 @@ function bindRestoredSession(session: {
 		readonly reasons: readonly string[];
 		readonly reasoningReset: { readonly thinking: string; readonly effort: string };
 	} | null;
-	setMicrocompactThreshold(n: number): void;
 	setContextWindow(n: number): void;
 }): void {
 	// 0.40.1 (the owner's ruling of 2026-09-21): a changed binding is neither
@@ -873,12 +871,6 @@ function bindRestoredSession(session: {
 	setAgentModel(session.model, session.baseUrl);
 	// 0.49.0 C1: the session a delegation reads its conversation's binding from
 	setLiveSession(session);
-	session.setMicrocompactThreshold(
-		microcompactThresholdFor({
-			model: session.model,
-			...(session.baseUrl !== undefined ? { baseUrl: session.baseUrl } : {}),
-		}),
-	);
 	session.setContextWindow(contextWindowTokens({ model: session.model, ...(session.baseUrl !== undefined ? { baseUrl: session.baseUrl } : {}) }));
 }
 

@@ -25,7 +25,7 @@ import { currentGround } from "@vincemakes/kiso-tui-cells/render";
 import { queuedSwitchLines, tasksFor } from "./state.js";
 import { lostReason, taskOutput, taskRow, taskStateLabel, taskOutputSheetRows } from "./task-notice.js";
 import type { TaskInfo } from "@vincemakes/kiso-runtime/internal";
-import { contextWindowTokens, microcompactThresholdFor, startStatusSpinner, statedContextWindow, windowSourceNote } from "./chat.js";
+import { contextWindowTokens, startStatusSpinner, statedContextWindow, windowSourceNote } from "./chat.js";
 import { authForProfile, directWriteProfile, profileAvailable, resolveContextWindow, unavailableReason, type ModelProfile } from "./config.js";
 import { shellTool } from "@vincemakes/kiso-tools-node";
 import { dirname, join } from "node:path";
@@ -1104,24 +1104,8 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 								adapter,
 								model: profile.model,
 								provider: profile.kind,
-								// CTX-1: the compaction threshold is derived from the
-								// LIVE model's window, so it moves with the binding.
-								// It used to be computed once at startup: switching
-								// from a 200k model to a 1M one showed 1,000,000 on
-								// the status row while still clearing tool results at
-								// 100,000, and switching the other way waited for
-								// 500,000 in a window that cannot hold it.
-								//
-								// PH-F8 fixed this class for the model id, the
-								// provider, the endpoint and the scope. This is the
-								// field one over that was never asked.
-								microcompact: {
-									thresholdTokens: microcompactThresholdFor({
-										model: profile.model,
-										...(profile.baseUrl !== undefined ? { baseUrl: profile.baseUrl } : {}),
-									}),
-								},
-								// A1b: the in-run tiers are drawn from the same window.
+								// A1b: the in-run tiers are drawn from the LIVE model's
+								// window, so it moves with the binding (CTX-1).
 								contextWindow: contextWindowTokens({ model: profile.model, ...(profile.baseUrl !== undefined ? { baseUrl: profile.baseUrl } : {}) }),
 								// OR-1: the endpoint is the fourth passenger — the cost
 								// path and the window lookup key on (model, endpoint).

@@ -4,7 +4,7 @@
  * ONE instruction, two hundred committed model turns, each a write_file
  * call with a ~2.4K-character result (non-compactable by construction).
  * The red half pins the mechanism gap on 0.28.0: the projected context
- * is far above the auto policy's trigger, and `summaryBoundarySeq` finds
+ * is far above the window, and `summaryBoundarySeq` finds
  * nothing to cover — one uncovered input can never yield a boundary.
  * The green half: `checkpointBoundarySeq` finds a valid cut inside the
  * same run, and the request budget shows the headroom exhausted.
@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import type { Event, EventInput } from "@vincemakes/kiso-core";
 import { projectMessages } from "@vincemakes/kiso-core";
 import { estimateTokens } from "../src/estimate-tokens.js";
-import { policyTriggerFromWindow, summaryBoundarySeq, KEEP_TOKENS_DEFAULT } from "../src/summarize.js";
+import { summaryBoundarySeq, KEEP_TOKENS_DEFAULT } from "../src/summarize.js";
 import { checkpointBoundarySeq } from "../src/checkpoint.js";
 import { requestBudget } from "../src/request-budget.js";
 
@@ -41,8 +41,8 @@ describe("A1a — one instruction, two hundred turns", () => {
 	const events = singleRun(200);
 	const projected = projectMessages(events);
 
-	it("RED on 0.28.0: the context is above the trigger and the whole-round boundary finds nothing", () => {
-		expect(estimateTokens(projected)).toBeGreaterThan(policyTriggerFromWindow(WINDOW));
+	it("RED on 0.28.0: the context is above the window and the whole-round boundary finds nothing", () => {
+		expect(estimateTokens(projected)).toBeGreaterThan(WINDOW);
 		expect(summaryBoundarySeq(events)).toBeUndefined();
 		expect(summaryBoundarySeq(events, 1, KEEP_TOKENS_DEFAULT)).toBeUndefined();
 	});

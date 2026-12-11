@@ -100,9 +100,9 @@ export function autoCompactFromEnv(): AutoCompact | undefined {
 
 /**
  * C area: the model window in tokens — env (KISO_CONTEXT_WINDOW) beats the
- * config window (merge round B), both beat the 200k default. The microcompact
- * threshold is derived from it (50%), and the status line's ~ctx estimate
- * is measured against it — one source of truth for the window.
+ * config window (merge round B), both beat the 200k default. The in-run
+ * tiers are drawn from it, and the status line's ~ctx estimate is measured
+ * against it — one source of truth for the window.
  *
  * CTX-1: with no argument this reads the LIVE binding, which is what every
  * display caller wants. `/model` needs the window of the model it is
@@ -220,13 +220,6 @@ export function contextWindowTokens(of?: { readonly model: string; readonly base
 	// API and 272,000 at the subscription backend; the two are set
 	// together (setAgentModel).
 	//
-	// CTX-1 erratum: this comment used to add "(and the microcompact
-	// threshold derived from it)". The window moved; the threshold did
-	// not — it was computed once at startup and the switch path never
-	// asked again. The claim is true now because the switch path calls
-	// `microcompactThresholdFor` below, not because deriving a number
-	// from this function makes anything follow it.
-	//
 	// CW-1: the registry's steps are lookupContextWindow's — the route's row,
 	// the upstream's, then the model's own identity — the same chain
 	// `statedContextWindow` names for the displays.
@@ -242,18 +235,10 @@ export function contextWindowTokens(of?: { readonly model: string; readonly base
 }
 
 /**
- * CTX-1: THE ONE derivation of the compaction threshold from the window.
- *
- * Startup (`index.ts`) and the `/model` switch (`dispatch.ts`) both need
- * this number, and two call sites computing the same thing is how
- * `promptCacheKey` drifted before `adapterOptionsFor` collected it. The
- * policy — half the window — lives here and nowhere else.
- *
- * CAPACITY is not POLICY. The window is what the model can hold; this is
- * when we choose to clear old tool results. They are 2:1 today because
- * that ratio has never been measured, not because it is derived from
- * anything. Moving the policy means changing this line, and the whole
- * product moves with it.
+ * Half the window: the size above which a cold resume is worth a notice
+ * (`coldResumeNotice`). It was the standing prune's threshold until
+ * ADR-0055 Amendment 5 retired that prune; the in-run tiers decide
+ * compaction now, from the window itself.
  */
 export function microcompactThresholdFor(of?: { readonly model: string; readonly baseUrl?: string }): number {
 	return contextWindowTokens(of) / 2;

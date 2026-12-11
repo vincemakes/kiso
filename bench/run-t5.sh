@@ -635,7 +635,7 @@ else
 fi
 # Second argument = the sidecar directory: t5-verify.sh writes the
 # per-check detail to $WORK/verify.json while `verify` stays one word,
-# which is what every consumer reads (extract.py, run-e6hard.sh, ...).
+# which is what every consumer reads (extract.py, ...).
 VERIFY=$("$B/t5-verify.sh" "$WORK/repo" "$WORK")
 echo "$VERIFY" > "$WORK/verify"
 echo "DONE T5 $TOOL run=$RUN wall=${TOT}s verify=$VERIFY"
