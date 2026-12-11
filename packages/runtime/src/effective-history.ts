@@ -81,7 +81,7 @@ function seqOf(ev: Event): number {
  */
 export function humanAuthority(ev: Event): HumanAuthority {
 	if (ev.type === "user_input") {
-		if (ev.via?.kind === "tasks" || ev.via?.kind === "wake") return "runtime";
+		if (ev.via?.kind === "tasks") return "runtime";
 		if (ev.via?.kind === "peer") return "peer";
 		if (ev.source !== undefined && ev.source !== "user") return "none";
 		return "user";
@@ -252,10 +252,6 @@ export function effectiveHistory(events: readonly Event[], opts: { readonly audi
 				});
 				break;
 			}
-			case "context_bootstrap":
-				// ADR-0064 A2: the lease's starting state, program-written: runtime evidence, never a person's.
-				out.push({ seq, kind: "runtime", content: ev.projection, authority: "runtime", structuralStatus: "effective", provenance: { source: "system", ...where(view) } });
-				break;
 			case "permission_decided":
 				out.push({
 					seq,
