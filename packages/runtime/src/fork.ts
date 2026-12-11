@@ -9,6 +9,7 @@
  */
 
 import { copyEnvironment } from "./environment.js";
+import { truncateTitle } from "./title.js";
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { readSessionName, tenantsOf, writeForkSidecar, type ForkOrigin } from "./profile.js";
@@ -66,7 +67,8 @@ export function forkSession(root: string, parent: string, afterSeq?: number): { 
 	// its name, else its first line (only this log is read)
 	const first = kept.find((l) => l.type === "user_input")?.event as { content?: unknown; via?: { line?: unknown } } | undefined;
 	const said = typeof first?.via?.line === "string" ? first.via.line : typeof first?.content === "string" ? first.content : Array.isArray(first?.content) ? (first.content as { text?: unknown }[]).map((p) => (typeof p.text === "string" ? p.text : "")).join(" ") : "";
-	const title = readSessionName(root, parent) ?? said.replace(/\s+/g, " ").trim().slice(0, 60);
+	// finding #45: the inherited title is cut by the shared helper (a word boundary and "…"), not a bare slice
+	const title = readSessionName(root, parent) ?? truncateTitle(said.replace(/\s+/g, " ").trim());
 	const id = newId();
 	const origin: ForkOrigin = { session: parent, afterSeq: cut.seq, at: Date.now(), title };
 	const parentTenants = tenantsOf(root, parent);

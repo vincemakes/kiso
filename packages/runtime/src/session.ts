@@ -52,6 +52,7 @@ import { windowLearner } from "./window-learner.js";
 import { denialResult, isRuntimeInput, type ContinuationScope } from "@vincemakes/kiso-core";
 import { buildProfile, hasSessionsTools, readForkOrigin, readProfile, writeProfile, writeSessionsTools, writeSummary } from "./profile.js";
 import { forkNote } from "./fork.js";
+import { truncateTitle } from "./title.js";
 import { summarizeEvents } from "./session-summary.js";
 import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "./provider/metadata.js";
 import {
@@ -263,14 +264,16 @@ function quietReasoning(model: string, baseUrl: string | undefined): WireSetting
 }
 
 /** A model's title as a name: its first non-empty line, without quotes around it or punctuation at its end, its spaces
- *  collapsed, at most 60 characters; "" when no letter or digit is left. */
+ *  collapsed, at most 60 characters (finding #45: cut at a word boundary and ended with "…"); "" when no letter or
+ *  digit is left. */
 export function cleanTitle(text: string): string {
 	const line = text.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
 	// quotes and ending punctuation can wrap each other ("Title." / Title"."): strip both until neither is left
 	let bare = line;
 	for (let was = ""; was !== bare; ) (was = bare), (bare = bare.replace(/^["'`\u201c\u2018\u300c]+|["'`\u201d\u2019\u300d]+$/g, "").replace(/[.!?;:,\u3002\uff01\uff1f\uff1b\uff1a\uff0c]+$/u, "").trim());
 	bare = bare.replace(/\s+/g, " ");
-	const cut = [...bare].length > 60 ? `${[...bare].slice(0, 59).join("")}…` : bare;
+	// the same budget and the same cut as `sessionTitle` and a fork's inherited title
+	const cut = truncateTitle(bare);
 	return /[\p{L}\p{N}]/u.test(cut) ? cut : "";
 }
 
