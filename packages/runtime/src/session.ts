@@ -90,7 +90,6 @@ import type { TaskManager } from "./tasks/manager.js";
 // TUI2-R3v2 ③ — the side query rides the SAME tracer the runs ride; that
 // sameness is the whole point (one ledger, one shape, no second path).
 import { RequestTracer, traceGuard } from "./trace/guard.js";
-import { stripRecordProjections, withoutRecordProjections } from "./records-isolation.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
 
@@ -639,8 +638,7 @@ export class AgentSession {
 
 	/** The conversation so far, as the model sees it. */
 	projected(): readonly Message[] {
-		// 0.58.0 release isolation: a stored record projection never reaches a request built from these messages
-		return stripRecordProjections(projectMessages(this.log.all), this.log.all);
+		return projectMessages(this.log.all);
 	}
 
 	/** 0.40.0: the context as the last bill measured it, plus what the log
@@ -739,7 +737,7 @@ export class AgentSession {
 		readonly signal?: AbortSignalLike;
 		readonly onProgress?: (progress: import("./summarize.js").SummaryProgress) => void;
 	}): Promise<{ readonly result: Awaited<ReturnType<typeof summarizeConversation>>; readonly path: "in-band" | "serialized" }> {
-		const learned = this.#learning(this.#isolated(this.#adapter));
+		const learned = this.#learning(this.#adapter);
 		const common = {
 			adapter: learned,
 			model: this.#model,
@@ -758,8 +756,8 @@ export class AgentSession {
 			// lease session goes straight to the serialised form, which never carries it.
 			// This is A2's implementation, not the invariant: it gives up the in-band
 			// call's cache reuse. Debt to settle before C0: a request projection
-			// (bootstrap + checkpoint + records + tail) and a separate summary-material
-			// projection (without the bootstrap and record projections) would keep the
+			// (bootstrap + checkpoint + tail) and a separate summary-material
+			// projection (without the bootstrap) would keep the
 			// invariant and bring the in-band savings back.
 			if (this.log.all[0]?.type === "context_bootstrap") throw new BootstrapSessionSummary();
 			// The in-band call carries the run's whole context, so the overflow
@@ -977,13 +975,6 @@ export class AgentSession {
 	/** CW-1 batch 2: the adapter as a run or a summary uses it — a refusal
 	 *  that states a cap is learned for the binding in force NOW, the one
 	 *  this adapter belongs to (a /model mid-run must not receive it). */
-	/** Legacy read side of the retired session records: every model request this session makes goes through here, and
-	 *  a record projection stored in an old log is removed from it, so no records block reaches a model on any path (a
-	 *  cold resume included). A log without one passes as the same object. */
-	#isolated(adapter: Adapter): Adapter {
-		return withoutRecordProjections(adapter, () => this.log.all);
-	}
-
 	#learning(adapter: Adapter): Adapter {
 		const at = { model: this.#model, baseUrl: this.#baseUrl };
 		return windowLearner(adapter, (tokens) => this.#learnWindow(tokens, at));
@@ -1210,7 +1201,7 @@ export class AgentSession {
 		});
 		tracer.init();
 		// LT-1: the summary request is a model stream too — the same watchdog
-		const guarded = traceGuard(tracer, idleGuard(this.#isolated(this.#sideAdapter ?? this.#adapter), this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
+		const guarded = traceGuard(tracer, idleGuard(this.#sideAdapter ?? this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
 		let text = "";
 		try {
 			for await (const ev of guarded.stream({
@@ -1268,7 +1259,7 @@ export class AgentSession {
 		this.ensureHealthy();
 		if (this.#profilePending) this.#recordProfile(); // XP-1: legacy revision 1, before the first request
 		const config = options?.maxTurns !== undefined ? { ...this.#effectiveConfig(), maxTurns: options.maxTurns } : this.#effectiveConfig();
-		return new Run(this.#store, this.#remembering(this.#learning(this.#isolated(this.#adapter))), config, this, this.#withForkNote(input, options?.source), options?.signal, false, options?.source, options?.via);
+		return new Run(this.#store, this.#remembering(this.#learning(this.#adapter)), config, this, this.#withForkNote(input, options?.source), options?.signal, false, options?.source, options?.via);
 	}
 
 	/**
@@ -1279,7 +1270,7 @@ export class AgentSession {
 	 */
 	resume(): Run {
 		this.ensureHealthy();
-		return new Run(this.#store, this.#remembering(this.#learning(this.#isolated(this.#adapter))), this.#effectiveConfig(), this, undefined, undefined, true);
+		return new Run(this.#store, this.#remembering(this.#learning(this.#adapter)), this.#effectiveConfig(), this, undefined, undefined, true);
 	}
 
 	/** A fork's first input carries the fork note before the person's words, once (plan fork rev 2): after the copied
@@ -1340,7 +1331,7 @@ export class AgentSession {
 			rentParts: { base: last.systemPrompt ?? "", appends: [] },
 		});
 		tracer.init();
-		const guarded = traceGuard(tracer, idleGuard(this.#isolated(this.#adapter), this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
+		const guarded = traceGuard(tracer, idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
 		// The built-in line asks for no thinking where the model table says how, as the title does: half of the measured
 		// follow-ups spent 80-200 output tokens thinking about one line, and some were cut off by the budget. Not on the
 		// anthropic route, where changing the thinking setting drops the cached prefix this request exists to reuse. A model
@@ -1438,7 +1429,7 @@ export class AgentSession {
 		// first-party rate. ONE snapshot serves the request and the ledger
 		// line, the PH-F8 law (adapter, model, provider move together)
 		// applied to the one off-loop call.
-		const binding = { adapter: this.#isolated(this.#adapter), model: this.#model, baseUrl: this.#baseUrl, provider: this.#provider };
+		const binding = { adapter: this.#adapter, model: this.#model, baseUrl: this.#baseUrl, provider: this.#provider };
 		if (options.drop === true) {
 			// E6 — the crux drop arm: mechanical, no model call, the fixed
 			// placeholder replaces the covered range (experiment-only).

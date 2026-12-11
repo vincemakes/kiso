@@ -6,11 +6,12 @@
  * - a log holding a non-empty `context_records.projection`, and one holding a
  *   `context_reprojected` of a higher semantics version on top of it, loads,
  *   resumes and takes new events;
- * - no request carries either block: not on a run, not on a cold resume, not
- *   on a summary request, not on resume() of an interrupted run;
- * - a `context_bootstrap` whose bytes equal a stored projection is never
- *   removed, nor is a person's own message;
- * - with no stored projection the request is the very object the kernel built;
+ * - no request carries either block (the kernel no longer renders one: ADR-0063
+ *   Amendment 6): not on a run, not on a cold resume, not on a summary request,
+ *   not on resume() of an interrupted run, not on a follow-up;
+ * - a `context_bootstrap` still opens the first request, and a person's own
+ *   message that repeats a stored projection word for word is still sent;
+ * - every request equals the kernel's own projection of the log;
  * - no session appends a records event, whatever its log holds.
  */
 import { mkdtempSync } from "node:fs";
@@ -20,7 +21,6 @@ import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { defineTool, projectMessages, type Adapter, type AdapterEvent, type Event, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
-import { stripRecordProjections, withoutRecordProjections } from "../src/records-isolation.js";
 
 const VALID_SUMMARY = ["## Goal", "g", "## Constraints", "c", "## User requests", "u", "## Files and changes", "f", "## Errors and fixes", "none", "## Current work", "w", "## Next steps", "n"].join("\n");
 const BIG = "line of source text\n".repeat(2_000);
@@ -75,14 +75,13 @@ const carriesBlock = (reqs: readonly StreamOptions[]) =>
 	reqs.some((r) => r.messages.some((m) => m.role === "user" && typeof m.content === "string" && (m.content.includes(PROJECTION_HEADER) || m.content.includes("- constraint:"))));
 const recordsEvents = (events: readonly Event[]) => events.filter((e) => e.type === "context_records" || e.type === "context_reprojected");
 const stored = (shape: Shape) => (shape === "plain" ? 0 : shape === "records" ? 1 : 2);
-const rendered = (shape: Shape) => (shape === "reprojected" ? REPROJECTED : LEGACY);
 
 describe("legacy records: a log that holds a stored projection keeps working", () => {
 	for (const shape of ["records", "reprojected"] as const) {
 		it(`${shape}: it loads, runs and takes new events; no request carries a block, and nothing new is written`, async () => {
 			const t = await open(dirOf(), [say("ok"), say("ok again")], shape);
 			const before = t.events().length;
-			expect(projectMessages(t.events()).some((m) => m.role === "user" && m.content === rendered(shape))).toBe(true); // the kernel alone would render it
+			expect(projectMessages(t.events()).some((m) => m.role === "user" && m.source === "system")).toBe(false); // the kernel renders no block
 			await t.drive("go on");
 			await t.drive("and again");
 			expect(t.events().length).toBeGreaterThan(before);
@@ -125,18 +124,7 @@ describe("legacy records: nothing writes a records event any more", () => {
 	});
 });
 
-describe("legacy records: a log without a stored projection is untouched", () => {
-	it("with no stored projection, the wrapper hands the adapter the very request object the kernel built", () => {
-		const seen: StreamOptions[] = [];
-		const inner: Adapter = { stream: (o) => (seen.push(o), (async function* () {})()) };
-		const events = [{ seq: 0, type: "user_input", content: "hi" }] as unknown as Event[];
-		const opts: StreamOptions = { model: "m", messages: [{ role: "user", content: "hi" }, { role: "user", content: "program text", source: "system" }] };
-		void withoutRecordProjections(inner, () => events).stream(opts);
-		expect(seen[0]).toBe(opts); // identity: byte-identical by construction
-		const msgs = projectMessages(events);
-		expect(stripRecordProjections(msgs, events)).toBe(msgs);
-	});
-
+describe("legacy records: a request is the kernel's projection of the log", () => {
 	it("its requests equal the kernel's own projection, request for request", async () => {
 		const t = await open(dirOf(), [say("ok"), say("ok again")], "plain");
 		await t.drive("go on");
@@ -145,32 +133,27 @@ describe("legacy records: a log without a stored projection is untouched", () =>
 		const before = t.events().filter((e) => e.seq < (t.events().filter((x) => x.type === "user_input").at(-1)!.seq + 1));
 		expect(last.messages).toEqual(projectMessages(before));
 	});
+
+	it("so are a legacy log's, and they equal the projection of the same log without its records events", async () => {
+		const t = await open(dirOf(), [say("ok"), say("ok again")], "reprojected");
+		await t.drive("go on");
+		await t.drive("and again");
+		const last = t.requests.at(-1)!;
+		const before = t.events().filter((e) => e.seq < (t.events().filter((x) => x.type === "user_input").at(-1)!.seq + 1));
+		expect(last.messages).toEqual(projectMessages(before));
+		expect(last.messages).toEqual(projectMessages(before.filter((e) => e.type !== "context_records" && e.type !== "context_reprojected")));
+	});
 });
 
 // Regression set asked for at the #568 review: the strip removes ONLY a stored record projection.
-describe("legacy records: what is never removed", () => {
+describe("legacy records: what a request still carries", () => {
 	const BOOT = "Lease bootstrap: the work's starting state.";
-	const ev = (list: Record<string, unknown>[]) => list.map((e, seq) => ({ seq, ...e })) as unknown as Event[];
 
-	it("a context_bootstrap message stays, even when its bytes equal a stored record projection", () => {
-		const events = ev([
-			{ type: "context_bootstrap", meta: {}, projection: LEGACY },
-			{ type: "user_input", content: "hi" },
-			{ type: "context_records", batchKey: "k", coversFromSeq: -1, coversToSeq: 1, records: [], projection: LEGACY },
-		]);
-		const msgs = [{ role: "user" as const, content: LEGACY, source: "system" as const }, { role: "user" as const, content: "hi" }];
-		expect(stripRecordProjections(msgs, events)).toEqual(msgs);
-	});
-
-	it("a person's own message stays, even when it repeats a stored projection word for word; other program text stays", () => {
-		const events = ev([
-			{ type: "user_input", content: LEGACY },
-			{ type: "context_records", batchKey: "k", coversFromSeq: -1, coversToSeq: 0, records: [], projection: LEGACY },
-		]);
-		const person = { role: "user" as const, content: LEGACY };
-		const other = { role: "user" as const, content: "some other program text", source: "system" as const };
-		const block = { role: "user" as const, content: LEGACY, source: "system" as const };
-		expect(stripRecordProjections([person, other, block], events)).toEqual([person, other]);
+	it("a person's own message that repeats a stored projection word for word is sent as they wrote it", async () => {
+		const t = await open(dirOf(), [say("noted")], "records");
+		await t.drive(LEGACY);
+		const sent = t.requests[0]!.messages.filter((m) => m.role === "user" && m.content === LEGACY);
+		expect(sent).toEqual([{ role: "user", content: LEGACY }]); // theirs, once, and not program-written
 	});
 
 	it("a lease session with a stored projection: the first request opens with the bootstrap and carries no records block", async () => {
@@ -190,6 +173,7 @@ describe("legacy records: what is never removed", () => {
 		await t.drive("start the work");
 		expect(t.requests[0]!.messages[0]).toEqual({ role: "user", content: BOOT, source: "system" });
 		expect(carriesBlock(t.requests)).toBe(false);
+		expect(t.requests[0]!.messages.filter((m) => m.role === "user" && m.source === "system")).toHaveLength(1); // the bootstrap alone
 	});
 });
 
@@ -217,7 +201,21 @@ describe("legacy records: the other paths into a request", () => {
 	});
 });
 
-describe("legacy records: effective history and the isolation read the kernel's own rule", () => {
+describe("legacy records: follow-up", () => {
+	for (const shape of ["records", "reprojected"] as const) {
+		it(`${shape}: a follow-up after a run on a legacy log carries no block and writes nothing`, async () => {
+			const t = await open(dirOf(), [say("ok"), say("the next line")], shape);
+			await t.drive("go on");
+			const before = t.events().length;
+			expect(await t.s.followUp({ ask: "What should the person ask next?" })).toBe("the next line");
+			expect(t.requests).toHaveLength(2);
+			expect(carriesBlock(t.requests)).toBe(false);
+			expect(t.events()).toHaveLength(before);
+		});
+	}
+});
+
+describe("legacy records: effective history agrees with the projection", () => {
 	const base = [
 		{ seq: 0, type: "user_input", content: "first" },
 		{ seq: 1, type: "text_delta", text: "a" },
@@ -232,27 +230,16 @@ describe("legacy records: effective history and the isolation read the kernel's 
 	const lower = { seq: 9, type: "context_records", batchKey: "k9", coversFromSeq: 2, coversToSeq: 5, records: [], projection: "- later legacy block" };
 	const logs = [[...base, legacy], [...base, legacy, reproj], [...base, legacy, reproj, lower]].map((l) => l as unknown as Event[]);
 
-	it("parity: effective history and the kernel agree on which block renders, on every log shape", async () => {
+	it("parity holds on every log shape, and none renders a program-written message", async () => {
 		const { parityMismatches } = await import("../src/effective-history.js");
-		const { renderedRecordsEvent } = await import("@vincemakes/kiso-core");
 		for (const events of logs) {
 			expect(parityMismatches(events)).toEqual([]);
-			const shown = projectMessages(events).flatMap((m) => (m.role === "user" && m.source === "system" ? [m.content] : []));
-			expect(shown).toEqual([renderedRecordsEvent(events)!.projection]);
-		}
-		expect(renderedRecordsEvent(logs[2]!)).toMatchObject({ type: "context_reprojected", semanticsVersion: 1, stateDigest: "d" }); // the exact event, never "the latest"
-	});
-
-	it("a context_reprojected is inert for the conversation: never a message of its own, only the selected block", () => {
-		const without = projectMessages(logs[0]!).filter((m) => !(m.role === "user" && m.source === "system"));
-		for (const events of logs.slice(1)) {
-			const msgs = projectMessages(events);
-			expect(msgs.filter((m) => !(m.role === "user" && m.source === "system"))).toEqual(without);
-			expect(msgs.filter((m) => m.role === "user" && m.source === "system")).toHaveLength(1);
+			expect(projectMessages(events).some((m) => m.role === "user" && m.source === "system")).toBe(false);
 		}
 	});
 
-	it("a re-projected block is stripped too", () => {
-		for (const events of logs.slice(1)) expect(stripRecordProjections(projectMessages(events), events).some((m) => m.role === "user" && m.source === "system")).toBe(false);
+	it("the records events change nothing in the conversation", () => {
+		const without = projectMessages(logs[0]!.filter((e) => e.type !== "context_records"));
+		for (const events of logs) expect(projectMessages(events)).toEqual(without);
 	});
 });
