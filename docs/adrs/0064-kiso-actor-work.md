@@ -14,6 +14,8 @@
   **Amendment 3 (2026-12-11) retires kiso-actor:** the package and the
   runtime doors that existed only for it are removed from main; this record is
   history, not a route.
+  **Amendment 4 (2026-12-11) completes the retirement:** the two protocol
+  shapes Amendments 1 and 2 added to core are removed.
 - **Baseline:** `origin/main` ce844ad3 (0.56.1).
 - **Lineage:** kiso-doc `rfc-kiso-actor-runtime-2026-11-23.md` (rev 5, sealed by the
   owner 2026-11-23) and the A1 stage spec `spec-actor-a1-2026-11-27.md` (rev 1.2).
@@ -378,3 +380,49 @@ Breaking, for anyone who imported the unstable subpaths:
 `@vincemakes/kiso-runtime/lease` and `@vincemakes/kiso-runtime/evidence` no
 longer exist. Both were documented as not stable. `@vincemakes/kiso-actor` was
 never published.
+
+## Amendment 4 (2026-12-11, Accepted by the owner 2026-12-11): the actor's protocol shapes leave core
+
+### D1. The decision
+
+Actor retirement is complete. Amendment 3 removed the actor package and its
+private runtime doors. This amendment removes the two protocol shapes whose only
+producer was that retired subsystem: the `context_bootstrap` event and
+`UserInputVia.kind = "wake"`. Neither was ever produced by a released kiso
+product. Task delivery and peer delivery are unrelated and unchanged.
+
+### D2. What is removed
+
+- Core: `ContextBootstrapEvent`, its member of the event union and its
+  validator; the `wake` variant of `UserInputVia`, its validator and its clause
+  in `isRuntimeInput`; the bootstrap's projection branch, its exception in the
+  covered/effective status, and its exception in the overflow retry state.
+  Core returns the 13 counted lines Amendments 1 and 2 took (2,139 to 2,126).
+- Runtime: the checkpoint guard for lease sessions, the fork refusal, the
+  recovery skip, the store's known-event entry, and the two effective-history
+  clauses.
+- The tests that covered only these two shapes.
+
+### D3. No compatibility reader
+
+Session records kept their event types and validators when they were retired
+(ADR-0063 Amendment 6), because released versions wrote them into people's
+sessions. These shapes get no such reader: no released version wrote them.
+`context_bootstrap` logs from unpublished dogfood builds are not a
+compatibility target; a log that holds one is refused as holding an unknown
+event.
+
+Keeping the types as deprecated shells was considered and rejected. An event
+type is protocol vocabulary: while it is in the union, a host may lawfully
+write one, and the runtime would no longer honour what it means.
+
+### D4. Gate
+
+No paired bench: the removed protocol shapes have no shipping producer. Eight
+current-product scenarios produced 32 byte-identical model requests before and
+after the change.
+
+### D5. For hosts
+
+Breaking. `@vincemakes/kiso-core` no longer exports `ContextBootstrapEvent`,
+and `UserInputVia` has no `wake` variant.

@@ -78,10 +78,4 @@ describe("legacy records events are inert for the projection", () => {
 			expect(without.map((e) => a.status(e))).toEqual(without.map((e) => b.status(e)));
 		}
 	});
-
-	it("only a context_bootstrap is program-written context now", () => {
-		const events = [{ seq: 0, type: "context_bootstrap", meta: {}, projection: "the work's starting state" }, ...build(logs["right after the checkpoint, then the tail"]!).map((e) => ({ ...e, seq: e.seq + 1, ...("coversToSeq" in e ? { coversToSeq: (e.coversToSeq as number) + 1 } : {}) }))] as unknown as Event[];
-		const system = projectMessages(events).filter((m) => m.role === "user" && m.source === "system");
-		expect(system).toEqual([{ role: "user", content: "the work's starting state", source: "system" }]);
-	});
 });

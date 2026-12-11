@@ -74,6 +74,11 @@ summarized away. Cross-session History extends it to the other sessions of the s
 project: "where did this happen before?" The decisions are recorded in
 [ADR-0063 Amendment 5](adrs/0063-recoverable-context.md).
 
+It has a removal date. Both coding hosts leave it off, and
+[ADR-0063 Amendment 7](adrs/0063-recoverable-context.md) removes it in 0.61 unless a
+first-party host turns it on by that release decision. Recall within one session is
+not affected.
+
 It is historical evidence search with provenance. It never judges which decision is
 currently valid: an old decision and the one that revised it both come back, each with
 its session, title and date, and the agent is told to check newer sessions before acting.

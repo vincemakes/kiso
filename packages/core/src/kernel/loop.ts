@@ -1095,7 +1095,7 @@ function overflowRecoveryState(events: readonly Event[]): OverflowState {
 		if (e.type === "stop" && e.reason === "context_window") state = state === "none" ? "needs_relief" : "spent";
 		else if (e.type === "model_output_abandoned" && e.cause === "context_overflow") state = state === "none" ? "needs_relief" : "exhausted";
 		else if (e.type === "summarized" || e.type === "microcompacted") state = state === "needs_relief" ? "retry_pending" : state;
-		else if (state === "retry_pending" && e.type !== "context_records" && e.type !== "context_reprojected" && e.type !== "context_bootstrap") state = "spent";
+		else if (state === "retry_pending" && e.type !== "context_records" && e.type !== "context_reprojected") state = "spent";
 	}
 	return state;
 }

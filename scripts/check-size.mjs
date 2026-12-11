@@ -61,6 +61,13 @@ const GATES = [
 	// tui-cells). The panel, the rule/feedback inputs, and the
 	// pending-queue chips are all components — all tui-cells.
 	{ name: "tui-cells", limit: 1280, enforce: false, dir: join("packages", "tui-cells", "src") }, // Amendment 8: report-only
+	// 2026-12-11 (the owner, the subtraction round): the runtime had no line
+	// here, and eleven weeks of growth the core cap refused landed in it
+	// unseen. The figure is the measured total on the day the line was
+	// added, after session records and kiso-actor left. Report-only: it
+	// blocks nothing. It exists so every check run and release report
+	// states the number.
+	{ name: "runtime", limit: 9454, enforce: false, dir: join("packages", "runtime", "src") },
 ];
 const ROOT = new URL("..", import.meta.url).pathname;
 
