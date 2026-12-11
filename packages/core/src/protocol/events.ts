@@ -195,8 +195,7 @@ export interface UserInputEvent {
 export type UserInputVia =
 	| { readonly kind: "skill"; readonly name: string; readonly line: string }
 	| { readonly kind: "tasks"; readonly items: readonly TaskDeliveryItem[] }
-	| { readonly kind: "peer"; readonly event: "message" | "completion"; readonly from: string; readonly messageId: string; readonly rootId: string }
-	| { readonly kind: "wake"; readonly wakeId: string; readonly workId: string; readonly cause: string };
+	| { readonly kind: "peer"; readonly event: "message" | "completion"; readonly from: string; readonly messageId: string; readonly rootId: string };
 
 export interface TaskDeliveryItem {
 	readonly taskId: string;
@@ -204,10 +203,9 @@ export interface TaskDeliveryItem {
 }
 
 /** An input the runtime owes the model (a task notice; ADR-0062: a message
- *  or a completion notice from another session; ADR-0064 A3a: a work's wake) —
- *  never a person's, so it never passes onUserMessage (ADR-0057 §4, a wake run
- *  included). */
-export const isRuntimeInput = (e: { readonly via?: UserInputVia } | undefined): boolean => e?.via?.kind === "tasks" || e?.via?.kind === "peer" || e?.via?.kind === "wake";
+ *  or a completion notice from another session) — never a person's, so it
+ *  never passes onUserMessage (ADR-0057 §4, a wake run included). */
+export const isRuntimeInput = (e: { readonly via?: UserInputVia } | undefined): boolean => e?.via?.kind === "tasks" || e?.via?.kind === "peer";
 
 /**
  * Compaction happened at this point in the trajectory. The EXACT
@@ -467,24 +465,6 @@ export interface ContextReprojectedEvent {
 }
 
 /**
- * ADR-0064 A2: the starting state of an actor-lease session. Core holds it
- * to seq 0, so a log has at most one and, if present, it is the first event;
- * core does not know which sessions are lease sessions, so "every lease
- * session has exactly one" is kiso-actor's contract, kept by its lease door.
- * A fact, not a request: it carries no human authority, and it is never
- * covered by a checkpoint, so it renders at the head of the projection
- * whatever a summary covers. `meta` (the lease, the work, the source
- * revisions, a digest) is opaque to core.
- */
-export interface ContextBootstrapEvent {
-	readonly seq: number;
-	readonly type: "context_bootstrap";
-	readonly meta: Readonly<Record<string, unknown>>;
-	/** The exact bytes the model reads. */
-	readonly projection: string;
-}
-
-/**
  * R-E 0.1.43 / ADR-0047 (Gap B) — an uncommitted model attempt (a suffix
  * WITHOUT a committed stop, or a refused request with no suffix) was abandoned. `voidFromSeq` is the last committed-boundary
  * event's seq (stop / user_input / terminal / compaction / summarized); the
@@ -720,7 +700,6 @@ export type Event =
 	| SummarizedEvent
 	| ContextRecordsEvent
 	| ContextReprojectedEvent
-	| ContextBootstrapEvent
 	| ModelOutputAbandoned
 	| TerminalEvent;
 
@@ -800,7 +779,6 @@ function isVia(v: Record<string, unknown>): boolean {
 	const via = v.via as Record<string, unknown>;
 	if (!isPlainObject(via)) return false;
 	if (via.kind === "skill") return typeof via.name === "string" && via.name !== "" && typeof via.line === "string" && via.line !== "";
-	if (via.kind === "wake") return [via.wakeId, via.workId, via.cause].every((x) => typeof x === "string" && x !== "");
 	if (via.kind === "peer") return (via.event === "message" || via.event === "completion") && [via.from, via.messageId, via.rootId].every((x) => typeof x === "string" && x !== "");
 	const items = via.items;
 	return via.kind === "tasks" && Array.isArray(items) && items.length > 0 && items.every((i) => isPlainObject(i) && typeof i.taskId === "string" && i.taskId !== "" && TASK_TRANSITIONS.has(i.transition as string));
@@ -981,8 +959,6 @@ const EVENT_VALIDATORS = {
 	uncertain_pending: (v: Record<string, unknown>) =>
 		typeof v.executionId === "string" && typeof v.callId === "string" && typeof v.name === "string" && typeof v.error === "string",
 	microcompacted: (v: Record<string, unknown>) => isNonNegativeInt(v.beforeSeq),
-	// ADR-0064 A2: at most one, at seq 0 (not "exactly one": that is the lease door's); a non-empty projection.
-	context_bootstrap: (v: Record<string, unknown>) => v.seq === 0 && isPlainObject(v.meta) && typeof v.projection === "string" && v.projection.length > 0,
 	// ADR-0044: coversToSeq is a seq boundary BEFORE this event (a summary
 	// covers only what preceded it), and the summary is non-empty text.
 	summarized: (v: Record<string, unknown>) =>

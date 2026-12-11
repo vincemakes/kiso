@@ -89,7 +89,7 @@ const KNOWN_EVENT_TYPES: Readonly<Record<Event["type"], true>> = {
 	tool_call_end: true, tool_result: true, thinking: true, stop: true, usage: true, user_input: true, compacted: true,
 	tool_execution_started: true, tool_execution_succeeded: true, tool_execution_failed: true, tool_execution_resolved: true,
 	permission_requested: true, permission_decided: true, permission_expired: true, uncertain_pending: true, microcompacted: true,
-	context_bootstrap: true, summarized: true, context_records: true, context_reprojected: true, model_output_abandoned: true, user_input_replaced: true, terminal: true,
+	summarized: true, context_records: true, context_reprojected: true, model_output_abandoned: true, user_input_replaced: true, terminal: true,
 };
 
 /** A record-shaped line whose event carries a type this runtime does not know: that type, else null (corruption). */

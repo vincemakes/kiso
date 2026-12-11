@@ -9,8 +9,8 @@
  * - no request carries either block (the kernel no longer renders one: ADR-0063
  *   Amendment 6): not on a run, not on a cold resume, not on a summary request,
  *   not on resume() of an interrupted run, not on a follow-up;
- * - a `context_bootstrap` still opens the first request, and a person's own
- *   message that repeats a stored projection word for word is still sent;
+ * - a person's own message that repeats a stored projection word for word is
+ *   still sent;
  * - every request equals the kernel's own projection of the log;
  * - no session appends a records event, whatever its log holds.
  */
@@ -147,33 +147,11 @@ describe("legacy records: a request is the kernel's projection of the log", () =
 
 // Regression set asked for at the #568 review: the strip removes ONLY a stored record projection.
 describe("legacy records: what a request still carries", () => {
-	const BOOT = "Lease bootstrap: the work's starting state.";
-
 	it("a person's own message that repeats a stored projection word for word is sent as they wrote it", async () => {
 		const t = await open(dirOf(), [say("noted")], "records");
 		await t.drive(LEGACY);
 		const sent = t.requests[0]!.messages.filter((m) => m.role === "user" && m.content === LEGACY);
 		expect(sent).toEqual([{ role: "user", content: LEGACY }]); // theirs, once, and not program-written
-	});
-
-	it("a lease session with a stored projection: the first request opens with the bootstrap and carries no records block", async () => {
-		const dir = dirOf();
-		const store = new SessionStore(dir);
-		let seq = 0;
-		const put = (e: Record<string, unknown>) => store.append("s", "r1", { seq: seq++, ...e } as Event);
-		await put({ type: "context_bootstrap", meta: { leaseId: "L1" }, projection: BOOT });
-		await put({ type: "user_input", content: "Never use Redis for session state." });
-		await put({ type: "text_delta", text: "ok" });
-		await put({ type: "stop", reason: "end_turn" });
-		await put({ type: "terminal", outcome: { kind: "completed" } });
-		await put({ type: "summarized", coversToSeq: 4, summary: VALID_SUMMARY });
-		await put({ type: "context_records", batchKey: "s:0:4:5", coversFromSeq: 0, coversToSeq: 4, records: [], projection: LEGACY });
-		await store.closeAll();
-		const t = await open(dir, [say("hello")]);
-		await t.drive("start the work");
-		expect(t.requests[0]!.messages[0]).toEqual({ role: "user", content: BOOT, source: "system" });
-		expect(carriesBlock(t.requests)).toBe(false);
-		expect(t.requests[0]!.messages.filter((m) => m.role === "user" && m.source === "system")).toHaveLength(1); // the bootstrap alone
 	});
 });
 
