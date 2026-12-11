@@ -1,18 +1,15 @@
 /**
- * 0.58.0 release isolation for session records. This is NOT the records
- * integrity fix (kiso-doc `spec-records-integrity-2026-12-03.md`); it keeps
- * the stored record projection away from every model request until that
- * fix ships, while extraction keeps committing its batches.
- *
- * The kernel renders the latest committed `context_records.projection`
- * (`project.ts`), so a log written by unreleased main can still hold a
- * non-empty block that no new batch will ever clear. These two functions
- * remove exactly those bytes, read side, wherever the runtime hands
- * messages to a model: the message is the program-written user message
- * (`source: "system"`) whose content equals a projection stored in this
- * session's log. Anything else, including a `context_bootstrap` message,
- * passes untouched; with no non-empty projection in the log the input is
- * returned as the same object, so records-off requests are byte-identical.
+ * The legacy read side of session records. The feature is retired: nothing
+ * extracts, derives or writes records any more, and no new `context_records`
+ * or `context_reprojected` event is produced. Logs written while it existed
+ * can still hold a non-empty projection, and the kernel renders the selected
+ * one (`project.ts`), so these two functions keep those bytes away from every
+ * model request, read side, wherever the runtime hands messages to a model:
+ * the message is the program-written user message (`source: "system"`) whose
+ * content equals a projection stored in this session's log. Anything else,
+ * including a `context_bootstrap` message, passes untouched; with no
+ * non-empty projection in the log the input is returned as the same object,
+ * so such requests are byte-identical.
  */
 import type { Adapter, Event, Message, StreamOptions, UserMessage } from "@vincemakes/kiso-core";
 
