@@ -381,7 +381,7 @@ Breaking, for anyone who imported the unstable subpaths:
 longer exist. Both were documented as not stable. `@vincemakes/kiso-actor` was
 never published.
 
-## Amendment 4 (2026-12-11, Proposed): the actor's protocol shapes leave core
+## Amendment 4 (2026-12-11, Accepted by the owner 2026-12-11): the actor's protocol shapes leave core
 
 ### D1. The decision
 
