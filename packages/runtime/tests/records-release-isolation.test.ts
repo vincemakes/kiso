@@ -1,16 +1,17 @@
 /**
- * 0.58.0 release isolation for session records (NOT the records integrity
- * fix; kiso-doc `spec-records-integrity-2026-12-03.md` § 7, option b): the
- * main model never receives a records block on ANY path, while extraction
- * keeps writing its batches as before.
+ * Legacy logs of the retired session records. Nothing writes a records event
+ * any more; these are hand-written logs in the shapes the feature left behind,
+ * and they must keep working:
  *
- * - a new batch stores `projection: ""` (an explicit empty string clears an
- *   earlier block in the kernel's projection; an omitted field would not);
- * - a log that already holds a non-empty projection (written by unreleased
- *   main, e.g. dogfood and evaluation stores) sends no block either: not on
- *   a run with no new batch, not on a cold resume, not on a summary request;
- * - records off is unchanged: with no stored projection the request is the
- *   very object the kernel built.
+ * - a log holding a non-empty `context_records.projection`, and one holding a
+ *   `context_reprojected` of a higher semantics version on top of it, loads,
+ *   resumes and takes new events;
+ * - no request carries either block: not on a run, not on a cold resume, not
+ *   on a summary request, not on resume() of an interrupted run;
+ * - a `context_bootstrap` whose bytes equal a stored projection is never
+ *   removed, nor is a person's own message;
+ * - with no stored projection the request is the very object the kernel built;
+ * - no session appends a records event, whatever its log holds.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,20 +20,25 @@ import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { defineTool, projectMessages, type Adapter, type AdapterEvent, type Event, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
-import { EXTRACTOR_SYSTEM } from "../src/records-extract.js";
-import { PROJECTION_HEADER } from "../src/session-records.js";
 import { stripRecordProjections, withoutRecordProjections } from "../src/records-isolation.js";
 
 const VALID_SUMMARY = ["## Goal", "g", "## Constraints", "c", "## User requests", "u", "## Files and changes", "f", "## Errors and fixes", "none", "## Current work", "w", "## Next steps", "n"].join("\n");
 const BIG = "line of source text\n".repeat(2_000);
+/** The header the retired writer put on every block, byte for byte. */
+const PROJECTION_HEADER =
+	"Session records: program-derived context kept from earlier in this session, not a new request from the person.\n" +
+	"Priority: the person's newest words > newer records > older records > the checkpoint summary > your own inference.";
 const LEGACY = `${PROJECTION_HEADER}\n\n- constraint: Never use Redis for session state.`;
+const REPROJECTED = `${PROJECTION_HEADER}\n\n- constraint: Never use Memcached for session state.`;
 const readFile = defineTool({ name: "read_file", description: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, execute: async () => ({ content: BIG, isError: false }) });
 const usage = (inputTokens: number) => ({ type: "usage" as const, inputTokens, outputTokens: 200, cacheRead: inputTokens - 100, cacheWrite: null, known: true });
 const call = (callId: string, billed: number) => ({ events: [{ type: "tool_call_end" as const, callId, name: "read_file", input: { path: `${callId}.ts` } }, usage(billed), { type: "stop" as const, reason: "tool_use" as const }] });
 const say = (text: string) => ({ events: [{ type: "text_delta" as const, text }, { type: "stop" as const, reason: "end_turn" as const }] });
 
-/** A plain history; `legacy` adds a checkpoint and a context_records batch holding a NON-EMPTY projection, as unreleased main wrote them. */
-async function seed(store: SessionStore, legacy: boolean): Promise<void> {
+type Shape = "plain" | "records" | "reprojected";
+/** A plain history; `records` adds a checkpoint and a context_records batch holding a NON-EMPTY projection; `reprojected` adds a
+ *  context_reprojected of a higher semantics version, holding another, on top of it. */
+async function seed(store: SessionStore, shape: Shape): Promise<void> {
 	let seq = 0;
 	const put = (e: Record<string, unknown>) => store.append("s", "r1", { seq: seq++, ...e } as Event);
 	await put({ type: "user_input", content: "Never use Redis for session state. Work through the repo." });
@@ -44,102 +50,82 @@ async function seed(store: SessionStore, legacy: boolean): Promise<void> {
 	await put({ type: "text_delta", text: "read them all" });
 	await put({ type: "stop", reason: "end_turn" });
 	await put({ type: "terminal", outcome: { kind: "completed" } });
-	if (legacy) {
-		const covers = seq - 1;
-		await put({ type: "summarized", coversToSeq: covers, summary: VALID_SUMMARY });
-		await put({ type: "context_records", batchKey: `s:-1:${covers}:${covers + 1}`, coversFromSeq: -1, coversToSeq: covers, records: [], projection: LEGACY });
-	}
+	if (shape === "plain") return;
+	const covers = seq - 1;
+	await put({ type: "summarized", coversToSeq: covers, summary: VALID_SUMMARY });
+	await put({ type: "context_records", batchKey: `s:-1:${covers}:${covers + 1}`, coversFromSeq: -1, coversToSeq: covers, records: [{ kind: "constraint", text: "no Redis for session state" }], projection: LEGACY });
+	if (shape === "reprojected") await put({ type: "context_reprojected", semanticsVersion: 7, projection: REPROJECTED, reason: "migration", stateDigest: "d" });
 }
 
-function router(main: FauxScript, answers: string[]) {
+async function open(dir: string, main: FauxScript, shape?: Shape) {
+	const store = new SessionStore(dir);
+	if (shape !== undefined) await seed(store, shape);
 	const faux = createFauxProvider(main);
 	const requests: StreamOptions[] = [];
-	const adapter: Adapter = {
-		stream(opts) {
-			if (opts.systemPrompt !== EXTRACTOR_SYSTEM) return requests.push(opts), faux.stream(opts);
-			const a = answers.shift() ?? "[]";
-			return {
-				async *[Symbol.asyncIterator](): AsyncIterator<AdapterEvent> {
-					yield { seq: 0, type: "text_delta", text: a };
-					yield { seq: 0, type: "stop", reason: "end_turn" };
-				},
-			};
-		},
-	};
-	return { adapter, requests };
-}
-
-async function open(dir: string, main: FauxScript, answers: string[], records: boolean | undefined, legacy?: boolean) {
-	const store = new SessionStore(dir);
-	if (legacy !== undefined) await seed(store, legacy);
-	const r = router(main, answers);
-	const agent = createAgent({
-		model: "faux",
-		store,
-		tools: [readFile],
-		adapter: r.adapter,
-		systemPrompt: "you are a test agent",
-		contextPolicy: { tiers: { windowTokens: 200_000 }, ...(records !== undefined ? { records: { enabled: records } } : {}) },
-	});
+	const adapter: Adapter = { stream: (opts) => (requests.push(opts), faux.stream(opts)) };
+	const agent = createAgent({ model: "faux", store, tools: [readFile], adapter, systemPrompt: "you are a test agent", contextPolicy: { tiers: { windowTokens: 200_000 } } });
 	const s = await agent.session({ id: "s" });
 	const drive = async (input: string) => {
 		for await (const _ of s.run(input)) void _;
-		await new Promise((res) => setTimeout(res, 20)); // let an overlapped extraction settle
 	};
-	return { ...r, s, agent, store, drive, events: () => store.load("s").map((x) => x.event) };
+	return { adapter, requests, s, agent, store, drive, events: () => store.load("s").map((x) => x.event) };
 }
 const dirOf = () => mkdtempSync(join(tmpdir(), "kiso-iso-"));
 const carriesBlock = (reqs: readonly StreamOptions[]) =>
 	reqs.some((r) => r.messages.some((m) => m.role === "user" && typeof m.content === "string" && (m.content.includes(PROJECTION_HEADER) || m.content.includes("- constraint:"))));
-const batches = (events: readonly Event[]) => events.filter((e): e is Event & { type: "context_records" } => e.type === "context_records");
-const constraint = JSON.stringify([{ kind: "constraint", text: "no Redis for session state", authority: "user", quote: "Never use Redis for session state.", evidence: [0] }]);
+const recordsEvents = (events: readonly Event[]) => events.filter((e) => e.type === "context_records" || e.type === "context_reprojected");
+const stored = (shape: Shape) => (shape === "plain" ? 0 : shape === "records" ? 1 : 2);
+const rendered = (shape: Shape) => (shape === "reprojected" ? REPROJECTED : LEGACY);
 
-describe("release isolation: records ON, a new session", () => {
-	it("extraction still commits its records, the batch stores an explicit empty projection, and no request carries a block", async () => {
-		const t = await open(dirOf(), [call("c1", 155_000), say(VALID_SUMMARY), say("done"), say("again"), say("third")], [constraint], true, false);
-		await t.drive("continue");
-		await t.drive("more");
-		const b = batches(t.events());
-		expect(b).toHaveLength(1);
-		expect(b[0]!.records).toEqual([expect.objectContaining({ kind: "constraint", authority: "user" })]); // extraction unchanged
-		expect(b[0]!.projection).toBe(""); // explicit "", never an omitted field
-		expect(t.requests.length).toBeGreaterThan(2);
-		expect(carriesBlock(t.requests)).toBe(false);
-	});
-});
-
-describe("release isolation: a log that already holds a non-empty projection", () => {
-	for (const records of [true, false, undefined]) {
-		it(`records ${String(records)}: a run with no new batch sends no block, and the session's projected messages hold none`, async () => {
-			const t = await open(dirOf(), [say("ok"), say("ok again")], [], records, true);
-			expect(projectMessages(t.events()).some((m) => m.role === "user" && m.content === LEGACY)).toBe(true); // the kernel alone would render it
+describe("legacy records: a log that holds a stored projection keeps working", () => {
+	for (const shape of ["records", "reprojected"] as const) {
+		it(`${shape}: it loads, runs and takes new events; no request carries a block, and nothing new is written`, async () => {
+			const t = await open(dirOf(), [say("ok"), say("ok again")], shape);
+			const before = t.events().length;
+			expect(projectMessages(t.events()).some((m) => m.role === "user" && m.content === rendered(shape))).toBe(true); // the kernel alone would render it
 			await t.drive("go on");
 			await t.drive("and again");
-			// records off: no batch can arrive, so the stored block is the latest the kernel would render; records on: the
-			// run-end extraction may commit a new batch (it stores ""), and the first request precedes it either way
-			if (records !== true) expect(batches(t.events())).toHaveLength(1);
+			expect(t.events().length).toBeGreaterThan(before);
+			expect(t.events().at(-1)!.type).toBe("terminal");
+			expect(recordsEvents(t.events())).toHaveLength(stored(shape)); // only the seeded ones
+			expect(t.requests).toHaveLength(2);
 			expect(carriesBlock(t.requests)).toBe(false);
-			expect(t.s.projected().some((m) => m.role === "user" && m.content === LEGACY)).toBe(false);
+			expect(t.s.projected().some((m) => m.role === "user" && (m.content === LEGACY || m.content === REPROJECTED))).toBe(false);
+		});
+
+		it(`${shape}: a cold resume (a new process opening the stored log) sends no block, on the run and on a summary request`, async () => {
+			const dir = dirOf();
+			const first = await open(dir, [say("ok")], shape);
+			await first.drive("first process");
+			await first.agent.close();
+			// a new agent over the same directory: nothing carried in memory
+			const t = await open(dir, [say("a"), say("b"), say(VALID_SUMMARY)]);
+			await t.drive("resumed");
+			await t.drive("more");
+			await t.s.summarize({ keepRounds: 1 }); // the summary request (in-band, on the projected messages)
+			expect(t.events().filter((e) => e.type === "summarized").length).toBe(2);
+			expect(recordsEvents(t.events())).toHaveLength(stored(shape));
+			expect(carriesBlock(t.requests)).toBe(false);
+			expect(carriesBlock(first.requests)).toBe(false);
 		});
 	}
+});
 
-	it("a cold resume (a new process opening the stored log) sends no block, on the run and on a summary request", async () => {
+describe("legacy records: nothing writes a records event any more", () => {
+	it("a session that checkpoints in a run, ends runs and is reopened appends none", async () => {
 		const dir = dirOf();
-		const first = await open(dir, [say("ok")], [], true, true);
-		await first.drive("first process");
-		await first.agent.close();
-		// a new agent over the same directory: nothing carried in memory
-		const t = await open(dir, [say("a"), say("b"), say(VALID_SUMMARY)], [], true);
-		await t.drive("resumed");
+		const t = await open(dir, [call("c1", 155_000), say(VALID_SUMMARY), say("done"), say("again")], "plain");
+		await t.drive("continue");
 		await t.drive("more");
-		await t.s.summarize({ keepRounds: 1 }); // the summary request (in-band, on the projected messages)
-		expect(t.events().filter((e) => e.type === "summarized").length).toBe(2);
-		expect(carriesBlock(t.requests)).toBe(false);
-		expect(carriesBlock(first.requests)).toBe(false);
+		expect(t.events().some((e) => e.type === "summarized")).toBe(true);
+		await t.agent.close();
+		const again = await open(dir, [say("reopened")]);
+		await again.drive("once more");
+		expect(recordsEvents(again.events())).toEqual([]);
 	});
 });
 
-describe("release isolation: records off is unchanged", () => {
+describe("legacy records: a log without a stored projection is untouched", () => {
 	it("with no stored projection, the wrapper hands the adapter the very request object the kernel built", () => {
 		const seen: StreamOptions[] = [];
 		const inner: Adapter = { stream: (o) => (seen.push(o), (async function* () {})()) };
@@ -151,8 +137,8 @@ describe("release isolation: records off is unchanged", () => {
 		expect(stripRecordProjections(msgs, events)).toBe(msgs);
 	});
 
-	it("a records-off session's requests equal the kernel's own projection, request for request", async () => {
-		const t = await open(dirOf(), [say("ok"), say("ok again")], [], undefined, false);
+	it("its requests equal the kernel's own projection, request for request", async () => {
+		const t = await open(dirOf(), [say("ok"), say("ok again")], "plain");
 		await t.drive("go on");
 		await t.drive("and again");
 		const last = t.requests.at(-1)!;
@@ -162,7 +148,7 @@ describe("release isolation: records off is unchanged", () => {
 });
 
 // Regression set asked for at the #568 review: the strip removes ONLY a stored record projection.
-describe("release isolation: what is never removed", () => {
+describe("legacy records: what is never removed", () => {
 	const BOOT = "Lease bootstrap: the work's starting state.";
 	const ev = (list: Record<string, unknown>[]) => list.map((e, seq) => ({ seq, ...e })) as unknown as Event[];
 
@@ -200,16 +186,16 @@ describe("release isolation: what is never removed", () => {
 		await put({ type: "summarized", coversToSeq: 4, summary: VALID_SUMMARY });
 		await put({ type: "context_records", batchKey: "s:0:4:5", coversFromSeq: 0, coversToSeq: 4, records: [], projection: LEGACY });
 		await store.closeAll();
-		const t = await open(dir, [say("hello")], [], true);
+		const t = await open(dir, [say("hello")]);
 		await t.drive("start the work");
 		expect(t.requests[0]!.messages[0]).toEqual({ role: "user", content: BOOT, source: "system" });
 		expect(carriesBlock(t.requests)).toBe(false);
 	});
 });
 
-describe("release isolation: the other paths into a request", () => {
-	it("records off, a manual compaction of a log holding a stored projection: the summary request carries no block", async () => {
-		const t = await open(dirOf(), [say("a"), say("b"), say(VALID_SUMMARY)], [], false, true);
+describe("legacy records: the other paths into a request", () => {
+	it("a manual compaction of a log holding a stored projection: the summary request carries no block", async () => {
+		const t = await open(dirOf(), [say("a"), say("b"), say(VALID_SUMMARY)], "reprojected");
 		await t.drive("one");
 		await t.drive("two");
 		await t.s.summarize({ keepRounds: 1 });
@@ -220,18 +206,18 @@ describe("release isolation: the other paths into a request", () => {
 	it("resume() of an interrupted run on a log holding a stored projection sends no block", async () => {
 		const dir = dirOf();
 		const store = new SessionStore(dir);
-		await seed(store, true);
+		await seed(store, "reprojected");
 		const next = store.load("s").length;
 		await store.append("s", "r2", { seq: next, type: "user_input", content: "keep going" } as Event); // the run died before any answer
 		await store.closeAll();
-		const t = await open(dir, [say("resumed")], [], true);
+		const t = await open(dir, [say("resumed")]);
 		for await (const _ of t.s.resume()) void _;
 		expect(t.requests.length).toBeGreaterThan(0);
 		expect(carriesBlock(t.requests)).toBe(false);
 	});
 });
 
-describe("records integrity wiring: effective history and the isolation read the kernel's own rule", () => {
+describe("legacy records: effective history and the isolation read the kernel's own rule", () => {
 	const base = [
 		{ seq: 0, type: "user_input", content: "first" },
 		{ seq: 1, type: "text_delta", text: "a" },
@@ -266,7 +252,7 @@ describe("records integrity wiring: effective history and the isolation read the
 		}
 	});
 
-	it("while the isolation is in force, a re-projected block is stripped too", () => {
+	it("a re-projected block is stripped too", () => {
 		for (const events of logs.slice(1)) expect(stripRecordProjections(projectMessages(events), events).some((m) => m.role === "user" && m.source === "system")).toBe(false);
 	});
 });
