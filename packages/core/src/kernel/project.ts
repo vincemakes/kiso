@@ -25,7 +25,7 @@
  * persisted facts — the replay equals the live run. See ADR-0002.
  */
 
-import type { ContextRecordsEvent, ContextReprojectedEvent, Event } from "../protocol/events.js";
+import type { Event } from "../protocol/events.js";
 import type { EventInput } from "./event-log.js";
 import type {
 	AssistantBlock,
@@ -132,18 +132,6 @@ export function resolveHistory(events: readonly (Event | EventInput)[]): History
 		return ev.type !== "summarized" && ev.type !== "context_bootstrap" && summary !== undefined && seq > -1 && seq <= summary.to ? "covered" : "effective";
 	};
 	return { replaced, summary, status };
-}
-
-/** ADR-0063 M3 + records integrity: the record projection event that renders: the HIGHEST semantics version (legacy = 0),
- *  and within it the LAST in iteration order, so a later batch of a lower version never displaces a newer re-projection.
- *  It relies on `events` being in committed log order: it never compares seq. The runtime reads this same event. */
-export function renderedRecordsEvent(events: readonly (Event | EventInput)[]): ContextRecordsEvent | ContextReprojectedEvent | undefined {
-	let selected: ContextRecordsEvent | ContextReprojectedEvent | undefined;
-	for (const e of events) {
-		const v = e.type === "context_reprojected" ? e.semanticsVersion : e.type === "context_records" && e.projection !== undefined ? (e.semanticsVersion ?? 0) : -1;
-		if (v >= 0 && v >= (selected === undefined ? -1 : selected.semanticsVersion ?? 0)) selected = e as ContextRecordsEvent | ContextReprojectedEvent;
-	}
-	return selected;
 }
 
 /**
@@ -307,7 +295,6 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 	};
 
 	let explicitAssistant = false;
-	const records = renderedRecordsEvent(events)?.projection;
 
 	for (const ev of events) {
 		// ADR-0044: covered events are replaced by their summary — seed
@@ -337,8 +324,6 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 				role: "user",
 				content: `${SUMMARY_FRAMING}\n\n${summaryRanges[renderedSummaries]!.summary}`,
 			} satisfies UserMessage);
-			// ADR-0063 M3: the stored record projection, right after the checkpoint and before the raw tail
-			if (records) out.push({ role: "user", content: records, source: "system" } satisfies UserMessage); // program-written; "" = all superseded
 			renderedSummaries += 1;
 		}
 		switch (ev.type) {

@@ -26,7 +26,6 @@ import {
 	SUMMARY_FRAMING,
 	isRuntimeInput,
 	projectMessages,
-	renderedRecordsEvent,
 	resolveHistory,
 	type ContentBlock,
 	type Event,
@@ -291,13 +290,12 @@ export function effectiveHistory(events: readonly Event[], opts: { readonly audi
 export function parityMismatches(events: readonly Event[]): string[] {
 	const evidence = effectiveHistory(events).filter((e) => e.structuralStatus === "effective" && e.provenance.coveredBy === undefined);
 	const messages = projectMessages(events);
-	const records = renderedRecordsEvent(events)?.projection; // the kernel's own rule (highest semantics version, last within it)
 	const cleared = events.some((e) => e.type === "compacted" || e.type === "microcompacted");
 	const pairs: [string, string[], string[]][] = [
 		[
 			"user",
-			// the checkpoint and M3's record projection are program-written, not the log's user evidence
-			messages.flatMap((m) => (m.role === "user" && !(typeof m.content === "string" && (m.content.startsWith(SUMMARY_FRAMING) || m.content === records)) ? [contentText(m.content)] : [])),
+			// the checkpoint is program-written, not the log's user evidence
+			messages.flatMap((m) => (m.role === "user" && !(typeof m.content === "string" && m.content.startsWith(SUMMARY_FRAMING)) ? [contentText(m.content)] : [])),
 			evidence.filter((e) => e.kind === "user" || e.kind === "runtime").map((e) => e.content),
 		],
 		[
