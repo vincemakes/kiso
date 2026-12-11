@@ -15,16 +15,13 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const INTERNAL = /["'][^"']*\/(effective-history|history-search)(\.js)?["']/;
-// ADR-0064 § 6: the neutral provenance check reads the human-authored
-// surface. It is reached only through the `./evidence` subpath, whose one
-// importer is kiso-actor (packages/actor/tests/actor-reach.test.ts).
 // ADR-0063 M1: the public recall tool wraps retrieval; it is registered only
 // when a host sets `AgentDefinition.recall` (the coding hosts do), and its
 // one request surface is its tool spec (the rent snapshot's tool:recall).
 // Cross-session History v1: project-history.ts reads other sessions' effective
 // history for recall alone; it is reached only through recall.ts, and its request
 // surface is recall's project spec, registered only with `recall: { project: true }`.
-const ALLOWED = new Set(["packages/runtime/src/history-search.ts", "packages/runtime/src/provenance.ts", "packages/runtime/src/recall.ts", "packages/runtime/src/project-history.ts"]);
+const ALLOWED = new Set(["packages/runtime/src/history-search.ts", "packages/runtime/src/recall.ts", "packages/runtime/src/project-history.ts"]);
 
 function sources(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {

@@ -11,6 +11,9 @@
   the one core event the owner approved as measured (+11 lines). Amendment 2
   (A3a, 2026-12-02): reasoned wake, with one more core line pair the owner
   approved as measured (+2 lines), and a precondition on wake consumers.
+  **Amendment 3 (2026-12-11) retires kiso-actor:** the package and the
+  runtime doors that existed only for it are removed from main; this record is
+  history, not a route.
 - **Baseline:** `origin/main` ce844ad3 (0.56.1).
 - **Lineage:** kiso-doc `rfc-kiso-actor-runtime-2026-11-23.md` (rev 5, sealed by the
   owner 2026-11-23) and the A1 stage spec `spec-actor-a1-2026-11-27.md` (rev 1.2).
@@ -325,3 +328,53 @@ The wire fixture, the rent ratchet and every request that is not a wake run's ar
 unchanged; kiso-actor stays unreachable from any run. Session-level wakes (task
 delivery, peer delivery) behave byte for byte as before: the ADR-0062 regression set
 (94 tests) and the task-delivery tests pass with no existing test changed.
+
+## Amendment 3 (2026-12-11, Accepted by the owner 2026-12-11): kiso-actor is retired
+
+### C1. The verdict
+
+Stage C0 asked one product question: does a person returning to multi-day work
+prefer a durable work over resuming a session? The C0 trial (2026-12-10) found
+work and resume equal on outcome and on cost. The owner's own dogfood on real
+multi-day tasks was the last test, and on 2026-12-11 the owner ruled it FAIL.
+No package or app on main ever imported `packages/actor`.
+
+### C2. What is removed
+
+- `packages/actor`: the work log, the reducer, the storage contract and its
+  file backend, acceptance, leases, the context compiler and the wake router,
+  with their tests.
+- The runtime's `./lease` and `./evidence` subpath exports, `lease.ts`,
+  `evidence.ts` and the provenance module of § 6, with their surface
+  snapshots. Their only importer was `packages/actor`.
+- The package's entries in the root build, typecheck, check and PTY lists.
+
+`EvidenceOwner` and `EvidenceRef` (§ 3) are no longer frozen contracts: nothing
+exports them.
+
+### C3. What this amendment does not remove
+
+Amendments 1 and 2 added one core event (`context_bootstrap`) and one input
+marker (`via.kind: "wake"`), and the runtime reads both (the checkpoint guard,
+the fork refusal, recovery, effective history). After this amendment nothing
+on main writes either. They stay until a read-only audit lists every line and
+the owner rules on the kernel change separately. No released product ever
+wrote a `context_bootstrap`, so no shipped log depends on it.
+
+Session-level wakes (task delivery, peer delivery; ADR-0058, ADR-0062) are a
+different mechanism and are untouched.
+
+### C4. The ruling this overturns
+
+The 2026-12-10 stop line said that on a failed dogfood the package stays in
+place, private and frozen. This amendment replaces "frozen in place" with
+"removed from main": a package with no consumer was still built and
+typechecked on every run, and held two runtime doors open. The git history
+through #542, #553 and #562 is the archive.
+
+### C5. For hosts
+
+Breaking, for anyone who imported the unstable subpaths:
+`@vincemakes/kiso-runtime/lease` and `@vincemakes/kiso-runtime/evidence` no
+longer exist. Both were documented as not stable. `@vincemakes/kiso-actor` was
+never published.
