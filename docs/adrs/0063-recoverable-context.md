@@ -10,6 +10,9 @@
   separate owner decisions (§ 13).
   **Amendment 6 (2026-12-11) retires session records (M2, M3):** §§ 5, 6 and 8
   and Amendments 1 and 2 are history, not the route.
+  **Amendment 7 (2026-12-11) puts a removal date on Cross-session History v1
+  (Amendment 5):** it is removed at the 0.61 release decision unless a
+  first-party host uses it by then.
 - **Baseline:** `origin/main` 11e71495. Every code fact below was checked there.
 - **Lineage:** the compaction-and-memory evaluation of 2026-11-03, the P0 offline
   harness and its reports (2026-11-08), the owner's design conversation of
@@ -839,3 +842,36 @@ kept as a deprecated export is settled in the implementing change.
 
 **Core cost:** negative. `project.ts` loses the selection and the insertion of the
 record projection; nothing is added.
+
+## Amendment 7 (2026-12-11, Accepted by the owner 2026-12-11): Cross-session History v1 has a removal date
+
+**The state.** Cross-session History v1 (Amendment 5) is on main and off. Both coding
+hosts pass `recall: { project: false }`, and no setting, flag or environment variable
+turns it on. Its model-call evaluation on 2026-12-10 was MIXED: every gate but one
+passed (no stale decision taken as current, provenance, cost), and one failed, because
+in most samples of one scenario the model never called recall. The ruling that day
+was: default off, implementation kept, no further retrieval work.
+
+**Why a date.** The mechanism held and the activation did not, so it is given one
+more window: a neighbouring line of work may give the model the cue it lacked. But
+"merged, off, kept in case" is the state session records stayed in until Amendment 6
+retired them. A feature with no consumer does not stay on main without a date.
+
+**The rule.** At the 0.61 release decision one question is asked: does a first-party
+host pass `recall: { project: true }` on a path people actually run? A unit test, a
+benchmark, a demo, or a design that intends to use it does not count. If the answer is
+no, Cross-session History v1 is removed in 0.61: `project-history.ts`, the project
+scope of the recall tool and its spec, `RecallOptions.project` and
+`excludeFromProjectRecall`, their tests and their docs. The date is not extended to
+0.62.
+
+**What this amends.** The 2026-12-10 ruling's "implementation kept" becomes "kept
+until the 0.61 release decision".
+
+**What does not move.** Own-session recall (M1, M1.1; Amendments 3 and 4), ranked
+search, read-around and effective history are on in both hosts and are not part of
+this amendment. Nothing in the code changes today.
+
+**For hosts.** `RecallOptions` is exported from the runtime's root. If the removal
+happens, `recall: { project: true }` stops being accepted, and the release notes will
+say so.
