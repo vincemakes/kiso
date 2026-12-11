@@ -8,6 +8,8 @@
   overflow alone (#561), and the crash test around the overflow point's batch
   (#564). Acceptance of this record, and every core line it implies, remain
   separate owner decisions (§ 13).
+  **Amendment 6 (2026-12-11) retires session records (M2, M3):** §§ 5, 6 and 8
+  and Amendments 1 and 2 are history, not the route.
 - **Baseline:** `origin/main` 11e71495. Every code fact below was checked there.
 - **Lineage:** the compaction-and-memory evaluation of 2026-11-03, the P0 offline
   harness and its reports (2026-11-08), the owner's design conversation of
@@ -755,3 +757,85 @@ No paid round yet; a host enabling it follows hand-run sessions and its own ruli
 
 **Core cost:** none. Runtime and the two hosts' wiring only; effective history,
 `resolveHistory` and the store format are untouched.
+
+## Amendment 6 (2026-12-11, Accepted by the owner 2026-12-11): session records are retired
+
+**Why.** M2 and M3 asked the runtime to keep, from natural language, the set of facts
+that are in force now. The integrity rounds (RI-0, RI-1, RI-2) and the memory-check
+rounds (MC-2, MC-3) closed that question: on the person's own phrasing a changed
+decision stayed stale, and what held on constructed language did not hold on real
+language. The feature never left its default OFF, and from 0.58.0 its stored block was
+kept away from every model request. Keeping its writer in the runtime only suggested
+that a later memory design could build on it. It cannot.
+
+**What is retired.**
+
+- **The writer** (done, #591): extraction, the integrity reducer, the user change
+  channel, admission and the batch and projection writers are removed, with
+  `ContextPolicy.records` and the CLI's `KISO_SESSION_RECORDS`. No new
+  `context_records` or `context_reprojected` event is produced by any session.
+- **The rendering** (this amendment's ruling, a core change): `projectMessages` no
+  longer turns a stored record projection into a message. A legacy records event is
+  inert for the projection: for every legal committed log, the projected messages equal
+  those of the same log without its `context_records` and `context_reprojected` events.
+  With that, the runtime's read-side isolation has nothing left to remove and goes too.
+
+**What stays.**
+
+- `context_records` and `context_reprojected` remain valid durable events: their
+  types, their validators, the store's durable-event table and the wire allowlist are
+  unchanged. A log written while the feature existed loads, replays, resumes and takes
+  new events.
+- The kernel's recovery handling of these events stays: a trailing records event is
+  still metadata behind the effective tail boundary of a cold resume, and still not the
+  output of an overflow retry. That is a recovery fact, separate from what the model is
+  shown.
+- Recoverable History is unaffected: effective history (M0), internal retrieval
+  (M0.5), recall (M1, M1.1; Amendments 3 and 4) and Cross-session History v1
+  (Amendment 5) keep their surfaces, gates and defaults.
+
+**Supersedes.** §§ 5 (records), 6 (the stable record projection) and the records
+events' rendering in § 8; Amendments 1 and 2 in full; the M2, E2 and M3 rows of § 11,
+and that section's "V1 complete at M3 + M1". The retired text stays in this record as
+history and is not edited.
+
+**Prior rulings this touches.**
+
+- § 11.1, the tail (owner ruling, 2026-11-23): the default was to move to 20K "after M3
+  and M1", because a short tail is safe only once checkpoint, records and recall carry
+  continuity. M3 will not ship, so that condition can no longer be met. T1 does not
+  happen under this record; the raw tail stays `min(0.1W, 100K)` until a new ruling.
+- The M5 row (constraint-aware execution) rested on an active user constraint held as a
+  record, and the V1.1 row (project memory) on this record's design. Neither has its
+  basis here any more, and neither is scheduled.
+
+**Observable change.** A request is unchanged: the stored block was already removed
+before every model call. What changes is confined to logs that hold a non-empty stored
+projection, which only a session run with the experimental switch could write: places
+that project a log without the isolation (the context estimates of the compaction
+point, the hosts' observed projections) no longer count that block, at most about 1% of
+the window, so a checkpoint in such a session may fire slightly later. The estimate now
+matches what the model is sent.
+
+**Gate.** Free and deterministic, no model:
+
+- the property above on the history fixtures and on both legacy shapes (a
+  `context_records` batch; a `context_reprojected` of a higher semantics version on
+  top of it);
+- request bytes identical before and after on eight paths: a fresh session, several
+  turns with a tool call, `resume()`, an in-run checkpoint, a manual checkpoint, a run
+  on each legacy shape, and `followUp()` on a legacy log;
+- a legacy log end to end: load, resume, new events, a checkpoint, and a
+  `context_bootstrap` message kept as it is.
+
+BM-1 § 3 makes the paired bench blocking for a projection change. It is replaced here
+by the gate above under an owner exception, which holds only while every one of those
+requests is byte-identical; one differing byte voids it.
+
+**What this does not decide.** Any future project memory. That is a separate design
+with its own record, and it does not revive record semantics: nothing here keeps a
+hook for it. Whether the kernel's public selector `renderedRecordsEvent` is removed or
+kept as a deprecated export is settled in the implementing change.
+
+**Core cost:** negative. `project.ts` loses the selection and the insertion of the
+record projection; nothing is added.
