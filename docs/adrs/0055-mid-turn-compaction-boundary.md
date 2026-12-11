@@ -938,7 +938,7 @@ declared projection supersessions (ADR-0051 Amendment 3 (b)).
 The trigger change (one trigger, `auto | percent | reserve`) is reserved as
 Amendment 4 of this ADR and is not part of 0063.
 
-## Amendment 5 (2026-12-11, Proposed): the tiers are the one automatic compactor
+## Amendment 5 (2026-12-11, Accepted by the owner 2026-12-11): the tiers are the one automatic compactor
 
 The number 4 stays reserved for the trigger change named above.
 

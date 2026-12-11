@@ -112,7 +112,7 @@ not another recalibration)
   remove at least what it writes; overflow is recognised without a status
   and, past a stated window, by kiso's own measure; the reserve is what
   the endpoint may grant.
-  Amendment 5 (2026-12-11, Proposed): the tiers are the one automatic
+  Amendment 5 (2026-12-11, owner-accepted): the tiers are the one automatic
   compactor; the E6 run-start arms and the standing prune for library
   callers leave the runtime (one sentence of Amendment 1 A4 overturned).
 - 0056 — One resident line per MCP server, or one proxy tool — **Accepted**,
