@@ -18,10 +18,7 @@ const INTERNAL = /["'][^"']*\/(effective-history|history-search)(\.js)?["']/;
 // ADR-0063 M1: the public recall tool wraps retrieval; it is registered only
 // when a host sets `AgentDefinition.recall` (the coding hosts do), and its
 // one request surface is its tool spec (the rent snapshot's tool:recall).
-// Cross-session History v1: project-history.ts reads other sessions' effective
-// history for recall alone; it is reached only through recall.ts, and its request
-// surface is recall's project spec, registered only with `recall: { project: true }`.
-const ALLOWED = new Set(["packages/runtime/src/history-search.ts", "packages/runtime/src/recall.ts", "packages/runtime/src/project-history.ts"]);
+const ALLOWED = new Set(["packages/runtime/src/history-search.ts", "packages/runtime/src/recall.ts"]);
 
 function sources(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {

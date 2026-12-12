@@ -24,7 +24,6 @@
   "PoisonedSessionError",
   "ProjectArtifact",
   "ProjectArtifacts",
-  "RecallOptions",
   "ResolvedContextWindow",
   "ResumeBlockedError",
   "Run",

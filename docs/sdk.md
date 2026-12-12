@@ -19,7 +19,7 @@ machinery the SDK deliberately does not expose (see §3).
 | `Session` | keep (canonical) | the canonical name for a session |
 | `AgentRuntime` | keep, deprecated alias | `@deprecated` — the canonical name is `Agent` (removed next major) |
 | `AgentSession` | keep, deprecated alias | `@deprecated` — the canonical name is `Session` (removed next major) |
-| `createAgent`, `AgentDefinition`, `RecallOptions` | keep | the agent factory and its config; `RecallOptions` is the object form of `AgentDefinition.recall` (Cross-session History, 0.60) |
+| `createAgent`, `AgentDefinition` | keep | the agent factory and its config |
 | `Run` | keep | the run handle (`abort()`, `steer()`, `retract()`, `unadmitted()`, async iterable of `Event`) |
 | `RunClosedError` | keep | ADR-0057: `steer()` on a run whose ingress sealed — the host starts a new run with the input |
 | `ABORTED_BEFORE_EXECUTION` | keep | 0.56.1 (#24): the `content` of the result a call gets when an abort lands after its durable start and before its handler; its `errorKind` is `"precondition"` (nothing ran), on the kernel's path and the runtime's alike |

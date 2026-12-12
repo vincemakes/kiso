@@ -1,20 +1,17 @@
 /**
  * 0.60: recall hygiene.
  *
- *  1. `RecallOptions` is a root name (F-0590-1): a host imports it from the package root and passes
- *     `{ project: true, excludeFromProjectRecall }` as `AgentDefinition.recall`.
- *  2. The agent's live-session map (recall's live-log read) is evicted: an entry leaves when its session is closed
- *     (`store.close(id)` or `agent.close()`) and no run of it is in flight; a close during a run evicts when the run
- *     settles. A session that is open and settled stays, and recall still reads its live log.
+ * The agent's live-session map (recall's live-log read) is evicted: an entry leaves when its session is closed
+ * (`store.close(id)` or `agent.close()`) and no run of it is in flight; a close during a run evicts when the run
+ * settles. A session that is open and settled stays, and recall still reads its live log.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxTurn } from "@vincemakes/kiso-evals";
-import { createAgent as createAgentFromPackage, SessionStore as PackageSessionStore, type AgentDefinition, type RecallOptions } from "@vincemakes/kiso-runtime";
 import { createAgent, SessionStore } from "../src/index.js";
 import { agentLiveSessionCount } from "../src/agent.js";
 import { sessionCloseListenerCount } from "../src/store.js";
@@ -29,20 +26,6 @@ function exposeGc(): (() => void) | undefined {
 const say = (t: string): FauxTurn => ({ events: [{ type: "text_delta", text: t }, { type: "stop", reason: "end_turn" }] });
 const call = (callId: string, input: unknown): FauxTurn => ({ events: [{ type: "tool_call_end", callId, name: "recall", input }, { type: "stop", reason: "tool_use" }] }) as FauxTurn;
 const store = () => new SessionStore(mkdtempSync(join(tmpdir(), "kiso-live-sessions-")));
-
-describe("RecallOptions is importable from the package root (F-0590-1)", () => {
-	it("a host builds the object form and passes it as AgentDefinition.recall", async () => {
-		const options: RecallOptions = { project: true, excludeFromProjectRecall: (sessionId: string) => sessionId === "deleted" };
-		expectTypeOf(options).toMatchTypeOf<NonNullable<AgentDefinition["recall"]>>();
-		expectTypeOf<RecallOptions["excludeFromProjectRecall"]>().toEqualTypeOf<((sessionId: string) => boolean) | undefined>();
-		const packageStore = new PackageSessionStore(mkdtempSync(join(tmpdir(), "kiso-live-sessions-")));
-		const agent = createAgentFromPackage({ model: "m", store: packageStore, tools: [], recall: options, adapter: createFauxProvider([say("ok")]) });
-		const s = await agent.session({ id: "host" });
-		for await (const ev of s.run("hi")) void ev;
-		expect(s.log.all.some((e) => e.type === "terminal")).toBe(true);
-		await agent.close();
-	});
-});
 
 describe("the agent's live-session map is evicted (0.60)", () => {
 	it("N sessions opened, settled and closed: the map returns to 0; only the still-open ones stay", async () => {
@@ -79,7 +62,7 @@ describe("the agent's live-session map is evicted (0.60)", () => {
 
 	it("agent.close() evicts every idle session; a reopened id replaces the old entry and is evicted by its own close", async () => {
 		const st = store();
-		const agent = createAgent({ model: "m", store: st, tools: [], recall: { project: false }, adapter: createFauxProvider([say("a"), say("b")]) });
+		const agent = createAgent({ model: "m", store: st, tools: [], recall: true, adapter: createFauxProvider([say("a"), say("b")]) });
 		const a = await agent.session({ id: "a" });
 		for await (const ev of a.run("one")) void ev;
 		await agent.session({ id: "b" }); // opened, never run, never written
