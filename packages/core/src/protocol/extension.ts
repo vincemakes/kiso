@@ -66,12 +66,6 @@ export interface KisoExtension {
 	readonly tools?: readonly Tool[];
 	readonly approvals?: readonly ApprovalPolicy[];
 	/**
-	 * E2: the extension's compaction config — supplies the loop's microcompact
-	 * parameters (threshold + optional keepResults) when the session config
-	 * does not set its own microcompact.
-	 */
-	readonly compaction?: { readonly thresholdTokens?: number; readonly keepResults?: number };
-	/**
 	 * E2: EXTEND the system prompt — append-only, never replace (a replace
 	 * is a footgun; appends guarantee "adding an extension never removes
 	 * existing guidance" — the monotonicity family of the approval chain's

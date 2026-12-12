@@ -992,6 +992,11 @@ core still declares `compaction?: { thresholdTokens, keepResults }`. After
 this amendment nothing reads it. Removing it is a kernel change, and the
 owner rules on it separately.
 
+**D5 closed (2026-12-12, by the owner's decision).** The field is removed
+from `KisoExtension`. The kernel is 2,125 counted lines. For hosts:
+breaking only for an extension that still sets `compaction`; nothing read
+it since this amendment.
+
 **For hosts: breaking.** `ContextPolicy.summary`, `ContextPolicy.drop`,
 `ContextPolicy.microcompact`, `AgentDefinition.microcompact`,
 `SessionConfig.microcompact`, the `microcompact` field of
