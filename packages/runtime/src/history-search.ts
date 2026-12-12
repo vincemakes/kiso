@@ -163,7 +163,7 @@ export function rankHistory(events: readonly Event[], q: { readonly query: strin
 	return { hits: ranked.slice(0, limit), total: ranked.length, terms };
 }
 
-/** The frozen IDF of one term (Amendment 4): `n` searchable items, `df` of them contain it. The one definition; the project-scope ranking (Cross-session History v1) computes it over the union. */
+/** The frozen IDF of one term (Amendment 4): `n` searchable items, `df` of them contain it. */
 export function termIdf(n: number, df: number): number {
 	return Math.log(1 + (n - df + 0.5) / (df + 0.5));
 }
@@ -197,7 +197,7 @@ export function readAround(events: readonly Event[], q: { readonly seq: number; 
 	return readAroundIn(searchableEvidence(events, q.exclude !== undefined ? { exclude: q.exclude } : {}), q);
 }
 
-/** `readAround` over a searchable list already drawn (a past session's, Cross-session History v1): the same lookup, the same neighbours. */
+/** `readAround` over a searchable list already drawn: the same lookup, the same neighbours. */
 export function readAroundIn(list: readonly EffectiveEvidence[], q: { readonly seq: number; readonly before?: number; readonly after?: number }): Neighbourhood {
 	const before = q.before ?? 0;
 	const after = q.after ?? 0;

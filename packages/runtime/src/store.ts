@@ -235,8 +235,7 @@ export function sessionTitle(records: readonly StoreRecord[]): string {
 
 /**
  * The strict replay of a log's text: the committed records, a partial final line dropped, anything else refused
- * (StoreCorruptionError, UnsupportedLogVersionError). `load` reads through it; so does the project-scope evidence cache
- * (Cross-session History v1), which reads another session's log without holding its records in a store.
+ * (StoreCorruptionError, UnsupportedLogVersionError). `load` reads through it.
  */
 export function parseCommitted(raw: string): StoreRecord[] {
 	const lines = raw.split("\n");

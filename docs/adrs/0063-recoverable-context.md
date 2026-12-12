@@ -875,3 +875,34 @@ this amendment. Nothing in the code changes today.
 **For hosts.** `RecallOptions` is exported from the runtime's root. If the removal
 happens, `recall: { project: true }` stops being accepted, and the release notes will
 say so.
+
+## Amendment 8 (2026-12-12, Accepted by the owner 2026-12-12): Cross-session History v1 is removed in 0.60
+
+**The decision.** Cross-session History v1 (Amendment 5) leaves the runtime now, in
+0.60, not at the 0.61 release decision.
+
+**What this overturns.** Amendment 7's date. It kept the implementation "until the
+0.61 release decision", to give a neighbouring line of work one window in which a
+first-party host might turn the feature on. The owner decided on 2026-12-12 that 0.60
+finishes the 2026-12 subtraction round and that no feature work starts before 0.61.
+So the window holds no work that could produce a consumer, and waiting only moves a
+breaking removal into a second release. Amendment 7's rule is unchanged in substance:
+no first-party host passes `recall: { project: true }` on a path people run.
+
+**What leaves.** `project-history.ts` and the evidence cache it wrote; the project
+scope of the recall tool (`scope`, `session`, the project spec, header and paragraph);
+`RecallOptions`, with `project` and `excludeFromProjectRecall`; the web host's
+pass-through of its deleted-Work predicate; their tests, the timing script and the
+docs section.
+
+**What does not move.** Own-session recall (M1, M1.1; Amendments 3 and 4), ranked
+search, read-around and effective history. Both hosts now pass `recall: true`, which
+registers the same tool with the same spec: the request bytes are unchanged.
+
+**On disk.** A cache file `<folder>/history/<id>.evidence.jsonl` exists only where a
+host had turned the option on; no release of either coding host did. Nothing reads
+such a file any more. The web host still removes it when its Work is deleted.
+
+**For hosts: breaking.** `AgentDefinition.recall` is a boolean again. `recall:
+{ project: false }` becomes `recall: true`. `recall: { project: true }` has no
+replacement. The `RecallOptions` type is gone from the runtime's root.
