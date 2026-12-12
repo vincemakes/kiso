@@ -80,7 +80,6 @@ export class Run implements AsyncIterable<Event> {
 	readonly #ingress: Ingress[] = [];
 	readonly #unadmitted: (string | readonly ContentBlock[])[] = [];
 	readonly #unadmittedNotices: TaskNotice[] = [];
-	readonly #unadmittedPeers: string[] = [];
 	#sealed = false;
 
 	constructor(
@@ -149,11 +148,6 @@ export class Run implements AsyncIterable<Event> {
 		return true;
 	}
 
-	/** ADR-0062 — the ids of messages handed to this run that it never admitted. */
-	unadmittedPeers(): readonly string[] {
-		return [...this.#unadmittedPeers];
-	}
-
 	/** ADR-0057 — take back the person's input that has not been admitted
 	 *  yet. A task notice is not the person's, and stays. */
 	retract(): readonly (string | readonly ContentBlock[])[] {
@@ -216,8 +210,7 @@ export class Run implements AsyncIterable<Event> {
 		this.#sealed = true;
 		for (const entry of this.#ingress.splice(0)) {
 			if (entry.kind === "human") this.#unadmitted.push(entry.content);
-			else if (entry.kind === "peer") this.#unadmittedPeers.push(entry.input.via.messageId);
-			else this.#unadmittedNotices.push(entry.notice);
+			else if (entry.kind === "runtime") this.#unadmittedNotices.push(entry.notice);
 		}
 	}
 
