@@ -82,6 +82,9 @@ not another recalibration)
   convention — the release round is the cli minor; additive-optional =
   minor, fix = patch, frozen-surface break = the amendment ritual =
   major, envelope = MAJOR; annotated tags from v1.0.0.)
+  Amendment 9 (2026-12-12, owner-accepted): until the real 1.0, removals
+  of retired SDK names ship gathered in one 0.x MINOR with a full "For
+  hosts: breaking" section; first use 0.60.0.
 - 0052 — Durable Turn Commit — the boundary between model-intent validity
   and real-world effect — Accepted, the EC-1 effect classification round,
   2026-08-19. The seven invariants, the three-boundary chain, the

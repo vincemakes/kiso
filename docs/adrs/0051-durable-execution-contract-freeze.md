@@ -732,3 +732,52 @@ answers "has t17's end reached the model?".
    unchanged in length). Owner-approved 2026-09-30.
 
 Version: **0.46.0**, with tasks.
+
+## Amendment 9 (2026-12-12, Accepted by the owner 2026-12-12): a cleanup release before the real 1.0
+
+**The conflict.** Amendment 1 says a break of a public surface ships as a
+MAJOR. Amendment 2 says the real 1.0 is decreed by the owner through its
+trigger template and by nothing else. On the 0.x line the next MAJOR is
+1.0.0, so a release that removes published names has no legal number: a
+MAJOR would declare 1.0 by accident, and a MINOR or PATCH would break
+Amendment 1.
+
+**The rule.** Until the real 1.0, a release may remove published SDK names
+in a 0.x MINOR when all of these hold:
+
+1. The owner approved the removals by name.
+2. Each removed name belongs to a surface that was retired by an accepted
+   ADR amendment, or was never produced by a released product. "No
+   first-party host calls it" is not enough on its own.
+3. The removals are gathered into ONE release. They are not spread across
+   several, and never shipped in a PATCH.
+4. The release report carries a complete "For hosts: breaking" section
+   with what to do for each removed name.
+5. No deprecated shell is kept to delay a removal.
+
+**What this does not change.** The Durable Execution Contract (§1 to §10)
+stays frozen. This rule is about SDK names: configuration fields, methods,
+exports and subpaths. A change to the event envelope or to a frozen event
+shape still needs the contract-amendment ritual. A released log stays
+readable: retired event types keep their readers.
+
+**First use.** 0.60.0 gathers the removals of the 2026-12 subtraction
+round: ADR-0063 Amendments 6 and 8, ADR-0064 Amendments 3 and 4, and
+ADR-0055 Amendment 5 with its D5 closure. One removed name has no
+amendment of its own and is recorded here as its retirement:
+`Run.unadmittedPeers()`. Peer delivery re-reads the inbox when a run
+settles and removes a message only once the log holds its admission, so
+the method reported nothing a host could act on. The owner approved its
+removal by name on 2026-12-12.
+
+**The "For hosts: breaking" section is grouped**, so an adopter can tell
+at a glance whether it is affected:
+
+1. Public SDK removals.
+2. Unstable subpaths removed.
+3. CLI and environment removals.
+4. Persisted-data compatibility: what old logs still read, and what was
+   never produced by a release.
+
+**When to overturn.** At the real 1.0 this amendment ends; from then
+Amendment 1's MAJOR rule applies without exception.
