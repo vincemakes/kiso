@@ -295,7 +295,7 @@ export function admitNote(dir: string, id: MemoryIdentity, file: string, content
 	// white space around the text is not counted above, but the loader reads no file past its size: admitted means it will load
 	if (Buffer.byteLength(content) > NOTE_MAX_BYTES) return `the file is over ${NOTE_MAX_BYTES} bytes; remove the blank space around the text`;
 	const { notes } = readNotes(dir);
-	if (notes.length >= MEMORY_MAX_NOTES && !notes.some((n) => n.file === file)) return `${MEMORY_MAX_NOTES} notes are saved, which is the limit; the user can remove one with \`kiso memory forget <name>\``;
+	if (notes.length >= MEMORY_MAX_NOTES && !notes.some((n) => n.file === file)) return `${MEMORY_MAX_NOTES} notes are saved, which is the limit; the user can remove one with \`kiso memory forget <name>\` or in the web app's Memory panel`;
 	claimMemoryDir(dir, id);
 	return null;
 }

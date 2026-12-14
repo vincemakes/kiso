@@ -68,7 +68,7 @@ export function Memory({ wkey, version }: { readonly wkey: string | null; readon
 				{edit !== null ? (
 					<div className="mem-note">
 						<b className="mem-name">{edit.file}</b>
-						<textarea className="dlg-in mem-edit" rows={12} aria-label={t.mem.edit} value={edit.text} disabled={busy} autoFocus spellCheck={false} onChange={(e) => setEdit({ ...edit, text: e.target.value })} data-field="memory-edit" />
+						<textarea className="dlg-in mem-edit" rows={9} aria-label={t.mem.edit} value={edit.text} disabled={busy} autoFocus spellCheck={false} onChange={(e) => setEdit({ ...edit, text: e.target.value })} data-field="memory-edit" />
 						{edit.refused === null ? null : <div className="dlg-err" role="alert" data-field="memory-refused">{fmt(t.mem.refused, { why: edit.refused })}</div>}
 						<div className="dlg-btns">
 							<button disabled={busy} onClick={() => setEdit(null)} data-act="memory-cancel">{t.cancel}</button>

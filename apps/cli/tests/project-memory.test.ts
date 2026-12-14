@@ -286,7 +286,7 @@ describe("Amendment 1 — saving a note", () => {
 		expect(admitNote(dir, id, "a.md", note("pointer", "Findings are in /srv/doc."))).toBeNull();
 		expect(JSON.parse(readFileSync(join(dir, "repository.json"), "utf8"))).toMatchObject({ identity: id.identity, proof: id.proof });
 		for (let i = 0; i < MEMORY_MAX_NOTES; i++) writeFileSync(join(dir, `n-${String(i).padStart(2, "0")}.md`), note("pointer", `note ${i}`));
-		expect(admitNote(dir, id, "one-more.md", note("pointer", "x"))).toContain("40 notes are saved, which is the limit");
+		expect(admitNote(dir, id, "one-more.md", note("pointer", "x"))).toBe("40 notes are saved, which is the limit; the user can remove one with `kiso memory forget <name>` or in the web app's Memory panel");
 		// rewriting one that exists is not one more
 		expect(admitNote(dir, id, "n-00.md", note("convention", "rewritten"))).toBeNull();
 	});
