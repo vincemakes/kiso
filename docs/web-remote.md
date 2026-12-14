@@ -25,6 +25,12 @@ address that only your tailnet reaches. Off unless you turn it on.
 
    Use `serve`, never `funnel`: kiso refuses traffic from the public internet.
 
+   Only `tailscale serve` in its HTTPS mode, as above, is supported. Behind a
+   raw TCP forward (`--tcp`) or another reverse proxy, a device can look like
+   this computer: it still cannot sign in without this computer's cookie or
+   token, but the limits on devices below would not apply to a cookie it
+   somehow held. kiso cannot detect those setups.
+
 4. Sign the device in: open the link the command printed on it, or make one in
    Settings, under Signed-in browsers. A link works once, for two minutes.
 

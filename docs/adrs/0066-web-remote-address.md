@@ -100,7 +100,17 @@ the host that does what the proxy's published source says it does to a
 request's headers. It is not the real one. A real device, the real proxy, its
 certificate, and a stream held open for a long time are for the owner's phone.
 
-## 7. When to overturn this
+## 7. Known limits
+
+**Only `tailscale serve` in its HTTPS mode is supported, and kiso cannot detect
+another setup.** A remote request is recognised by what that proxy adds. A raw
+TCP forward, or another reverse proxy that adds none of those headers and passes
+`Host` through, makes a device look like this computer. It still cannot sign in:
+it has neither this computer's cookie nor the token, and cannot get a connect
+code. But the remote-only limits (the doors of § 4, the 30-day sign-in, the
+tier) would not apply to a cookie of this computer's that it somehow held.
+
+## 8. When to overturn this
 
 - The proxy stops setting, or stops stripping, the headers of § 2.
 - A second person, or a device without a login, has to be let in: that needs
