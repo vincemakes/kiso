@@ -195,7 +195,10 @@ not another recalibration)
   that pass the grammar and carries only a type word and a file name per note;
   the folder is `read_file`-only through `extraReadRoots`. No core or runtime
   change. Stage 1 (reading, `kiso memory`) built; writing follows as
-  amendments. v0 under a two-week stop line
+  amendments. v0 under a two-week stop line. Amendment 1: the terminal
+  writes — `tools-node` gains `noteRoot` (one resolver into the existing
+  `write_file` pipeline, the host's `admit` first), the save rule joins the
+  prompt (+911 characters of static rent), `kiso memory forget`
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

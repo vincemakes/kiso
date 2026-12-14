@@ -60,6 +60,11 @@ const require = createRequire(fileURLToPath(new URL(".", import.meta.url)));
 // The CLI dist — importing it is safe: main() is guarded by the argv[1]
 // comparison (index.ts tail). The export exists for this script.
 const { SYSTEM_PROMPT, CODING_TOOL_RULES } = require("../apps/cli/dist/index.js");
+// ADR-0065 Amendment 1: the terminal's prompt always carries the project-memory section with the save rule. The folder it
+// names is a path on the machine, so the ledger counts the section with this stand-in: the rent is the fixed text, and the
+// wire fixture replaces the real folder with the same stand-in before it compares.
+const { memorySection } = require("../apps/cli/dist/memory.js");
+export const MEMORY_DIR_STAND_IN = "<memory>";
 const { createCodingTools } = require("@vincemakes/kiso-tools-node");
 // The runtime's SINGLE source — the script predicts with the real built
 // module, never a copy (the same dist the release publishes).
@@ -93,7 +98,7 @@ export async function defaultCompositionParts({ home } = {}) {
 			import("@vincemakes/kiso-subagent-ext").then((m) => m.default({ tasks: () => undefined })),
 		]);
 		return {
-			base: SYSTEM_PROMPT,
+			base: `${SYSTEM_PROMPT}\n\n\n${memorySection(MEMORY_DIR_STAND_IN, [], true)}`,
 			// RG-F1: the CLI hands the coding tools a session's tasks
 			// (apps/cli/src/state.ts codingToolOptions, `tasks: tasksFor`), and
 			// their PRESENCE is what shapes the table: the shell gains its task

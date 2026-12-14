@@ -20,7 +20,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import type { GlobReply, GlobRequest, SearchReply, SearchRequest } from "./search-worker.js";
@@ -275,6 +275,41 @@ interface Reach {
 	readonly base: string | null;
 	/** beyond the workspace: the target's folder as resolved, checked again just before the write commits */
 	readonly parent: string | null;
+	/** ADR-0065 Amendment 1: resolved by `resolveNoteReach`, inside the host's note folder */
+	readonly note?: true;
+}
+
+/** ADR-0065 Amendment 1: the host's note folder refused the content. */
+class NoteRefusedError extends Error {}
+
+const NOTE_FILE = /^[a-z0-9-]{1,48}\.md$/;
+
+/**
+ * ADR-0065 Amendment 1: the one other place `write_file` writes — a note in the host's note folder. This only PLACES the
+ * target; the write itself is the tool's own pipeline, unbranched (the stale-write guard, the temp file, the revalidation, the
+ * post-effect check). Null when the path is not in the folder, and then the ordinary resolution answers, which refuses kiso's
+ * home as before.
+ *
+ * A note is `<slug>.md` exactly one level deep. The host's `admit` sees the name and the whole content first and may create
+ * the folder; a refusal writes nothing. A name that resolves anywhere but its own entry in the folder (a symlink, inside or
+ * out) is refused.
+ */
+function resolveNoteReach(opts: WorkspaceToolsOptions, input: string, content: string): Reach | null {
+	const note = opts.noteRoot;
+	if (note === undefined || !isAbsolute(input)) return null;
+	const target = resolve(input);
+	const base = [note.dir, ...(existsSync(note.dir) ? [realpathSync(note.dir)] : [])].find((b) => target !== resolve(b) && isWithin(resolve(b), target));
+	if (base === undefined) return null;
+	const name = relative(resolve(base), target);
+	if (!NOTE_FILE.test(name)) throw new PathEscapeError(`${input}: a note is one file directly in ${note.dir}, named with lowercase letters, digits and hyphens and ending in .md`);
+	const refusal = note.admit(name, content);
+	if (refusal !== null) throw new NoteRefusedError(refusal);
+	// the folder is the host's own entry, never a link: one swapped in (by a command, between two calls) would move every note
+	if (lstatSync(note.dir).isSymbolicLink()) throw new PathEscapeError(`${note.dir} is a link, which the note folder cannot be`);
+	const real = realpathSync(note.dir);
+	const full = resolveWithinRoot(note.dir, name);
+	if (full !== join(real, name)) throw new PathEscapeError(`${input} is a link, which a note cannot be`);
+	return { full, root: note.dir, base: diskPath(real), parent: diskPath(dirname(full)), note: true };
 }
 
 /** The new reach stops short of these, on the canonical path: never the primary, whose rules do not change. */
@@ -417,6 +452,11 @@ export interface WorkspaceToolsOptions {
 	 *  widens: every other tool, and every relative path, stays inside the
 	 *  workspace. */
 	readonly extraReadRoots?: readonly string[];
+	/** ADR-0065 Amendment 1: one folder of small note files that `write_file` (and only it) may also write, by absolute path,
+	 *  exactly one level deep, named `<slug>.md`. `admit` is given the file name and the whole new content before anything is
+	 *  placed or written: it returns why the write is refused, or null, and may create `dir`. Not an added folder: the stops,
+	 *  the shell, the listing and search tools and `edit_file` do not change. Absent: nothing, as before. */
+	readonly noteRoot?: { readonly dir: string; readonly admit: (file: string, content: string) => string | null };
 	/** ADR-0058 Amendment 19: what the file tools may reach beyond the workspace, asked once per call. Absent: nothing, as before. */
 	readonly access?: (sessionId: string | undefined) => FileAccess;
 	/** ADR-0058 Amendment 19: folders that reach never enters (the credential homes, kiso's own). The workspace is not limited by them. */
@@ -1130,10 +1170,12 @@ export function writeFileTool(opts: WorkspaceToolsOptions): Tool<{ path: string;
 			let full: string;
 			let reachRoot: string;
 			let reachParent: string | null;
+			let reachNote: true | undefined;
 			try {
-				({ full, root: reachRoot, parent: reachParent } = resolveReach(opts, path, ctx?.sessionId, true));
+				({ full, root: reachRoot, parent: reachParent, note: reachNote } = resolveNoteReach(opts, path, content) ?? resolveReach(opts, path, ctx?.sessionId, true));
 			} catch (err) {
 				if (err instanceof PathEscapeError) return escapeResult(err.message);
+				if (err instanceof NoteRefusedError) return precondition(`write_file: ${path} was not saved — ${err.message}`);
 				throw err;
 			}
 			// #31 (W3, D8): a secret location outside the workspace is never written; inside it, a whole-file write (a .env made from
@@ -1267,7 +1309,8 @@ export function writeFileTool(opts: WorkspaceToolsOptions): Tool<{ path: string;
 				// the write landed outside the workspace — say so instead of
 				// claiming success. (The write itself cannot be undone.)
 				const written = realpathSync(full);
-				if (!isWithin(realpathSync(reachRoot), written) || landedInStop(opts, path, written, reachParent)) {
+				// a note's folder is inside a stop by design: its own containment (the first test, against the note folder) is the check
+				if (!isWithin(realpathSync(reachRoot), written) || (reachNote !== true && landedInStop(opts, path, written, reachParent))) {
 					// WR-1A ①: the rename HAPPENED — this is a post-effect
 					// verification failure, fatal, never a precondition.
 					return postEffectEscape("write", path);
