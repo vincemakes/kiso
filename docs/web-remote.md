@@ -43,5 +43,22 @@ From a device you can read, run, answer and approve. Previews, typing in a
 provider key, opening folders and apps, and choosing Full access stay on this
 computer. The page is not laid out for a small screen yet.
 
+## If the address does not open
+
+Open the bare address, `https://<machine>.<tailnet>.ts.net`, on the device. It
+needs no link: kiso's page saying "Not signed in" means the way there works, and
+only the sign-in is left. If nothing opens, check in this order:
+
+1. **The device is on the tailnet.** The Tailscale app on it is connected and
+   lists this computer. Tailscale must be the active VPN: an iPhone runs one VPN
+   at a time, so another VPN or proxy app turns it off.
+2. **No proxy tool takes the name.** A proxy tool in TUN or fake-IP mode, on the
+   device or on this computer, can answer `*.ts.net` with an address of its own
+   (often 198.18.x.x), and the request never reaches Tailscale. It shows as a
+   failed secure connection. In that tool's rules, make `ts.net` and
+   `100.64.0.0/10` go direct, and leave `ts.net` out of its fake addresses.
+3. **This computer passes it on.** `tailscale serve status` shows the address and
+   kiso web's port, and kiso web is running.
+
 If the page says 403: the login is not the one you named, the device is tagged
 (a tagged device has no login), or the address differs from `--remote`.
