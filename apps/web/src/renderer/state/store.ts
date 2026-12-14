@@ -33,9 +33,9 @@ export interface Session {
 	readonly steer: (input: WireInput) => Promise<void>;
 	/** the person's steers the run has not admitted yet, oldest first: drawn at once, gone when the run takes them */
 	readonly pending: () => readonly { readonly id: number; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[];
-	/** take one waiting steer back (the others are steered again, in order); its text, for the box when editing */
-	readonly unsteer: (id: number) => Promise<ReturnType<typeof draftOf>>;
-	/** stop the step and send the waiting steers now, as the next turn */
+	/** take one waiting steer back (that one only, RS-4); its text, for the box when editing, or null: the run has already read it */
+	readonly unsteer: (id: number) => Promise<ReturnType<typeof draftOf> | null>;
+	/** stop the step and send every waiting steer now, as the next turn: another page's too, since the stop would drop it */
 	readonly sendNow: () => Promise<void>;
 	readonly abort: () => Promise<void>;
 	readonly approve: (decisionId: string, allow: boolean) => Promise<void>;
@@ -65,7 +65,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	let scheduled = false;
 	let message: string | null = null;
 	// ADR-0057: a steer is admitted at the next safe boundary; until then the page draws it as waiting
-	let waiting: { readonly id: number; readonly input: WireInput; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[] = [];
+	let waiting: { readonly id: number; readonly input: WireInput; /** its name at the host, once there */ readonly line: Promise<string | undefined>; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[] = [];
 	let waitingId = 0;
 	const setWaiting = (next: typeof waiting): void => ((waiting = next), listeners.forEach((l) => l()));
 	let messageTimer: ReturnType<typeof setTimeout> | undefined;
@@ -227,9 +227,10 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	/** A line for the live run, admitted at its next boundary; with no run to join, or one already closing, it starts a run of its own. */
 	const steerLine = async (text: WireInput): Promise<void> => {
 		const id = ++waitingId;
-		setWaiting([...waiting, { id, input: text, ...splitLine(typeof text === "string" ? text : [...text]), pictures: picturesOf(text) }]);
+		const sent = api.steer(withNote(options.key, options.sessionId, text));
+		setWaiting([...waiting, { id, input: text, line: sent.then((r) => r.line, () => undefined), ...splitLine(typeof text === "string" ? text : [...text]), pictures: picturesOf(text) }]);
 		try {
-			await api.steer(withNote(options.key, options.sessionId, text));
+			await sent;
 		} catch (e) {
 			setWaiting(waiting.filter((w) => w.id !== id));
 			if (e instanceof ClientError && (e.code === "idle" || e.code === "closed")) await runWhenFree(text);
@@ -265,22 +266,26 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		pending: () => waiting,
 		unsteer: async (id) => {
 			const gone = waiting.find((w) => w.id === id);
-			const keep = waiting.filter((w) => w.id !== id);
-			await api.retract();
-			setWaiting(keep);
-			for (const w of keep) await api.steer(withNote(options.key, options.sessionId, w.input));
-			return draftOf(gone?.input ?? "");
+			const line = await gone?.line;
+			const back = line !== undefined && (await api.retract(line)).count > 0;
+			setWaiting(waiting.filter((w) => w.id !== id));
+			if (gone !== undefined && back) return draftOf(gone.input);
+			say(t.alreadyRead); // in the box it would be sent twice
+			return null;
 		},
 		sendNow: () =>
 			act(async () => {
-				const all = waiting;
-				if (all.length === 0) return;
-				await api.retract();
+				if (waiting.length === 0) return;
+				await Promise.all(waiting.map((w) => w.line));
+				if ((await api.state()).pendingApprovals.length > 0) return say(t.parked); // the stop would be refused: the lines stay where they are
+				const items = (await api.retract()).items ?? [];
 				setWaiting([]);
+				if (items.length === 0) return say(t.alreadyRead);
 				await api.abort();
 				// one next message, as the terminal's redirect makes it: the lines in their order, each with what was attached to it.
 				// The stopped run may still be closing for a moment (409 in_flight): the line waits for it, up to 10 s, rather than being lost
-				await runWhenFree(withNote(options.key, options.sessionId, unadmittedInput(all.map((w) => w.input))!));
+				const line = unadmittedInput(items)!;
+				await runWhenFree(withNote(options.key, options.sessionId, line)).catch((e: unknown) => (say(fmt(t.notSent, { line: draftOf(line).text })), Promise.reject(e)));
 			}),
 		abort: () =>
 			act(async () => {
@@ -290,8 +295,11 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			}),
 		approve: (decisionId, allow) =>
 			act(async () => {
-				const reply = await api.approve(decisionId, allow);
-				if (reply.needsResume) await api.resume(); // the run that asked is gone: the answer is on the log, resuming continues it
+				const { needsResume, verdict } = await api.approve(decisionId, allow);
+				// RS-3: another page answered first, or the run ended: say which answer stood (undefined: a host from before the field, which does not tell)
+				if (verdict !== undefined && verdict !== (allow ? "approved" : "denied")) return say(verdict === "approved" ? t.lostToAllow : verdict === "denied" ? t.lostToDeny : t.askClosed);
+				// the run that asked is gone: the answer is on the log, resuming continues it (two pages with one answer: one resumes it)
+				if (needsResume) await api.resume().catch((e: unknown) => (e instanceof ClientError && e.code === "in_flight" ? undefined : Promise.reject(e)));
 			}),
 		resume,
 		verdict: (executionId, resolution) =>

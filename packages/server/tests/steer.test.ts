@@ -76,7 +76,7 @@ describe("ADR-0057 — SessionService.steer", () => {
 		const { service, gated } = harness();
 		const handle = await service.run("s", "go");
 		await gated.started;
-		expect(service.steer("s", "only the editor tests")).toEqual({ runId: handle.runId });
+		expect(service.steer("s", "only the editor tests")).toEqual({ runId: handle.runId, line: expect.any(String) });
 		gated.release();
 		await handle.done;
 		expect(steerInputs(service.events("s"), "only the editor tests")).toHaveLength(1);
@@ -178,7 +178,7 @@ describe("ADR-0057 — POST /:id/steer and the unadmitted frame", () => {
 		await h.gated.started;
 		const steered = await h.post("/s/steer", { input: "only the editor tests" });
 		expect(steered.status).toBe(202);
-		expect(await steered.json()).toEqual({ runId });
+		expect(await steered.json()).toEqual({ runId, line: expect.any(String) });
 		h.gated.release();
 	});
 

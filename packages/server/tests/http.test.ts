@@ -239,7 +239,7 @@ describe("R4: the HTTP + SSE transport", () => {
 		expect(await parked.json()).toMatchObject({ kind: "parked", approvals: [{ name: "deploy" }] });
 		const approved = await h.post("/s/approve", { decisionId: ask.decisionId, allow: true });
 		expect(approved.status).toBe(200);
-		expect(await approved.json()).toEqual({ needsResume: false });
+		expect(await approved.json()).toEqual({ needsResume: false, verdict: "approved" });
 		const tail = await readSse(await fetch(`${h.base}/s/events`, { headers: { "last-event-id": "-1" } }), (fs) => fs.some((f) => f.event === "terminal"));
 		tail.abort();
 		expect(tail.frames.find((f) => f.event === "terminal")!.data).toMatchObject({ outcome: { kind: "completed" } });

@@ -86,6 +86,12 @@ export interface ApproveRequest {
 	readonly reason?: string;
 }
 
+/** Take back input the live run has not admitted yet: the line named (a steer's reply names it), or every one. */
+export interface RetractRequest {
+	readonly sessionId: string;
+	readonly line?: string;
+}
+
 export interface ResolveUncertainRequest {
 	readonly sessionId: string;
 	readonly executionId: string;
@@ -106,6 +112,16 @@ export interface RunReply {
 
 export interface SteerReply {
 	readonly runId: string;
+	/** The line's name, for a retract. Optional here as in the replies below: a host from before it sends none. */
+	readonly line?: string;
+}
+
+export interface RetractReply {
+	readonly runId: string | null;
+	/** How many lines came back. 0 for a named line: the run has already read it, or is over. */
+	readonly count: number;
+	/** What came back, in the order it was sent. */
+	readonly items?: readonly WireInput[];
 }
 
 /** ADR-0057: the data of the non-durable `event: unadmitted` frame a stream
@@ -120,6 +136,9 @@ export interface ApproveReply {
 	/** No run was live to consume the answer: the decision is durable, and
 	 *  a resume is what makes the run continue. */
 	readonly needsResume: boolean;
+	/** The decision on the log. A request takes one answer: when this is not the one sent, another client's stood. Null: the
+	 *  request closed with no decision (its run ended), and this answer was not used. */
+	readonly verdict?: "approved" | "denied" | null;
 }
 
 export interface ResolveUncertainReply {

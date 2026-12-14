@@ -253,7 +253,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 							<div className="pend-acts">
 								<button className="ab" title={t.copy} aria-label={t.copy} onClick={() => void navigator.clipboard?.writeText(w.text)} data-act="pending-copy"><Copy /></button>
 								{/* taken back, the line returns to the box */}
-								<button className="ab" title={t.pendingCancel} aria-label={t.pendingCancel} onClick={() => void session.unsteer(w.id).then((back) => dispatchEvent(new CustomEvent("kiso:restore", { detail: back })))} data-act="pending-cancel"><I.close /></button>
+								<button className="ab" title={t.pendingCancel} aria-label={t.pendingCancel} onClick={() => void session.unsteer(w.id).then((back) => back !== null && dispatchEvent(new CustomEvent("kiso:restore", { detail: back })))} data-act="pending-cancel"><I.close /></button>
 								<button className="pend-now" onClick={() => void session.sendNow()} data-act="send-now">{t.sendNow}</button>
 							</div>
 							<div className="pend-note">{t.pendingNote}</div>

@@ -86,7 +86,7 @@ describe("R5: the client", () => {
 		const parked = await h.session.abort();
 		expect(parked.kind).toBe("parked");
 		const decisionId = (ask as { event: { decisionId: string } }).event.decisionId;
-		expect(await h.session.approve(decisionId, true, "ok")).toEqual({ needsResume: false });
+		expect(await h.session.approve(decisionId, true, "ok")).toEqual({ needsResume: false, verdict: "approved" });
 		const rest: ClientEvent[] = [];
 		for await (const ev of h.session.events({ after: Math.max(...seqs(seen)), until: (e) => e.kind === "frame" && e.event === "billing" })) rest.push(ev);
 		expect(rest.some(terminal)).toBe(true);
@@ -192,7 +192,10 @@ describe("ADR-0057: steer", () => {
 		expect((idle as ClientError).code).toBe("idle");
 
 		const { runId } = await h.session.run("go");
-		expect(await h.session.steer("only the editor tests")).toEqual({ runId });
+		expect(await h.session.steer("only the editor tests")).toEqual({ runId, line: expect.any(String) });
+		const { line } = await h.session.steer("not this one");
+		expect(await h.session.retract(line)).toEqual({ runId, count: 1, items: ["not this one"] });
+		expect((await h.session.retract(line)).count).toBe(0);
 		release();
 		for await (const _ of h.session.events({ until: terminal })) {
 			/* until the run's terminal */

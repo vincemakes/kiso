@@ -2,6 +2,7 @@ import type {
 	AbortReply,
 	ApproveReply,
 	ResolveUncertainReply,
+	RetractReply,
 	RunReply,
 	SteerReply,
 	SessionState,
@@ -150,16 +151,18 @@ export class SessionClient {
 		return this.#json<RunReply>(await this.#request("POST", "resume", {}));
 	}
 
-	/** Stop the run in flight. A parked run is a REPLY (kind "parked"), not an error. */
-	/** ADR-0057 — take back the steers the live run has not admitted yet; `count` is how many. */
-	async retract(): Promise<{ readonly runId: string | null; readonly count: number }> {
-		return this.#json(await this.#request("POST", "retract", {}));
+	/** ADR-0057 — take back what the live run has not admitted yet: the line a steer's reply named, or, with none named,
+	 *  every client's. `count` is how many came back, `items` their content. */
+	async retract(line?: string): Promise<RetractReply> {
+		return this.#json<RetractReply>(await this.#request("POST", "retract", line !== undefined ? { line } : {}));
 	}
 
+	/** Stop the run in flight. A parked run is a REPLY (kind "parked"), not an error. */
 	async abort(options: { force?: boolean } = {}): Promise<AbortReply> {
 		return this.#json<AbortReply>(await this.#request("POST", "abort", options), [200, 409]);
 	}
 
+	/** Answer an approval. It takes one answer: `verdict` in the reply is the one that stood, whoever gave it. */
 	async approve(decisionId: string, allow: boolean, reason?: string): Promise<ApproveReply> {
 		return this.#json<ApproveReply>(await this.#request("POST", "approve", { decisionId, allow, ...(reason !== undefined ? { reason } : {}) }));
 	}
