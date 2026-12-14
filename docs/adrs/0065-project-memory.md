@@ -7,8 +7,8 @@
   two weeks of the owner's own use it either stays or is removed from main; it
   is not kept behind a flag. Stage 1 (this record's § 1 to § 4, the reading
   half) is built by the PR that adds this file. **Amendment 1 (2026-12-14):
-  stage 2, writing in the terminal.** Stage 3 (the web's list, delete, edit
-  and writing) is recorded as an amendment when it lands.
+  stage 2, writing in the terminal. Amendment 2 (2026-12-14): stage 3, the
+  web's Memory panel (list, delete, edit) and writing in the web.**
 - **Baseline:** `origin/main` 0799cd66 (0.60.0).
 - **Lineage:** kiso-doc `spec-project-memory-v0-2026-12-13.md` (rev 0.3, after
   two forwarded reviews). This ADR records the decisions; it does not restate
@@ -183,3 +183,71 @@ amendment does not loosen a tier.
 The paid behaviour gate of the spec's § 9.2 (no spurious save across the
 ordinary coding tasks; the twelve save-precision cases) and a hand-run across
 two worktrees. Neither has run when this amendment is written.
+
+## Amendment 2 (2026-12-14): the web — the person's panel, then writing
+
+Stage 3. A host lets the model write notes only where the user can delete
+them in that same host (§ 5), so the panel and the writing land together. No
+core, runtime or `tools-node` change, no new tool, no schema change.
+
+### A2.1 The doors
+
+One path behind the host's sign-in and origin guard, per folder:
+`GET /desk/memory` answers the notes (type, text, when changed), the files
+that are not loaded and why, the identity and its proof, the folder and the
+cap. `POST` deletes one note (`forget`) or saves an edit of one (`save`,
+`text`, `was`) and answers the list after it. A name outside the slug grammar
+is a 400 before anything is looked up on disk.
+
+### A2.2 A second writer, the same check
+
+`saveNote`, beside `forgetNote` in the terminal's `memory.ts`, is the person's
+edit. It asks `admitNote`, the question a model's write is asked, and the
+refusal reaches the person in the same words. Three rules are its own:
+
+- it edits a note that is there. It does not create one, so a note deleted
+  meanwhile does not come back;
+- `was`, the text the edit started from, must still be the file's. A note the
+  model rewrote meanwhile is not overwritten unseen. This is the person's side
+  of the stale-write guard `write_file` has;
+- the write is a new file beside the note and a rename over its name: whole or
+  not at all. A note that is a link and a note folder that is one are refused.
+  Deleting a link removes the link.
+
+`admitNote` gains one refusal, for both writers: a file over 8 KiB. The
+grammar counts the text without the white space around it, and the loader
+reads no larger file, so such a note was admitted and then not loaded.
+
+### A2.3 The panel
+
+Memory, in the rail's Environment section, opens a panel: which repository the
+notes belong to and how that was established, "N of 40", the list (type, file
+name, the first line of the text), the selected note in full with its path and
+when it changed, Delete behind the app's confirm, Edit over the whole file's
+text, and the files that are not loaded with the reason. Past the cap a note is
+listed and marked as not loaded. The list is read again when a run ends; an
+edit in progress is never replaced by that.
+
+### A2.4 Writing in the web
+
+The web's agent is built with the terminal's note reach (`noteRootOf`, one
+function for both hosts) and its prompt with the save rule. A1.3's exception is
+therefore over: in the web too the section is always present.
+
+**Rent.** With no note, a web session's system prompt is the one before this
+amendment plus the section: 932 characters and the folder's path. The terminal's
+rent is unchanged. A delegated child has neither the reach nor the rule in
+either host (`delegatedChild`, shared); without a note its prompt is the one
+without memory, byte for byte.
+
+A Work that `start_session` started is not a delegated child (ADR-0062): it is
+a full Work that the person opens and speaks in, so it can save.
+
+The Context breakdown counted everything after the base prompt as project
+instructions, the memory section included. It now counts the instruction
+file's section alone; memory, which is kiso's text, is in "System prompt".
+
+### A2.5 Approval is unchanged
+
+A1.4 holds in the web: a note write asks in `default` and `accept-edits`, is
+refused in `plan` and runs unasked in `full-access`.

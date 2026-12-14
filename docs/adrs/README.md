@@ -198,7 +198,10 @@ not another recalibration)
   amendments. v0 under a two-week stop line. Amendment 1: the terminal
   writes — `tools-node` gains `noteRoot` (one resolver into the existing
   `write_file` pipeline, the host's `admit` first), the save rule joins the
-  prompt (+940 characters of static rent), `kiso memory forget`
+  prompt (+940 characters of static rent), `kiso memory forget`.
+  Amendment 2: the web — a Memory panel (list, delete, edit) behind one
+  door, an edit checked by the same `admitNote` as a model's write, and
+  then the note reach and the save rule in the web's agent
 - 0066 — kiso web, one remote address: `--remote https://<name>` with
   `--remote-user <login>`, through `tailscale serve` on the same computer; the
   listener stays 127.0.0.1. The proxy's identity is a second lock, never the

@@ -5,14 +5,14 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ToolContext } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import { SYSTEM_PROMPT, composeSystemPrompt } from "../src/coding-prompt.js";
-import { MEMORY_MAX_NOTES, MEMORY_RULE_MAX_CHARS, MEMORY_SAVE_RULE, admitNote, forgetNote, memoryDirFor, memoryIdentity, memoryListing, memorySection, parseNote, readNotes } from "../src/memory.js";
+import { MEMORY_MAX_NOTES, MEMORY_RULE_MAX_CHARS, MEMORY_SAVE_RULE, admitNote, forgetNote, memoryDirFor, memoryIdentity, memoryListing, memorySection, parseNote, readNotes, saveNote } from "../src/memory.js";
 import { openingFacts } from "../src/opening.js";
 
 const tmp = (name: string): string => realpathSync(mkdtempSync(join(tmpdir(), `kiso-mem-${name}-`)));
@@ -286,7 +286,7 @@ describe("Amendment 1 — saving a note", () => {
 		expect(admitNote(dir, id, "a.md", note("pointer", "Findings are in /srv/doc."))).toBeNull();
 		expect(JSON.parse(readFileSync(join(dir, "repository.json"), "utf8"))).toMatchObject({ identity: id.identity, proof: id.proof });
 		for (let i = 0; i < MEMORY_MAX_NOTES; i++) writeFileSync(join(dir, `n-${String(i).padStart(2, "0")}.md`), note("pointer", `note ${i}`));
-		expect(admitNote(dir, id, "one-more.md", note("pointer", "x"))).toContain("40 notes are saved, which is the limit");
+		expect(admitNote(dir, id, "one-more.md", note("pointer", "x"))).toBe("40 notes are saved, which is the limit; the user can remove one with `kiso memory forget <name>` or in the web app's Memory panel");
 		// rewriting one that exists is not one more
 		expect(admitNote(dir, id, "n-00.md", note("convention", "rewritten"))).toBeNull();
 	});
@@ -336,5 +336,82 @@ describe("Amendment 1 — saving a note", () => {
 		expect(forgetNote(home, ws, "b.md")).toEqual({ removed: true, line: "forgot b" });
 		expect(readNotes(dir).notes).toEqual([]);
 		expect(existsSync(join(dir, "repository.json"))).toBe(true);
+	});
+
+	it("a file the loader would not read for its size is not admitted, though the text itself is short", () => {
+		const dir = join(tmp("home"), "m");
+		const id = { identity: "/repo/.git", proof: "git-dir" as const };
+		expect(admitNote(dir, id, "a.md", `${note("pointer", "x")}${" ".repeat(9_000)}`)).toContain("the file is over 8192 bytes");
+		expect(existsSync(dir)).toBe(false);
+	});
+});
+
+describe("Amendment 2 — a person's edit", () => {
+	const setup = () => {
+		const ws = tmp("ws");
+		const home = tmp("home");
+		const dir = memoryDirFor(home, memoryIdentity(ws).identity);
+		mkdirSync(dir, { recursive: true });
+		const was = note("pointer", "Findings are in /srv/doc.");
+		writeFileSync(join(dir, "findings.md"), was, { mode: 0o600 });
+		writeFileSync(join(dir, "other.md"), note("convention", "Other."));
+		const tree = () => readdirSync(dir).sort().map((f) => [f, readFileSync(join(dir, f), "utf8")]);
+		return { ws, home, dir, was, tree, save: (file: string, text: string, from = was) => saveNote(home, ws, file, text, from) };
+	};
+
+	it("replaces that note, whole, and nothing else in the folder", () => {
+		const { dir, save, tree } = setup();
+		const next = note("convention", "Findings are in /srv/new.");
+		expect(save("findings.md", next)).toBeNull();
+		expect(tree().filter(([f]) => f !== "repository.json")).toEqual([["findings.md", next], ["other.md", note("convention", "Other.")]]);
+		if (symlinks) expect(statSync(join(dir, "findings.md")).mode & 0o777).toBe(0o600);
+	});
+
+	it("what a model's write is refused for, an edit is refused for, in the same words, and the folder is as it was", () => {
+		const { dir, save, tree } = setup();
+		const before = tree();
+		for (const text of [
+			"Findings are in /srv/doc.",
+			note("status", "x"),
+			"---\ntype: pointer\ntitle: where\n---\nx\n",
+			note("pointer", " "),
+			note("pointer", "x".repeat(601)),
+			note("pointer", `key ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`),
+		]) {
+			const why = save("findings.md", text);
+			expect(why).not.toBeNull();
+			expect(why).toBe(admitNote(dir, { identity: "x", proof: "workspace" }, "findings.md", text));
+			expect(tree()).toEqual(before);
+		}
+	});
+
+	it("only a note that is there, by its name, as it was when the edit began", () => {
+		const { home, ws, dir, was, save, tree } = setup();
+		const before = tree();
+		const next = note("pointer", "new");
+		for (const name of ["../findings.md", "a/findings.md", "Findings.md", "findings", "repository.json", ""]) expect(save(name, next)).toContain("is not a note name");
+		expect(save("absent.md", next)).toBe("there is no note named absent any more");
+		expect(save("findings.md", next, "an older text")).toContain("changed since you opened it");
+		expect(tree()).toEqual(before);
+		// a note someone deleted while it was being edited does not come back
+		forgetNote(home, ws, "findings");
+		expect(save("findings.md", next, was)).toContain("there is no note named findings");
+		expect(existsSync(join(dir, "findings.md"))).toBe(false);
+	});
+
+	it.skipIf(!symlinks)("a link is never edited and never followed, a note's or the folder's; deleting one removes the link alone", () => {
+		const { home, ws, dir, was, save } = setup();
+		const outside = join(tmp("outside"), "target.md");
+		writeFileSync(outside, was);
+		symlinkSync(outside, join(dir, "linked.md"));
+		expect(save("linked.md", note("pointer", "new"))).toContain("is not a file of its own");
+		expect(readFileSync(outside, "utf8")).toBe(was);
+		expect(forgetNote(home, ws, "linked").removed).toBe(true);
+		expect(readFileSync(outside, "utf8")).toBe(was);
+		const moved = join(tmp("elsewhere"), "notes");
+		renameSync(dir, moved);
+		symlinkSync(moved, dir);
+		expect(save("findings.md", note("pointer", "new"))).toContain("which the note folder cannot be");
+		expect(readFileSync(join(moved, "findings.md"), "utf8")).toBe(was);
 	});
 });

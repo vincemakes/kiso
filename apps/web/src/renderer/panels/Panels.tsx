@@ -5,6 +5,7 @@ import type { State } from "../state/model.js";
 import type { PanelKind, PanelMode } from "../state/panels.js";
 import { Changes } from "./Changes.js";
 import { Files } from "./Files.js";
+import { Memory } from "./Memory.js";
 import { Open } from "./Open.js";
 import { nameOf } from "../stream/Artifacts.js";
 import { FileIcon } from "../stream/links.js";
@@ -26,7 +27,7 @@ interface Props {
 	readonly onClose: () => void;
 }
 
-const NAMES: Readonly<Record<PanelKind, string>> = { term: t.panelTerm, diff: t.panelDiff, web: t.panelWeb, files: t.panelFiles, open: t.panelOpen };
+const NAMES: Readonly<Record<PanelKind, string>> = { term: t.panelTerm, diff: t.panelDiff, web: t.panelWeb, files: t.panelFiles, open: t.panelOpen, memory: t.mem.title };
 
 /** The big panel: full height beside the rail, half the Work's width by default, full screen on request. The ⋮ menu that switches panels lives with the rail's keys. */
 export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen, onFull, onClose }: Props): ReactNode {
@@ -154,6 +155,7 @@ export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen,
 							</div>
 						))
 					: null}
+				{kind === "memory" ? <Memory key={wkey} wkey={wkey} version={`${state.turns.length}/${state.turns.at(-1)?.phase ?? ""}`} /> : null}
 				{/* another file replaces the one open, with its own modes */}
 				{kind === "open" && focus !== null ? <Open key={focus} state={state} wkey={wkey} root={root} path={focus} /> : null}
 			</div>

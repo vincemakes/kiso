@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { createServer, request } from "node:http";
 import { networkInterfaces } from "node:os";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, scratch, checker, waitUntil } from "./lib.mjs";
@@ -96,6 +96,18 @@ for (const [label, headers, want] of alone) {
 	got.push((await ask("/v1/sessions/s/run", headers, { input: "x" })).status);
 	check(got.every((s) => s === want), `${want} ${label}, all else right: snapshot, stream, desk, another folder, run (${got})`);
 }
+// the repository's memory notes (ADR-0065): a device may list, edit and delete them as it may run a shell, and nobody with a lock missing may
+const notes = (await through("/desk/memory", phone)).json().folder;
+const note = (text) => `---\ntype: pointer\n---\n${text}\n`;
+mkdirSync(notes, { recursive: true });
+for (const f of ["a.md", "b.md"]) writeFileSync(join(notes, f), note("old"));
+const edits = [undefined, { save: "a.md", text: note("new"), was: note("old") }, { forget: "b.md" }];
+const kept = [];
+for (const [, headers, want] of alone) for (const body of edits) kept.push((await ask("/desk/memory", headers, body)).status === want);
+check(kept.every(Boolean) && ["a.md", "b.md"].every((f) => readFileSync(join(notes, f), "utf8") === note("old")), `the memory notes: to list, edit and delete, each lock refuses alone and no note is touched (${kept.length} asked)`);
+const did = [];
+for (const body of edits) did.push((await through("/desk/memory", body === undefined ? phone : { ...phone, origin: AT }, body)).status);
+check(did.join() === "200,200,200" && readFileSync(join(notes, "a.md"), "utf8") === note("new") && !existsSync(join(notes, "b.md")), `with the device's own cookie all three are done (${did})`);
 const open = [];
 for (const [, headers, want] of alone.filter(([, , w]) => w === 403)) for (const path of ["/", "/auth/status"]) open.push((await ask(path, headers)).status === want);
 check(open.every(Boolean), "the doors that need no sign-in (the page, the status) refuse the same 403 ones");
@@ -152,8 +164,9 @@ const hashes = JSON.parse(readFileSync(file, "utf8")).sessions.map((x) => x.hash
 const record = `kiso-home/web-host-${host.port}.json`;
 const secrets = [host.token, ...hashes, ...[desk, again, third].map((x) => x.cookie.split("=")[1])];
 check(existsSync(join(workspace, record)) && readFileSync(join(workspace, record), "utf8").includes(host.token), "(the token's file is in the Work's folder, where a careless door would find it)");
+symlinkSync(join(workspace, record), join(notes, "linked.md")); // a note that is a link to the token's file
 const said = [];
-for (const path of ["/", "/auth/status", state, "/v1/sessions/s", "/v1/sessions/s/replay", "/desk/settings", "/desk/devices", "/desk/history", "/desk/env?session=s", "/desk/context?session=s", "/desk/git", "/desk/at-files?session=s", "/desk/recent", "/desk/dirs", "/desk/update", "/desk/notices", "/desk/fs/tree", "/desk/fs/tree?path=kiso-home", "/desk/fs/file?path=kiso-home/web.json", `/desk/fs/file?path=${record}`, `/${record}`, "/..%2fweb.json"]) {
+for (const path of ["/", "/auth/status", state, "/v1/sessions/s", "/v1/sessions/s/replay", "/desk/settings", "/desk/devices", "/desk/memory", "/desk/history", "/desk/env?session=s", "/desk/context?session=s", "/desk/git", "/desk/at-files?session=s", "/desk/recent", "/desk/dirs", "/desk/update", "/desk/notices", "/desk/fs/tree", "/desk/fs/tree?path=kiso-home", "/desk/fs/file?path=kiso-home/web.json", `/desk/fs/file?path=${record}`, `/${record}`, "/..%2fweb.json"]) {
 	const r = await through(path, third);
 	said.push([path, secrets.some((x) => (r.text + JSON.stringify(r.headers)).includes(x)), r.status]);
 }

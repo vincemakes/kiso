@@ -281,6 +281,13 @@ export const en = {
 	envRemove: "Remove from this Work",
 	envMissing: "missing",
 	envDamaged: "The list of added folders cannot be read, so none is honoured.",
+	/** ADR-0065: the memory notes of the folder's repository */
+	mem: {
+		title: "Memory", "git-dir": "Notes about this repository:", worktree: "Notes about this repository, shared by its worktrees:", workspace: "Notes about this folder (not a git repository Kiso can verify):",
+		count: "{n} of {max}", over: "not loaded: over {max}", skipped: "Not loaded", modified: "{type} \u00b7 changed {when}", edit: "Edit", save: "Save", delete: "Delete", refused: "Not saved: {why}.",
+		none: "No notes yet. Kiso saves one when you tell it something that outlives the task, or ask it to remember.",
+		deleteWhat: "The note is removed from this computer. This cannot be undone. A Work already open may still list its name.",
+	},
 	overview: "Overview",
 	renameWork: "Rename this Work",
 	tier: { default: "Asks each time", "accept-edits": "Edits allowed", plan: "Read-only", "full-access": "Full access" } as Readonly<Record<string, string>>,
