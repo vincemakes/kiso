@@ -23,6 +23,7 @@ import { canonicalPath, LEGACY_SESSIONS_DIR, projectDirFor, projectLayoutActive 
 import { taskNoticeLines, taskWhat } from "./task-notice.js";
 import { getMode } from "./mode.js";
 import { fileStopRoots } from "./shell-words.js";
+import { projectMemory } from "./memory.js";
 
 /** finding #11: KISO_HOME is the ONE root — every default path derives from
  *  it (sessions, trust, extensions, mcp config, skills). The dedicated
@@ -73,6 +74,7 @@ export function codingToolOptions(): {
 	readonly excludeRoots: readonly string[];
 	readonly secretEnvNames: readonly string[];
 	readonly protectedFiles: readonly string[];
+	readonly extraReadRoots: readonly string[];
 	readonly access: (sessionId: string | undefined) => FileAccess;
 	readonly stopRoots: readonly string[];
 	readonly readStopRoots: readonly string[];
@@ -97,6 +99,9 @@ export function codingToolOptions(): {
 		excludeRoots: [kisoHome()],
 		secretEnvNames: secretEnvNamesOf(configModels),
 		protectedFiles: protectedFiles(),
+		// ADR-0065: the repository's memory notes, for read_file alone and by absolute path: no list, no search, no shell, no write.
+		// A delegated child reads them as its parent does
+		extraReadRoots: [projectMemory(kisoHome(), process.cwd()).dir],
 		access: fileAccess,
 		stopRoots: fileStopRoots(homedir(), kisoHome()),
 		readStopRoots: [kisoHome()], // #31 (R4, R5): kiso's own home is closed to reads whole; the rest is judged by the secret deny
