@@ -1,0 +1,41 @@
+# kiso web from your other devices
+
+kiso web listens on this computer only. With [Tailscale](https://tailscale.com)
+on this computer and on your phone or laptop, they can use it too, at one https
+address that only your tailnet reaches. Off unless you turn it on.
+
+> **A signed-in device can run commands on this computer as you.** Sign in only
+> devices that are yours and locked. The design, and what it does not protect
+> against, is [ADR-0066](adrs/0066-web-remote-address.md).
+
+1. Find this computer's name and your login: `tailscale status`. The address is
+   `https://<machine>.<tailnet>.ts.net`. HTTPS must be on for the tailnet; its
+   certificates put that name in a public log.
+2. Start kiso web with both (stop it first if it is running):
+
+   ```bash
+   kiso web --remote https://<machine>.<tailnet>.ts.net --remote-user <login>
+   ```
+
+3. Let Tailscale pass requests on, with the port kiso web printed:
+
+   ```bash
+   tailscale serve --bg 4317
+   ```
+
+   Use `serve`, never `funnel`: kiso refuses traffic from the public internet.
+
+4. Sign the device in: open the link the command printed on it, or make one in
+   Settings, under Signed-in browsers. A link works once, for two minutes.
+
+Settings on this computer lists the device with its address and signs it out;
+its open pages stop at once. `kiso web --revoke-sessions` signs out everything.
+A device signs in again after 30 days. To stop offering the address, start kiso
+web without `--remote`, and run `tailscale serve --https=443 off`.
+
+From a device you can read, run, answer and approve. Previews, typing in a
+provider key, opening folders and apps, and choosing Full access stay on this
+computer. The page is not laid out for a small screen yet.
+
+If the page says 403: the login is not the one you named, the device is tagged
+(a tagged device has no login), or the address differs from `--remote`.

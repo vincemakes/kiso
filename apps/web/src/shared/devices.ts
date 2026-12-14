@@ -9,8 +9,12 @@ export interface Device {
 	readonly lastSeen: number | null;
 	/** the browser that asks */
 	readonly current: boolean;
+	/** the remote address it signed in at; absent: a browser on the host's computer */
+	readonly at?: string;
 }
 
 export interface DevicesReply {
 	readonly devices: readonly Device[];
+	/** this page may make a link that signs a device in (`{ pair: true }` answers `{ link }`) */
+	readonly pairs?: boolean;
 }

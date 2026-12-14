@@ -161,7 +161,7 @@ const shared = scratch("dev-race");
 const at = (name) => join(shared, name);
 const left = () => JSON.parse(readFileSync(at("web.json"), "utf8")).sessions;
 const auth = new Auth(shared, 1);
-for (let i = 0; i < 40; i++) await auth.connect(auth.code(), UA.chrome);
+for (let i = 0; i < 40; i++) await auth.connect(auth.code(), { headers: { "user-agent": UA.chrome } });
 const ids = auth.list({ headers: {} }).map((x) => x.id);
 const process2 = (body, env = {}) => new Promise((resolve) => {
 	const code = `import { appendFileSync } from "node:fs"; import { Auth, updateSessions } from ${JSON.stringify(new URL("../../dist/main/auth.js", import.meta.url).href)}; const [home, file, log] = ${JSON.stringify([shared, at("web.json"), at("marks")])}; ${body}`;
@@ -170,7 +170,7 @@ const process2 = (body, env = {}) => new Promise((resolve) => {
 const signOut = (n) => process2(`const a = new Auth(home, 1); for (const id of ${JSON.stringify(ids.filter((_, i) => i % 2 === n))}) await a.revoke(id);`);
 check(ids.length === 40 && (await Promise.all([signOut(0), signOut(1)])).join() === "0,0" && left().length === 0, "two processes revoking at once: none of the forty comes back");
 // a host that has read the file before the command empties it must not write its old copy back
-const cookie = (await auth.connect(auth.code(), UA.chrome)).split(";")[0];
+const cookie = (await auth.connect(auth.code(), { headers: { "user-agent": UA.chrome } })).split(";")[0];
 writeFileSync(at("web.json"), JSON.stringify({ sessions: left().map((s) => ({ ...s, lastSeen: 1 })) }));
 const me = { headers: { cookie } };
 auth.signedIn(me);

@@ -199,6 +199,12 @@ not another recalibration)
   writes — `tools-node` gains `noteRoot` (one resolver into the existing
   `write_file` pipeline, the host's `admit` first), the save rule joins the
   prompt (+940 characters of static rent), `kiso memory forget`
+- 0066 — kiso web, one remote address: `--remote https://<name>` with
+  `--remote-user <login>`, through `tailscale serve` on the same computer; the
+  listener stays 127.0.0.1. The proxy's identity is a second lock, never the
+  sign-in: each device is paired by a link that works once for two minutes and
+  holds its own 30-day cookie. A request with a proxy's marks is never taken
+  for one made on this computer. Off unless named — PROPOSED, 2026-12-14
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

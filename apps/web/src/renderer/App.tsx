@@ -288,7 +288,7 @@ export function App(): ReactNode {
 		setView("work");
 		setTarget({ key: row.key === history?.current.key ? null : row.key, sessionId: row.id });
 	};
-	if (signedIn === false) return <div className="signedout" data-kind="signedout">{t.signedOut}</div>;
+	if (signedIn === false) return <div className="signedout" data-kind="signedout">{/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? t.signedOut : t.signedOutAway}</div>;
 	return (
 		<PanelContext.Provider value={openPanel}>
 		<LightboxContext.Provider value={setLightbox}>

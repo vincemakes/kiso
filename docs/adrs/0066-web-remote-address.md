@@ -1,0 +1,107 @@
+# ADR-0066: kiso web, one remote address
+
+> A signed-in device is a shell on this computer. Everything here decides who
+> may become one; nothing here makes one harmless.
+
+- **Status:** Proposed, 2026-12-14. The owner's merge of the PR that adds this
+  file accepts it.
+- **Baseline:** `origin/main` c4c3526b.
+- **Layer:** `apps/web` only. No change in `core`, `runtime`, `protocol`,
+  `server`, `client` or the terminal. Nothing the model sees changes.
+- **Companions:** ADR-0050 (the lock the session file is written under),
+  ADR-0058 (kiso web and its file doors).
+- **Reverses:** "this computer only" as the whole of kiso web's sign-in. It
+  stays the default, and the listener stays where it was.
+
+## 1. The decision
+
+`kiso web --remote https://<machine>.<tailnet>.ts.net --remote-user <login>`
+lets the person's own devices use this computer's kiso web, through
+`tailscale serve` running on the same computer. The proxy terminates TLS; kiso
+still listens on 127.0.0.1 and no flag changes that. One address, one login.
+kiso starts no proxy, configures none and looks nothing up: the person names
+both, and runs the proxy themselves.
+
+With the flag unset none of this code decides anything.
+
+## 2. What a request must have
+
+Checked on every request and on every stream's opening, in this order. Each
+refuses alone, with everything else right.
+
+| | Check | Refusal |
+|---|---|---|
+| 1 | no public-funnel mark (`Tailscale-Funnel-Request`) | 403 |
+| 2 | `Host` is the named address | 403 |
+| 3 | the proxy says the device came over https | 403 |
+| 4 | `Tailscale-User-Login` is exactly the configured login; missing is a refusal (a tagged device has none) | 403 |
+| 5 | an `Origin`, when there is one, is the named address | 403 |
+| 6 | no `Authorization` header: the scripts' bearer token is not taken there, not even beside a good cookie | 403 |
+| 7 | the device's own session cookie, not signed out and not expired | 401 |
+
+1 to 6 are second locks and none is a sign-in. Any program on this computer can
+reach the port and write the same headers; only 7 says who is asking.
+
+**A device can write this computer's `Host`.** The proxy picks its target by
+the TLS name and passes the client's `Host` on as it came. So with the flag
+set, a request that carries a proxy's marks (`Tailscale-*`, `X-Forwarded-*`,
+`Forwarded`) and any other `Host` is refused, 127.0.0.1 included: it is never
+taken for a request made on this computer. Without this rule checks 1 to 6
+could be stepped around by naming 127.0.0.1.
+
+## 3. Pairing, and what a device holds
+
+- A signed-in page on this computer, or the command at its start, makes a link:
+  `https://<name>/#c=<code>`. The code is 256 random bits, kept hashed in
+  memory, works once and for two minutes, as the connect code always has. It is
+  in the fragment, which a browser does not send.
+- A code and a session belong to the address they were made for. A code made
+  here signs nobody in there, and the reverse; the same for a cookie.
+- The cookie is `__Host-kiso_web`: `Secure`, `HttpOnly`, `SameSite=Strict`, for
+  that host only. It lasts 30 days from pairing however much it is used, and
+  the host checks that, not the browser.
+- After ten wrong codes in two minutes the remote address takes none until the
+  oldest is two minutes old. Signed-in devices and this computer are not
+  affected.
+- The device is a row in the same list as every browser, with its address, and
+  is signed out there like any other: its streams end and its next request is
+  refused. `--revoke-sessions` signs it out too.
+- A device cannot make a link. Only a page on this computer can.
+
+## 4. What a device may not ask
+
+Refused at the remote address: typing in a provider key, opening a folder
+picker or an app on this computer, previews, and choosing the full-access tier
+(which is also left out of the tiers it is offered).
+
+**These are guards against accidents, not a boundary.** A signed-in device can
+send the model a message and approve a command, which is enough to do anything
+this user can do here. A Work already at full access stays so when a device
+opens it.
+
+**Previews are refused, not proxied.** Each preview is its own server on
+another port and refuses any `Host` but its own, and the proxy points at kiso's
+port alone, so they were not reachable to begin with. The door that opens one
+is refused too, and the page served there may frame nothing.
+
+## 5. Not built, on purpose
+
+- A listener on any other address, or an option for one.
+- Public tunnels. Funnel traffic is refused, not supported.
+- The proxy's identity, or being on the tailnet, as a sign-in.
+- A credential in a query string or a log.
+- More than one address or login; a QR code (it costs a dependency or an
+  encoder); notifications; a layout for phones (the next PR).
+
+## 6. What is not proven here
+
+The proof (`apps/web/scripts/proofs/remote.mjs`) puts a small proxy in front of
+the host that does what the proxy's published source says it does to a
+request's headers. It is not the real one. A real device, the real proxy, its
+certificate, and a stream held open for a long time are for the owner's phone.
+
+## 7. When to overturn this
+
+- The proxy stops setting, or stops stripping, the headers of § 2.
+- A second person, or a device without a login, has to be let in: that needs
+  roles, which a shared shell key does not have.
