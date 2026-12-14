@@ -51,10 +51,15 @@ const setLine = (v) => q(`(() => { const el = document.querySelector('[data-kind
 const order = () => q("[...document.querySelectorAll('[data-kind=settings] > *')].map((e) => e.querySelector('[data-act]')?.dataset.act ?? e.className).join()");
 // home: one tall box (the words on top, + and send at the bottom corners); under it the settings line: folder, model, mode, the hint
 {
-	const [t, p, sd, bx, sl] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]"), geo("[data-act=send]"), geo(".box"), geo(".sline > *")]);
+	// the home box replaces the docked composer a moment after the page settles: wait for it, then take every rect from it in ONE
+	// read, so no clause is measured on the box that is leaving and nothing is replaced between two measurements
+	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && (await order()) === "folder,model,tier,hint", 5000, 50);
+	const g = await q(`(() => { const home = document.querySelector('[data-kind=home]'); const r = (sel) => { const b = home?.querySelector(sel)?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, b: b.bottom, c: (b.y + b.bottom) / 2 } : null; }; return { t: r('[data-kind=composer] textarea'), p: r('[data-act=add]'), sd: r('[data-act=send]'), bx: r('.box'), sl: r('.sline > *') }; })()`);
 	const same = (a, b) => Math.abs(a - b) < 4;
-	await waitUntil(async () => (await order()) === "folder,model,tier,hint", 5000, 50); // the folder chip comes with the Work's environment, a moment later
-	check((await order()) === "folder,model,tier,hint" && (await app.count(".box.grown")) === 1 && t.y < p.y && same(p.c, sd.c) && sl.y > bx.b && sl.x - bx.x < 24, `home: a tall box (text above, + and send below) with the settings line under it: ${await order()}`);
+	const clauses = { order: (await order()) === "folder,model,tier,hint", grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
+	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c), lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 24 });
+	const failed = Object.entries(clauses).filter(([, ok]) => !ok).map(([name]) => name);
+	check(failed.length === 0, `home: a tall box (text above, + and send below) with the settings line under it: ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
 	check((await app.count("[data-act=tier] svg")) === 0 && (await q("getComputedStyle(document.querySelector('[data-act=tier]')).color === getComputedStyle(document.querySelector('[data-act=model]')).color")), "the mode is a word in the same plain colour as the model, no icon");
 	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder opens a menu and shows its chevron; the model shows its name (and effort), no chevron");
 }
@@ -159,7 +164,9 @@ await setLine("one more");
 check((await app.count("[data-act=send].ready")) === 1, "typing during a run turns the square back into Send (a steer)");
 await setLine("");
 check(!(await q("document.querySelector('[data-act=model]').disabled")) && /next run/.test(await q("document.querySelector('[data-act=model]').title")), "while a run is live the model pill is on and says the choice is used from the next run"); // owner 2026-11-15
-await app.click("[data-act=model]"), await app.click("[data-profile=text]"); const kept = await fetch(`${app.host().origin}/desk/settings?session=comp`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json());
+// the page shows the choice at once and saves it with a request of its own: the saved profile is read until it is there, not once in
+// the moment after the click (CI caught it still "vision" with the pill already "mock-text")
+await app.click("[data-act=model]"), await app.click("[data-profile=text]"); let kept = {}; await waitUntil(async () => (kept = await fetch(`${app.host().origin}/desk/settings?session=comp`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json())).profile === "text", 5000, 50);
 check((await waitUntil(async () => (await text("[data-field=model-pill]")) === "mock-text", 5000, 50)) && kept.profile === "text", `the switch is kept mid-run: pill ${await text("[data-field=model-pill]")}, profile ${kept.profile}`), await app.shot("composer-switch-mid-run"); const ofRun = (w) => seen.filter((b) => JSON.stringify(b.messages.filter((m) => m.role === "user").at(-1) ?? "").includes(w)).map((b) => b.model); // a run's requests end in its person's line
 slow(), await waitUntil(async () => (await app.count("[data-act=send]")) === 1, 20_000), check(ofRun("take your time").length > 0 && ofRun("take your time").every((m) => m === "claude-sonnet-5-5"), `the run in flight finished on the model it started with (${ofRun("take your time")})`);
 await q(`window.__kiso.send("which model now")`), await waitUntil(async () => ofRun("which model now").length > 0, 20_000), check(ofRun("which model now")[0] === "mock-text", `the next run's first request is the new model's (${ofRun("which model now")[0]})`);
