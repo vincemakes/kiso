@@ -4,6 +4,7 @@ import { notifyState, turnOff, turnOn, type NotifyState } from "../state/notify.
 import type { SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import { Menu } from "../stream/ComposerMenus.js";
 import { I } from "../stream/Icons.js";
+import { DeviceRows } from "./Devices.js";
 import { UpdateRows } from "./Updates.js";
 
 /** A field's pill: what is chosen, and the chevron that says it opens (the composer's menus, opening down). */
@@ -119,6 +120,7 @@ export function Settings(): ReactNode {
 					{s.signIn.text}
 				</span>
 			</Row>
+			<DeviceRows />
 		</div>
 	);
 }

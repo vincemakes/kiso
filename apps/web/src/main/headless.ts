@@ -89,7 +89,7 @@ async function addressFrom(home: string, port: number): Promise<string> {
 async function main(): Promise<void> {
 	const { port, open, revoke } = parseArgs(process.argv.slice(2));
 	const home = process.env["KISO_WEB_DATA"] ?? kisoHome();
-	if (revoke) return say(`kiso-web: ${revokeSessions(home)} session(s) revoked; each browser signs in again from kiso web.`);
+	if (revoke) return say(`kiso-web: ${await revokeSessions(home)} session(s) revoked; each browser signs in again from kiso web.`);
 	if (port !== 0) {
 		const found = await probe(port);
 		if (found === "kiso-web") {
