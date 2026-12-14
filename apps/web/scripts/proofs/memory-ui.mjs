@@ -26,8 +26,9 @@ check(await waitUntil(async () => (await rows()) === 1, 3_000), "the model saves
 writeFileSync(join(dir, "findings-location.md"), "---\ntype: pointer\n---\nFindings are in /srv/doc.\n");
 await app.click("[data-act=memory]");
 check((await waitUntil(async () => (await listed()) === "english-only.md,findings-location.md")) && (await field("count")) === "2 of 40", "the row opens the dialog, which reads the folder again: both notes, 2 of 40");
-const at = await app.evaluate(`(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(), d = b(".mem"), l = b(".mem-list"), n = b(".mem-note"); return { middle: Math.abs(d.left + d.right - innerWidth) < 2 && Math.abs(d.top + d.bottom - innerHeight) < 2, beside: l.right <= n.left && Math.abs(l.top - n.top) < 2, panel: document.querySelectorAll(".panel").length }; })()`);
-check(at.middle && at.beside && at.panel === 0, `it is in the middle of the window, the list beside the note, and no panel opened (${JSON.stringify(at)})`);
+// the box slides up 4 px as it opens: measured once it has come to rest
+const at = await app.evaluate(`Promise.all(document.querySelector(".mem").getAnimations().map((a) => a.finished)).then(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(), d = b(".mem"), l = b(".mem-list"), n = b(".mem-note"); return { off: [(d.left + d.right - innerWidth) / 2, (d.top + d.bottom - innerHeight) / 2], beside: l.right <= n.left && Math.abs(l.top - n.top) < 2, panel: document.querySelectorAll(".panel").length }; })`);
+check(at.off.every((px) => Math.abs(px) <= 2) && at.beside && at.panel === 0, `it is in the middle of the window, the list beside the note, and no panel opened (${JSON.stringify(at)})`);
 await app.click("[data-note='findings-location.md']");
 check(await waitUntil(async () => (await field("body")) === "Findings are in /srv/doc."), "selecting a note shows its text");
 const before = tree();
