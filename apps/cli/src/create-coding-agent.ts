@@ -9,7 +9,7 @@
  */
 
 import { onInRunSummary } from "./in-run-compaction.js";
-import { activeStoreDir, childTurnBudget, setActiveStoreDir, body, bodyLog, dock, codingToolOptions, extensionsDir, floorOn, kisoHome, loadedExtensions, ownSessionsDir, projectRoot, protectedFiles, secretEnvNamesOf, sessionsDir, setAgentModel, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setFloorOn, setMergedConfig, setModelChoice, setNeverInherited, setRetryShown, setSessionStore, setUserProtectedPaths, settingsLayers, workspaceRoot, type LineInput } from "./state.js";
+import { activeStoreDir, childTurnBudget, setActiveStoreDir, body, bodyLog, dock, codingToolOptions, delegatedChild, extensionsDir, floorOn, kisoHome, loadedExtensions, ownSessionsDir, projectRoot, protectedFiles, secretEnvNamesOf, sessionsDir, setAgentModel, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setFloorOn, setMergedConfig, setModelChoice, setNeverInherited, setRetryShown, setSessionStore, setUserProtectedPaths, settingsLayers, workspaceRoot, type LineInput } from "./state.js";
 import { claimProjectDir, projectLayoutActive } from "./projects.js";
 import { migrationNotice, pendingLegacyIds, planMigration, runMigration } from "./session-migration.js";
 import { askUi, resolveProjectTrust } from "./trust-ui.js";
@@ -278,7 +278,8 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		// still counts loadedExtensions only — the modes are in-process,
 		// never a file extension.
 		systemPrompt: (() => {
-			const sp = composeSystemPrompt(process.cwd(), protectedFiles());
+			// ADR-0065 Amendment 1: the save rule, where this process can write a note (never a delegated child)
+			const sp = composeSystemPrompt(process.cwd(), protectedFiles(), kisoHome(), !delegatedChild());
 			const extra = modeSystemPrompt();
 			return extra === undefined ? sp : `${sp}\n\n${extra}`;
 		})(),
@@ -363,7 +364,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
  *  conversation's profile (KISO_CHILD_REASONING). Read only in a child — a
  *  top-level kiso ignores a stray variable — and only in its known shape. */
 function childReasoning(): ReasoningSetting | null {
-	if ((Number.parseInt(process.env.KISO_SUBAGENT_DEPTH ?? "0", 10) || 0) < 1) return null;
+	if (!delegatedChild()) return null;
 	const raw = process.env.KISO_CHILD_REASONING;
 	if (raw === undefined || raw === "") return null;
 	try {

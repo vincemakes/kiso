@@ -79,10 +79,11 @@ export function projectInstructions(cwd: string, protectedFiles: readonly string
  *  instructions found in the workspace, then the index of the repository's
  *  memory notes (ADR-0065). Deterministic per cwd and memory folder; with
  *  no note the bytes are the ones this returned before memory existed. */
-export function composeSystemPrompt(cwd: string, protectedFiles: readonly string[] = [], home: string = kisoHome()): string {
+export function composeSystemPrompt(cwd: string, protectedFiles: readonly string[] = [], home: string = kisoHome(), memorySaveRule = false): string {
 	const injected = readProjectInstructions(cwd, protectedFiles);
 	const { dir } = projectMemory(home, cwd);
-	const memory = memorySection(dir, readNotes(dir).notes);
+	// the save rule only where the model can write a note and the user can remove one (ADR-0065 Amendment 1)
+	const memory = memorySection(dir, readNotes(dir).notes, memorySaveRule);
 	return `${SYSTEM_PROMPT}${injected === "" ? "" : `\n${injected}`}${memory === "" ? "" : `\n\n\n${memory}`}`;
 }
 

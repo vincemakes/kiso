@@ -4,7 +4,7 @@
 	"lines": [
 		{
 			"surface": "system:base",
-			"chars": 2266
+			"chars": 3206
 		},
 		{
 			"surface": "system:tools",
@@ -52,8 +52,8 @@
 		}
 	],
 	"total": {
-		"chars": 10587,
-		"estTokens": 2653
+		"chars": 11527,
+		"estTokens": 2888
 	},
 	"history": [
 		{
@@ -121,6 +121,18 @@
 			"chars": 10587,
 			"estTokens": 2653,
 			"why": "kiso-doc spec-m1.1-recall-ranking-2026-12-06.md rev 0.1 (owner + external review approved 2026-12-06, E3): M1.1 replaces the recall description with the spec section 2.4 wording (any-term ranked search, the paraphrase hint, the bridge sentence) and the query parameter no longer says all terms are required — tool:recall +90 chars; gated by spec section 4 (functional tests, the leader's offline gates, the paid A/R re-run)"
+		},
+		{
+			"date": "2026-12-14",
+			"chars": 11498,
+			"estTokens": 2881,
+			"why": "kiso-doc spec-project-memory-v0-2026-12-13.md rev 0.3 (owner approved the direction 2026-12-13 and the writing stage 2026-12-14; two external reviews): ADR-0065 Amendment 1 puts the project-memory section in the terminal's prompt for every session — the save rule (670 chars, budget 700) and its fixed frame (241 chars with the folder counted as the stand-in <memory>; the real folder path is longer) — system:base +911 chars. Recorded for the PR; the PR does not merge before its behaviour gate (spec section 9.2) and the owner's word"
+		},
+		{
+			"date": "2026-12-14",
+			"chars": 11527,
+			"estTokens": 2888,
+			"why": "kiso-doc kit-project-memory-pr2-gate-2026-12-14.md (set B, first round): three saves of six went through the shell after write_file refused a workspace-relative path, and one no-save case ended on an offer to save. The save rule gains 'do not offer to' and 'written with write_file alone (it makes the folder: no shell, no looking first)' and loses the forget line: 670 -> 699 chars, system:base +29. Same owner approval as the previous step; the PR still does not merge before its gate"
 		}
 	]
 }

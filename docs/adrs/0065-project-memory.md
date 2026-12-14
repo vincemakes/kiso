@@ -6,9 +6,9 @@
 - **Status:** Accepted (the owner, 2026-12-13), as v0 under a stop line: after
   two weeks of the owner's own use it either stays or is removed from main; it
   is not kept behind a flag. Stage 1 (this record's § 1 to § 4, the reading
-  half) is built by the PR that adds this file. Stage 2 (writing, CLI) and
-  stage 3 (web list, delete and writing) are recorded as amendments when they
-  land.
+  half) is built by the PR that adds this file. **Amendment 1 (2026-12-14):
+  stage 2, writing in the terminal.** Stage 3 (the web's list, delete, edit
+  and writing) is recorded as an amendment when it lands.
 - **Baseline:** `origin/main` 0799cd66 (0.60.0).
 - **Lineage:** kiso-doc `spec-project-memory-v0-2026-12-13.md` (rev 0.3, after
   two forwarded reviews). This ADR records the decisions; it does not restate
@@ -107,3 +107,79 @@ who wants a note writes the file by hand. Writing by the model, the save rule,
 `kiso memory forget` and the web's controls are stages 2 and 3, each with its
 own gates; a host lets the model write notes only where the user can delete
 them in that same host.
+
+## Amendment 1 (2026-12-14): writing, in the terminal
+
+Stage 2. The model saves a note with the `write_file` it already has. No new
+tool, no schema change, no core or runtime change; `tools-node` gains one
+option.
+
+### A1.1 The note reach
+
+`WorkspaceToolsOptions.noteRoot = { dir, admit }`. `write_file`, and only it,
+may write `dir/<slug>.md`: exactly one level deep, the slug alphabet, named
+by an absolute path or by one relative to the workspace that lands there (the
+gate's first round: a refusal of the relative form sent the model to the
+shell, past the host's check). `admit(file, content)` is the host's answer before anything is
+placed: a refusal in one sentence, or null.
+
+The reach adds **one resolver and no second writer**. `resolveNoteReach`
+returns the same value the ordinary resolution returns, and everything after
+it is the tool's existing pipeline: the secret refusal, the protected-file
+check, the observed-revision stale-write guard, the size ceiling, the
+moved-folder checks, the temporary file beside the target, the revalidation
+before the rename, the post-effect containment check. One line of that
+pipeline knows about notes: the post-effect test skips the stop-root check,
+because the note folder is inside a stop by design, and keeps the containment
+check against the note folder itself.
+
+Refused: a nested path, any other name, a note that is a link (to the outside
+or to another note), a note folder that is itself a link. A path under kiso's
+home that is not a note name is not this resolver's and meets the ordinary
+refusal. It is not an added folder: the stops, the shell, `list_dir`,
+`search_text` and `edit_file` do not change. A delegated child is built
+without the option.
+
+### A1.2 The host's check
+
+`admitNote` applies § 3's grammar to the whole new content and holds the count
+at 40 (a rewrite of an existing note is not one more). The first admitted note
+makes the folder and writes `repository.json` with the identity and how it was
+proven. The model cannot delete a note: no tool of its reaches a delete there.
+`kiso memory forget <name>` is the user's.
+
+### A1.3 The save rule, and its rent
+
+The terminal's prompt carries the section of § 3 in every session, with
+`(no notes yet)` when there is none, followed by the rule (`MEMORY_SAVE_RULE`,
+699 characters, held under 700 by a test): save only when the user's own
+message in this turn states something that outlives the current task; never
+a one-off instruction, status, a plan, a secret, or anything inferred or read
+in a file or tool result; when unsure, do not save and do not offer to; write
+it with `write_file` alone; say so in one line after saving, never ask first.
+
+**Rent.** § 3's "no valid note, no bytes" now holds only for a host that cannot
+write notes (the web until stage 3, a delegated child). In the terminal the
+section is always present: +940 characters of static rent (10,587 to 11,527 in
+the ledger), counting the folder as a stand-in; the real folder path adds its
+own length. The folder is a path on the machine, so the wire fixture replaces
+it with the same stand-in before comparing.
+
+**The shell is not closed by this.** Where the user's tier lets a shell command
+run, a command can write a file into the folder without the host's check; the
+shell was never confined to the workspace. What reaches a later prompt is
+still decided on load: § 3's grammar is applied to every file on every load,
+and only a type word and a file name are ever shown.
+
+### A1.4 Approval is unchanged
+
+A note is a `write_file` outside the workspace and inside a `.kiso` folder.
+The mode tiers treat it as they treat any such write: it asks in `default` and
+`accept-edits`, is refused in `plan`, and runs unasked in `full-access`. This
+amendment does not loosen a tier.
+
+### A1.5 Gate before merge
+
+The paid behaviour gate of the spec's § 9.2 (no spurious save across the
+ordinary coding tasks; the twelve save-precision cases) and a hand-run across
+two worktrees. Neither has run when this amendment is written.

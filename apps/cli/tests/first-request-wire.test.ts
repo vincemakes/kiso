@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolatedEnv } from "../../../tests/helpers/isolated-cli.mjs";
-import { defaultCompositionParts } from "../../../scripts/request-surface.mjs";
+import { defaultCompositionParts, MEMORY_DIR_STAND_IN } from "../../../scripts/request-surface.mjs";
 
 /**
  * Plan A (rev 2), gate 2 — THE WIRE FIXTURE.
@@ -63,7 +63,11 @@ async function firstRequest(): Promise<Record<string, unknown>> {
 		await new Promise<void>((r) => server.close(() => r()));
 	}
 	expect(bodies.length, "the CLI sent no request to the sink").toBeGreaterThan(0);
-	return JSON.parse(bodies[0]!) as Record<string, unknown>;
+	// ADR-0065: the prompt names the repository's note folder, a path under this run's own temporary home. It is replaced by the
+	// ledger's stand-in so the fixture pins every other byte; exactly one such line must be there
+	const named = bodies[0]!.match(/Notes are in [^"\\]*?\. Read one with read_file/g) ?? [];
+	expect(named, "the prompt names the note folder once").toHaveLength(1);
+	return JSON.parse(bodies[0]!.replace(named[0]!, `Notes are in ${MEMORY_DIR_STAND_IN}. Read one with read_file`)) as Record<string, unknown>;
 }
 
 type WireTool = { type: string; function: { name: string; description: string; parameters: unknown } };

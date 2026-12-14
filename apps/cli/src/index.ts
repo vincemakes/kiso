@@ -57,7 +57,7 @@ import { tmuxMouseHint } from "./tmux-hint.js";
 import { resume } from "./resume.js";
 import { paintWindowTitle, setTitleName, setTitleState } from "./window-title.js";
 import { projectInstructions } from "./coding-prompt.js";
-import { MEMORY_MAX_NOTES, memoryListing, projectMemory, readNotes } from "./memory.js";
+import { MEMORY_MAX_NOTES, forgetNote, memoryListing, projectMemory, readNotes } from "./memory.js";
 import { openingFacts } from "./opening.js";
 import { resumeTail } from "./resume-tail.js";
 import { replayInto } from "./replay.js";
@@ -1311,11 +1311,17 @@ async function main(): Promise<void> {
 		process.exitCode = await applyPatch(args.slice(1));
 		return;
 	}
-	// ADR-0065: `kiso memory` lists this repository's memory notes — a read of a folder, no session, no model. The first argument
-	// alone triggers it; a session named "memory" still opens with `kiso chat memory`
+	// ADR-0065: `kiso memory` lists this repository's memory notes, and `kiso memory forget <name>` removes one — a folder read or
+	// one unlink, no session, no model. The first argument alone triggers it; a session named "memory" still opens with `kiso chat memory`
 	if (args[0] === "memory") {
+		if (args[1] === "forget" && args.length === 3) {
+			const { removed, line } = forgetNote(kisoHome(), process.cwd(), args[2]!);
+			(removed ? process.stdout : process.stderr).write(`${line}\n`);
+			process.exitCode = removed ? 0 : 1;
+			return;
+		}
 		if (args.length > 1) {
-			process.stderr.write("kiso memory takes no arguments: it lists the notes of this repository\n");
+			process.stderr.write("usage: kiso memory            list the notes of this repository\n       kiso memory forget <name>   remove one\n");
 			process.exitCode = 2;
 			return;
 		}
@@ -1913,6 +1919,7 @@ async function main(): Promise<void> {
 						"  kiso resume <id> [prompt]   continue a session (one-shot)\n" +
 						"  kiso sessions [--all|--current]   list durable sessions (a terminal shows this workspace's by default)\n" +
 						"  kiso memory              list the notes kept for this repository (project memory)\n" +
+						"  kiso memory forget <name>   remove one of them\n" +
 						"  kiso apply-patch <dir>   adopt a subagent's collected patch (its handoff prints the command)\n" +
 						"  kiso login <provider>    anthropic|openai|deepseek|zai: store an API key (hidden prompt, or stdin when piped);\n" +
 						"                           chatgpt: sign in with a ChatGPT subscription (browser; unofficial third-party flow)\n" +

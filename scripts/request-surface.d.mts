@@ -50,3 +50,6 @@ export function diffLines(
 	before: readonly { surface: string; chars: number }[],
 	after: readonly { surface: string; chars: number }[],
 ): { surface: string; from: number | null; to: number | null; kind: "appeared" | "grew" | "shrank" | "vanished" }[];
+
+/** ADR-0065 Amendment 1: what the ledger and the wire fixture put where the prompt names the note folder. */
+export const MEMORY_DIR_STAND_IN: string;

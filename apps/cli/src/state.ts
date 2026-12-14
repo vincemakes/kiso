@@ -23,7 +23,7 @@ import { canonicalPath, LEGACY_SESSIONS_DIR, projectDirFor, projectLayoutActive 
 import { taskNoticeLines, taskWhat } from "./task-notice.js";
 import { getMode } from "./mode.js";
 import { fileStopRoots } from "./shell-words.js";
-import { projectMemory } from "./memory.js";
+import { admitNote, projectMemory } from "./memory.js";
 
 /** finding #11: KISO_HOME is the ONE root — every default path derives from
  *  it (sessions, trust, extensions, mcp config, skills). The dedicated
@@ -64,9 +64,17 @@ export function setPrintRun(): void {
 /** ADR-0058 Amendment 19: the same list the web reads, per call; a delegate child gets none of it.
  *  #31: reads reach anywhere in every mode (the secret deny and $KISO_HOME still refuse), for a child exactly as for its parent;
  *  writes reach outside in every mode but plan, where the tier asks (W1); a child's writes stay in the workspace. */
+/** This process is a delegated child (the subagent extension sets its depth). */
+export const delegatedChild = (): boolean => (Number.parseInt(process.env.KISO_SUBAGENT_DEPTH ?? "0", 10) || 0) >= 1;
+
 function fileAccess(sessionId: string | undefined): FileAccess {
-	if ((Number.parseInt(process.env.KISO_SUBAGENT_DEPTH ?? "0", 10) || 0) >= 1) return { added: [], outside: "deny", read: "anywhere" };
+	if (delegatedChild()) return { added: [], outside: "deny", read: "anywhere" };
 	return { added: sessionId === undefined || activeStoreDir === "" ? [] : readEnvironment(activeStoreDir, sessionId).added, outside: getMode() === "plan" ? "deny" : "allow", read: "anywhere" };
+}
+
+function memoryNoteRoot(): { readonly dir: string; readonly admit: (file: string, content: string) => string | null } {
+	const { id, dir } = projectMemory(kisoHome(), process.cwd());
+	return { dir, admit: (file, content) => admitNote(dir, id, file, content) };
 }
 
 export function codingToolOptions(): {
@@ -75,6 +83,7 @@ export function codingToolOptions(): {
 	readonly secretEnvNames: readonly string[];
 	readonly protectedFiles: readonly string[];
 	readonly extraReadRoots: readonly string[];
+	readonly noteRoot?: { readonly dir: string; readonly admit: (file: string, content: string) => string | null };
 	readonly access: (sessionId: string | undefined) => FileAccess;
 	readonly stopRoots: readonly string[];
 	readonly readStopRoots: readonly string[];
@@ -102,6 +111,8 @@ export function codingToolOptions(): {
 		// ADR-0065: the repository's memory notes, for read_file alone and by absolute path: no list, no search, no shell, no write.
 		// A delegated child reads them as its parent does
 		extraReadRoots: [projectMemory(kisoHome(), process.cwd()).dir],
+		// ADR-0065 Amendment 1: write_file may save a note there, checked by the host first. Never a delegated child
+		...(delegatedChild() ? {} : { noteRoot: memoryNoteRoot() }),
 		access: fileAccess,
 		stopRoots: fileStopRoots(homedir(), kisoHome()),
 		readStopRoots: [kisoHome()], // #31 (R4, R5): kiso's own home is closed to reads whole; the rest is judged by the secret deny

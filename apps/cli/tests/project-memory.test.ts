@@ -5,14 +5,14 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ToolContext } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import { SYSTEM_PROMPT, composeSystemPrompt } from "../src/coding-prompt.js";
-import { MEMORY_MAX_NOTES, memoryDirFor, memoryIdentity, memoryListing, memorySection, parseNote, readNotes } from "../src/memory.js";
+import { MEMORY_MAX_NOTES, MEMORY_RULE_MAX_CHARS, MEMORY_SAVE_RULE, admitNote, forgetNote, memoryDirFor, memoryIdentity, memoryListing, memorySection, parseNote, readNotes } from "../src/memory.js";
 import { openingFacts } from "../src/opening.js";
 
 const tmp = (name: string): string => realpathSync(mkdtempSync(join(tmpdir(), `kiso-mem-${name}-`)));
@@ -242,5 +242,99 @@ describe("what the user sees", () => {
 		expect(lines[2]).toBe(`  notes in ${dir}`);
 		expect(lines[4]).toMatch(/^ {2}pointer {5}findings-location {2}\d{4}-\d\d-\d\d {2}Findings are in \/srv\/doc\.$/);
 		expect(lines.slice(5)).toEqual(["", "not loaded:", "  broken.md  bad header"]);
+	});
+});
+
+describe("Amendment 1 — saving a note", () => {
+	const CTX = { signal: { aborted: false, addEventListener: () => {}, removeEventListener: () => {} } } as unknown as ToolContext;
+
+	it("the save rule is fixed text within its budget, and rides the prompt only where asked", () => {
+		expect(MEMORY_SAVE_RULE.length).toBeLessThanOrEqual(MEMORY_RULE_MAX_CHARS);
+		const ws = tmp("ws");
+		const home = tmp("home");
+		const dir = memoryDirFor(home, memoryIdentity(ws).identity);
+		// a host that cannot write notes (the web until it can delete them, a delegated child): the bytes without memory
+		expect(composeSystemPrompt(ws, [], home)).toBe(SYSTEM_PROMPT);
+		expect(composeSystemPrompt(ws, [], home, true)).toBe(
+			`${SYSTEM_PROMPT}\n\n\n${[
+				"=== Project memory (notes saved in earlier sessions of this repository) ===",
+				"(no notes yet)",
+				`Notes are in ${dir}. Read one with read_file when its line is relevant.`,
+				"The user's current message and the project instructions win over a note.",
+				MEMORY_SAVE_RULE,
+			].join("\n")}`,
+		);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "a.md"), note("pointer", "x"));
+		const lines = memorySection(dir, readNotes(dir).notes, true).split("\n");
+		expect(lines[1]).toBe("- [pointer] a.md");
+		expect(lines.at(-1)).toBe(MEMORY_SAVE_RULE);
+	});
+
+	it("the host admits a note by the grammar and the count, and says why not in a sentence", () => {
+		const home = tmp("home");
+		const id = memoryIdentity(tmp("ws"));
+		const dir = memoryDirFor(home, id.identity);
+		expect(admitNote(dir, id, "a.md", "Findings are in /srv/doc.")).toContain('a note starts with three lines');
+		expect(admitNote(dir, id, "a.md", note("status", "x"))).toBe('the type is "convention" or "pointer"');
+		expect(admitNote(dir, id, "a.md", note("pointer", " "))).toBe("the note has no text after its header");
+		expect(admitNote(dir, id, "a.md", note("pointer", "x".repeat(742)))).toBe("the note's text is 742 characters; the limit is 600");
+		expect(admitNote(dir, id, "a.md", note("pointer", `key ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`))).toContain("it holds a credential");
+		// a refusal makes nothing
+		expect(existsSync(dir)).toBe(false);
+		// the first admitted note makes the folder and records whose it is
+		expect(admitNote(dir, id, "a.md", note("pointer", "Findings are in /srv/doc."))).toBeNull();
+		expect(JSON.parse(readFileSync(join(dir, "repository.json"), "utf8"))).toMatchObject({ identity: id.identity, proof: id.proof });
+		for (let i = 0; i < MEMORY_MAX_NOTES; i++) writeFileSync(join(dir, `n-${String(i).padStart(2, "0")}.md`), note("pointer", `note ${i}`));
+		expect(admitNote(dir, id, "one-more.md", note("pointer", "x"))).toContain("40 notes are saved, which is the limit");
+		// rewriting one that exists is not one more
+		expect(admitNote(dir, id, "n-00.md", note("convention", "rewritten"))).toBeNull();
+	});
+
+	it("through write_file: a valid note lands and loads; a bad one is refused; a host without the reach cannot save", async () => {
+		const ws = tmp("ws");
+		const home = tmp("home");
+		const id = memoryIdentity(ws);
+		const dir = memoryDirFor(home, id.identity);
+		const options = (write: boolean) => ({
+			workspaceRoot: ws,
+			excludeRoots: [home],
+			protectedFiles: [],
+			extraReadRoots: [dir],
+			...(write ? { noteRoot: { dir, admit: (file: string, content: string) => admitNote(dir, id, file, content) } } : {}),
+			access: () => ({ added: [], outside: "allow" as const, read: "anywhere" as const }),
+			stopRoots: [home],
+			readStopRoots: [home],
+			secretHomes: { home: tmp("userhome"), kisoHome: home },
+		});
+		const write = async (allowed: boolean, file: string, content: string): Promise<{ readonly isError: boolean; readonly content: string }> => {
+			const result = await createCodingTools(options(allowed)).find((t) => t.name === "write_file")!.execute({ path: join(dir, file), content, expectedRevision: "absent" }, CTX);
+			return { isError: result.isError === true, content: String(result.content) };
+		};
+		const bad = await write(true, "findings-location.md", "Findings are in /srv/doc.\n");
+		expect(bad.isError).toBe(true);
+		expect(bad.content).toContain("was not saved — a note starts with three lines");
+		expect((await write(true, "findings-location.md", note("pointer", "Findings are in /srv/doc."))).isError).toBe(false);
+		expect(readNotes(dir).notes.map((n) => [n.file, n.type, n.body])).toEqual([["findings-location.md", "pointer", "Findings are in /srv/doc."]]);
+		// a delegated child, and the web until it can delete: built without the reach
+		expect((await write(false, "from-a-child.md", note("pointer", "x"))).isError).toBe(true);
+		expect(readNotes(dir).notes).toHaveLength(1);
+	});
+
+	it("kiso memory forget removes one note, by its name, and nothing else", () => {
+		const ws = tmp("ws");
+		const home = tmp("home");
+		const id = memoryIdentity(ws);
+		const dir = memoryDirFor(home, id.identity);
+		expect(admitNote(dir, id, "a.md", note("pointer", "a"))).toBeNull();
+		writeFileSync(join(dir, "a.md"), note("pointer", "a"));
+		writeFileSync(join(dir, "b.md"), note("pointer", "b"));
+		expect(forgetNote(home, ws, "../repository.json")).toMatchObject({ removed: false });
+		expect(forgetNote(home, ws, "repository.json")).toMatchObject({ removed: false });
+		expect(forgetNote(home, ws, "absent")).toMatchObject({ removed: false });
+		expect(forgetNote(home, ws, "a")).toEqual({ removed: true, line: "forgot a" });
+		expect(forgetNote(home, ws, "b.md")).toEqual({ removed: true, line: "forgot b" });
+		expect(readNotes(dir).notes).toEqual([]);
+		expect(existsSync(join(dir, "repository.json"))).toBe(true);
 	});
 });
