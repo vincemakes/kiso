@@ -226,7 +226,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			} catch {
 				code = undefined;
 			}
-			const cookie = auth?.connect(code, req.headers["user-agent"]) ?? null;
+			const cookie = (await auth?.connect(code, req.headers["user-agent"])) ?? null;
 			return cookie === null ? refuse(res, 401, "the connect code is unknown, used or expired: run kiso web") : answer(res, 200, { ok: true }, { "set-cookie": cookie });
 		}
 		if (path === "/auth/code" && req.method === "POST") return bearerOk(req) ? answer(res, 200, { code: auth!.code() }) : refuse(res, 401, "missing or wrong token");

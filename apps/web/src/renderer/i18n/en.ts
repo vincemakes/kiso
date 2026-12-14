@@ -196,7 +196,7 @@ export const en = {
 	settingsTier: "Permissions",
 	settingsSignIn: "Sign-in",
 	settingsDevices: "Signed-in browsers",
-	settingsDevicesNote: "Each can run commands on this computer. Signing one out ends what it has open",
+	settingsDevicesNote: "Each can run commands on this computer. Signing one out ends its streams and refuses its requests; a run it already started continues, and is stopped from another signed-in page",
 	deviceUnnamed: "A browser signed in before names were kept",
 	deviceCurrent: "This browser",
 	deviceSeen: "Last seen {when}",

@@ -8,7 +8,7 @@ async function call(revoke?: string): Promise<DevicesReply> {
 	return (await response.json()) as DevicesReply;
 }
 
-/** The Settings rows of the browsers signed in to this host, each signed out on its own: what it has open ends with it. */
+/** The Settings rows of the browsers signed in to this host, each signed out on its own: its streams end with it, a run it started does not. */
 export function DeviceRows(): ReactNode {
 	const [devices, setDevices] = useState<DevicesReply["devices"]>([]);
 	const [failed, setFailed] = useState(false);

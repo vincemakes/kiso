@@ -31,8 +31,9 @@ Sign-in: the command opens the browser on a one-time connect code in the address
 session cookie (`HttpOnly`, `SameSite=Strict`, named after the port) and strips it from the address, so the page holds no secret of its
 own. The host keeps the sessions hashed in `$KISO_HOME/web.json` (mode 0600); `--revoke-sessions` forgets them all, and every page signs in
 again from the command. Settings lists the signed-in browsers and signs out one. A browser signed out, or signed in over a year ago, is
-refused by the host whatever it still sends, and what it has open ends: at once from Settings, within a second from the command. Every request still passes the Host and Origin checks: a cookie on 127.0.0.1 is sent to every port of it. A session
-is a key to this machine's shell: do not run a page you do not trust on 127.0.0.1.
+refused by the host whatever it still sends, and its streams end: at once from Settings, within a second from the command. A run it already
+started continues, and is stopped from another signed-in page. Every request still passes the Host and Origin checks: a cookie on
+127.0.0.1 is sent to every port of it. A session is a key to this machine's shell: do not run a page you do not trust on 127.0.0.1.
 
 Each proof is a script; its exit code is the verdict. `fast` is the reducer, markdown, usage, guard, sign-in, policy, control and task
 proofs (seconds to under a minute). `full` adds the ones that kill the host with `kill -9` and the page proofs, which drive a headless

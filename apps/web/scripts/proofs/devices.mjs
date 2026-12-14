@@ -3,10 +3,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { request } from "node:http";
 import { networkInterfaces } from "node:os";
-import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launch, clientFor, scratch, checker, waitUntil } from "./lib.mjs";
+import { launch, clientFor, scratch, checker, sleep, waitUntil } from "./lib.mjs";
 import { Auth, revokeSessions } from "../../dist/main/auth.js";
 
 const { check, verdict } = checker("devices");
@@ -77,7 +77,7 @@ check((await call("/desk/devices", b, { revoke: "0".repeat(16) })).status === 40
 let half = "open";
 const slow = request(`${host.origin}/v1/sessions/late/run`, { method: "POST", headers: { ...a, "content-length": 100 } }, (res) => (half = `answered ${res.statusCode}`));
 slow.on("error", () => (half = "cut")).write('{"input":"after the revoke');
-await waitUntil(() => false, 200);
+await sleep(200);
 const gone = await call("/desk/devices", b, { revoke: idA });
 check(gone.status === 200 && (await ended(sa)) && sb.open && token.open, "revoking one browser ends its open stream; another browser's and the scripts' stand");
 check((await waitUntil(() => half !== "open", 3_000, 20)) && half === "cut", `a request it had half sent is cut, not served (${half})`);
@@ -128,7 +128,7 @@ const e = await signIn(UA.chrome);
 const se = await stream(e);
 for (const text of ["{", "null", '{"sessions":{}}', '{"sessions":[null]}']) {
 	writeFileSync(file, text);
-	await waitUntil(() => false, 1_100, 100);
+	await sleep(1_100);
 }
 check(!se.open && (await call(state, e)).status === 401 && (await call(state, bearer)).status === 200, "a mangled web.json: everyone is signed out, the host goes on");
 
@@ -139,26 +139,36 @@ host.child.kill("SIGTERM");
 
 // two processes writing at once lose no revoke: each signs out half of forty browsers, none comes back
 const shared = scratch("dev-race");
+const at = (name) => join(shared, name);
+const left = () => JSON.parse(readFileSync(at("web.json"), "utf8")).sessions;
 const auth = new Auth(shared, 1);
-for (let i = 0; i < 40; i++) auth.connect(auth.code(), UA.chrome);
-const ids = (auth.list?.({ headers: {} }) ?? []).map((x) => x.id);
-const half2 = (n) => new Promise((resolve) => {
-	const code = `import { Auth } from ${JSON.stringify(new URL("../../dist/main/auth.js", import.meta.url).href)}; const a = new Auth(${JSON.stringify(shared)}, 1); for (const id of ${JSON.stringify(ids.filter((_, i) => i % 2 === n))}) a.revoke(id);`;
-	spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "inherit" }).once("exit", resolve);
+for (let i = 0; i < 40; i++) await auth.connect(auth.code(), UA.chrome);
+const ids = auth.list({ headers: {} }).map((x) => x.id);
+const process2 = (body, env = {}) => new Promise((resolve) => {
+	const code = `import { appendFileSync } from "node:fs"; import { Auth, updateSessions } from ${JSON.stringify(new URL("../../dist/main/auth.js", import.meta.url).href)}; const [home, file, log] = ${JSON.stringify([shared, at("web.json"), at("marks")])}; ${body}`;
+	spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "inherit", env: { ...process.env, ...env } }).once("exit", resolve);
 });
-check(ids.length === 40 && (await Promise.all([half2(0), half2(1)])).join() === "0,0" && JSON.parse(readFileSync(join(shared, "web.json"), "utf8")).sessions.length === 0, "two processes revoking at once: none of the forty comes back");
+const signOut = (n) => process2(`const a = new Auth(home, 1); for (const id of ${JSON.stringify(ids.filter((_, i) => i % 2 === n))}) await a.revoke(id);`);
+check(ids.length === 40 && (await Promise.all([signOut(0), signOut(1)])).join() === "0,0" && left().length === 0, "two processes revoking at once: none of the forty comes back");
 // a host that has read the file before the command empties it must not write its old copy back
-const cookie = auth.connect(auth.code(), UA.chrome).split(";")[0];
-const aged = JSON.parse(readFileSync(join(shared, "web.json"), "utf8"));
-writeFileSync(join(shared, "web.json"), JSON.stringify({ sessions: aged.sessions.map((s) => ({ ...s, lastSeen: 1 })) }));
+const cookie = (await auth.connect(auth.code(), UA.chrome)).split(";")[0];
+writeFileSync(at("web.json"), JSON.stringify({ sessions: left().map((s) => ({ ...s, lastSeen: 1 })) }));
 const me = { headers: { cookie } };
 auth.signedIn(me);
-revokeSessions(shared);
-check(!auth.signedIn(me) && JSON.parse(readFileSync(join(shared, "web.json"), "utf8")).sessions.length === 0, "last seen is never written for a session revoked meanwhile");
-// a lock a killed process left, its date in the future: waited out, not for ever
-writeFileSync(join(shared, "web.json.lock"), "");
-utimesSync(join(shared, "web.json.lock"), new Date(Date.now() + 1e9), new Date(Date.now() + 1e9));
-const t0 = Date.now();
-auth.connect(auth.code(), UA.chrome);
-check(revokeSessions(shared) === 1 && Date.now() - t0 < 5_000 && !existsSync(join(shared, "web.json.lock")), "a lock left by a killed process is taken over");
+await revokeSessions(shared);
+await sleep(200);
+check(auth.signedIn(me) === null && left().length === 0, "last seen is never written for a session revoked meanwhile");
+
+// a lock whose holder was killed. Both waiters judge it dead; the second is held until the first has taken over and is inside, then
+// goes on from what it read: it must find a live lock there, not delete it (ADR-0050's pauses, the race frozen open)
+const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+for (const [first, second] of [[0, 250], [100, 300], [150, 160]]) {
+	writeFileSync(at("web.json.lock"), JSON.stringify({ pid: dead, token: "gone" }));
+	writeFileSync(at("web.json"), JSON.stringify({ sessions: [] }));
+	writeFileSync(at("marks"), "");
+	const inside = (who) => `await updateSessions(file, (all) => { appendFileSync(log, "in ${who}\\n"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); appendFileSync(log, "out ${who}\\n"); return [...all, { hash: "${who}", createdAt: Date.now() }]; });`;
+	const codes = await Promise.all([process2(inside("a"), { KISO_LOCK_TEST_PAUSE_READ_MS: String(first) }), process2(inside("b"), { KISO_LOCK_TEST_PAUSE_READ_MS: String(second) })]);
+	const marks = readFileSync(at("marks"), "utf8").trim().split("\n");
+	check(codes.join() === "0,0" && marks.length === 4 && marks.every((m, i) => i % 2 === 1 ? m === marks[i - 1].replace("in", "out") : m.startsWith("in")) && left().map((s) => s.hash).sort().join() === "a,b", `two processes waiting on one dead lock are never inside together and neither write is lost (${first}/${second} ms: ${marks.join(", ")})`);
+}
 verdict();

@@ -51,7 +51,7 @@ export interface DeskContext {
 	/** `gh`'s last word on each pull request, asked sparingly */
 	readonly prStates: PrStates;
 	/** the browsers signed in to this host (auth.ts); the host cuts what a revoked one has open */
-	readonly devices: { readonly list: (req: IncomingMessage) => readonly Device[]; readonly revoke: (id: string) => boolean };
+	readonly devices: { readonly list: (req: IncomingMessage) => readonly Device[]; readonly revoke: (id: string) => Promise<boolean> };
 }
 
 /** An answer: JSON, or bytes (an image) with their headers. */
@@ -327,7 +327,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			return json(200, { recent: rows });
 		}
 		if (path === "/desk/devices") {
-			if (post && !ctx.devices.revoke(str((await readJson(req))["revoke"]) ?? "")) return json(404, { error: "no such sign-in" });
+			if (post && !(await ctx.devices.revoke(str((await readJson(req))["revoke"]) ?? ""))) return json(404, { error: "no such sign-in" });
 			return json(200, { devices: ctx.devices.list(req) });
 		}
 		if (path === "/desk/login" && post) {

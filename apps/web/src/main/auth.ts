@@ -1,7 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
+import { LockedError, nativeLockAdapter, type LockHandle } from "@vincemakes/kiso-runtime/internal";
 import type { Device } from "../shared/devices.js";
 
 /**
@@ -12,7 +13,8 @@ import type { Device } from "../shared/devices.js";
  * reads the file again when it changes, so `kiso-web --revoke-sessions` reaches a host that is running. A cookie on 127.0.0.1 is
  * sent to every port of that host, so the cookie is never the whole guard: the Host and Origin checks stay on every request.
  *
- * Each session is one browser, listed and revoked on its own; the host ends what a session no longer kept still has open (host.ts).
+ * Each session is one browser, listed and revoked on its own; the host ends the streams and requests of a session no longer kept (host.ts); a
+ * run it started goes on.
  */
 
 const CODE_TTL_MS = 120_000;
@@ -21,8 +23,8 @@ const COOKIE_AGE_S = 365 * 86_400;
 const MAX_SESSIONS = 50;
 /** how often a use of a session is written down */
 const SEEN_EVERY_MS = 300_000;
-/** a lock that stands unchanged this long was left by a process that died: an update takes milliseconds */
-const LOCK_STALE_MS = 2_000;
+/** how long an update waits for another process's: one takes milliseconds */
+const LOCK_WAIT_MS = 5_000;
 
 interface Session {
 	readonly hash: string;
@@ -59,35 +61,32 @@ function writeWeb(file: string, data: WebFile): void {
 }
 
 /** Read, change and write the sessions as one step: the command and every host on this home write the same file, and a write from an
- *  old copy would bring a revoked session back. `change` answers null to leave the file alone. */
-function update(file: string, change: (sessions: readonly Session[]) => readonly Session[] | null): void {
+ *  old copy would bring a revoked session back. The lock is the session store's (ADR-0050): never taken from a live holder, a dead one's
+ *  taken over by identity, possession asked again right before the write. `change` answers null to leave the file alone; it may be
+ *  asked twice. Exported for the proof. */
+export async function updateSessions(file: string, change: (sessions: readonly Session[]) => readonly Session[] | null): Promise<void> {
 	mkdirSync(dirname(file), { recursive: true });
-	const lock = `${file}.lock`;
-	let [held, since] = [-1, 0]; // the lock as last seen, and since when: waited out by our own clock, so a file's date cannot hold us
-	for (let fd: number | undefined; fd === undefined; ) {
+	for (const deadline = Date.now() + LOCK_WAIT_MS; ; await new Promise((r) => setTimeout(r, 20))) {
+		let lock: LockHandle | undefined;
 		try {
-			closeSync((fd = openSync(lock, "wx", 0o600)));
+			lock = await nativeLockAdapter.acquire(`${file}.lock`, "sign-ins", () => undefined);
+			const web = readWeb(file);
+			const next = change(web.sessions ?? []);
+			if (next === null) return;
+			if (lock.verify()) return writeWeb(file, { ...web, sessions: next });
+			throw new LockedError("the sign-ins are being changed elsewhere");
 		} catch (error) {
-			if ((error as { code?: string }).code !== "EEXIST") throw error;
-			const now = statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-			if (now !== held) [held, since] = [now, performance.now()];
-			if (performance.now() - since > LOCK_STALE_MS) rmSync(lock, { force: true });
-			else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+			if (!(error instanceof LockedError) || Date.now() > deadline) throw error;
+		} finally {
+			lock?.release();
 		}
-	}
-	try {
-		const web = readWeb(file);
-		const next = change(web.sessions ?? []);
-		if (next !== null) writeWeb(file, { ...web, sessions: next });
-	} finally {
-		rmSync(lock, { force: true });
 	}
 }
 
 /** Forget every session: each page signed in before must be opened again from the command. Returns how many were forgotten. */
-export function revokeSessions(home: string): number {
+export async function revokeSessions(home: string): Promise<number> {
 	let count = 0;
-	update(webFile(home), (sessions) => ((count = sessions.length), []));
+	await updateSessions(webFile(home), (sessions) => ((count = sessions.length), []));
 	return count;
 }
 
@@ -108,6 +107,8 @@ export class Auth {
 	readonly #cookie: string;
 	readonly #codes = new Map<string, number>();
 	#sessions: readonly Session[] = [];
+	/** the sessions whose use is being written down */
+	readonly #noting = new Set<string>();
 	#stamp = "";
 
 	constructor(home: string, port: number) {
@@ -125,7 +126,7 @@ export class Auth {
 	}
 
 	/** Trade a code for a new session: the Set-Cookie value, or null (unknown, used or expired). */
-	connect(code: unknown, agent = ""): string | null {
+	async connect(code: unknown, agent = ""): Promise<string | null> {
 		if (typeof code !== "string" || code.length > 128) return null;
 		const key = sha256(code);
 		const at = this.#codes.get(key);
@@ -133,7 +134,7 @@ export class Auth {
 		if (at === undefined || Date.now() - at > CODE_TTL_MS) return null;
 		const session = randomBytes(32).toString("base64url");
 		const now = Date.now();
-		update(this.#file, (all) => [...all.filter(kept).slice(-(MAX_SESSIONS - 1)), { hash: sha256(session), createdAt: now, name: browserName(agent), lastSeen: now }]);
+		await updateSessions(this.#file, (all) => [...all.filter(kept).slice(-(MAX_SESSIONS - 1)), { hash: sha256(session), createdAt: now, name: browserName(agent), lastSeen: now }]);
 		return `${this.#cookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_AGE_S}`;
 	}
 
@@ -148,7 +149,7 @@ export class Auth {
 		const hash = Buffer.from(sha256(given));
 		const found = this.#kept().find((s) => s.hash.length === hash.length && timingSafeEqual(Buffer.from(s.hash), hash));
 		if (found === undefined) return null;
-		if (Date.now() - (found.lastSeen ?? 0) > SEEN_EVERY_MS) this.#saw(found.hash);
+		if (Date.now() - (found.lastSeen ?? 0) > SEEN_EVERY_MS) void this.#saw(found.hash);
 		return found.hash;
 	}
 
@@ -164,9 +165,9 @@ export class Auth {
 	}
 
 	/** Forget one session; false when there is none by that id. */
-	revoke(id: string): boolean {
+	async revoke(id: string): Promise<boolean> {
 		let found = false;
-		update(this.#file, (all) => {
+		await updateSessions(this.#file, (all) => {
 			const rest = all.filter((s) => idOf(s) !== id);
 			return (found = rest.length < all.length) ? rest : null;
 		});
@@ -174,11 +175,15 @@ export class Auth {
 	}
 
 	/** Write down a use. It only ever changes a session still in the file; a disk that refuses costs the note, not the request. */
-	#saw(hash: string): void {
+	async #saw(hash: string): Promise<void> {
+		if (this.#noting.has(hash)) return;
+		this.#noting.add(hash);
 		try {
-			update(this.#file, (all) => (all.some((s) => s.hash === hash) ? all.map((s) => (s.hash === hash ? { ...s, lastSeen: Date.now() } : s)) : null));
+			await updateSessions(this.#file, (all) => (all.some((s) => s.hash === hash) ? all.map((s) => (s.hash === hash ? { ...s, lastSeen: Date.now() } : s)) : null));
 		} catch {
 			// seen again on the next request
+		} finally {
+			this.#noting.delete(hash);
 		}
 	}
 
