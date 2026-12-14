@@ -11,9 +11,10 @@
  */
 
 import { mkdtempSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { constants, gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineTool } from "@vincemakes/kiso-core";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
@@ -364,5 +365,54 @@ describe("0.43.0 (#4): the host's own frame source rides the same ordered chain"
 		await new Promise((r) => setTimeout(r, 30));
 		for (const p of pushes) p({ event: "late", data: 1 }); // the stream is gone — dropped
 		gated.release();
+	});
+});
+
+describe("compress: a gzipped stream for the requests the host names", () => {
+	const raw = async (url: string, acceptEncoding: string) => {
+		const chunks: Buffer[] = [];
+		const res = await new Promise<IncomingMessage>((r) => request(url, { headers: { "accept-encoding": acceptEncoding, "x-far": "1" } }, r).end());
+		res.on("data", (d: Buffer) => chunks.push(d)).on("error", () => {});
+		return { res, bytes: () => Buffer.concat(chunks) };
+	};
+	const unzip = (bytes: Buffer) => gunzipSync(bytes, { finishFlush: constants.Z_SYNC_FLUSH }).toString();
+	const until = async (ok: () => boolean) => {
+		while (!ok()) await new Promise((r) => setTimeout(r, 5));
+	};
+
+	it("a live frame arrives while the run is still held, in no buffer; the frames are those of the plain stream", async () => {
+		const { tool, release } = gatedTool("slow");
+		const h = await host({ script: callThen("slow"), tools: [tool as never], handler: { compress: (req) => req.headers["x-far"] === "1" } });
+		await h.post("/s/run", { input: "go" });
+		const zipped = await raw(`${h.base}/s/events`, "gzip, br");
+		expect(zipped.res.headers["content-encoding"]).toBe("gzip");
+		await until(() => unzip(zipped.bytes()).includes("event: tool_execution_started")); // the tool is still held
+		expect(unzip(zipped.bytes())).not.toContain("event: terminal");
+		release();
+		await until(() => unzip(zipped.bytes()).includes("event: terminal"));
+		const plain = await raw(`${h.base}/s/events`, "identity");
+		await until(() => plain.bytes().toString().includes("event: terminal"));
+		expect(unzip(zipped.bytes())).toBe(plain.bytes().toString());
+		expect(plain.res.headers["content-encoding"]).toBeUndefined();
+	});
+
+	it("a run's own stream ends whole; without `compress`, or when it says no, nothing is gzipped", async () => {
+		for (const compress of [() => true, () => false, undefined]) {
+			const h = await host({ tools: [defineTool({ name: "t", description: "t", parameters: { type: "object" }, execute: async () => ({ content: "ok", isError: false }) })], handler: compress === undefined ? {} : { compress } });
+			const res = await h.post("/s/run?stream=1", { input: "go" }, { "accept-encoding": "gzip" });
+			const { frames } = await readSse(res); // to the end
+			expect(events(frames).at(-1)!.event).toBe("terminal");
+			expect(res.headers.get("content-encoding")).toBe(compress?.() === true ? "gzip" : null);
+		}
+	});
+
+	it("a client that leaves mid-stream leaves nothing behind; a long replay is a fraction of its size", async () => {
+		const h = await host({ handler: { compress: () => true } });
+		for (let seq = 0; seq < 400; seq++) await h.store.append("s", "r1", { seq, type: "user_input", content: `line ${seq} of a long session, said again and again` });
+		const left = await raw(`${h.base}/s/events`, "gzip");
+		left.res.destroy();
+		const zipped = await raw(`${h.base}/s/events`, "gzip");
+		await until(() => unzip(zipped.bytes()).includes("line 399 "));
+		expect(zipped.bytes().length * 5).toBeLessThan(unzip(zipped.bytes()).length);
 	});
 });

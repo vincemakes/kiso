@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createGzip } from "node:zlib";
 import type { Event } from "@vincemakes/kiso-core";
 import { RunClosedError } from "@vincemakes/kiso-runtime";
 import { LockedError } from "@vincemakes/kiso-runtime/internal";
@@ -59,6 +60,10 @@ export interface HttpHandlerOptions {
 	readonly projection?: ProjectionOptions;
 	/** `: keepalive` comments on an idle stream. Default 15 s; 0 disables. */
 	readonly keepaliveMs?: number;
+	/** True: this request's event stream is gzipped, when the client accepts
+	 *  it. For a client over a real network: the first open replays the whole
+	 *  session. Every frame is flushed as it comes. Default: never. */
+	readonly compress?: (req: IncomingMessage) => boolean;
 	/** Request-body cap in bytes. Default 1 MiB. */
 	readonly bodyLimit?: number;
 }
@@ -176,13 +181,31 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 	/** Open an SSE response and pump the session's events after `after`
 	 *  into it until the client leaves or `until` settles. */
 	const stream = async (res: ServerResponse, req: IncomingMessage, sessionId: string, after: number, until?: Promise<unknown>): Promise<void> => {
+		const zip = options.compress?.(req) === true && /\bgzip\b/.test(String(req.headers["accept-encoding"])) ? createGzip() : null;
 		res.writeHead(200, {
 			"content-type": "text/event-stream; charset=utf-8",
 			"cache-control": "no-cache, no-transform",
 			connection: "keep-alive",
 			"x-accel-buffering": "no",
+			...(zip !== null ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
 		});
-		res.write(": open\n\n");
+		zip?.pipe(res);
+		// gzipped, the frames of one turn of the event loop are one flushed
+		// piece: a live frame waits for no buffer, a long replay is not cut
+		// into a piece per frame
+		let waiting = "";
+		const pour = (): void => {
+			if (zip === null || waiting === "" || zip.destroyed) return;
+			zip.write(waiting);
+			zip.flush();
+			waiting = "";
+		};
+		const send = (text: string): void => {
+			if (zip === null) return void res.write(text);
+			if (waiting === "") setImmediate(pour);
+			waiting += text;
+		};
+		send(": open\n\n");
 		// frames are written in event order even though augment is async:
 		// a chain serialises them
 		let chain: Promise<void> = Promise.resolve();
@@ -191,18 +214,18 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 			chain = chain.then(async () => {
 				if (closed) return;
 				const text = await framesOf(event, sessionId);
-				if (!closed && text !== "") res.write(text);
+				if (!closed && text !== "") send(text);
 			});
 		});
 		// 0.43.0 (#4): the host's frames ride the same chain — ordered with
 		// the events, dropped once the stream has ended.
 		const push = (frame: WireFrame): void => {
 			chain = chain.then(() => {
-				if (!closed) res.write(`event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`);
+				if (!closed) send(`event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`);
 			});
 		};
 		const stopFrames = options.frames?.(sessionId, push) ?? undefined;
-		const keepalive = keepaliveMs > 0 ? setInterval(() => res.write(": keepalive\n\n"), keepaliveMs) : undefined;
+		const keepalive = keepaliveMs > 0 ? setInterval(() => send(": keepalive\n\n"), keepaliveMs) : undefined;
 		keepalive?.unref();
 		const end = (): void => {
 			if (closed) return;
@@ -212,12 +235,13 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 			unsubscribe();
 		};
 		req.on("close", end);
-		res.on("close", end);
+		res.on("close", () => (end(), zip?.destroy()));
 		if (until !== undefined) {
 			await until.catch(() => {});
 			await chain; // every frame of the run has been written
 			end();
-			res.end();
+			pour();
+			(zip ?? res).end();
 		}
 	};
 

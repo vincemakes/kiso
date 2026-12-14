@@ -31,8 +31,13 @@ function gatedTool(name: string) {
 	const gate = new Promise<void>((r) => {
 		release = r;
 	});
-	const tool = defineTool({ name, description: name, parameters: { type: "object" }, execute: async () => { await gate; return { content: "ok", isError: false }; } });
-	return { tool, release: () => release() };
+	let begin: () => void = () => {};
+	/** Resolves once the tool runs. From then until `release` the run is at no boundary that admits a waiting line. */
+	const begun = new Promise<void>((r) => {
+		begin = r;
+	});
+	const tool = defineTool({ name, description: name, parameters: { type: "object" }, execute: async () => { begin(); await gate; return { content: "ok", isError: false }; } });
+	return { tool, begun, release: () => release() };
 }
 
 const instant = (name: string) => defineTool({ name, description: name, parameters: { type: "object" }, execute: async () => ({ content: "ok", isError: false }) });
@@ -180,7 +185,7 @@ describe("0.43.0: the client surfaces the transport's comments", () => {
 
 describe("ADR-0057: steer", () => {
 	it("steer → { runId } while a run is live and the input lands in that run; ClientError `idle` when none is", async () => {
-		const { tool, release } = gatedTool("slow");
+		const { tool, begun, release } = gatedTool("slow");
 		const h = await host({ script: callThen("slow"), tools: [tool as never] });
 		let idle: unknown;
 		try {
@@ -192,6 +197,7 @@ describe("ADR-0057: steer", () => {
 		expect((idle as ClientError).code).toBe("idle");
 
 		const { runId } = await h.session.run("go");
+		await begun; // before its first request the run would still read a waiting line, and the retract below could come too late
 		expect(await h.session.steer("only the editor tests")).toEqual({ runId, line: expect.any(String) });
 		const { line } = await h.session.steer("not this one");
 		expect(await h.session.retract(line)).toEqual({ runId, count: 1, items: ["not this one"] });

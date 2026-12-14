@@ -112,7 +112,7 @@ holder lets go the session is built again from the store.
 
 ## The HTTP + SSE transport — `@vincemakes/kiso-server/http`
 
-`createHttpHandler(service, { authorize, augment?, frames?, prepareInput?, projection?, keepaliveMs? })`
+`createHttpHandler(service, { authorize, augment?, frames?, prepareInput?, projection?, keepaliveMs?, compress? })`
 returns a `handle(req, res)` a host mounts in front of its own routes; it
 answers the agent routes under `prefix` (default `/v1/sessions`) and
 returns false for everything else. Status codes and framing are decided
@@ -135,3 +135,11 @@ beside a durable event; `frames` is for the minutes in which nothing
 durable happens. The function it returns is called when the stream
 ends. Nothing pushed is durable: a client that reconnects sees the
 events again, never these frames.
+
+`compress` says, per request, whether its event stream is gzipped (for a
+client that accepts it): for a client over a real network, where the first
+open replays the whole session. Frames are flushed as they come. Without it
+no response is ever compressed. The stream carries a session's content and
+never a cookie or the host's token, so its compressed length tells an
+observer nothing about either; a host that puts a secret into a frame
+(`augment`, `frames`) must not turn this on.

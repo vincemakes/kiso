@@ -327,6 +327,7 @@ export function createSpace(options: SpaceOptions): Space {
 		frames,
 		projection: { exposeThinking: options.exposeThinking, ...(options.sanitizer === "default" ? {} : { sanitize: webSanitize }) },
 		...(options.keepaliveMs !== undefined ? { keepaliveMs: options.keepaliveMs } : {}),
+		compress: (req) => req.headers["x-forwarded-proto"] === "https", // a device at the remote address (remote.ts): its first open replays the Work over a phone's network
 	});
 
 	return {

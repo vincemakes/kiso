@@ -139,6 +139,9 @@ const follow = request({ host: "127.0.0.1", port: via.port, path: "/v1/sessions/
 follow.on("error", () => (s.open = false)).end();
 await waitUntil(() => s.open, 5_000, 20);
 check((await through("/v1/sessions/s/run", { ...phone, origin: AT }, { input: "go" })).status === 202 && (await waitUntil(() => s.text.includes("event: terminal"), 10_000, 20)), "through the proxy a device starts a run and follows it");
+const zipped = [];
+for (const [who, o] of [[{ host: NAME, ...phone }, via], [desk, {}]]) zipped.push((await ask("/v1/sessions/s/events", { ...who, "accept-encoding": "gzip" }, undefined, o)).headers["content-encoding"] ?? "plain");
+check(zipped.join() === "gzip,plain", `a device's stream is compressed, this computer's is not (${zipped})`);
 check((await ask("/desk/devices", desk, { revoke: listed[0].id })).status === 200 && (await waitUntil(() => !s.open, 5_000, 20)) && (await through(state, phone)).status === 401 && (await ask(state, desk)).status === 200, "signed out from this computer: its stream ends, its next request is 401, this computer's page stands");
 const again = { cookie: cookieOf(await pair((await link()).split("#c=")[1])) };
 const file = join(data, "web.json");

@@ -42,8 +42,8 @@ web without `--remote`, and run `tailscale serve --https=443 off`.
 From a device you can read, run, answer, approve, and choose the permission
 mode, Full access included. A signed-in device could already run anything by
 approving it; with Full access nothing asks first. Previews, typing in a
-provider key, and opening folders and apps stay on this computer. The page is
-not laid out for a small screen yet.
+provider key, and opening folders and apps stay on this computer. On a phone
+the menus open as sheets at the bottom: tap beside one to close it.
 
 ## If the address does not open
 
