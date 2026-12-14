@@ -8,7 +8,10 @@ import "./styles/sidebar.css";
 import "./styles/settings.css";
 import "./styles/rail.css";
 import "./styles/panels.css";
+import "./styles/phone.css";
+import { fitPhone } from "./state/viewport.js";
 
+fitPhone();
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
 		<App />
