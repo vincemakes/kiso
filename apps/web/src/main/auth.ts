@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { LockedError, nativeLockAdapter, type LockHandle } from "@vincemakes/kiso-runtime/internal";
+import { Refusal } from "./files.js";
 import type { Device } from "../shared/devices.js";
 
 /**
@@ -66,7 +67,7 @@ function writeWeb(file: string, data: WebFile): void {
  *  asked twice. Exported for the proof. */
 export async function updateSessions(file: string, change: (sessions: readonly Session[]) => readonly Session[] | null): Promise<void> {
 	mkdirSync(dirname(file), { recursive: true });
-	for (const deadline = Date.now() + LOCK_WAIT_MS; ; await new Promise((r) => setTimeout(r, 20))) {
+	for (const deadline = Date.now() + LOCK_WAIT_MS; ; await new Promise((r) => setTimeout(r, 50))) {
 		let lock: LockHandle | undefined;
 		try {
 			lock = await nativeLockAdapter.acquire(`${file}.lock`, "sign-ins", () => undefined);
@@ -76,7 +77,9 @@ export async function updateSessions(file: string, change: (sessions: readonly S
 			if (lock.verify()) return writeWeb(file, { ...web, sessions: next });
 			throw new LockedError("the sign-ins are being changed elsewhere");
 		} catch (error) {
-			if (!(error instanceof LockedError) || Date.now() > deadline) throw error;
+			if (!(error instanceof LockedError)) throw error;
+			// a killed writer's pid may be another program's by now: say the way out, since a lost device cannot wait
+			if (Date.now() > deadline) throw new Refusal(503, `the sign-ins are locked by another process (${file}.lock: ${error.message}). Nothing was changed. To sign every browser out now, delete ${file}; if no kiso web is writing it, delete the .lock file too`);
 		} finally {
 			lock?.release();
 		}

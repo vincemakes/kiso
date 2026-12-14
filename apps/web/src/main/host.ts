@@ -226,7 +226,15 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			} catch {
 				code = undefined;
 			}
-			const cookie = (await auth?.connect(code, req.headers["user-agent"])) ?? null;
+			let cookie: string | null;
+			try {
+				cookie = await auth!.connect(code, req.headers["user-agent"]);
+			} catch (error) {
+				// the page only knows it is not signed in: the terminal says why
+				const why = error instanceof Error ? error.message : String(error);
+				process.stderr.write(`kiso-web: sign-in failed: ${why}\n`);
+				return refuse(res, 503, why);
+			}
 			return cookie === null ? refuse(res, 401, "the connect code is unknown, used or expired: run kiso web") : answer(res, 200, { ok: true }, { "set-cookie": cookie });
 		}
 		if (path === "/auth/code" && req.method === "POST") return bearerOk(req) ? answer(res, 200, { code: auth!.code() }) : refuse(res, 401, "missing or wrong token");

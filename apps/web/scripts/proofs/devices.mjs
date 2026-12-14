@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { request } from "node:http";
 import { networkInterfaces } from "node:os";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, clientFor, scratch, checker, sleep, waitUntil } from "./lib.mjs";
@@ -131,6 +131,25 @@ for (const text of ["{", "null", '{"sessions":{}}', '{"sessions":[null]}']) {
 	await sleep(1_100);
 }
 check(!se.open && (await call(state, e)).status === 401 && (await call(state, bearer)).status === 200, "a mangled web.json: everyone is signed out, the host goes on");
+
+// the lock held by a process that lives (a killed writer's pid, reused): nothing is changed, each way in says which file, and
+// deleting that file signs everyone out all the same
+const f = await signIn(UA.chrome);
+const sf = await stream(f);
+const mine = (await list(f))[0]?.id;
+const { code: spare } = await (await fetch(`${host.origin}/auth/code`, { method: "POST", headers: bearer })).json();
+writeFileSync(`${file}.lock`, JSON.stringify({ pid: process.pid, token: "another program" }));
+const command = new Promise((resolve) => {
+	let err = "";
+	const child = spawn(process.execPath, [cli, "--revoke-sessions"], { env: { ...process.env, KISO_HOME: data, KISO_WEB_DATA: data } });
+	child.stderr.on("data", (d) => (err += d));
+	child.once("close", (status) => resolve({ status, err }));
+});
+const [byDoor, byCode, byCommand] = await Promise.all([call("/desk/devices", f, { revoke: mine }), call("/auth/connect", { origin: host.origin }, { code: spare }), command]);
+check(byDoor.status === 503 && byCode.status === 503 && byCommand.status === 1 && [await byDoor.text(), await byCode.text(), byCommand.err].every((text) => text.includes(`delete ${file};`)) && sf.open, `a lock that cannot be had: the Settings revoke, the sign-in and the command fail and name the file to delete (${byDoor.status}, ${byCode.status}, exit ${byCommand.status})`);
+rmSync(file);
+check((await ended(sf)) && (await call(state, f)).status === 401 && (await call(state, bearer)).status === 200, "web.json deleted under that lock: every browser is out, streams too");
+rmSync(`${file}.lock`);
 
 // still this computer only
 const away = Object.values(networkInterfaces()).flat().find((n) => n !== undefined && n.family === "IPv4" && !n.internal)?.address;
