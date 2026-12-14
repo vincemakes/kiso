@@ -23,6 +23,9 @@ export interface OpeningInputs {
 	readonly faux: boolean;
 	/** The instruction file the prompt reads (`projectInstructions`), or null. */
 	readonly rules: string | null;
+	/** ADR-0065: the repository's memory notes — how many the prompt lists, how many exist, and how many `.md` files there are
+	 *  not notes. Null when the folder holds none of either. */
+	readonly memory: { readonly loaded: number; readonly total: number; readonly skipped: number } | null;
 	/** The skills catalog's size, or null when no skills extension loaded. */
 	readonly skills: { readonly count: number; readonly broken: number } | null;
 	/** The MCP extension's tools as they stand, or null when it is not loaded. */
@@ -50,6 +53,10 @@ export function openingFacts(o: OpeningInputs): BannerFact[] {
 	// (as short as the RULES note: beside the wordmark a longer note is cut)
 	if (o.faux) facts.push({ label: "MODEL", value: "faux", note: "set an API key, or add a model to config.json" });
 	facts.push(o.rules !== null ? { label: "RULES", value: o.rules } : { label: "RULES", value: "none", note: "an AGENTS.md or CLAUDE.md here is read" });
+	if (o.memory !== null) {
+		const { loaded, total, skipped } = o.memory;
+		facts.push({ label: "MEMORY", value: loaded === total ? plural(total, "note") : `${loaded} of ${plural(total, "note")}`, note: skipped > 0 ? `${skipped} not loaded \u00b7 kiso memory` : "kiso memory lists them" });
+	}
 	if (o.skills !== null) {
 		facts.push({ label: "SKILLS", value: String(o.skills.count), note: o.skills.broken > 0 ? `${o.skills.broken} cannot load · /skills` : "/skills lists them" });
 	}

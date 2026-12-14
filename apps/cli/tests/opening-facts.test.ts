@@ -11,7 +11,7 @@ import { extensionsBannerText, extensionsFact } from "@vincemakes/kiso-tui";
 import { openingFacts, type OpeningInputs } from "../src/opening.js";
 import { projectInstructions, readProjectInstructions } from "../src/coding-prompt.js";
 
-const BASE: OpeningInputs = { sessionId: "s-1", resumedEvents: 0, faux: false, rules: null, skills: null, mcp: null, extensions: null, homeWorkspace: false };
+const BASE: OpeningInputs = { sessionId: "s-1", resumedEvents: 0, faux: false, rules: null, memory: null, skills: null, mcp: null, extensions: null, homeWorkspace: false };
 
 describe("§7.10 — the facts", () => {
 	it("a new session with nothing loaded: SESSION and RULES only", () => {

@@ -51,6 +51,8 @@ describe("the policy door", () => {
 		walk(join(src, "policy.ts"));
 		const names = [...seen].map((f) => f.slice(src.length + 1));
 		expect(names).not.toContain("state.ts");
-		expect([...packages].filter((p) => p.startsWith("@vincemakes/")).sort()).toEqual(["@vincemakes/kiso-tools-node"]);
+		// ADR-0065: the prompt now reads the repository's memory notes, so the door reaches the runtime for kiso's home (the one root)
+		// and kiso-secrets for the credential shapes: neither draws a terminal, and the web host depends on both already
+		expect([...packages].filter((p) => p.startsWith("@vincemakes/")).sort()).toEqual(["@vincemakes/kiso-runtime", "@vincemakes/kiso-secrets", "@vincemakes/kiso-tools-node"]);
 	});
 });

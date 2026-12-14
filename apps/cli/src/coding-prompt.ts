@@ -4,7 +4,9 @@
  * 2026-09-23): the entry module keeps no prompt text of its own.
  */
 
+import { kisoHome } from "@vincemakes/kiso-runtime";
 import { isProtectedPath, protectedIdentity } from "@vincemakes/kiso-tools-node";
+import { memorySection, projectMemory, readNotes } from "./memory.js";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 
@@ -74,10 +76,14 @@ export function projectInstructions(cwd: string, protectedFiles: readonly string
 }
 
 /** A area: the session's system prompt — the constant plus any project
- *  instructions found in the workspace. Deterministic per cwd. */
-export function composeSystemPrompt(cwd: string, protectedFiles: readonly string[] = []): string {
+ *  instructions found in the workspace, then the index of the repository's
+ *  memory notes (ADR-0065). Deterministic per cwd and memory folder; with
+ *  no note the bytes are the ones this returned before memory existed. */
+export function composeSystemPrompt(cwd: string, protectedFiles: readonly string[] = [], home: string = kisoHome()): string {
 	const injected = readProjectInstructions(cwd, protectedFiles);
-	return injected === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n${injected}`;
+	const { dir } = projectMemory(home, cwd);
+	const memory = memorySection(dir, readNotes(dir).notes);
+	return `${SYSTEM_PROMPT}${injected === "" ? "" : `\n${injected}`}${memory === "" ? "" : `\n\n\n${memory}`}`;
 }
 
 /**

@@ -57,6 +57,7 @@ import { tmuxMouseHint } from "./tmux-hint.js";
 import { resume } from "./resume.js";
 import { paintWindowTitle, setTitleName, setTitleState } from "./window-title.js";
 import { projectInstructions } from "./coding-prompt.js";
+import { MEMORY_MAX_NOTES, memoryListing, projectMemory, readNotes } from "./memory.js";
 import { openingFacts } from "./opening.js";
 import { resumeTail } from "./resume-tail.js";
 import { replayInto } from "./replay.js";
@@ -612,6 +613,7 @@ function extensionsBanner(sessionId: string, resumedEvents = 0): void {
 		}
 	};
 	const skills = loadedSkillsCatalog();
+	const memory = readNotes(projectMemory(kisoHome(), cwd).dir);
 	const mcp = loadedExtensions.find((e) => e.name === "mcp") as { tools?: readonly { name: string }[]; connecting?: boolean } | undefined;
 	body.banner(VERSION, text.replace(/^ · /, ""), [], {
 		resumed: resumedEvents > 0,
@@ -622,6 +624,7 @@ function extensionsBanner(sessionId: string, resumedEvents = 0): void {
 			resumedEvents,
 			faux: dock.active && currentFaux,
 			rules: projectInstructions(cwd, protectedFiles())?.name ?? null,
+			memory: memory.notes.length + memory.skipped.length === 0 ? null : { loaded: Math.min(memory.notes.length, MEMORY_MAX_NOTES), total: memory.notes.length, skipped: memory.skipped.length },
 			skills: skills === null ? null : { count: skills.entries.length, broken: skills.broken.length },
 			mcp: mcp === undefined ? null : { tools: (mcp.tools ?? []).map((t) => t.name), connecting: mcp.connecting === true },
 			extensions: dock.active ? extensionsFact(...extensionLists()) : text === "" ? null : { value: text.replace(/^ · /, "") },
@@ -1308,6 +1311,17 @@ async function main(): Promise<void> {
 		process.exitCode = await applyPatch(args.slice(1));
 		return;
 	}
+	// ADR-0065: `kiso memory` lists this repository's memory notes — a read of a folder, no session, no model. The first argument
+	// alone triggers it; a session named "memory" still opens with `kiso chat memory`
+	if (args[0] === "memory") {
+		if (args.length > 1) {
+			process.stderr.write("kiso memory takes no arguments: it lists the notes of this repository\n");
+			process.exitCode = 2;
+			return;
+		}
+		console.log(memoryListing(kisoHome(), process.cwd()).join("\n"));
+		return;
+	}
 	// W2 (2026-11-01): `kiso web` runs the web app, its own package (@vincemakes/kiso-web), when it is
 	// installed beside kiso, and names the install command when it is not. The FIRST argument alone
 	// triggers it, before any flag is read: every other argument is the web app's (`kiso web --no-open`),
@@ -1898,6 +1912,7 @@ async function main(): Promise<void> {
 						"  kiso resume              pick a session to continue (TTY picker)\n" +
 						"  kiso resume <id> [prompt]   continue a session (one-shot)\n" +
 						"  kiso sessions [--all|--current]   list durable sessions (a terminal shows this workspace's by default)\n" +
+						"  kiso memory              list the notes kept for this repository (project memory)\n" +
 						"  kiso apply-patch <dir>   adopt a subagent's collected patch (its handoff prints the command)\n" +
 						"  kiso login <provider>    anthropic|openai|deepseek|zai: store an API key (hidden prompt, or stdin when piped);\n" +
 						"                           chatgpt: sign in with a ChatGPT subscription (browser; unofficial third-party flow)\n" +

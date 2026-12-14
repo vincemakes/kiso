@@ -9,6 +9,7 @@
  */
 
 export { CODING_TOOL_RULES, SYSTEM_PROMPT, composeSystemPrompt } from "./coding-prompt.js";
+export { projectMemory } from "./memory.js";
 export { breakerExtension } from "./breaker.js";
 export { floorExtension } from "./floor.js";
 export { fileStopRoots } from "./shell-words.js";

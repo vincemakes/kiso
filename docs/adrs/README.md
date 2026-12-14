@@ -187,6 +187,15 @@ not another recalibration)
   a router, wake leases) and one input marker, `via.kind: "wake"` (+2 core
   lines, approved as measured); no autonomous wake consumer ships before the
   thrown `context_overflow` residual is closed.
+- 0065 — project memory v0: notes the model writes, an index the host
+  derives. A few short Markdown notes per repository, outside the repository,
+  keyed by the git common directory only when the workspace proves it
+  (a linked worktree through git's own pointer back; a symlinked or forged
+  `.git` never); no index file: the prompt section is built from the notes
+  that pass the grammar and carries only a type word and a file name per note;
+  the folder is `read_file`-only through `extraReadRoots`. No core or runtime
+  change. Stage 1 (reading, `kiso memory`) built; writing follows as
+  amendments. v0 under a two-week stop line
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's
