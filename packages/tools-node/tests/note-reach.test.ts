@@ -84,6 +84,20 @@ describe("the note reach", () => {
 		expect(readdirSync(r.dir)).toEqual(["findings-location.md"]);
 	});
 
+	it("a path relative to the workspace that lands in the folder is the same note, with the same checks", async () => {
+		const r = rig();
+		const { relative } = await import("node:path");
+		const rel = relative(r.ws, join(r.dir, "by-relative-path.md"));
+		expect(rel.startsWith("..")).toBe(true);
+		expect((await r.run("write_file", { path: rel, content: "x\n", expectedRevision: "absent" })).isError).toBe(false);
+		expect(r.admitted).toEqual([{ file: "by-relative-path.md", content: "x\n" }]);
+		expect(readFileSync(join(r.dir, "by-relative-path.md"), "utf8")).toBe("x\n");
+		// a relative path that lands anywhere else outside the workspace is refused as before
+		expect((await r.run("write_file", { path: relative(r.ws, join(r.dir, "a", "nested.md")), content: "x\n", expectedRevision: "absent" })).isError).toBe(true);
+		expect((await r.run("write_file", { path: relative(r.ws, join(r.home, "config.json")), content: "x\n", expectedRevision: "absent" })).isError).toBe(true);
+		expect(existsSync(join(r.home, "config.json"))).toBe(false);
+	});
+
 	it("the host's refusal writes nothing and says why", async () => {
 		const r = rig(() => "the note's text is 742 characters; the limit is 600");
 		const refused = await r.run("write_file", { path: join(r.dir, "too-long.md"), content: "x", expectedRevision: "absent" });

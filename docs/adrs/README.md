@@ -198,7 +198,7 @@ not another recalibration)
   amendments. v0 under a two-week stop line. Amendment 1: the terminal
   writes — `tools-node` gains `noteRoot` (one resolver into the existing
   `write_file` pipeline, the host's `admit` first), the save rule joins the
-  prompt (+911 characters of static rent), `kiso memory forget`
+  prompt (+940 characters of static rent), `kiso memory forget`
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

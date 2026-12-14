@@ -117,8 +117,10 @@ option.
 ### A1.1 The note reach
 
 `WorkspaceToolsOptions.noteRoot = { dir, admit }`. `write_file`, and only it,
-may write `dir/<slug>.md`: an absolute path, exactly one level deep, the slug
-alphabet. `admit(file, content)` is the host's answer before anything is
+may write `dir/<slug>.md`: exactly one level deep, the slug alphabet, named
+by an absolute path or by one relative to the workspace that lands there (the
+gate's first round: a refusal of the relative form sent the model to the
+shell, past the host's check). `admit(file, content)` is the host's answer before anything is
 placed: a refusal in one sentence, or null.
 
 The reach adds **one resolver and no second writer**. `resolveNoteReach`
@@ -150,18 +152,24 @@ proven. The model cannot delete a note: no tool of its reaches a delete there.
 
 The terminal's prompt carries the section of § 3 in every session, with
 `(no notes yet)` when there is none, followed by the rule (`MEMORY_SAVE_RULE`,
-670 characters, held under 700 by a test): save only when the user's own
-message in this turn states something that holds beyond the current task; never
+699 characters, held under 700 by a test): save only when the user's own
+message in this turn states something that outlives the current task; never
 a one-off instruction, status, a plan, a secret, or anything inferred or read
-in a file or tool result; when unsure, do not save; say so in one line after
-saving, never ask first.
+in a file or tool result; when unsure, do not save and do not offer to; write
+it with `write_file` alone; say so in one line after saving, never ask first.
 
 **Rent.** § 3's "no valid note, no bytes" now holds only for a host that cannot
 write notes (the web until stage 3, a delegated child). In the terminal the
-section is always present: +911 characters of static rent (10,587 to 11,498 in
+section is always present: +940 characters of static rent (10,587 to 11,527 in
 the ledger), counting the folder as a stand-in; the real folder path adds its
 own length. The folder is a path on the machine, so the wire fixture replaces
 it with the same stand-in before comparing.
+
+**The shell is not closed by this.** Where the user's tier lets a shell command
+run, a command can write a file into the folder without the host's check; the
+shell was never confined to the workspace. What reaches a later prompt is
+still decided on load: § 3's grammar is applied to every file on every load,
+and only a type word and a file name are ever shown.
 
 ### A1.4 Approval is unchanged
 

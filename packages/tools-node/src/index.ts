@@ -290,14 +290,16 @@ const NOTE_FILE = /^[a-z0-9-]{1,48}\.md$/;
  * post-effect check). Null when the path is not in the folder, and then the ordinary resolution answers, which refuses kiso's
  * home as before.
  *
- * A note is `<slug>.md` exactly one level deep. The host's `admit` sees the name and the whole content first and may create
+ * A note is `<slug>.md` exactly one level deep, named by an absolute path or one relative to the workspace. The host's `admit` sees the name and the whole content first and may create
  * the folder; a refusal writes nothing. A name that resolves anywhere but its own entry in the folder (a symlink, inside or
  * out) is refused.
  */
 function resolveNoteReach(opts: WorkspaceToolsOptions, input: string, content: string): Reach | null {
 	const note = opts.noteRoot;
-	if (note === undefined || !isAbsolute(input)) return null;
-	const target = resolve(input);
+	if (note === undefined) return null;
+	// by where the path lands, absolute or not: a model that names the folder relative to the workspace means the same file, and a
+	// refusal there sent it to the shell, past the host's check (the gate round of 2026-12-14, three saves of six)
+	const target = isAbsolute(input) ? resolve(input) : resolve(opts.workspaceRoot, input);
 	const base = [note.dir, ...(existsSync(note.dir) ? [realpathSync(note.dir)] : [])].find((b) => target !== resolve(b) && isWithin(resolve(b), target));
 	if (base === undefined) return null;
 	const name = relative(resolve(base), target);
