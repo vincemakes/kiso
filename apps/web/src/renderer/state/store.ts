@@ -296,8 +296,8 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		approve: (decisionId, allow) =>
 			act(async () => {
 				const { needsResume, verdict } = await api.approve(decisionId, allow);
-				// RS-3: another page answered first, or the run ended: say which answer stood
-				if (verdict !== (allow ? "approved" : "denied")) return say(verdict === "approved" ? t.lostToAllow : verdict === "denied" ? t.lostToDeny : t.askClosed);
+				// RS-3: another page answered first, or the run ended: say which answer stood (undefined: a host from before the field, which does not tell)
+				if (verdict !== undefined && verdict !== (allow ? "approved" : "denied")) return say(verdict === "approved" ? t.lostToAllow : verdict === "denied" ? t.lostToDeny : t.askClosed);
 				// the run that asked is gone: the answer is on the log, resuming continues it (two pages with one answer: one resumes it)
 				if (needsResume) await api.resume().catch((e: unknown) => (e instanceof ClientError && e.code === "in_flight" ? undefined : Promise.reject(e)));
 			}),

@@ -52,6 +52,11 @@ const decisions = async () => (await clientFor(host).session("tt").replay()).eve
 const stood = (await decisions())[1];
 check((await decisions()).length === 2 && told[stood === "approved" ? 0 : 1] === null && told[stood === "approved" ? 1 : 0] === `Your answer was not used: this was already ${stood === "approved" ? "allowed" : "denied"} on another page.`, `opposite answers: one decision (${stood}), and only the tab that lost is told (${JSON.stringify(told)})`);
 check(await inEach(async (t) => (await t.evaluate("document.body.textContent.includes('Settled.')"))), "the run finishes in both tabs");
+// a reply without the field (a host from before it) says nothing; one that says null does. In the tab that was told nothing yet
+const winner = tabs[stood === "approved" ? 0 : 1];
+const answered = (reply) => winner.evaluate(`(async () => { const f = window.fetch; window.fetch = (...a) => (String(a[0]).endsWith('/approve') ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(reply))}, { status: 200 })) : f(...a)); try { await window.__kiso.approve('d', true); } finally { window.fetch = f; } return window.__kiso.message(); })()`);
+const [untold, closed] = [await answered({ needsResume: false }), await answered({ needsResume: false, verdict: null })];
+check(untold === null && closed === "Your answer was not used: the run had already ended.", `a reply with no verdict field: no message; with null: told (${JSON.stringify([untold, closed])})`);
 
 // a waiting line in each; one is taken back
 await app.evaluate(`window.__kiso.send("work")`);
