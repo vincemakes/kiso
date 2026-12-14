@@ -80,6 +80,11 @@ human's `approve(decisionId, allow, reason)` is the durable answer
 (`permission_decided`), recorded before the tool ever executes. On
 resume, an undecided request is re-presented; an expired one never is.
 
+A definition may set a `permissionPolicy` and its own `hooks.onPreTool`
+together. Both answer each call, and the more restrictive answer stands:
+deny, then defer, then allow. The hook can narrow what the policy allows;
+it cannot widen it.
+
 ## The five surfaces
 
 - **Durable surface** — the frozen event ABI (ADR-0051); never changes.

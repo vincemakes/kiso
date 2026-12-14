@@ -14,7 +14,7 @@
 
 import { resolveContinuationScope } from "./provider/manifest.js";
 import { assessProfileDrift, buildProfile, profilePath, readProfile, writeProfile } from "./profile.js";
-import { EventLog, ToolRegistry, type Adapter, type Event, type HookHost, type KisoExtension, type Tool } from "@vincemakes/kiso-core";
+import { EventLog, ToolRegistry, type Adapter, type Event, type HookHost, type KisoExtension, type PermissionDecision, type Tool } from "@vincemakes/kiso-core";
 import { recallTool } from "./recall.js";
 import { AgentSession, onSessionRunSettled, sessionHasActiveRun, type SessionConfig } from "./session.js";
 import { onSessionClose, type SessionStore } from "./store.js";
@@ -52,7 +52,8 @@ export interface AgentDefinition {
 	readonly tools: readonly Tool<any>[];
 	readonly store: SessionStore;
 	readonly permissionPolicy?: PermissionPolicy;
-	/** Raw loop hooks (observers, custom permission logic). */
+	/** Raw loop hooks (observers, custom permission logic). With `permissionPolicy` set too, `onPreTool` and the policy both
+	 *  answer and the more restrictive answer stands (deny, then defer, then allow): the hook narrows the policy, never widens it. */
 	readonly hooks?: HookHost;
 	/** Direct adapter injection (tests, faux, custom providers). */
 	readonly adapter?: Adapter;
@@ -339,10 +340,7 @@ export class AgentRuntime {
 			registry: this.#registry,
 			...(this.#definition.permissionPolicy !== undefined || this.#definition.hooks !== undefined
 				? {
-						hooks: {
-							...this.#definition.hooks,
-							...(this.#definition.permissionPolicy !== undefined ? policyHooks(this.#definition.permissionPolicy) : {}),
-						},
+						hooks: this.#definition.permissionPolicy === undefined ? { ...this.#definition.hooks } : policyHooks(this.#definition.permissionPolicy, this.#definition.hooks),
 					}
 				: {}),
 			...(this.#definition.maxTurns !== undefined ? { maxTurns: this.#definition.maxTurns } : {}),
@@ -389,27 +387,48 @@ export function createAgent(definition: AgentDefinition): AgentRuntime {
 	return new AgentRuntime(definition);
 }
 
-/** Wire a PermissionPolicy into the loop's onPreTool hook. */
-function policyHooks(policy: PermissionPolicy): HookHost {
+/**
+ * Wire a PermissionPolicy into the loop's onPreTool hook, beside the
+ * definition's own hooks.
+ *
+ * Finding #51: the policy's hook used to REPLACE the definition's
+ * `onPreTool`, so a host that set both had its own deny never asked,
+ * silently, and the tool ran whenever the policy allowed it. Both answer
+ * now, the definition's first, and the more restrictive answer stands:
+ * deny, then defer, then allow. A hook can narrow what the policy allows;
+ * it cannot widen it. (Extension hooks still compose after this one, first
+ * decisive answer wins: `composeHooks`.)
+ */
+function policyHooks(policy: PermissionPolicy, own: HookHost | undefined): HookHost {
+	const byPolicy = (name: string): PermissionDecision => {
+		for (const rule of policy.rules) {
+			if (rule.tool === name) {
+				return rule.action === "allow"
+					? { action: "allow" }
+					: rule.action === "deny"
+						? { action: "deny", reason: `denied by policy rule for ${name}` }
+						: { action: "defer" };
+			}
+		}
+		switch (policy.default ?? "deny") {
+			case "allow":
+				return { action: "allow" };
+			case "defer":
+				return { action: "defer" };
+			default:
+				return { action: "deny", reason: `no policy rule for ${name} (default deny)` };
+		}
+	};
+	const ownPreTool = own?.onPreTool;
 	return {
-		onPreTool: async (call) => {
-			for (const rule of policy.rules) {
-				if (rule.tool === call.name) {
-					return rule.action === "allow"
-						? { action: "allow" }
-						: rule.action === "deny"
-							? { action: "deny", reason: `denied by policy rule for ${call.name}` }
-							: { action: "defer" };
-				}
-			}
-			switch (policy.default ?? "deny") {
-				case "allow":
-					return { action: "allow" };
-				case "defer":
-					return { action: "defer" };
-				default:
-					return { action: "deny", reason: `no policy rule for ${call.name} (default deny)` };
-			}
+		...own,
+		onPreTool: async (call, ctx) => {
+			if (ownPreTool === undefined) return byPolicy(call.name);
+			const first = await ownPreTool(call, ctx);
+			if (first.action === "deny") return first;
+			const second = byPolicy(call.name);
+			if (second.action === "deny") return second;
+			return first.action === "defer" ? first : second;
 		},
 	};
 }
