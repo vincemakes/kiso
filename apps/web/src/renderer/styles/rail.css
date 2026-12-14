@@ -95,3 +95,38 @@
 .tip .meta { margin-top: 3px; color: #a1a1a6; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dlg-p { margin: 4px 0 6px; font-size: 13px; line-height: 1.55; color: #444; }
 .dlg-btns .go.danger { background: #c0392b; border-color: #c0392b; }
+/* the memory notes, over the window: the list beside the selected note, each scrolling on its own; one above the other where that does not fit */
+.mem { container-type: inline-size; display: flex; flex-direction: column; width: min(1100px, 92vw); max-width: 100%; height: 80vh; background: #fff; border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.25); overflow: hidden; outline: 0; font-size: 13.5px; animation: in 0.15s var(--ease) both; }
+.mem-h { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 0 20px; }
+.mem h3 { margin: 0; font-size: 16px; }
+.mem-id { display: flex; align-items: baseline; gap: 12px; padding: 2px 20px 12px; border-bottom: 1px solid var(--line); color: var(--mute); font-size: 12.5px; }
+.mem-id > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mem-id b { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+.mem-cols { flex: 1; min-height: 0; overflow-y: auto; }
+.mem-list { max-height: 40vh; overflow-y: auto; padding: 10px; }
+.mem-list button { display: block; width: 100%; padding: 7px 10px; border-radius: 8px; text-align: left; }
+.mem-list button.on { background: #ececef; }
+.mem-list button:not(:disabled, .on):hover { background: var(--sunk); }
+.mem-list button:disabled:not(.on) { opacity: 0.5; cursor: default; }
+.mem-list button > span { display: flex; gap: 8px; align-items: baseline; }
+.mem-list b { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-list em { flex: none; font-style: normal; font-size: 12px; color: var(--mute); }
+.mem-list small { display: block; contain: inline-size; color: var(--mute); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-skip { contain: inline-size; margin: 10px 10px 0; padding-top: 8px; color: var(--mute); font-size: 12.5px; overflow-wrap: anywhere; }
+.mem-list button + .mem-skip { border-top: 1px solid var(--line); }
+.mem-skip .mono { color: var(--ink); }
+.mem-none { padding: 18px 20px; color: var(--mute); }
+.mem-note { display: flex; flex-direction: column; padding: 16px 20px 20px; border-top: 1px solid var(--line); }
+.mem-note > * { flex: none; }
+.mem-note h4 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.mem-path { margin-top: 4px; font-size: 11.5px; color: var(--mute); overflow-wrap: anywhere; }
+.mem-when { margin-top: 6px; color: var(--mute); font-size: 12.5px; }
+.mem-note .mem-when + .dlg-btns { justify-content: flex-start; margin-top: 10px; }
+.mem-body { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.mem-edit { margin-top: 14px; min-height: 200px; font: 12.5px/1.6 var(--mono); }
+@container (min-width: 720px) {
+	.mem-cols { display: flex; overflow: hidden; }
+	.mem-list { flex: none; min-width: 280px; max-height: none; border-right: 1px solid var(--line); }
+	.mem-note { flex: 1; min-width: 0; overflow-y: auto; border-top: 0; }
+	.mem-edit { flex: 0 1 320px; }
+}

@@ -8,7 +8,8 @@
   is not kept behind a flag. Stage 1 (this record's § 1 to § 4, the reading
   half) is built by the PR that adds this file. **Amendment 1 (2026-12-14):
   stage 2, writing in the terminal. Amendment 2 (2026-12-14): stage 3, the
-  web's Memory panel (list, delete, edit) and writing in the web.**
+  web's Memory panel (list, delete, edit) and writing in the web. Amendment 4
+  (2026-12-14): a dialog replaces the panel.**
 - **Baseline:** `origin/main` 0799cd66 (0.60.0).
 - **Lineage:** kiso-doc `spec-project-memory-v0-2026-12-13.md` (rev 0.3, after
   two forwarded reviews). This ADR records the decisions; it does not restate
@@ -285,3 +286,28 @@ or under a `.git` or `.kiso` folder ask exactly as before. The save rule is
 unchanged, so the request bytes are unchanged. The person still sees every
 save: the model says so in one line, the card shows the write, and the note
 can be removed where it was saved.
+
+## Amendment 4 (2026-12-14): a dialog, and only when there is something in it
+
+The owner's decision after using 0.61.0, replacing the form A2.3 gave. Nothing
+under the page changes: the door, `saveNote`, `admitNote`, the grammar and the
+request bytes are as they were.
+
+**The dialog replaces the panel.** The notes open in a dialog in the middle of
+the window, not in the panel beside the Work, and there is no second way in.
+The title and the repository's identity are above two columns that scroll on
+their own: the list with the files that are not loaded under it, and the
+selected note with its path, when it changed, Edit, Delete and its text. It
+closes with its button, Escape or a click beside it. With unsaved text in an
+edit each of these asks first.
+
+**The entry shows only when there is something to show.** The row in the
+rail's Environment section is there while the folder holds a note or a file
+that is not loaded, and not otherwise. The page reads the list again when the
+run's `write_file` is done, when a run ends and when the dialog opens, so the
+row appears with the first note and goes with the last. A repository without
+notes says nothing about memory in the page; the model still has the rule.
+
+**On a phone** it is a sheet at the bottom, the list above the note.
+
+The refusal at 40 notes now says "under Memory in the web app".

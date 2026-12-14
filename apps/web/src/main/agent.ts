@@ -116,7 +116,7 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		secretEnvNames: options.secretEnvNames ?? [],
 		protectedFiles: protectedFiles(),
 		extraReadRoots: [projectMemory(kisoHome(), workspace).dir], // ADR-0065: the repository's memory notes, for read_file alone
-		...(delegatedChild() ? {} : { noteRoot: noteRootOf(kisoHome(), workspace) }), // Amendment 2: write_file may save one there, checked by the host first; the person deletes and edits them in the Memory panel
+		...(delegatedChild() ? {} : { noteRoot: noteRootOf(kisoHome(), workspace) }), // Amendment 2: write_file may save one there, checked by the host first; the person deletes and edits them under Memory
 		// ADR-0058 Amendment 19: read on every call, so an add, a removal or a mode change applies at the next one. #31: reads reach
 		// anywhere in every tier; writes reach outside in every tier but plan, where the tier asks (W1)
 		access: (sessionId: string | undefined) => ({ added: readEnvironment(store.root, sessionId ?? options.sessionId).added, outside: options.tier() === "plan" ? ("deny" as const) : ("allow" as const), read: "anywhere" as const }),

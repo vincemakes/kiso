@@ -132,31 +132,3 @@ input.hdr-title.edit:hover { background: transparent; }
 .uppop a { color: var(--blue); font-size: 12.5px; text-decoration: none; }
 .upcmd { display: flex; align-items: center; gap: 8px; }
 .upcmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 6px 8px; border-radius: 8px; background: var(--sunk); font: 11.5px var(--mono); }
-/* the memory notes: the list above the selected note; beside it, as wide as its longest name, once the panel has room for the longest a name can be */
-.mem { container-type: inline-size; font-size: 13.5px; }
-.mem-id { display: flex; align-items: baseline; gap: 12px; padding: 0 0 10px; color: var(--mute); font-size: 12.5px; }
-.mem-id > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.mem-id b { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
-.mem-cols { display: flex; flex-direction: column; gap: 16px; }
-.mem-list { flex: none; max-height: 40vh; overflow-y: auto; }
-.mem-list button { display: block; width: 100%; padding: 7px 10px; border-radius: 8px; text-align: left; }
-.mem-list button.on { background: #ececef; }
-.mem-list button:not(:disabled, .on):hover { background: var(--sunk); }
-.mem-list button:disabled:not(.on) { opacity: 0.5; cursor: default; }
-.mem-list button > span { display: flex; gap: 8px; align-items: baseline; }
-.mem-list b { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mem-list em { flex: none; font-style: normal; font-size: 12px; color: var(--mute); }
-.mem-list small { display: block; contain: inline-size; color: var(--mute); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mem-skip { contain: inline-size; margin: 10px 10px 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--mute); font-size: 12.5px; overflow-wrap: anywhere; }
-.mem-skip .mono { color: var(--ink); }
-.mem-note { border-top: 1px solid var(--line); padding-top: 10px; }
-.mem-name { font-weight: 600; overflow-wrap: anywhere; }
-.mem-note .pnote { padding: 4px 0; }
-.mem-path { margin-top: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.mem-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; padding: 4px 0; }
-.mem-edit { margin-top: 8px; font: 12.5px/1.6 var(--mono); }
-@container (min-width: 760px) {
-	.mem-cols { flex-direction: row; align-items: flex-start; }
-	.mem-list { max-height: none; min-width: 220px; }
-	.mem-note { flex: 1; min-width: 0; border-top: 0; padding-top: 6px; }
-}
