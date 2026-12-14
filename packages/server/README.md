@@ -139,4 +139,7 @@ events again, never these frames.
 `compress` says, per request, whether its event stream is gzipped (for a
 client that accepts it): for a client over a real network, where the first
 open replays the whole session. Frames are flushed as they come. Without it
-no response is ever compressed.
+no response is ever compressed. The stream carries a session's content and
+never a cookie or the host's token, so its compressed length tells an
+observer nothing about either; a host that puts a secret into a frame
+(`augment`, `frames`) must not turn this on.
