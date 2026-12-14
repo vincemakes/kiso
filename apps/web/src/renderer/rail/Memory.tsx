@@ -23,11 +23,12 @@ export function Memory({ wkey, version }: { readonly wkey: string | null; readon
 	const [leaving, setLeaving] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [unread, setUnread] = useState<string | null>(null); // why the list could not be read again: what is shown may be old
 	const box = useRef<HTMLDivElement>(null);
 	const pressed = useRef(false); // a press that began on the scrim: a selection dragged out of the dialog ends there and closes nothing
 	useEffect(() => {
 		let alive = true;
-		void fetchMemory(wkey).then((m) => alive && setMemory(m), () => undefined);
+		void fetchMemory(wkey).then((m) => alive && (setMemory(m), setUnread(null)), (e: unknown) => alive && setUnread(why(e)));
 		return () => void (alive = false);
 	}, [wkey, version, open]);
 	const keep = useCallback(() => (setDeleting(null), setLeaving(false), setError(null)), []);
@@ -67,6 +68,7 @@ export function Memory({ wkey, version }: { readonly wkey: string | null; readon
 						</span>
 						<b data-field="memory-count">{fmt(t.mem.count, { n: notes.length, max })}</b>
 					</div>
+					{unread === null ? null : <div className="dlg-err" role="alert" data-field="memory-unread">{unread}</div>}
 					<div className="mem-cols">
 						{notes.length + skipped.length === 0 ? null : (
 							<div className="mem-list">
