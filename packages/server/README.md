@@ -23,8 +23,8 @@ const service = createSessionService({
 
 const { runId, done } = await service.run("s1", "hello");     // InFlightError | OpenRunError | DrainingError
 const off = await service.subscribe("s1", lastSeqSeen, (ev) => send(ev)); // replay, then live, exactly once
-service.steer("s1", "only the editor tests");                 // → { runId } — NotRunningError | RunClosedError: run() it instead
-await service.approve("s1", decisionId, true);                 // → { needsResume }
+service.steer("s1", "only the editor tests");                 // → { runId, line } — NotRunningError | RunClosedError: run() it instead
+await service.approve("s1", decisionId, true);                 // → { needsResume, verdict }
 await service.abort("s1");                                     // → idle | parked (who is waited for) | stopped
 await service.drain(20_000);                                   // → { waitedFor, parked, interrupted, timedOut }
 await service.close(5_000);                              // abort what is live, wait up to the grace
@@ -50,6 +50,11 @@ await service.close(5_000);                              // abort what is live, 
   and never admitted is on `SettledRun.unadmitted`, and the HTTP stream
   names it in an `unadmitted` frame after the terminal; the service never
   starts the follow-up run itself — the host does, usually with it.
+- **Several clients on one session.** An approval takes one answer: every
+  reply carries `verdict`, the decision on the log (null: the request
+  closed with none), so a client whose answer came second can say so.
+  `steer()` names the line it accepted; `retract(id, line)` takes back
+  that one, `retract(id)` every waiting one, and both return the content.
 - **After the last uncertain verdict** the service does not resume;
   `resolveUncertain` returns `{ remaining }` and the host resumes at zero.
 - **Executing tools** are counted from `tool_execution_started` and the

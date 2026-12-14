@@ -1,5 +1,6 @@
 // The same Work open in two tabs, an approval answered from both at once: it takes effect once. The command ran once, the log holds
-// one decision, and both tabs see the card go and the run finish.
+// one decision, and both tabs see the card go and the run finish. Then opposite answers (RS-3: the tab that lost is told which one
+// stood, the other is told nothing) and a waiting line in each (RS-4: taking one back leaves the other's to be read).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, checker, launchApp, waitUntil, clientFor } from "./lib.mjs";
@@ -9,6 +10,12 @@ const workspace = scratch("tt-ws");
 const app = await launchApp({ data: scratch("tt-data"), workspace, env: { KISO_WEB_MODE: "default", KISO_WEB_SESSION: "tt" }, fauxScript: [
 	{ events: [{ type: "tool_call_end", callId: "t1", name: "shell", input: { command: "echo ran >> runs.txt" } }, { type: "stop", reason: "tool_use" }] },
 	{ events: [{ type: "text_delta", text: "Done." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "tool_call_end", callId: "t2", name: "shell", input: { command: "echo twice >> runs.txt" } }, { type: "stop", reason: "tool_use" }] },
+	{ events: [{ type: "text_delta", text: "Settled." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "delay", ms: 6000 }, { type: "text_delta", text: "Busy." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "text_delta", text: "Read it." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "delay", ms: 5000 }, { type: "text_delta", text: "Cut." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "text_delta", text: "Both." }, { type: "stop", reason: "end_turn" }] },
 ] });
 const host = app.host();
 const other = await app.chrome.open(`${host.origin}/#session=tt`);
@@ -33,6 +40,39 @@ check(await inEach(async (t) => (await t.count("[data-kind=message]")) === 0 || 
 const log = (await clientFor(host).session("tt").replay()).events;
 check(log.filter((e) => e.type === "permission_decided").length === 1 && log.filter((e) => e.type === "permission_requested").length === 1, "the log holds one request and one decision");
 check(readFileSync(join(workspace, "runs.txt"), "utf8") === "ran\n", "the command ran once");
+
+// opposite answers in the same moment
+await app.evaluate(`window.__kiso.send("again")`);
+check(await inEach(async (t) => (await t.count("[data-act=allow]")) === 1), "the second approval shows in both tabs");
+await Promise.all([app.click("[data-act=allow]"), other.click("[data-act=deny]")]);
+const said = () => Promise.all(tabs.map((t) => t.evaluate("window.__kiso.message()")));
+await waitUntil(async () => (await said()).some((m) => m !== null), 4_000, 50);
+const told = await said();
+const decisions = async () => (await clientFor(host).session("tt").replay()).events.filter((e) => e.type === "permission_decided").map((e) => e.decision);
+const stood = (await decisions())[1];
+check((await decisions()).length === 2 && told[stood === "approved" ? 0 : 1] === null && told[stood === "approved" ? 1 : 0] === `Your answer was not used: this was already ${stood === "approved" ? "allowed" : "denied"} on another page.`, `opposite answers: one decision (${stood}), and only the tab that lost is told (${JSON.stringify(told)})`);
+check(await inEach(async (t) => (await t.evaluate("document.body.textContent.includes('Settled.')"))), "the run finishes in both tabs");
+
+// a waiting line in each; one is taken back
+await app.evaluate(`window.__kiso.send("work")`);
+await waitUntil(async () => (await clientFor(host).session("tt").state()).running, 5_000, 50);
+await app.evaluate(`window.__kiso.steer("from the first")`);
+await other.evaluate(`window.__kiso.steer("from the second")`);
+const waits = (t) => waitUntil(async () => (await t.count("[data-kind=pending-steer]")) === 1, 3_000, 50);
+await other.front();
+await waits(other);
+await other.click("[data-act=pending-cancel]");
+check(await waitUntil(async () => (await other.evaluate("document.querySelector('textarea').value")) === "from the second", 3_000, 50), "the line taken back is in that tab's box");
+check(await inEach(async (t) => (await t.evaluate("document.body.textContent.includes('Read it.')"))), "the run reads what still waits");
+const read = (await clientFor(host).session("tt").replay()).events.filter((e) => e.type === "user_input").map((e) => e.content);
+check(JSON.stringify(read) === JSON.stringify(["run it", "again", "work", "from the first"]), `the other tab's line was read, the one taken back was not (${JSON.stringify(read)})`);
+// Send now stops the step, which would drop every waiting line: the other tab's goes with it, in order
+await app.evaluate(`window.__kiso.send("more")`);
+await waitUntil(async () => (await clientFor(host).session("tt").state()).running, 5_000, 50);
+await app.evaluate(`window.__kiso.steer("one")`);
+await other.evaluate(`window.__kiso.steer("two")`);
+await other.evaluate("window.__kiso.sendNow()");
+check(await inEach(async (t) => (await t.evaluate("window.__kiso.state.turns.at(-1)?.user")) === "one\n\ntwo"), "Send now in one tab sends the line waiting in the other too");
 await other.close();
 await app.close();
 verdict();

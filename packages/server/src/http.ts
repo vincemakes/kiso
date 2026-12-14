@@ -21,10 +21,10 @@ import { type ProjectionOptions, toWireEvent } from "./wire.js";
  *   GET  {prefix}/:id/replay     every wire event on the log + the snapshot
  *   POST {prefix}/:id/run        202 { runId } — or the run's own stream with ?stream=1
  *   POST {prefix}/:id/resume     202 { runId } — or the stream with ?stream=1
- *   POST {prefix}/:id/steer      202 { runId } — 409 idle | closed (ADR-0057)
- *   POST {prefix}/:id/retract    200 { runId, count } — the person's steers not admitted yet, taken back (ADR-0057)
+ *   POST {prefix}/:id/steer      202 { runId, line } — 409 idle | closed (ADR-0057)
+ *   POST {prefix}/:id/retract    200 { runId, count, items } — the { line } named, or every steer not admitted yet, taken back (ADR-0057)
  *   POST {prefix}/:id/abort      200 idle | stopped — 409 parked (who is waited for)
- *   POST {prefix}/:id/approve    200 { needsResume }
+ *   POST {prefix}/:id/approve    200 { needsResume, verdict } — the decision on the log, whoever gave it
  *   POST {prefix}/:id/uncertain  200 { remaining }
  *
  * What the host supplies: `authorize` (REQUIRED — session ownership; there
@@ -298,7 +298,10 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 				return true;
 			}
 			if (action === "retract") {
-				json(res, 200, service.retract(sessionId));
+				const line = body["line"];
+				// a name that is not one must never read as "no name", which takes every client's lines back
+				if ("line" in body && (typeof line !== "string" || line === "")) throw new BadRequest("line must be the name a steer's reply gave");
+				json(res, 200, service.retract(sessionId, line as string | undefined));
 				return true;
 			}
 			if (action === "abort") {

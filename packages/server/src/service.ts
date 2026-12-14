@@ -130,6 +130,11 @@ interface Held {
 	pumping: Promise<void> | null;
 	executing: number;
 	highWater: number;
+	/** The names of the lines steered into the live run, oldest first. The run admits every waiting line at once, so the ones
+	 *  still waiting are always the last of these. */
+	lines: string[];
+	/** Woken at each event the run lands, and at its end. */
+	landed: (() => void)[];
 	/** An append was refused because another process holds the lock: this session's log is ahead of the disk and it
 	 *  writes no more. It is forgotten and built again from the store at the next use. */
 	lost: boolean;
@@ -166,7 +171,7 @@ export class SessionService {
 		const opening = (async (): Promise<Held> => {
 			const agent = await this.#open(sessionId);
 			const session = await agent.session({ id: sessionId });
-			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lost: false, mismatch: null, unadmitted: null };
+			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lines: [], landed: [], lost: false, mismatch: null, unadmitted: null };
 			this.#held.set(sessionId, held);
 			return held;
 		})();
@@ -248,6 +253,8 @@ export class SessionService {
 
 	#pump(held: Held, run: Run): RunHandle {
 		held.live = run;
+		held.lines = [];
+		const wake = (): void => held.landed.splice(0).forEach((w) => w());
 		this.#followers.pause(held.id);
 		const pumping = (async (): Promise<void> => {
 			try {
@@ -258,6 +265,7 @@ export class SessionService {
 					held.executing = Math.max(0, held.executing + executionDelta(event));
 					held.highWater = Math.max(held.highWater, event.seq);
 					this.#publish(held);
+					wake();
 				}
 			} catch (err) {
 				if (err instanceof LockedError) held.lost = true; // taken between the check and the first append
@@ -269,6 +277,7 @@ export class SessionService {
 					held.executing = 0;
 					this.#followers.resume(held.id);
 				}
+				wake();
 			}
 			// the one-truth check: what this run wrote must be on the store the
 			// service was given. Persist-first means the terminal is on disk
@@ -299,21 +308,33 @@ export class SessionService {
 	 *  admitted at the run's next Safe Admission boundary. Refuses with
 	 *  `NotRunningError` when no run is live, and with the runtime's
 	 *  `RunClosedError` once the run's ingress has sealed — either way the
-	 *  host starts a new run with the input. */
-	steer(sessionId: string, input: string | readonly ContentBlock[]): { readonly runId: string } {
-		const live = this.#held.get(sessionId)?.live ?? null;
-		if (live === null) throw new NotRunningError(sessionId);
+	 *  host starts a new run with the input. `line` names it, for `retract`:
+	 *  unique across runs, so a name kept too long never means another line. */
+	steer(sessionId: string, input: string | readonly ContentBlock[]): { readonly runId: string; readonly line: string } {
+		const held = this.#held.get(sessionId);
+		const live = held?.live ?? null;
+		if (held === undefined || live === null) throw new NotRunningError(sessionId);
 		live.steer(input);
-		return { runId: live.runId };
+		const line = crypto.randomUUID();
+		held.lines.push(line);
+		return { runId: live.runId, line };
 	}
 
-	/** ADR-0057 — take back the person's input the live run has not admitted yet (a task notice stays). The host
-	 *  steers again what it still wants, in order: a page cancelling one waiting line takes them all back and
-	 *  re-steers the rest. Nothing to take back when no run is live. */
-	retract(sessionId: string): { readonly runId: string | null; readonly count: number } {
-		const live = this.#held.get(sessionId)?.live ?? null;
-		if (live === null) return { runId: null, count: 0 };
-		return { runId: live.runId, count: live.retract().length };
+	/** ADR-0057 — take back the person's input the live run has not admitted yet (a task notice stays): the `line` a steer
+	 *  named, or every one, whoever sent it. `items` is what came back. The run gives its lines back all together, so the
+	 *  ones not named are steered again here, in order and with nothing awaited between: no boundary can fall in the gap.
+	 *  Nothing to take back when no run is live, or once the run has read the line. */
+	retract(sessionId: string, line?: string): { readonly runId: string | null; readonly count: number; readonly items: readonly (string | readonly ContentBlock[])[] } {
+		const held = this.#held.get(sessionId);
+		const live = held?.live ?? null;
+		if (held === undefined || live === null) return { runId: null, count: 0, items: [] };
+		if (line !== undefined && !held.lines.includes(line)) return { runId: live.runId, count: 0, items: [] };
+		const waiting = live.retract();
+		const names = held.lines.slice(held.lines.length - waiting.length);
+		held.lines = line === undefined ? [] : names.filter((name) => name !== line);
+		const items = waiting.filter((_, i) => line === undefined || names[i] === line);
+		if (line !== undefined) waiting.forEach((content, i) => void (names[i] !== line && live.steer(content)));
+		return { runId: live.runId, count: items.length, items };
 	}
 
 	/** ADR-0057 — what the run that ended at `terminalSeq` accepted and never
@@ -380,8 +401,11 @@ export class SessionService {
 
 	/** Answer a kernel approval. `needsResume` is true when no run was live
 	 *  to consume the answer (the process that asked is gone): the decision
-	 *  is durable, and `resume()` is what makes the run continue. */
-	async approve(sessionId: string, decisionId: string, allow: boolean, reason?: string): Promise<{ readonly needsResume: boolean }> {
+	 *  is durable, and `resume()` is what makes the run continue. A request
+	 *  takes ONE answer: `verdict` is the decision on the log, which is not
+	 *  this one when another client answered first, and null when the request
+	 *  closed with none (its run ended). */
+	async approve(sessionId: string, decisionId: string, allow: boolean, reason?: string): Promise<{ readonly needsResume: boolean; readonly verdict: "approved" | "denied" | null }> {
 		this.#writable(sessionId);
 		const held = await this.#hold(sessionId);
 		const wasLive = held.live !== null;
@@ -389,7 +413,17 @@ export class SessionService {
 		// a live run appends the verdict itself and `#pump` fans it out once it
 		// is on disk; only a verdict appended with no run live is published here
 		if (held.live === null) this.#publish(held);
-		return { needsResume: !wasLive };
+		return { needsResume: !wasLive, verdict: await this.#verdict(held, decisionId) };
+	}
+
+	/** The decision the log holds for a request. A live run writes it itself just after it is answered, so this waits for the
+	 *  run's next event while the request is still open in it; a request that closed, or whose run ended, is not waited for. */
+	async #verdict(held: Held, decisionId: string): Promise<"approved" | "denied" | null> {
+		for (;;) {
+			for (const e of held.session.log.all) if (e.type === "permission_decided" && e.decisionId === decisionId) return e.decision;
+			if (held.live === null || !held.session.pendingApprovals().some((p) => p.decisionId === decisionId)) return null;
+			await new Promise<void>((resolve) => held.landed.push(resolve));
+		}
 	}
 
 	/** ADR-0062 § 10b: take back the session's last line (the session's rule says when): its content, or null. The veto is

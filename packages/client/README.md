@@ -17,9 +17,10 @@ for await (const ev of session.events({ after: -1, until: (e) => e.kind === "eve
   if (ev.kind === "event") render(ev.event);              // a WireEvent under its seq
   else if (ev.event === "billing") bill(ev.data);         // a product frame beside it
 }
-await session.steer("only the editor tests");             // → { runId }; ClientError idle | closed → run() it instead
+await session.steer("only the editor tests");             // → { runId, line }; ClientError idle | closed → run() it instead
+await session.retract(line);                              // → { runId, count, items }; 0: the run has read it. No line: every client's
 const outcome = await session.abort();                    // idle | parked (a reply, not an error) | stopped
-await session.approve(decisionId, true);                  // → { needsResume }
+await session.approve(decisionId, true);                  // → { needsResume, verdict }: the answer that stood, whoever gave it
 ```
 
 `events()` keeps the stream alive: a dropped connection reconnects with
