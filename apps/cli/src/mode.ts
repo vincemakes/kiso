@@ -220,7 +220,7 @@ export function applyModeState(s: ModeState): void {
 }
 
 /** The per-tier verdict for a tool call — only when this tier is current (`now`: the tier in force, the process's own by default). */
-function tierVerdict(tier: Mode, call: PolicyCall, workspaceRoot: () => string, now: Mode, added: () => readonly string[]): PolicyVerdict {
+function tierVerdict(tier: Mode, call: PolicyCall, workspaceRoot: () => string, now: Mode, added: () => readonly string[], noteWrite: (call: PolicyCall) => boolean): PolicyVerdict {
 	if (tier !== now) return { action: "abstain" }; // not our tier — no opinion
 	switch (tier) {
 		case "manual":
@@ -232,6 +232,8 @@ function tierVerdict(tier: Mode, call: PolicyCall, workspaceRoot: () => string, 
 		// must still allow.
 		case "default":
 			if (READ_TOOLS.has(call.name) || STOP_TOOLS.has(call.name)) return { action: "allow" };
+			// ADR-0065 Amendment 3 (owner, 2026-12-14): saving a memory note does not ask. The file tool refuses what is not a valid note
+			if (noteWrite(call)) return { action: "allow" };
 			if (call.name === "write_file" || call.name === "edit_file" || call.name === "shell") return { action: "ask" };
 			// Abstain (ADR-0042): an extension-provided tool is the
 			// EXTENSIONS' business — the tier neither allows nor denies.
@@ -244,6 +246,8 @@ function tierVerdict(tier: Mode, call: PolicyCall, workspaceRoot: () => string, 
 			// 0.40.0: a write into .git/ or .kiso/ asks even here — both hold
 			// configuration that runs (protected-writes.ts)
 			// #31 (W1): so does a write outside the workspace and the Work's added folders
+			// a memory note first (Amendment 3): it is outside the workspace and under a `.kiso` folder, and is let through all the same
+			if (noteWrite(call)) return { action: "allow" };
 			if (call.name === "write_file" || call.name === "edit_file") return isProtectedWrite(call, workspaceRoot()) || isOutsideWrite(call, workspaceRoot(), added()) ? { action: "ask" } : { action: "allow" };
 			if (call.name === "shell") return { action: "ask" };
 			return { action: "abstain" }; // see "default"
@@ -264,13 +268,19 @@ function tierVerdict(tier: Mode, call: PolicyCall, workspaceRoot: () => string, 
  *  deny>allow>ask over the SPEAKING verdicts (abstain = no opinion), so a
  *  user extension's deny wins over any mode tier, full-access included
  *  (the monotonicity e2e pins it). */
-export function modeExtensions(workspaceRoot: () => string = () => process.cwd(), currentTier: () => Mode = getMode, added: () => readonly string[] = () => []): readonly KisoExtension[] {
+export function modeExtensions(
+	workspaceRoot: () => string = () => process.cwd(),
+	currentTier: () => Mode = getMode,
+	added: () => readonly string[] = () => [],
+	/** ADR-0065 Amendment 3: the host's test for a call that saves a memory note (`isNoteWrite`); such a call does not ask in `default` and `accept-edits`. None given: no call is one. */
+	noteWrite: (call: PolicyCall) => boolean = () => false,
+): readonly KisoExtension[] {
 	// the tier in force is read on every decision, so a host that holds several sessions can give each its own (the terminal passes none)
 	return [...MODES.filter((m) => m === currentTier()), ...MODES.filter((m) => m !== currentTier())].map((m) => ({
 		name: `mode:${m}`,
 		approvals: [
 			{
-				decide: async (payload) => tierVerdict(m, { name: payload.name, input: payload.input ?? {} }, workspaceRoot, currentTier(), added),
+				decide: async (payload) => tierVerdict(m, { name: payload.name, input: payload.input ?? {} }, workspaceRoot, currentTier(), added, noteWrite),
 			},
 		],
 	}));
