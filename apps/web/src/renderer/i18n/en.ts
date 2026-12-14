@@ -288,9 +288,10 @@ export const en = {
 	/** ADR-0065: the memory notes of the folder's repository */
 	mem: {
 		title: "Memory", "git-dir": "Notes about this repository:", worktree: "Notes about this repository, shared by its worktrees:", workspace: "Notes about this folder (not a git repository Kiso can verify):",
-		count: "{n} of {max}", over: "not loaded: over {max}", skipped: "Not loaded", modified: "{type} \u00b7 changed {when}", edit: "Edit", save: "Save", delete: "Delete", refused: "Not saved: {why}.",
+		count: "{n} of {max}", over: "not loaded: over {max}", skipped: "Not loaded", modified: "changed {when}", edit: "Edit", save: "Save", delete: "Delete", refused: "Not saved: {why}.",
 		none: "No notes yet. Kiso saves one when you tell it something that outlives the task, or ask it to remember.",
 		deleteWhat: "The note is removed from this computer. This cannot be undone. A Work already open may still list its name.",
+		leave: "Discard this edit?", leaveWhat: "What you changed in this note is not saved.", discard: "Discard",
 	},
 	overview: "Overview",
 	renameWork: "Rename this Work",

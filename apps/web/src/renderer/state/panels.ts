@@ -8,7 +8,7 @@ import { editDiff, type DiffLine } from "./diff.js";
  */
 
 /** `open`: one file of the folder, opened from a chip (its path is the focus) */
-export type PanelKind = "term" | "diff" | "web" | "files" | "open" | "memory";
+export type PanelKind = "term" | "diff" | "web" | "files" | "open";
 export type PanelMode = "closed" | "half" | "full";
 
 /**
