@@ -11,6 +11,7 @@ import {
 	delegatedChild,
 	fileStopRoots,
 	floorExtension,
+	isNoteWrite,
 	modeExtensions,
 	modeSystemPrompt,
 	noteRootOf,
@@ -143,7 +144,7 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 			protectedShellExtension({ files: protectedFiles, workspaceRoot: root, env: () => ({ home: homedir(), kisoHome: kisoHome() }) }),
 			floorExtension(() => true, root, undefined, () => readEnvironment(store.root, options.sessionId).added),
 			breakerExtension(),
-			...modeExtensions(root, options.tier, () => readEnvironment(store.root, options.sessionId).added),
+			...modeExtensions(root, options.tier, () => readEnvironment(store.root, options.sessionId).added, (call) => isNoteWrite(call, kisoHome(), workspace)), // ADR-0065 Amendment 3
 			readOnlyShellExtension(() => ({ workspaceRoot: workspace, excludeRoots: toolOptions.excludeRoots })),
 			...(options.sessions !== undefined ? [options.sessions] : []),
 			...(options.ask !== undefined ? [options.ask] : []),

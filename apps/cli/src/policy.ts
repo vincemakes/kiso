@@ -9,7 +9,7 @@
  */
 
 export { CODING_TOOL_RULES, SYSTEM_PROMPT, composeSystemPrompt, readProjectInstructions } from "./coding-prompt.js";
-export { MEMORY_MAX_NOTES, forgetNote, isNoteFile, noteRootOf, projectMemory, readNotes, saveNote, type MemoryProof } from "./memory.js";
+export { MEMORY_MAX_NOTES, forgetNote, isNoteFile, isNoteWrite, noteRootOf, projectMemory, readNotes, saveNote, type MemoryProof } from "./memory.js";
 export { delegatedChild } from "./delegated-child.js";
 export { breakerExtension } from "./breaker.js";
 export { floorExtension } from "./floor.js";

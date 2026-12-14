@@ -35,6 +35,7 @@ import { adapterOptionsFor } from "./auth/adapter-options.js";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
 import { sweepStaleMergeDirs } from "./temp-sweep.js";
 import { CODING_TOOL_RULES, composeSystemPrompt } from "./coding-prompt.js";
+import { isNoteWrite } from "./memory.js";
 import { createAgent, loadExtensions, loadProjectExtensions, readEnvironment, SessionStore, type AgentDefinition } from "@vincemakes/kiso-runtime";
 import type { ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import { preferences, startingEffort } from "./preferences.js";
@@ -235,7 +236,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		protectedShellExtension({ files: protectedFiles, workspaceRoot, env: () => ({ home: homedir(), kisoHome: kisoHome() }) }),
 		floorExtension(() => floorOn, workspaceRoot, undefined, added),
 		breakerExtension(),
-		...modeExtensions(workspaceRoot, undefined, added),
+		...modeExtensions(workspaceRoot, undefined, added, (call) => isNoteWrite(call, kisoHome(), workspaceRoot())), // ADR-0065 Amendment 3: saving a memory note does not ask
 		readOnlyShellExtension(codingToolOptions),
 		...loadedExtensions.map((e) => guardSavedAllow(e, neverInherited)),
 	];
