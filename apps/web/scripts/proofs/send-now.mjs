@@ -102,6 +102,22 @@ for (const what of ["another page's run", "a task's end"]) {
 	await close();
 }
 {
+	// a line that finds no run, and then a new one already waiting at an approval: it joins that run, and decides nothing in it
+	const { a, api, inputs, close } = await pages([says(0, "Going."), shell({ command: "echo hi > f" }), says(0, "Read it.")], { KISO_WEB_MODE: "default" });
+	await waitUntil(async () => !(await api.state()).running, 5_000, 20);
+	const ask = async () => (await api.state()).pendingApprovals[0];
+	before = { action: "run", run: async () => (await api.run("theirs"), await waitUntil(ask, 10_000, 20)) };
+	await a.steer("late");
+	await sleep(500);
+	const open = await ask();
+	const decided = (await api.replay()).events.filter((e) => e.type === "permission_decided").length;
+	check(open !== undefined && decided === 0 && a.pending().length === 1, `a line that joins a run waiting at an approval waits too, and the approval stays open (${decided} decided, ${a.pending().length} waiting)`);
+	if (open !== undefined) await api.approve(open.decisionId, true);
+	await waitUntil(async () => (await inputs()).includes("late"), 5_000);
+	check(JSON.stringify(await inputs()) === '["more","theirs","late"]' && boxed(a) === null, `once it is allowed the run reads the line, once (${JSON.stringify(await inputs())})`);
+	await close();
+}
+{
 	const { a, b, inputs, close } = await pages([slow(1500), says(0, "Mine.")]);
 	await b.steer("two");
 	before = { action: "abort", run: () => a.steer("late") };

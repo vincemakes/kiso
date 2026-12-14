@@ -12,7 +12,7 @@ const app = await launchApp({ data, workspace: scratch("approvals-ws"), env: { K
 const q = (js) => app.evaluate(js);
 const s = clientFor(app.host()).session("w");
 const key = (await fetch(`${app.host().origin}/desk/history`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json())).current.key;
-const log = () => { try { return readFileSync(join(data, "projects", key, "w.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event); } catch { return []; } }; // none yet before the first line
+const log = () => { try { return readFileSync(join(data, "projects", key, "w.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((l) => ({ ...l.event, runId: l.runId })); } catch { return []; } }; // none yet before the first line
 const lines = (text) => log().filter((e) => e.type === "user_input" && e.content === text).length;
 const open = () => log().filter((e) => e.type === "permission_requested" && !log().some((d) => d.type === "permission_decided" && d.decisionId === e.decisionId));
 const type = (text) => q(`(() => { const el = document.querySelector('[data-kind=composer] textarea'); el.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
@@ -21,9 +21,10 @@ const idle = async () => (await waitUntil(async () => !(await s.state()).running
 // the race staged: the line meets a run that is closing (the host answers "closed") while that run has not ended (a new run is refused,
 // in_flight); the line waits for the run to end and is admitted once, never left in the box. A real "closed" comes only once the run has
 // decided to end, so its tool here is quick (a slow one, like npm install on a CI runner, outlasts the 10 s a closing run is given)
+// and names that run, as the host does: the page waits for the run that closes, and joins any other
 await q(`window.__kiso.send("Install again.")`); // first: its runs take a fixed share of the script (b1, ok, then the line's run)
 await waitUntil(async () => (await app.count("[data-kind=ask]")) === 1 && open().length === 1, 15_000); // the page shows the approval: the line is a steer
-await q(`(() => { const f = window.fetch; let once = true; window.fetch = (u, o) => (once && o?.method === "POST" && /\\/steer$/.test(String(u)) ? ((once = false), Promise.resolve(new Response(JSON.stringify({ code: "closed", message: "the run is closing" }), { status: 409, headers: { "content-type": "application/json" } }))) : f(u, o)); return true; })()`);
+await q(`(() => { const f = window.fetch; let once = true; window.fetch = (u, o) => (once && o?.method === "POST" && /\\/steer$/.test(String(u)) ? ((once = false), Promise.resolve(new Response(JSON.stringify({ code: "closed", message: "the run is closing", runId: ${JSON.stringify(open()[0].runId)} }), { status: 409, headers: { "content-type": "application/json" } }))) : f(u, o)); return true; })()`);
 await type("Use the lockfile.").then(() => sleep(500)).then(() => s.approve(open()[0].decisionId, true));
 await waitUntil(() => lines("Use the lockfile.") > 0, 15_000).then(idle);
 const box = await q(`document.querySelector('[data-kind=composer] textarea').value`);
