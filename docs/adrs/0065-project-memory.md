@@ -251,3 +251,37 @@ file's section alone; memory, which is kiso's text, is in "System prompt".
 
 A1.4 holds in the web: a note write asks in `default` and `accept-edits`, is
 refused in `plan` and runs unasked in `full-access`.
+
+## Amendment 3 (2026-12-14): saving a note does not ask
+
+The owner's decision, replacing A1.4 and A2.5. A1.4 left a note write to the
+tiers: it asked in `default` and `accept-edits`. A person who has just said
+"remember this" was then asked whether the file may be written, once per note.
+
+`isNoteWrite` recognises a `write_file` call whose path lands on a note name
+directly in this workspace's memory folder, by the same rule the file tools'
+note reach uses to place it. The `default` and `accept-edits` tiers allow such
+a call without asking, in the terminal and in the web (they share the tiers).
+The tiers do not know what a note is: each host hands `modeExtensions` the
+test, and a host that hands none asks as before.
+
+| Tier | A note write |
+|---|---|
+| `manual` | asks, as every tool does there |
+| `default`, `accept-edits` | **runs unasked** |
+| `plan` | refused, as every write is |
+| `full-access` | runs unasked, as before |
+
+What makes this safe to let through is not the path test. It is that the tool
+then refuses anything that is not a valid note: the host's `admit` sees the
+whole content first (the grammar, 600 characters, no credential shape, the
+count of 40), a name that is a link is refused, and nothing but `write_file`
+has the reach. A call the tier allows and the tool refuses writes nothing. The
+path test only decides whether a person is asked; it grants nothing the tool
+does not already hold.
+
+Not changed: `edit_file`, the shell and every other write outside the workspace
+or under a `.git` or `.kiso` folder ask exactly as before. The save rule is
+unchanged, so the request bytes are unchanged. The person still sees every
+save: the model says so in one line, the card shows the write, and the note
+can be removed where it was saved.

@@ -7,11 +7,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ToolContext } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import { SYSTEM_PROMPT, composeSystemPrompt } from "../src/coding-prompt.js";
+import { isNoteWrite } from "../src/memory.js";
+import { modeExtensions, setMode, type Mode } from "../src/mode.js";
 import { MEMORY_MAX_NOTES, MEMORY_RULE_MAX_CHARS, MEMORY_SAVE_RULE, admitNote, forgetNote, memoryDirFor, memoryIdentity, memoryListing, memorySection, parseNote, readNotes, saveNote } from "../src/memory.js";
 import { openingFacts } from "../src/opening.js";
 
@@ -413,5 +415,74 @@ describe("Amendment 2 — a person's edit", () => {
 		symlinkSync(moved, dir);
 		expect(save("findings.md", note("pointer", "new"))).toContain("which the note folder cannot be");
 		expect(readFileSync(join(moved, "findings.md"), "utf8")).toBe(was);
+	});
+});
+
+describe("Amendment 3 — saving a note does not ask", () => {
+	const savedHome = process.env.KISO_HOME;
+	const setup = (): { ws: string; dir: string; verdict: (tier: Mode, call: { name: string; input: Record<string, unknown> }) => Promise<string> } => {
+		const ws = tmp("ws");
+		const home = tmp("home");
+		process.env.KISO_HOME = home;
+		const dir = memoryDirFor(home, memoryIdentity(ws).identity);
+		const verdict = async (tier: Mode, call: { name: string; input: Record<string, unknown> }): Promise<string> => {
+			setMode(tier);
+			const speaking = (await Promise.all(modeExtensions(() => ws, undefined, undefined, (c) => isNoteWrite(c, home, ws)).flatMap((e) => e.approvals ?? []).map((a) => a.decide(call as never, {} as never)))).map((v) => v.action).filter((a) => a !== "abstain");
+			return speaking.includes("deny") ? "deny" : speaking.includes("allow") ? "allow" : speaking.includes("ask") ? "ask" : "abstain";
+		};
+		return { ws, dir, verdict };
+	};
+	const restore = (): void => {
+		setMode("default");
+		if (savedHome === undefined) delete process.env.KISO_HOME;
+		else process.env.KISO_HOME = savedHome;
+	};
+	const write = (path: string, name = "write_file") => ({ name, input: { path, content: note("pointer", "x") } });
+
+	it("a write_file on a note of this repository is one, by an absolute path or one relative to the workspace; nothing else is", () => {
+		const { ws, dir } = setup();
+		try {
+			const home = process.env.KISO_HOME!;
+			expect(isNoteWrite(write(join(dir, "findings-location.md")), home, ws)).toBe(true);
+			expect(isNoteWrite(write(relative(ws, join(dir, "findings-location.md"))), home, ws)).toBe(true);
+			for (const path of [join(dir, "a", "nested.md"), join(dir, "Upper.md"), join(dir, "repository.json"), join(dir, "..", "other-repo", "note.md"), join(home, "config.json"), join(dir, "..", "..", "auth.json"), "notes/a.md", ""]) {
+				expect(isNoteWrite(write(path), home, ws), path).toBe(false);
+			}
+			expect(isNoteWrite(write(join(dir, "findings-location.md"), "edit_file"), home, ws)).toBe(false);
+			expect(isNoteWrite({ name: "shell", input: { command: `echo x > ${join(dir, "a.md")}` } }, home, ws)).toBe(false);
+		} finally {
+			restore();
+		}
+	});
+
+	it("a host that names no note test asks for a note write as for any write there", async () => {
+		const { ws, dir } = setup();
+		try {
+			setMode("default");
+			const verdicts = (await Promise.all(modeExtensions(() => ws).flatMap((e) => e.approvals ?? []).map((a) => a.decide(write(join(dir, "a.md")) as never, {} as never)))).map((v) => v.action);
+			expect(verdicts).toContain("ask");
+			expect(verdicts).not.toContain("allow");
+		} finally {
+			restore();
+		}
+	});
+
+	it("default and accept-edits let it through; manual asks; plan refuses; every other write there asks as before", async () => {
+		const { dir, verdict } = setup();
+		try {
+			const aNote = write(join(dir, "findings-location.md"));
+			expect(await verdict("default", aNote)).toBe("allow");
+			expect(await verdict("accept-edits", aNote)).toBe("allow");
+			expect(await verdict("manual", aNote)).toBe("ask");
+			expect(await verdict("plan", aNote)).toBe("deny");
+			expect(await verdict("full-access", aNote)).toBe("allow");
+			// not a note: the same folder's other files, the rest of kiso's home, and the other writer
+			for (const other of [write(join(dir, "repository.json")), write(join(dir, "a", "nested.md")), write(join(dir, "..", "..", "config.json")), write(join(dir, "findings-location.md"), "edit_file")]) {
+				expect(await verdict("default", other), JSON.stringify(other.input.path)).toBe("ask");
+				expect(await verdict("accept-edits", other), JSON.stringify(other.input.path)).toBe("ask");
+			}
+		} finally {
+			restore();
+		}
 	});
 });

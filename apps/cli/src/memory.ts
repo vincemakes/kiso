@@ -30,7 +30,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { findSecret } from "@vincemakes/kiso-secrets";
 import { canonicalPath, encodeWorkspace } from "./projects.js";
 
@@ -341,6 +341,22 @@ export function saveNote(home: string, workspace: string, file: string, text: st
 		throw err;
 	}
 	return null;
+}
+
+/**
+ * Amendment 3: whether a call is `write_file` aimed at a note of this workspace's repository: a note name, directly in the
+ * memory folder, by an absolute path or one relative to the workspace (where the file tools' note reach places it). The mode
+ * tiers let such a call through without asking: the file tool itself refuses anything that is not a valid note, a link
+ * included, so what runs unasked is a write the host has checked, of at most a few hundred characters, into kiso's own folder.
+ * Only `write_file`: no other tool has the reach.
+ */
+export function isNoteWrite(call: { readonly name: string; readonly input: Readonly<Record<string, unknown>> }, home: string, workspace: string): boolean {
+	const path = call.input["path"];
+	if (call.name !== "write_file" || typeof path !== "string" || path === "") return false;
+	const target = isAbsolute(path) ? resolve(path) : resolve(workspace, path);
+	if (!NOTE_FILE.test(basename(target))) return false;
+	const { dir } = projectMemory(home, workspace);
+	return [resolve(dir), canonicalPath(dir)].includes(dirname(target));
 }
 
 /** `kiso memory forget <name>`: remove one note. The line to print, and whether it was removed. */

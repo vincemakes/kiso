@@ -105,10 +105,12 @@ const parts = await (await fetch(`${host.origin}/desk/context`, { headers: signe
 check(parts.instructions === Buffer.byteLength("\n\n=== Project instructions (AGENTS.md) ===\nProject rule: be brief.\n"), `the Context breakdown counts the instruction file alone as project instructions (${parts.instructions} bytes)`);
 host.child.kill("SIGTERM");
 
-// the tiers are as they were: kiso's own folder asks
+// Amendment 3: in the asking tier a note is saved without asking; any other write into kiso's own folder still waits
 const asks = await start({ home, ws }, "default");
-const asked = await run(asks, "ask", [{ path: join(dir, "asked.md"), content: note("pointer", "x") }]);
-check(asked.state.pendingApprovals.length === 1 && !existsSync(join(dir, "asked.md")), "in the asking tier a note write waits for the person");
+const unasked = await run(asks, "ask", [{ path: join(dir, "unasked.md"), content: note("pointer", "x") }]);
+check(unasked.state.pendingApprovals.length === 0 && existsSync(join(dir, "unasked.md")), "in the asking tier a note is saved without waiting for the person");
+const other = await run(asks, "ask-other", [{ path: join(dir, "not-a-note.txt"), content: "x" }]);
+check(other.state.pendingApprovals.length === 1 && !existsSync(join(dir, "not-a-note.txt")), "and a write there that is not a note still waits");
 asks.child.kill("SIGTERM");
 
 // with no note: a host that can save carries the rule, a delegated child's request is the one without memory
