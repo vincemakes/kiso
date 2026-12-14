@@ -27,6 +27,7 @@ import type { Settings } from "./settings.js";
 import type { UpdateWatch } from "./update-check.js";
 import type { Space } from "./space.js";
 import type { SettingsPatch } from "../shared/settings.js";
+import type { Device } from "../shared/devices.js";
 import type { AskBridge } from "./ask-bridge.js";
 
 /**
@@ -49,6 +50,8 @@ export interface DeskContext {
 	readonly updates: UpdateWatch;
 	/** `gh`'s last word on each pull request, asked sparingly */
 	readonly prStates: PrStates;
+	/** the browsers signed in to this host (auth.ts); the host cuts what a revoked one has open */
+	readonly devices: { readonly list: (req: IncomingMessage) => readonly Device[]; readonly revoke: (id: string) => boolean };
 }
 
 /** An answer: JSON, or bytes (an image) with their headers. */
@@ -322,6 +325,10 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 				}
 			});
 			return json(200, { recent: rows });
+		}
+		if (path === "/desk/devices") {
+			if (post && !ctx.devices.revoke(str((await readJson(req))["revoke"]) ?? "")) return json(404, { error: "no such sign-in" });
+			return json(200, { devices: ctx.devices.list(req) });
 		}
 		if (path === "/desk/login" && post) {
 			const b = await readJson(req);

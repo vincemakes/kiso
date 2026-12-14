@@ -187,7 +187,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
 	const updates = new UpdateWatch({ home, version: (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version, choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
 	updates.start();
-	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, asks, updates, prStates };
+	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) } };
 
 	let origins: ReadonlySet<string> = new Set();
 	let hosts: ReadonlySet<string> = new Set();
@@ -201,14 +201,20 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		res.end(JSON.stringify(body));
 	};
 	/** The page's cookie, sent from the page itself: a request another page made (another port of 127.0.0.1 is the same site) says so in Sec-Fetch-Site. */
-	const cookieOk = (req: IncomingMessage): boolean => {
+	const sessionOf = (req: IncomingMessage): string | null => {
 		const site = req.headers["sec-fetch-site"];
-		if (site !== undefined && site !== "same-origin" && site !== "none") return false;
-		return auth?.signedIn(req) ?? false;
+		if (site !== undefined && site !== "same-origin" && site !== "none") return null;
+		return auth?.signedIn(req) ?? null;
+	};
+	/** What each signed-in browser has open, by its session. A sign-in is checked when a request starts; a stream lives on for hours, so
+	 *  what belongs to a session no longer kept (revoked here or by the command, or too old) is cut (finding RS-1). */
+	const opened = new Map<ServerResponse, string>();
+	const cutRevoked = (): void => {
+		for (const [res, session] of opened) if (!auth!.holds(session)) (opened.delete(res), res.destroy());
 	};
 	/** The sign-in doors: status (open; it also tells another `kiso-web` that this port is ours), connect (the page trades its code), code (scripts, by token). */
 	const authRoute = async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
-		if (path === "/auth/status" && req.method === "GET") return answer(res, 200, { app: "kiso-web", signedIn: cookieOk(req) });
+		if (path === "/auth/status" && req.method === "GET") return answer(res, 200, { app: "kiso-web", signedIn: sessionOf(req) !== null });
 		if (path === "/auth/connect" && req.method === "POST") {
 			// only our own page may trade a code: a browser always names the origin of a POST
 			if (!origins.has(req.headers.origin ?? "")) return refuse(res, 403, "Origin not allowed");
@@ -220,7 +226,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			} catch {
 				code = undefined;
 			}
-			const cookie = auth?.connect(code) ?? null;
+			const cookie = auth?.connect(code, req.headers["user-agent"]) ?? null;
 			return cookie === null ? refuse(res, 401, "the connect code is unknown, used or expired: run kiso web") : answer(res, 200, { ok: true }, { "set-cookie": cookie });
 		}
 		if (path === "/auth/code" && req.method === "POST") return bearerOk(req) ? answer(res, 200, { code: auth!.code() }) : refuse(res, 401, "missing or wrong token");
@@ -273,7 +279,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				}
 				return serveStatic(res, url.pathname);
 			}
-			if (!bearerOk(req) && !cookieOk(req)) return refuse(res, 401, "not signed in: run kiso web");
+			if (!bearerOk(req)) {
+				const session = sessionOf(req);
+				if (session === null) return refuse(res, 401, "not signed in: run kiso web");
+				opened.set(res, session);
+				res.once("close", () => opened.delete(res));
+			}
 			if (url.pathname.startsWith("/desk/")) {
 				const answer = await deskApi(desk, req, url);
 				if (Buffer.isBuffer(answer.body) || answer.body === null) {
@@ -281,7 +292,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 					return void res.end(answer.body ?? undefined);
 				}
 				res.writeHead(answer.status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-				return void res.end(JSON.stringify(answer.body));
+				// a revoke takes hold once it is answered: the browser may have signed itself out
+				return void res.end(JSON.stringify(answer.body), url.pathname === "/desk/devices" ? cutRevoked : undefined);
 			}
 			const space = other === null ? current : spaceFor(other[1]!);
 			// a deleted Work's id answers 404 before the session layer sees it: nothing opens it, writes its lock or its meta
@@ -307,6 +319,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	auth = new Auth(home, port);
 
 	watchFile(join(kisoHome(), "auth.json"), { interval: 1000 }, () => [...spaces.values()].forEach((space) => [...space.opened()].forEach((id) => void space.reopen(id).catch(() => {})))); // a key stored meanwhile reaches open Works (a running one once it settles)
+	const cutting = setInterval(() => opened.size > 0 && cutRevoked(), 1_000);
+	cutting.unref();
 	let closed = false;
 	const close = async (graceMs = 5_000): Promise<void> => {
 		if (closed) return;
@@ -315,7 +329,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		await Promise.all([...spaces.values()].map((space) => space.drain(graceMs)));
 		server.closeAllConnections();
 		await new Promise<void>((resolve) => server.close(() => resolve()));
-		watch.stop(), updates.stop(), unwatchFile(join(kisoHome(), "auth.json"));
+		watch.stop(), updates.stop(), clearInterval(cutting), unwatchFile(join(kisoHome(), "auth.json"));
 		previews.closeAll();
 		history.close();
 		for (const space of spaces.values()) await space.close();
