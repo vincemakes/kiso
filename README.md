@@ -80,7 +80,7 @@ To keep it on the desktop, open the page once and add it as an app: Safari (macO
 
 Sign-in is local: the command opens the page on a one-time code, which the page trades for a session cookie. **A signed-in session is a key to this machine's shell**: whoever holds it can run commands as you. The host listens on 127.0.0.1 only. Settings lists the signed-in browsers and signs out one; `kiso web --revoke-sessions` signs every page out. Either ends that page's streams and refuses its requests; a run it already started continues, and is stopped from another signed-in page. A page signed out signs in again from the command. Deleting `~/.kiso/web.json` also signs every page out, should the command say that file is locked.
 
-From your phone or another computer: `kiso web --remote https://<name> --remote-user <login>`, behind `tailscale serve` on this machine. Off by default; each device is signed in with a link that works once. See [web-remote.md](docs/web-remote.md).
+From your phone or another computer: `kiso web --remote https://<name> --remote-user <login>`, behind `tailscale serve` on this machine. Off by default; each device is signed in with a link that works once, appears in Settings, and can be signed out from the computer, which ends what it has open. On a phone the page is laid out for touch: follow a run, answer an approval, send or stop, choose the model and the approval mode. Start a task at the desk and keep it going from the phone. See [web-remote.md](docs/web-remote.md).
 
 ### Sessions and messages (preview)
 
@@ -109,6 +109,12 @@ After a crash, a `kill -9` or a closed terminal, `kiso resume` continues from th
 ### Long tasks don't overflow
 
 Past half the window, kiso compacts at the end of a phase, and each new summary replaces the last instead of piling up. `/context` shows what fills the window.
+
+### It remembers what you told it about a project
+
+Say something that outlives the task ("findings are all in /srv/doc", "from now on run the tests before a push", "remember this") and kiso saves a short note for that repository. The next session there, in any worktree of it, starts with the list and reads a note when it matters. Saving does not ask; kiso says so in one line.
+
+Notes are plain Markdown files outside the repository, at most 40 of 600 characters each. `kiso memory` lists them and `kiso memory forget <name>` removes one; kiso web shows them under Memory, where you can edit or delete one. kiso saves only what you said, never what it inferred.
 
 ### Background tasks
 
