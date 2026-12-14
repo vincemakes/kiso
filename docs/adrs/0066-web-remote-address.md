@@ -71,13 +71,18 @@ could be stepped around by naming 127.0.0.1.
 ## 4. What a device may not ask
 
 Refused at the remote address: typing in a provider key, opening a folder
-picker or an app on this computer, previews, and choosing the full-access tier
-(which is also left out of the tiers it is offered).
+picker or an app on this computer, and previews.
 
 **These are guards against accidents, not a boundary.** A signed-in device can
 send the model a message and approve a command, which is enough to do anything
-this user can do here. A Work already at full access stays so when a device
-opens it.
+this user can do here.
+
+**A device chooses any permission tier, full access included,** as a page on
+this computer does (the owner, 2026-12-14, during the phone trial). This
+reverses the plan's "no remote action switches a session to full access". That
+limit protected little: a signed-in device could already run anything by
+approving it. What full access takes away is the question itself, on every
+device at once, so a locked phone and signing out a lost one matter more.
 
 **Previews are refused, not proxied.** Each preview is its own server on
 another port and refuses any `Host` but its own, and the proxy points at kiso's
@@ -107,8 +112,8 @@ another setup.** A remote request is recognised by what that proxy adds. A raw
 TCP forward, or another reverse proxy that adds none of those headers and passes
 `Host` through, makes a device look like this computer. It still cannot sign in:
 it has neither this computer's cookie nor the token, and cannot get a connect
-code. But the remote-only limits (the doors of § 4, the 30-day sign-in, the
-tier) would not apply to a cookie of this computer's that it somehow held.
+code. But the remote-only limits (the doors of § 4, the 30-day sign-in) would
+not apply to a cookie of this computer's that it somehow held.
 
 ## 8. When to overturn this
 

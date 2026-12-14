@@ -302,7 +302,6 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			let session = url.searchParams.get("session") ?? undefined;
 			if (post) {
 				const patch = (await readJson(req)) as SettingsPatch;
-				if (away && patch.mode === "full-access") throw new Refusal(403, NOT_AWAY);
 				// a patch for one Work is answered with that Work's settings
 				session ??= patch.session;
 				const before = patch.session === undefined ? undefined : ctx.settings.workOf(patch.session);
@@ -317,8 +316,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 					}
 				}
 			} else if (req.method !== "GET") return json(405, {});
-			const all = ctx.settings.snapshot(session);
-			return json(200, away ? { ...all, modes: all.modes.filter((m) => m.value !== "full-access") } : all);
+			return json(200, ctx.settings.snapshot(session));
 		}
 		if (path === "/desk/folder" && post) {
 			const workspace = validateFolder((await readJson(req))["path"]);

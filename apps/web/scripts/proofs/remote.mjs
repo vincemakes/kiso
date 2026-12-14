@@ -152,9 +152,21 @@ const third = { cookie: cookieOf(await pair((await link()).split("#c=")[1])) };
 
 // what it may not open, and what nothing tells it
 const refused = [];
-for (const [path, body] of [["/desk/login", { profile: "x", key: "k" }], ["/desk/pick-folder", {}], ["/desk/env-open", {}], ["/desk/preview", { path: "page.html" }], ["/desk/preview-close", {}], ["/desk/settings", { mode: "full-access" }], ["/desk/settings", { mode: "full-access", session: "s" }]]) refused.push((await through(path, { ...third, origin: AT }, body)).status);
-const tiers = (await through("/desk/settings", third)).json();
-check(refused.every((r) => r === 403) && tiers.mode === "default" && !tiers.modes.some((m) => m.value === "full-access"), `a key, a window here, a preview, the full-access tier: refused (${refused})`);
+for (const [path, body] of [["/desk/login", { profile: "x", key: "k" }], ["/desk/pick-folder", {}], ["/desk/env-open", {}], ["/desk/preview", { path: "page.html" }], ["/desk/preview-close", {}]]) refused.push((await through(path, { ...third, origin: AT }, body)).status);
+check(refused.every((r) => r === 403), `a key, a window here, a preview: refused (${refused})`);
+// the tiers are a device's to choose, full access too (the owner, 2026-12-14); with any lock missing nobody sets one
+const tierOf = async (who, path = "/desk/settings") => (await ask(path, who)).json();
+const unset = [];
+for (const [, headers, want] of alone) unset.push((await ask("/desk/settings", { ...headers, ...(headers.cookie === phone.cookie ? third : {}) }, { mode: "full-access" })).status === want);
+const offered = [(await through("/desk/settings", third)).json(), await tierOf(desk)];
+check(unset.every(Boolean) && offered.every((x) => x.mode === "default") && JSON.stringify(offered[0]) === JSON.stringify(offered[1]) && offered[0].modes.some((m) => m.value === "full-access"), `a device is offered what this computer is, full access included; with any lock missing it is not set (${unset.length} asked)`);
+const set = [];
+for (const mode of ["plan", "accept-edits", "full-access"]) for (const session of [undefined, "s"]) {
+	const r = await through("/desk/settings", { ...third, origin: AT }, { mode, ...(session === undefined ? {} : { session }) });
+	set.push(r.status === 200 && (await tierOf(desk, session === undefined ? undefined : "/desk/settings?session=s")).mode === mode);
+}
+check(set.every(Boolean), "a device sets every tier, for new Works and for one Work, and this computer's page reads it");
+for (const session of [undefined, "s"]) await ask("/desk/settings", { ...desk, origin: host.origin }, { mode: "default", ...(session === undefined ? {} : { session }) });
 const preview = new URL((await ask("/desk/preview", desk, { path: "page.html" })).json().url);
 const asked = [];
 for (const headers of [{ host: NAME, ...third }, { host: preview.host, ...third }]) asked.push((await ask("/page.html", headers, undefined, via)).status);

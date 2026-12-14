@@ -39,9 +39,11 @@ its open pages stop at once. `kiso web --revoke-sessions` signs out everything.
 A device signs in again after 30 days. To stop offering the address, start kiso
 web without `--remote`, and run `tailscale serve --https=443 off`.
 
-From a device you can read, run, answer and approve. Previews, typing in a
-provider key, opening folders and apps, and choosing Full access stay on this
-computer. The page is not laid out for a small screen yet.
+From a device you can read, run, answer, approve, and choose the permission
+mode, Full access included. A signed-in device could already run anything by
+approving it; with Full access nothing asks first. Previews, typing in a
+provider key, and opening folders and apps stay on this computer. The page is
+not laid out for a small screen yet.
 
 ## If the address does not open
 
