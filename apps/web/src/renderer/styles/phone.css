@@ -13,12 +13,22 @@
 	.row-tip, .lk .hov { display: none !important; }
 	/* a finger's size; Allow and Deny a thumb apart */
 	.btn { min-width: 88px; height: 44px; margin-right: 16px; }
-	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .racts .ab, .lb-b, .urlbar :is(a, button) { width: 44px; height: 44px; }
+	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button) { width: 44px; height: 44px; }
 	.cpill, .chip, .sline .chip, .newbtn, .made-c { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
-	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .pend-now, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
+	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
 	.cm-i { align-items: center; }
+	/* a row of small icons looks as it does with a mouse; what takes the finger is a 44 px square around each, out into the empty side */
+	:is(.racts, .pend-acts) .ab { position: relative; display: grid; place-items: center; width: 26px; height: 26px; }
+	:is(.racts, .pend-acts, .cbox) .ab::after, .pend-now::after { content: ""; position: absolute; inset: -9px -18px -9px 0; }
+	.racts .ab:first-child::after { inset: -9px -8px -9px -10px; }
+	:is(.me-acts, .pend-acts) .ab:first-child:not(:last-child)::after { inset: -9px 0 -9px -18px; }
+	.me-acts .ab:last-child::after { inset: -9px -14px -9px -4px; }
+	.pend-acts .ab:nth-child(2)::after { inset: -9px -14px -9px -4px; }
+	.cbox .ab::after { inset: 0 0 -8px -4px; }
+	.pend-now { position: relative; margin-left: 12px; }
+	.pend-now::after { inset: -11px 0; }
 }
 
 @media (pointer: coarse) and (max-width: 863px) {
@@ -49,8 +59,6 @@
 	.sline { padding-left: 0; }
 	.sline .hint { display: none; }
 	.sline :is(.cm, .cpill) { min-width: 0; }
-	.racts { margin: -10px 0 0 -12px; }
-	.racts.me-acts { margin: -14px -12px -10px 0; }
 	.homebox { padding: 54px 10px calc(12px + var(--sb)); overflow-y: auto; justify-content: safe center; }
 	.homebox h1 { font-size: 30px; }
 	.settings { padding: 64px 0 calc(24px + var(--sb)); }

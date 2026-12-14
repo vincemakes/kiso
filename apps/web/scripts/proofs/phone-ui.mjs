@@ -31,11 +31,14 @@ const tap = async (x, y) => { for (const type of ["mousePressed", "mouseReleased
 for (const [width, height] of [[390, 844], [430, 932]]) {
 	const at = `${width}x${height}`;
 	await load(width, height, true);
-	const small = await q(`["[data-act=allow]", "[data-act=deny]", ".sendb", "[data-act=sidebar]", "[data-act=rail]", "[data-act=panel-menu]", "[data-act=tier]", "[data-act=model]", ".cpill.round", ".racts .ab"].filter((s) => { const b = P.box(s); return b === null || Math.min(b.w, b.h) < 44; }).join()`);
+	const small = await q(`["[data-act=allow]", "[data-act=deny]", ".sendb", "[data-act=sidebar]", "[data-act=rail]", "[data-act=panel-menu]", "[data-act=tier]", "[data-act=model]", ".cpill.round"].filter((s) => { const b = P.box(s); return b === null || Math.min(b.w, b.h) < 44; }).join()`);
 	const apart = await q(`P.box("[data-act=deny]").l - P.box("[data-act=allow]").r`);
-	check(small === "" && apart >= 12, `${at}: Allow, Deny, Stop, the header's keys, the chips and a message's actions are 44 px or more, Allow and Deny ${apart} px apart (${small})`);
+	check(small === "" && apart >= 12, `${at}: Allow, Deny, Stop, the header's keys, the chips are 44 px or more, Allow and Deny ${apart} px apart (${small})`);
 	const fits = await q(`JSON.stringify([getComputedStyle(document.querySelector(".box textarea")).fontSize, getComputedStyle(document.querySelector(".racts")).opacity, document.documentElement.scrollWidth, document.querySelector(".scroll").scrollWidth, P.box(".comp").h < 130])`);
 	check(fits === JSON.stringify(["16px", "1", width, width, true]), `${at}: the field's text is 16 px, a message's actions show without hover, nothing scrolls sideways, an empty box is one row (${fits})`);
+	// the icons stay together; the square that takes the finger is larger than the button, and is really hit near its outer edges
+	const row = await q(`(() => { const bs = [...document.querySelectorAll("[data-kind=reply-acts] .ab")], at = bs.map((b) => b.querySelector("svg").getBoundingClientRect()), hit = bs.map((b) => { const s = getComputedStyle(b, "::after"), r = b.getBoundingClientRect(); return { w: parseFloat(s.width), h: parseFloat(s.height), l: r.left + parseFloat(s.left), r: r.right - parseFloat(s.right), y: r.top + r.height / 2 }; }); const on = (x, i) => document.elementFromPoint(x, hit[i].y)?.closest(".ab") === bs[i]; return JSON.stringify({ n: bs.length, gap: at[1].left - at[0].right, edge: at[0].left - document.querySelector(".col").getBoundingClientRect().left, hits: hit.every((h) => h.w >= 44 && h.h >= 44), over: hit[0].r - hit[1].l, taken: on(hit[0].l + 2, 0) && on(hit[1].r - 2, 1) }); })()`).then(JSON.parse);
+	check(row.n === 2 && row.gap <= 24 && Math.abs(row.edge) <= 1 && row.hits && row.over <= 8 && row.taken, `${at}: under a reply the icons sit together at the text's edge, each in a 44 px square of its own (${JSON.stringify(row)})`);
 	await app.shot(`phone-${width}-approval`);
 	const menus = [];
 	for (const [act, menu] of [["[data-act=tier]", "[data-menu=tier]"], ["[data-act=model]", "[data-menu=model]"], [".cpill.round", ".cmenu"], ["[data-act=panel-menu]", "[data-kind=panel-menu]"], ["[data-act=sidebar]", ".side"], ["[data-act=side-menu]", ".smenu"], ["[data-act=work-menu]", ".smenu"], ["[data-menu-act=delete]", ".dlg"]]) {
