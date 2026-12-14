@@ -56,9 +56,13 @@ check(idle.mounted === 0 && !after.pending && after.frames === idle.frames, `wit
 // reduced motion: the mark rests and no ticker starts
 await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await q(`window.__kiso.send("one more")`);
-check(await waitUntil(async () => (await app.count("[data-kind=busy]")) >= 1, 30_000), "reduced motion: the mark is still drawn");
-const r0 = await dots(1);
+// the task line's own mark: the step's goes within 0.1 s, as the command moves to the background, and the task line comes with the next
+// tasks frame (one a second), so between the two no mark is drawn
+const taskDots = () => q("[...(document.querySelector('.s-req [data-kind=busy]')?.children ?? [])].map((c) => ['cx', 'cy', 'fill-opacity'].map((k) => c.getAttribute(k)).join()).join(' ')");
+check(await waitUntil(async () => (await taskDots()) !== "", 30_000), "reduced motion: the mark is still drawn");
+const r0 = await taskDots();
 await sleep(500);
-check((await dots(1)) === r0 && !(await stats()).pending, "reduced motion: it rests on the lobes and no ticker runs");
+const [r1, { pending }] = [await taskDots(), await stats()];
+check(r1 !== "" && r1 === r0 && !pending, `reduced motion: it rests on the lobes and no ticker runs (${r0} → ${r1}; ticker pending: ${pending})`);
 await app.close();
 verdict();
