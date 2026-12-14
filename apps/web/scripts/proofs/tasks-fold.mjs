@@ -9,7 +9,8 @@ const s = clientFor(app.host()).session("w-f");
 await s.run("start them");
 const rows = () => app.count("[data-field=task]");
 check(await waitUntil(async () => (await app.text("[data-act=more-tasks]")) === "Show 4 more", 30_000), "nine ended tasks: the rail says Show 4 more");
-check((await rows()) === 6, "one running and the five newest ended are listed");
+// the label and the rows are drawn from the same list but not read in the same moment: the count is read until it settles, not once
+check(await waitUntil(async () => (await rows()) === 6, 2_000, 25), `one running and the five newest ended are listed (${await rows()} rows)`);
 await app.shot("tasks-fold");
 await app.click("[data-act=more-tasks]");
 check(await waitUntil(async () => (await rows()) === 10 && (await app.count("[data-act=more-tasks]")) === 0), "Show more lists all ten");
