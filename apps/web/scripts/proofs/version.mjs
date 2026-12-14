@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import { checker, installedCopy, launch, scratch, waitUntil } from "./lib.mjs";
 import { apart, ready } from "../../dist/shared/update.js";
-import { said } from "../../dist/renderer/state/said.js";
+import { said, worded } from "../../dist/renderer/state/said.js";
 
 const { check, verdict } = checker("version");
 const pkg = installedCopy();
@@ -52,6 +52,10 @@ check(apart(V, u.current) === "reload", "a page still open from before the resta
 
 const missing = await fetch(`${host.origin}/desk/no-such-door`, { headers: { authorization: `Bearer ${host.token}` } });
 check(missing.status === 404 && /^The kiso web that is running/.test(said(404, (await missing.json()).message)), "a door the host does not have: a sentence");
+const { createClient } = await import("@vincemakes/kiso-client");
+const old = createClient({ baseUrl: `${host.origin}/w/no-such-folder/v1/sessions`, fetch: worded, headers: () => ({ authorization: `Bearer ${host.token}` }) });
+const refused = await old.session("s").run("x").catch((e) => e);
+check(refused.status === 404 && refused.message === said(404), "the session client on a door the host does not have: the same sentence under the composer");
 check(/\w+ \w+/.test(said(500)) && said(409, "in words") === "in words", "any other refusal: the host's words, else a sentence");
 registry.close();
 host.child.kill("SIGTERM");
