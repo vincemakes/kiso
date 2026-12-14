@@ -160,11 +160,3 @@ input.hdr-title.edit:hover { background: transparent; }
 	.mem-list { max-height: none; min-width: 220px; }
 	.mem-note { flex: 1; min-width: 0; border-top: 0; padding-top: 6px; }
 }
-
-/* the page and its host are two releases: one line over the window, which starts under it */
-:root:has(.verline) { --vl: 30px; }
-.verline { position: fixed; inset: 0 0 auto; z-index: 1; height: var(--vl); padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; background: #fdf3df; color: #6b4a0c; font-size: 12.5px; white-space: nowrap; }
-.verline b { font-weight: 500; }
-.verline button { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.verline span { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }
-.win { top: var(--vl, 0px); }
