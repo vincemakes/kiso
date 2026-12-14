@@ -23,10 +23,12 @@
  * the file tools' note reach. This file is the host's side of that:
  * `admitNote` checks the grammar and the count before anything is placed,
  * and records whose folder it is on the first save. The model cannot delete
- * a note; `forgetNote` is the user's (`kiso memory forget`).
+ * a note; `forgetNote` is the user's (`kiso memory forget`, and the web's
+ * Delete), and so is `saveNote` (Amendment 2, the web's Edit), which asks
+ * `admitNote` the same question before it writes.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { findSecret } from "@vincemakes/kiso-secrets";
@@ -41,6 +43,8 @@ export const MEMORY_NOTE_MAX_CHARS = 600;
 /** A note file is never read past this: the grammar allows far less. */
 const NOTE_MAX_BYTES = 8 * 1024;
 const NOTE_FILE = /^[a-z0-9-]{1,48}\.md$/;
+/** Whether a name is a note's: the slug alphabet and `.md`, so never a path. */
+export const isNoteFile = (name: string): boolean => NOTE_FILE.test(name);
 export const MEMORY_NOTE_TYPES = ["convention", "pointer"] as const;
 export type MemoryNoteType = (typeof MEMORY_NOTE_TYPES)[number];
 
@@ -162,6 +166,8 @@ export interface MemoryNote {
 	readonly file: string;
 	readonly type: MemoryNoteType;
 	readonly body: string;
+	/** the whole file, header included: what an edit starts from */
+	readonly text: string;
 	readonly modified: Date;
 }
 
@@ -213,9 +219,10 @@ export function readNotes(dir: string): MemoryNotes {
 				skip(`over ${MEMORY_NOTE_MAX_CHARS} characters`);
 				continue;
 			}
-			const parsed = parseNote(readFileSync(join(dir, file), "utf8"));
+			const text = readFileSync(join(dir, file), "utf8");
+			const parsed = parseNote(text);
 			if (typeof parsed === "string") skip(parsed);
-			else notes.push({ file, ...parsed, modified: st.mtime });
+			else notes.push({ file, ...parsed, text, modified: st.mtime });
 		} catch {
 			skip("unreadable");
 		}
@@ -285,9 +292,54 @@ export function admitNote(dir: string, id: MemoryIdentity, file: string, content
 		if (parsed.startsWith("over ")) return `the note's text is ${/^---\r?\ntype: \S+\r?\n---\r?\n([\s\S]*)$/.exec(content)![1]!.trim().length} characters; the limit is ${MEMORY_NOTE_MAX_CHARS}`;
 		return REFUSALS[parsed] ?? parsed;
 	}
+	// white space around the text is not counted above, but the loader reads no file past its size: admitted means it will load
+	if (Buffer.byteLength(content) > NOTE_MAX_BYTES) return `the file is over ${NOTE_MAX_BYTES} bytes; remove the blank space around the text`;
 	const { notes } = readNotes(dir);
 	if (notes.length >= MEMORY_MAX_NOTES && !notes.some((n) => n.file === file)) return `${MEMORY_MAX_NOTES} notes are saved, which is the limit; the user can remove one with \`kiso memory forget <name>\``;
 	claimMemoryDir(dir, id);
+	return null;
+}
+
+/** The file tools' note reach for a workspace (their `noteRoot`): its memory folder, and this host's check. */
+export function noteRootOf(home: string, workspace: string): { readonly dir: string; readonly admit: (file: string, content: string) => string | null } {
+	const { id, dir } = projectMemory(home, workspace);
+	return { dir, admit: (file, content) => admitNote(dir, id, file, content) };
+}
+
+/**
+ * A person's edit of a note that is there (Amendment 2): the whole new text,
+ * and `was`, the text the edit started from. Why it is refused, in a
+ * sentence, or null once it is saved. The check is `admitNote`, as for the
+ * model's write. The write is a new file beside the note and a rename over
+ * its name, so it is whole or not at all and follows no link: a note that is
+ * a link, and a note folder that is one, are refused as `write_file` refuses
+ * them.
+ */
+export function saveNote(home: string, workspace: string, file: string, text: string, was: string): string | null {
+	const { id, dir } = projectMemory(home, workspace);
+	if (!NOTE_FILE.test(file)) return `${file} is not a note name`;
+	const path = join(dir, file);
+	let mode: number;
+	try {
+		if (lstatSync(dir).isSymbolicLink()) return `${dir} is a link, which the note folder cannot be`;
+		const st = lstatSync(path);
+		if (!st.isFile()) return `${file} is not a file of its own, which a note must be`;
+		mode = st.mode & 0o777;
+		if (readFileSync(path, "utf8") !== was) return `${file} changed since you opened it; cancel and edit it again`;
+	} catch {
+		return `there is no note named ${file.slice(0, -3)} any more`;
+	}
+	const refusal = admitNote(dir, id, file, text);
+	if (refusal !== null) return refusal;
+	// `wx`: a file this call makes, never one that is there (a planted link at the name fails the open)
+	const tmp = join(dir, `${file}.${randomBytes(6).toString("hex")}.tmp`);
+	writeFileSync(tmp, text, { mode, flag: "wx" });
+	try {
+		renameSync(tmp, path);
+	} catch (err) {
+		unlinkSync(tmp);
+		throw err;
+	}
 	return null;
 }
 

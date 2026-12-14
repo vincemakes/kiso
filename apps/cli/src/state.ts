@@ -23,13 +23,15 @@ import { canonicalPath, LEGACY_SESSIONS_DIR, projectDirFor, projectLayoutActive 
 import { taskNoticeLines, taskWhat } from "./task-notice.js";
 import { getMode } from "./mode.js";
 import { fileStopRoots } from "./shell-words.js";
-import { admitNote, projectMemory } from "./memory.js";
+import { delegatedChild } from "./delegated-child.js";
+import { noteRootOf, projectMemory } from "./memory.js";
 
 /** finding #11: KISO_HOME is the ONE root — every default path derives from
  *  it (sessions, trust, extensions, mcp config, skills). The dedicated
  *  env vars (KISO_EXTENSIONS_DIR / KISO_MCP_CONFIG / KISO_SKILLS_DIR)
  *  still override their own path; nothing hard-codes ~/.kiso anymore. */
 export { kisoHome };
+export { delegatedChild };
 
 /** DC-49 — the workspace the coding tools may touch, and the one place it
  *  is decided. The session's own tool set and the `!` command's runner both
@@ -64,17 +66,9 @@ export function setPrintRun(): void {
 /** ADR-0058 Amendment 19: the same list the web reads, per call; a delegate child gets none of it.
  *  #31: reads reach anywhere in every mode (the secret deny and $KISO_HOME still refuse), for a child exactly as for its parent;
  *  writes reach outside in every mode but plan, where the tier asks (W1); a child's writes stay in the workspace. */
-/** This process is a delegated child (the subagent extension sets its depth). */
-export const delegatedChild = (): boolean => (Number.parseInt(process.env.KISO_SUBAGENT_DEPTH ?? "0", 10) || 0) >= 1;
-
 function fileAccess(sessionId: string | undefined): FileAccess {
 	if (delegatedChild()) return { added: [], outside: "deny", read: "anywhere" };
 	return { added: sessionId === undefined || activeStoreDir === "" ? [] : readEnvironment(activeStoreDir, sessionId).added, outside: getMode() === "plan" ? "deny" : "allow", read: "anywhere" };
-}
-
-function memoryNoteRoot(): { readonly dir: string; readonly admit: (file: string, content: string) => string | null } {
-	const { id, dir } = projectMemory(kisoHome(), process.cwd());
-	return { dir, admit: (file, content) => admitNote(dir, id, file, content) };
 }
 
 export function codingToolOptions(): {
@@ -112,7 +106,7 @@ export function codingToolOptions(): {
 		// A delegated child reads them as its parent does
 		extraReadRoots: [projectMemory(kisoHome(), process.cwd()).dir],
 		// ADR-0065 Amendment 1: write_file may save a note there, checked by the host first. Never a delegated child
-		...(delegatedChild() ? {} : { noteRoot: memoryNoteRoot() }),
+		...(delegatedChild() ? {} : { noteRoot: noteRootOf(kisoHome(), process.cwd()) }),
 		access: fileAccess,
 		stopRoots: fileStopRoots(homedir(), kisoHome()),
 		readStopRoots: [kisoHome()], // #31 (R4, R5): kiso's own home is closed to reads whole; the rest is judged by the secret deny
