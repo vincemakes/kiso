@@ -32,7 +32,8 @@ await app.shot("pr6-rewind-before");
 await app.click("[data-act=rewind]");
 await waitUntil(async () => (await q(`document.querySelector('[data-kind=composer] textarea').value`)) !== "", 10_000);
 check((await q(`document.querySelector('[data-kind=composer] textarea').value`)) === "Import the 2024 invoices with a typo" && (await app.count("[data-attachment=image]")) === 1, "the text and the picture are back in the box");
-check((await q(`[...document.querySelectorAll(".me")].some((m) => m.textContent.includes("with a typo"))`)) === false && (await app.count("[data-act=rewind]")) === 0, "the line and its run left the stream");
+// the box is filled by the reply, the line leaves by the stream
+check(await waitUntil(async () => (await q(`[...document.querySelectorAll(".me")].some((m) => m.textContent.includes("with a typo"))`)) === false && (await app.count("[data-act=rewind]")) === 0, 5_000, 25), "the line and its run left the stream");
 check(log().filter((e) => e.type === "user_input_replaced" && e.content === null).length === 1, "the log holds one veto: same Work, same session");
 await sleep(300);
 await app.shot("pr6-rewind-after");

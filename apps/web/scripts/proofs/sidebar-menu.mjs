@@ -119,9 +119,11 @@ await waitUntil(async () => (await app.count("[data-kind=delete-dialog]")) === 1
 const said = await app.text("[data-kind=delete-what]");
 await app.shot("sidebar-menu-2");
 const instant = await q("(async () => { document.querySelector('[data-act=delete-confirm]').click(); await null; return document.querySelectorAll('[data-kind=delete-dialog], .item[data-work=wa]').length; })()");
-await waitUntil(async () => !existsSync(join(dir(), "wa.jsonl")) && !JSON.parse(readFileSync(join(data, "desktop.json"), "utf8")).pins?.includes("wa"), 10_000);
-const desktop = JSON.parse(readFileSync(join(data, "desktop.json"), "utf8"));
-const gone = ["wa.jsonl", "wa.meta.json", "wa.tasks"].every((f) => !existsSync(join(dir(), f)));
+// the log goes first, the other files after it and the host's entries last: all of them are waited for
+const held = () => JSON.parse(readFileSync(join(data, "desktop.json"), "utf8"));
+const files = () => ["wa.jsonl", "wa.meta.json", "wa.tasks"].every((f) => !existsSync(join(dir(), f)));
+await waitUntil(() => files() && ((d) => ![...(d.pins ?? []), ...(d.archived ?? [])].includes("wa") && ["tiers", "works", "forks"].every((m) => !("wa" in (d[m] ?? {}))))(held()), 10_000);
+const [desktop, gone] = [held(), files()];
 check(/has 1 nested session.*it moves to the top level.*Files they changed in the folder stay/.test(said) && gone && ![...(desktop.pins ?? []), ...(desktop.archived ?? [])].includes("wa") && ["tiers", "works", "forks"].every((m) => !(m in desktop) || !("wa" in desktop[m])), `Delete says its nested session moves up ("${said.slice(0, 60)}…"), then removes the log, sidecar and task records and the host's entries (left: ${["wa.jsonl", "wa.meta.json", "wa.tasks", "wa.inbox"].filter((f) => existsSync(join(dir(), f))).join(",") || "none"}; host: ${JSON.stringify(Object.fromEntries(["pins", "archived", "tiers", "works", "forks"].map((m) => [m, Array.isArray(desktop[m]) ? desktop[m].includes("wa") : desktop[m] !== undefined && "wa" in desktop[m]])))})`);
 check(instant === 0 && await waitUntil(async () => !(await rows()).includes("wa") && (await rows()).includes(fork) && !(await rows()).includes(`└${fork}`)), `the row and the dialog go at once, before the host answers (${instant} left), and its fork becomes a top-level row`);
 await q(`document.querySelector('.item[data-work="${fork}"]').click(); true`);

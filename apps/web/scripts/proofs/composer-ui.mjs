@@ -159,7 +159,8 @@ await app.shot("composer-2-sent");
 await q(`(() => { const el = document.querySelector('[data-kind=composer] textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, 'take your time'); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 await app.click("[data-act=send]");
 await waitUntil(async () => slow !== null, 20_000);
-check((await app.count("[data-act=stop] i")) === 1 && (await app.count("[data-act=send]")) === 0 && (await app.count(".sline.busy")) === 1, "while a run is live: a square to stop, and the settings line dims");
+// the model has the request before the page has read that a run is live
+check(await waitUntil(async () => (await app.count("[data-act=stop] i")) === 1 && (await app.count("[data-act=send]")) === 0 && (await app.count(".sline.busy")) === 1, 5000, 50), "while a run is live: a square to stop, and the settings line dims");
 await setLine("one more");
 check((await app.count("[data-act=send].ready")) === 1, "typing during a run turns the square back into Send (a steer)");
 await setLine("");
@@ -173,6 +174,8 @@ await q(`window.__kiso.send("which model now")`), await waitUntil(async () => of
 await waitUntil(async () => (await app.count("[data-act=send]")) === 1, 20_000), await app.click("[data-act=model]"), await app.click("[data-profile=vision]"), check(await waitUntil(async () => (await text("[data-field=model-pill]")) === "claude-sonnet-5-5", 5000, 50), "idle, a switch back takes effect at once"), await sleep(300);
 const newKey = () => seen.filter((b) => JSON.stringify(b.messages.at(-1)).includes("with the new key")).map((b) => b.key); writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-test-1111", savedAt: 2 } } })), await sleep(2500), await q(`window.__kiso.send("with the new key")`); check((await waitUntil(async () => newKey().length > 0, 20_000)) && newKey().every((k) => k === "Bearer sk-test-1111"), `an open Work's next run sends the key stored since (${[...new Set(newKey())]})`);
 // a long line folds past six lines, fading; Show more opens it and Show less folds it again (owner 2026-11-03)
+// first the run before it ends, its footer drawn: a line sent into a live run is a steer, and the count would be one short
+await waitUntil(() => q("(() => { const m = [...document.querySelectorAll('[data-kind=me]')].at(-1), f = [...document.querySelectorAll('[data-kind=footer]')].at(-1); return m.textContent.includes('with the new key') && f !== undefined && (m.compareDocumentPosition(f) & 4) !== 0 && document.querySelector('[data-act=send]') !== null; })()"), 20_000, 50);
 const footers = await app.count("[data-kind=footer]");
 await q(`window.__kiso.send(${JSON.stringify(Array.from({ length: 12 }, (_, i) => `line ${i + 1} of a long message`).join("\n"))})`);
 await waitUntil(async () => (await app.count("[data-act=me-more]")) === 1, 20_000);

@@ -29,7 +29,7 @@ const load = async (width, height, touch) => {
 	await app.cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: touch });
 	await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 5 });
 	await app.cdp("Page.navigate", { url: `${app.host().origin}/?n=${++loads}#session=phone` });
-	await waitUntil(async () => (await q(`window.P === undefined && document.querySelector("[data-act=deny]") !== null`)) === true, 15_000);
+	await waitUntil(async () => (await q(`window.P === undefined && document.querySelector("[data-act=deny]") !== null && document.querySelector("[data-act=model]") !== null`)) === true, 15_000);
 	await sleep(800).then(() => q(LIB));
 };
 const tap = async (x, y) => { for (const type of ["mousePressed", "mouseReleased"]) await app.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); await sleep(300); };

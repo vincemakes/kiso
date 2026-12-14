@@ -26,9 +26,8 @@ check(await waitUntil(async () => (await app.count("[data-kind=busy]")) >= 9, 30
 check((await app.count(".sp")) === 0, "no blue spinner is left anywhere");
 check((await app.count(".s-ic [data-kind=busy]")) === 1 && (await q("document.querySelector('.s-ic [data-kind=busy]').getBoundingClientRect().width")) === 14 && (await q("document.querySelector('.s-req [data-kind=busy]').getBoundingClientRect().width")) === 10, "the step's mark is 14 px, a task line's 10 px");
 // one ticker: the mark's frames in a second match the page's own animation frames in that second, with nine marks drawn
-const s0 = await stats();
-const rafs = await q("new Promise((r) => { let n = 0; const t0 = performance.now(); (function f(t) { n++; t - t0 < 1000 ? requestAnimationFrame(f) : r(n); })(t0); })");
-const s1 = await stats();
+// (both counts in one evaluation: frames between two round trips would be on one side only)
+const { s0, rafs, s1 } = await q("new Promise((r) => { let n = 0; const s0 = { ...window.__kisoBusy }, t0 = performance.now(); (function f(t) { n++; t - t0 < 1000 ? requestAnimationFrame(f) : r({ s0, rafs: n, s1: { ...window.__kisoBusy } }); })(t0); })");
 const frames = s1.frames - s0.frames;
 check(s1.mounted >= 9 && Math.abs(frames - rafs) <= 3, `nine marks, one ticker: ${frames} ticker frames against ${rafs} page frames in a second`);
 const per = (s1.ms - s0.ms) / Math.max(1, frames);
@@ -36,7 +35,8 @@ check(per < 1, `drawing all the marks takes ${per.toFixed(3)} ms a frame`);
 const a = await dots(8);
 await sleep(450);
 check((await dots(8)) !== a, "the dots move between two looks");
-check((await app.count(".item.on .dot.run")) === 1 && (await q("getComputedStyle(document.querySelector('.item.on .dot.run')).animationName")) === "breathe" && (await q("getComputedStyle(document.querySelector('.item.on .dot.run')).backgroundColor")) === "rgb(154, 154, 160)", "the running sidebar row breathes a grey dot");
+// the row comes with the history, which the page reads on its own clock
+check((await waitUntil(async () => (await app.count(".item.on .dot.run")) === 1, 8_000)) && (await q("getComputedStyle(document.querySelector('.item.on .dot.run')).animationName")) === "breathe" && (await q("getComputedStyle(document.querySelector('.item.on .dot.run')).backgroundColor")) === "rgb(154, 154, 160)", "the running sidebar row breathes a grey dot");
 check(await q(`(() => { const row = document.querySelector('.item.on').closest('.row'), d = row.querySelector('.dots'); d.style.display = 'grid'; const a = d.getBoundingClientRect(), b = row.querySelector('.dot').getBoundingClientRect(); d.style.display = ''; return Math.abs(a.left + a.right - b.left - b.right) < 1.2; })()`), "the dot is centred under the row's ⋯, so the hover swap does not jump");
 await app.shot("busy-real-size");
 // one mark enlarged ten times, a frame every 0.6 s, and the sidebar's three dots side by side (two rows cloned for the frame)

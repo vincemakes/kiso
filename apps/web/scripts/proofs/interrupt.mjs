@@ -37,8 +37,9 @@ await put("my message");
 const inputs = async () => (await clientFor(app.host()).session("int").replay()).events.filter((e) => e.type === "user_input").length;
 check(await waitUntil(async () => /Answer the card above first/.test((await app.text("[data-kind=held]")) ?? "") && (await app.evaluate("document.querySelector('[data-act=send]').disabled")) && (await app.evaluate("document.querySelector('textarea').value")) === "my message") && (await inputs()) === 1, "a line typed while the verdict waits stays in the box, Send waits with the reason, and nothing reaches the host");
 await app.click("[data-act=abandon]");
-check(await waitUntil(async () => (await app.text("[data-kind=footer]")) !== null, 20_000) && (await app.text("[data-kind=answer]")) === "I will not assume it ran." && (await app.count("[data-kind=verdicts]")) === 0, "Skip it: the last verdict resumes the run, which answers");
-check((await app.count("[data-kind=held]")) === 0 && !(await app.evaluate("document.querySelector('[data-act=send]').disabled")) && (await app.evaluate("document.querySelector('textarea').value")) === "my message", "once the verdict is given the kept line can go");
+check(await waitUntil(async () => (await app.text("[data-kind=footer]")) !== null, 20_000) && (await app.text("[data-kind=answer]")) === "I will not assume it ran." && (await waitUntil(async () => (await app.count("[data-kind=verdicts]")) === 0, 5_000, 50)), "Skip it: the last verdict resumes the run, which answers");
+// what is held is the host's state, read again after the run's end
+check((await waitUntil(async () => (await app.count("[data-kind=held]")) === 0 && (await app.evaluate("document.querySelector('[data-act=send]')?.disabled")) === false, 5_000, 50)) && (await app.evaluate("document.querySelector('textarea').value")) === "my message", "once the verdict is given the kept line can go");
 // a send the host refuses puts the line back, with the host's words
 await app.evaluate(`window.__once = 1; const f = window.fetch; window.fetch = (u, o) => (o?.method === "POST" && /\\/run(\\?|$)/.test(String(u)) && window.__once-- > 0 ? Promise.resolve(new Response(JSON.stringify({ code: "open_run", message: "a run is open: resume it first" }), { status: 409 })) : f(u, o))`);
 await app.click("[data-act=send]");
