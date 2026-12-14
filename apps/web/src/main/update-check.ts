@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { UpdateReply } from "../shared/update.js";
+import { isNewer, type UpdateReply } from "../shared/update.js";
 
 /**
  * kiso web's check for a newer release of itself: one GET of the npm dist-tags document of `@vincemakes/kiso-web`, no identity, no
@@ -15,22 +15,6 @@ const ENDPOINT = "https://registry.npmjs.org/-/package/@vincemakes/kiso-web/dist
 const TIMEOUT_MS = 1_500;
 const EVERY_MS = 24 * 60 * 60 * 1_000;
 const LOOK_MS = 60 * 60 * 1_000;
-
-/** Whether `latest` is a newer release than `current`: three numeric parts; a prerelease of the same numbers is not newer; what cannot be read is never newer. */
-export function isNewer(current: string, latest: string): boolean {
-	const parse = (v: string): number[] | null => {
-		const m = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(v.trim());
-		return m === null ? null : [Number(m[1]), Number(m[2]), Number(m[3])];
-	};
-	const a = parse(current);
-	const b = parse(latest);
-	if (a === null || b === null) return false;
-	for (let i = 0; i < 3; i += 1) {
-		if (b[i]! > a[i]!) return true;
-		if (b[i]! < a[i]!) return false;
-	}
-	return false;
-}
 
 /** What the person chose, kept in `desktop.json` by the settings. */
 export interface UpdateChoices {
@@ -48,15 +32,17 @@ interface Cache {
 export class UpdateWatch {
 	readonly #file: string;
 	readonly #version: string;
+	readonly #installed: () => string | null;
 	readonly #choices: UpdateChoices;
 	readonly #faux: boolean;
 	#cache: Cache | null;
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#asking: Promise<void> | undefined;
 
-	constructor(o: { readonly home: string; readonly version: string; readonly choices: UpdateChoices; readonly faux: boolean }) {
+	constructor(o: { readonly home: string; readonly version: string; readonly installed: () => string | null; readonly choices: UpdateChoices; readonly faux: boolean }) {
 		this.#file = join(o.home, "update-check-web.json");
 		this.#version = o.version;
+		this.#installed = o.installed;
 		this.#choices = o.choices;
 		this.#faux = o.faux;
 		this.#cache = this.#read();
@@ -81,6 +67,7 @@ export class UpdateWatch {
 		const latest = enabled ? (this.#cache?.latest ?? null) : null;
 		return {
 			current: this.#version,
+			installed: this.#installed(),
 			latest,
 			newer: latest !== null && isNewer(this.#version, latest),
 			hidden: latest !== null && this.#choices.hidden() === latest,

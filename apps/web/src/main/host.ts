@@ -39,6 +39,17 @@ import { sweepBuried } from "./works.js";
  * any other folder at `/w/<key>/v1/...`, and `/desk/history` lists them all.
  */
 
+/** The release in this package's folder now: an upgrade replaces it under a running host, which goes on as the one it read when it was loaded. */
+const versionOnDisk = (): string | null => {
+	try {
+		const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version?: unknown };
+		return typeof version === "string" ? version : null;
+	} catch {
+		return null; // half way through an install
+	}
+};
+const VERSION = versionOnDisk();
+
 export interface HostOptions {
 	/** The kiso home: `projects/<enc>/` under it holds the sessions, as for the terminal (default: `kisoHome()`). */
 	readonly home?: string;
@@ -194,7 +205,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const watch = new ApprovalWatch(() => spaces.values(), options.notify, () => presence, unread);
 	watch.start();
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
-	const updates = new UpdateWatch({ home, version: (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version, choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
+	const updates = new UpdateWatch({ home, version: VERSION ?? "0.0.0", installed: versionOnDisk, choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
 	updates.start();
 	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }) };
 

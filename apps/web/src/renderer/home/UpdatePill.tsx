@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
-import { hideUpdate, lookUpdate } from "../state/update.js";
+import { fetchUpdate, hideUpdate, lookUpdate } from "../state/update.js";
 import { I } from "../stream/Icons.js";
-import type { UpdateReply } from "../../shared/update.js";
+import { ready as readyIn, type UpdateReply } from "../../shared/update.js";
+import { PAGE } from "./VersionLine.js";
 
 export const UPDATE_COMMAND = "npm install -g @vincemakes/kiso-web@latest";
 export const RELEASES = "https://github.com/vincemakes/kiso/releases";
@@ -10,7 +11,7 @@ export const RELEASES = "https://github.com/vincemakes/kiso/releases";
 /**
  * A newer kiso web is known: one small chip above the box on the new-conversation screen (a reference product's pattern), "Update
  * available" with a close mark. It is never in a running conversation, never in the stream, never a modal or a toast. A click opens
- * what to do (copy the command, restart, what's new); it never runs npm. The close mark hides it for that release only.
+ * what to do (copy the command, restart, what's new; with the release installed already, only the restart: finding #52); it never runs npm. The close mark hides it for that release only.
  */
 export function UpdatePill(): ReactNode {
 	const [u, setU] = useState<UpdateReply | null>(null);
@@ -44,6 +45,13 @@ export function UpdatePill(): ReactNode {
 		addEventListener("keydown", esc);
 		return () => (removeEventListener("mousedown", away), removeEventListener("keydown", esc));
 	}, [open]);
+	const ready = u === null ? null : readyIn(u, PAGE);
+	// only the restart is left: the chip goes by itself soon after it
+	useEffect(() => {
+		if (ready === null) return;
+		const id = setInterval(() => void fetchUpdate().then(setU, () => undefined), 5000);
+		return () => clearInterval(id);
+	}, [ready]);
 	if (u === null || !u.enabled || !u.newer || u.hidden || u.latest === null) return null;
 	const copy = (): void => {
 		const done = (): void => (setCopied(true), void setTimeout(() => setCopied(false), 1500));
@@ -54,7 +62,7 @@ export function UpdatePill(): ReactNode {
 			<div className="upchip">
 				<button type="button" className="upmain" data-act="update-open" aria-expanded={open} onClick={() => setOpen(!open)}>
 					<I.down />
-					{t.updateAvailable}
+					{ready === null ? t.updateAvailable : t.updateInstalled}
 				</button>
 				<button type="button" className="upx" data-act="update-hide" aria-label={t.updateHide} title={t.updateHide} onClick={() => void hideUpdate(u.latest!).then(setU, () => undefined)}>
 					×
@@ -62,14 +70,23 @@ export function UpdatePill(): ReactNode {
 			</div>
 			{open ? (
 				<div className="uppop" data-kind="update-popover" role="dialog">
-					<p>{fmt(t.updateIs, { latest: u.latest, current: u.current })}</p>
-					<div className="upcmd">
-						<code>{UPDATE_COMMAND}</code>
-						<button type="button" className="chip" data-act="update-copy" onClick={copy}>
-							{copied ? t.updateCopied : t.updateCopy}
-						</button>
-					</div>
-					<small>{t.updateThen}</small>
+					{ready !== null ? (
+						<>
+							<p>{fmt(t.updateReady, { ready, current: u.current })}</p>
+							<small>{t.updateRestart}</small>
+						</>
+					) : (
+						<>
+							<p>{fmt(t.updateIs, { latest: u.latest, current: u.current })}</p>
+							<div className="upcmd">
+								<code>{UPDATE_COMMAND}</code>
+								<button type="button" className="chip" data-act="update-copy" onClick={copy}>
+									{copied ? t.updateCopied : t.updateCopy}
+								</button>
+							</div>
+							<small>{t.updateThen}</small>
+						</>
+					)}
 					<a href={RELEASES} target="_blank" rel="noopener noreferrer" data-act="update-news">
 						{t.updateWhatsNew}
 					</a>

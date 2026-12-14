@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { DevicesReply } from "../../shared/devices.js";
 import { ago, fmt, t } from "../i18n/index.js";
+import { said } from "../state/said.js";
 
 async function call<T = DevicesReply>(ask?: { readonly revoke: string } | { readonly pair: true }): Promise<T> {
 	const response = await fetch("/desk/devices", { method: ask === undefined ? "GET" : "POST", ...(ask === undefined ? {} : { body: JSON.stringify(ask) }) });
-	if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { message?: string }).message ?? t.deviceFailed);
+	if (!response.ok) throw new Error(said(response.status, ((await response.json().catch(() => ({}))) as { message?: string }).message));
 	return (await response.json()) as T;
 }
 
@@ -14,7 +15,7 @@ export function DeviceRows(): ReactNode {
 	const [failed, setFailed] = useState("");
 	const [pairs, setPairs] = useState(false);
 	const [link, setLink] = useState("");
-	const read = (): void => void call().then((r) => (setDevices(r.devices), setPairs(r.pairs === true)), () => undefined);
+	const read = (): void => void call().then((r) => (setDevices(r.devices), setPairs(r.pairs === true)), (e: unknown) => setFailed(e instanceof Error ? e.message : t.deviceFailed));
 	const pair = (): void => void call<{ link: string }>({ pair: true }).then((r) => setLink(r.link), (e: unknown) => setFailed(e instanceof Error ? e.message : t.deviceFailed));
 	useEffect(read, []);
 	const signOut = (id: string, current: boolean): void =>

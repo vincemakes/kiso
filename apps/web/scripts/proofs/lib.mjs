@@ -2,7 +2,7 @@
 import { deflateSync } from "node:zlib";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,12 +32,12 @@ export function checker(name) {
 
 /** Spawn the host (`kiso-web --no-open`, port 0 unless KISO_WEB_PORT names one); resolves once it printed READY. The scripts' bearer
  *  token is the proof's own (the host never prints one). */
-export function launch({ data, workspace, fauxScript, env = {}, args = [] }) {
+export function launch({ data, workspace, fauxScript, env = {}, args = [], pkg }) {
 	const scriptPath = join(data, "faux.json");
 	if (fauxScript !== undefined) writeFileSync(scriptPath, JSON.stringify(fauxScript));
 	const token = env.KISO_WEB_TOKEN ?? randomBytes(16).toString("hex");
 	// follow-ups and titles off unless a proof asks: either request would take the faux script's next turn
-	const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/main/headless.js", import.meta.url)), "--no-open", "--port", env.KISO_WEB_PORT ?? "0", ...args], {
+	const child = spawn(process.execPath, [pkg === undefined ? fileURLToPath(new URL("../../dist/main/headless.js", import.meta.url)) : join(pkg.dir, "dist/main/headless.js"), "--no-open", "--port", env.KISO_WEB_PORT ?? "0", ...args], {
 		env: { ...process.env, KISO_HOME: data, KISO_WEB_DATA: data, KISO_WEB_WORKSPACE: workspace, ...(fauxScript !== undefined ? { KISO_WEB_FAUX: scriptPath } : {}), KISO_WEB_FOLLOWUP: "off", KISO_WEB_TASK_WAKE: "off", KISO_AUTO_TITLE: "off", KISO_NO_UPDATE_CHECK: "1", ...env, KISO_WEB_TOKEN: token },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -51,6 +51,26 @@ export function launch({ data, workspace, fauxScript, env = {}, args = [] }) {
 		});
 		child.once("exit", (code) => reject(new Error(`host exited ${code}: ${err}`)));
 	});
+}
+
+/** The installed package in a folder of its own, so that a proof can upgrade it under a host that runs from it. */
+export function installedCopy() {
+	const at = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+	const dir = scratch("pkg");
+	for (const p of ["dist", "out", "package.json"]) cpSync(at(p), join(dir, p), { recursive: true });
+	symlinkSync(at("../../node_modules"), join(dir, "node_modules"));
+	const json = join(dir, "package.json");
+	const own = JSON.parse(readFileSync(json, "utf8"));
+	const assets = join(dir, "out/renderer/assets");
+	const script = join(assets, readdirSync(assets).find((f) => f.endsWith(".js")));
+	const page = readFileSync(script, "utf8");
+	return {
+		dir,
+		version: own.version,
+		json,
+		/** what `npm install -g` leaves: package.json, and the page built for that release */
+		install: (version, pageOf = version) => (writeFileSync(json, JSON.stringify({ ...own, version })), writeFileSync(script, page.replaceAll(own.version, pageOf))),
+	};
 }
 
 export const clientFor = (host) => createClient({ baseUrl: `${host.origin}/v1/sessions`, headers: () => ({ authorization: `Bearer ${host.token}` }) });
@@ -167,15 +187,15 @@ export const pageUrl = (host, { session, input } = {}) => {
 
 /** The host on a faux script and one Chrome tab on its page, signed in by the connect code. `restart()` kills the host with SIGKILL
  *  (by pid) and starts another on the same port and token, as a person would run the command again; the tab stays. */
-export async function launchApp({ data, workspace, fauxScript, env = {} }) {
+export async function launchApp({ data, workspace, fauxScript, env = {}, pkg }) {
 	const { KISO_WEB_SESSION: session, KISO_WEB_AUTORUN: input, ...hostEnv } = env;
-	let host = await launch({ data, workspace, fauxScript, env: hostEnv });
+	let host = await launch({ data, workspace, fauxScript, env: hostEnv, pkg });
 	const chrome = await startChrome();
 	const page = await chrome.open(pageUrl(host, { session, input }));
 	const restart = async (extra = {}) => {
 		process.kill(host.pid, "SIGKILL");
 		await new Promise((r) => (host.child.exitCode !== null ? r() : host.child.once("exit", r)));
-		host = await launch({ data, workspace, fauxScript, env: { ...hostEnv, ...extra, KISO_WEB_PORT: String(host.port), KISO_WEB_TOKEN: host.token } });
+		host = await launch({ data, workspace, fauxScript, pkg, env: { ...hostEnv, ...extra, KISO_WEB_PORT: String(host.port), KISO_WEB_TOKEN: host.token } });
 		return host;
 	};
 	const close = async () => {

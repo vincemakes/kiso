@@ -1,0 +1,32 @@
+/** The strings of the releases of kiso web: the chip and its card, the line over the page, the Settings rows. */
+export const updates = {
+	/** the host was not restarted after an upgrade; the page is the new release already */
+	hostBehind: "kiso web was upgraded: restart it to finish",
+	/** the host was restarted; the page was open before that */
+	pageBehind: "kiso web was upgraded: reload this page to finish",
+	versionsApart: "{host} is running, this page is {page}",
+	reloadPage: "Reload",
+	updateAvailable: "Update available",
+	updateHide: "Hide for this version",
+	updateIs: "Kiso {latest} is available (you have {current})",
+	updateCopy: "Copy command",
+	updateCopied: "Copied",
+	updateInstalled: "Update installed",
+	updateReady: "Kiso {ready} is installed ({current} is still running)",
+	updateRestart: "Restart kiso web to use it",
+	updateThen: "then restart kiso web",
+	updateWhatsNew: "What's new",
+	settingsVersion: "Version",
+	settingsVersionNote: "The kiso web you are running, and the newest release the npm registry last reported",
+	updateRunning: "running {current}",
+	updateOnDisk: "installed {installed}",
+	updateLatest: "latest {latest}",
+	updateUnknown: "latest not known yet",
+	updateCheckNow: "Check now",
+	updateChecking: "Checking...",
+	settingsUpdates: "Check for updates",
+	settingsUpdatesNote: "Once a day, kiso web asks the npm registry for the newest release. It sends no identity and no usage",
+	updateOn: "On",
+	updateOff: "Off",
+	updateOffByEnv: "Off: KISO_NO_UPDATE_CHECK is set",
+} as const;

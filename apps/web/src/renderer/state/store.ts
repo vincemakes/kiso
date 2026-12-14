@@ -1,4 +1,5 @@
 import { ClientError, createClient, type ConnectionState, type SessionClient } from "@vincemakes/kiso-client";
+import { worded } from "./said.js";
 import type { WireInput } from "@vincemakes/kiso-protocol";
 import { initialState, reduce, type Input, type State } from "./model.js";
 import { fmt, t } from "../i18n/index.js";
@@ -52,7 +53,7 @@ export interface Session {
 }
 
 export function openSession(options: { readonly baseUrl: string; readonly sessionId: string; /** the Work's folder key (null: the one in use) */ readonly key: string | null; readonly onRefused?: () => void }): Session {
-	const client = createClient({ baseUrl: options.baseUrl });
+	const client = createClient({ baseUrl: options.baseUrl, fetch: worded });
 	const api: SessionClient = client.session(options.sessionId);
 	const state = initialState();
 	const listeners = new Set<() => void>();

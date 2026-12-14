@@ -1,4 +1,5 @@
 import type { FileReply, TaskLogReply, TreeReply } from "../../shared/files.js";
+import { said } from "./said.js";
 
 /** The page's reads of the host's folder and task doors (GET only; the host decides what may be read). */
 
@@ -15,7 +16,7 @@ async function get<T>(path: string, params: Record<string, string | null>): Prom
 	const query = Object.entries(params).flatMap(([k, v]) => (v === null ? [] : [`${k}=${encodeURIComponent(v)}`]));
 	const response = await fetch(`${path}?${query.join("&")}`);
 	const body = (await response.json().catch(() => ({}))) as { message?: string };
-	if (!response.ok) throw new Refused(response.status, body.message ?? `${response.status}`);
+	if (!response.ok) throw new Refused(response.status, said(response.status, body.message));
 	return body as T;
 }
 
