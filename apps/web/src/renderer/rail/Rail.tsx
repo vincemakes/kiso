@@ -12,6 +12,7 @@ import { useOpenArtifact } from "../stream/Lightbox.js";
 import { outputsOf, railOf, workChangesOf } from "./derive.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { Environment } from "./Environment.js";
+import { Memory } from "./Memory.js";
 import { Tip, type TipData } from "./Tip.js";
 
 const money = (usd: number | null): string => (usd === null ? "—" : `$${usd.toFixed(4)}`);
@@ -137,6 +138,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 	const segments = fixed === null || used === null ? null : [{ key: "conversation", name: t.ctxConversation, tokens: Math.max(0, used - fixed.reduce((n, f) => n + f.tokens, 0)) }, ...fixed];
 	const outputs = outputsOf(state);
 	const now = Date.now();
+	const last = state.turns.at(-1);
 	const task = (x: TaskRow): ReactNode => {
 		const n = taskNameOf(state, x);
 		const on = isRunning(x);
@@ -166,12 +168,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 								<span className="r-nm">{t.railHere}</span>
 							</div>
 							<Environment env={env} where={where} session={session} onChanged={onEnvChanged} />
-							<button className="r-row r-grp" onClick={() => openPanel("memory")} data-act="memory">
-								<span className="r-ic">
-									<I.memory />
-								</span>
-								<span className="r-nm">{t.mem.title}</span>
-							</button>
+							<Memory key={where} wkey={where} version={`${state.turns.length}/${last?.phase ?? ""}/${last?.items.filter((i) => i.kind === "step" && i.name === "write_file" && i.status === "done").length ?? 0}`} />
 						</Section>
 					)}
 					<section className={`r-sec r-ctx${folded["context"] ? " closed" : ""}`} data-section="context">

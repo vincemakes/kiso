@@ -2,8 +2,9 @@
 // is wholly in sight, nothing scrolls sideways, the header and the composer stay put when a keyboard shortens the window, and a tap
 // beside a menu presses nothing under it. With a mouse at the same width none of it applies. What no emulator has (the browser's bars, the notch, a
 // real keyboard) is for a real phone.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { projectMemory } from "@vincemakes/kiso-code/policy";
 import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
 
 const { check, verdict } = checker("phone-ui");
@@ -11,7 +12,11 @@ const end = (reason) => ({ type: "stop", reason });
 const wide = `A table:\n\n| File | Change | Reason |\n|---|---|---|\n| \`src/a-long-file-name-here.mjs\` | retry with backoff | ${"word ".repeat(20)}|\n\n\`\`\`\n${"x".repeat(200)}\n\`\`\`\n`;
 const data = scratch("phone-data");
 writeFileSync(join(data, "config.json"), JSON.stringify({ model: "a", models: Object.fromEntries(["a", "b"].map((k) => [k, { kind: "openai-compat", model: `vendor/${k}-model-with-quite-a-long-name-4.1-flash`, baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "PHONE_KEY" }])) }));
-const app = await launchApp({ data, workspace: scratch("phone-ws"), env: { KISO_WEB_SESSION: "phone", KISO_WEB_MODE: "default", PHONE_KEY: "k" }, fauxScript: [{ events: [{ type: "text_delta", text: wide }, end("end_turn")] }, { events: [{ type: "tool_call_end", callId: "c", name: "shell", input: { command: "touch staged.txt" } }, end("tool_use")] }] });
+const workspace = scratch("phone-ws");
+const { dir } = projectMemory(data, workspace);
+mkdirSync(dir, { recursive: true });
+for (const f of ["one", "two"]) writeFileSync(join(dir, `${f}.md`), `---\ntype: pointer\n---\nThe fact of ${f}.\n`);
+const app = await launchApp({ data, workspace, env: { KISO_WEB_SESSION: "phone", KISO_WEB_MODE: "default", PHONE_KEY: "k" }, fauxScript: [{ events: [{ type: "text_delta", text: wide }, end("end_turn")] }, { events: [{ type: "tool_call_end", callId: "c", name: "shell", input: { command: "touch staged.txt" } }, end("tool_use")] }] });
 const q = (js) => app.evaluate(js);
 for (const [text, seen] of [["Look at it.", "[data-kind=reply-acts]"], ["Write it.", "[data-act=deny]"]]) await q(`void window.__kiso.send(${JSON.stringify(text)})`).then(() => waitUntil(async () => (await app.count(seen)) > 0, 15_000)).then(() => sleep(600));
 const LIB = `window.P = { wait: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -50,6 +55,9 @@ for (const [width, height] of [[390, 844], [430, 932]]) {
 	menus.push(await q(`P.open("[data-act=rail]", ".rail")`), await q(`P.open("[data-env-row]", "[data-kind=env-menu]")`));
 	await app.shot(`phone-${width}-overview`);
 	check(menus.length === 10 && !menus.join().includes("OUT"), `${at}: each menu, the sidebar, the overview and a dialog are wholly in sight (${menus.filter((m) => m.includes("OUT"))})`);
+	const notes = await q(`P.away().then(() => P.open("[data-act=memory]", ".mem")).then((m) => [m, P.box(".mem").w, P.box(".mem").b, P.box(".mem-list").b <= P.box(".mem-note").t, document.querySelector(".mem-cols").scrollWidth <= P.box(".mem-cols").w].join())`);
+	await app.shot(`phone-${width}-memory`);
+	check(notes === `.mem,${width - 16},${height - 8},true,true`, `${at}: the memory notes are a sheet at the bottom, the list above the note (${notes})`);
 	await load(width, height, true);
 	const deny = await q(`P.open("[data-act=panel-menu]", "[data-kind=panel-menu]").then(() => P.box("[data-act=allow]"))`);
 	await tap(deny.l + 10, deny.t + 6);
