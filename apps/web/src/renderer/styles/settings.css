@@ -36,3 +36,4 @@
 .folders .dir.off { color: var(--mute); }
 .signedout { position: fixed; inset: 0; display: grid; place-items: center; color: var(--mute); background: #fff; font-size: 14px; padding: 16px; text-align: center; }
 [data-field=version] .chip { margin-left: 10px; }
+.pairlink { user-select: all; overflow-wrap: anywhere; }

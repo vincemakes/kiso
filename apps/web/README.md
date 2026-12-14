@@ -23,7 +23,7 @@ npm run check -w @vincemakes/kiso-web         # build + typecheck + gates + proo
 npm run check:full -w @vincemakes/kiso-web    # the same with proofs:full
 ```
 
-`kiso-web [--port 4317] [--no-open] [--revoke-sessions]`. The port is fixed, so a page added to the Dock (Safari: File > Add to Dock;
+`kiso-web [--port 4317] [--no-open] [--remote https://<name> --remote-user <login>] [--revoke-sessions]`. The port is fixed, so a page added to the Dock (Safari: File > Add to Dock;
 Chrome or Edge: Install page as app) keeps its address. Running it again while a host holds the port opens the browser on that host;
 anything else on the port is an error that names the process. The host runs while the command runs: with no host, the page cannot load.
 
@@ -35,6 +35,9 @@ refused by the host whatever it still sends, and its streams end: at once from S
 started continues, and is stopped from another signed-in page. Deleting `$KISO_HOME/web.json` also signs every browser out, with or
 without the command: the way out if `--revoke-sessions` ever says the file is locked. Every request still passes the
 Host and Origin checks: a cookie on 127.0.0.1 is sent to every port of it. A session is a key to this machine's shell: do not run a page you do not trust on 127.0.0.1.
+
+`--remote` names one https address that `tailscale serve` on this computer passes on ([docs/web-remote.md](../../docs/web-remote.md), ADR-0066):
+`src/main/remote.ts` says what a request from there must have. The listener is 127.0.0.1 with or without it.
 
 Each proof is a script; its exit code is the verdict. `fast` is the reducer, markdown, usage, guard, sign-in, policy, control and task
 proofs (seconds to under a minute). `full` adds the ones that kill the host with `kill -9` and the page proofs, which drive a headless

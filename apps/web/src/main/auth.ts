@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { LockedError, nativeLockAdapter, type LockHandle } from "@vincemakes/kiso-runtime/internal";
 import { Refusal } from "./files.js";
+import type { Remote } from "./remote.js";
 import type { Device } from "../shared/devices.js";
 
 /**
@@ -16,11 +17,19 @@ import type { Device } from "../shared/devices.js";
  *
  * Each session is one browser, listed and revoked on its own; the host ends the streams and requests of a session no longer kept (host.ts); a
  * run it started goes on.
+ *
+ * A code and a session belong to the address they were made for: this computer's, or the remote one (remote.ts, ADR-0066). Neither
+ * is worth anything at the other, and a remote device's cookie is `Secure` and lasts 30 days.
  */
 
 const CODE_TTL_MS = 120_000;
 /** a year: the cookie outlives a browser restart and a Dock launch (browsers cap it near 400 days anyway). The host counts it too. */
 const COOKIE_AGE_S = 365 * 86_400;
+/** a remote device signs in again after this, however much it is used */
+const REMOTE_AGE_S = 30 * 86_400;
+const REMOTE_COOKIE = "__Host-kiso_web";
+/** wrong codes the remote address takes in two minutes before it takes none */
+const MAX_WRONG = 10;
 const MAX_SESSIONS = 50;
 /** how often a use of a session is written down */
 const SEEN_EVERY_MS = 300_000;
@@ -32,6 +41,8 @@ interface Session {
 	readonly createdAt: number;
 	readonly name?: string;
 	readonly lastSeen?: number;
+	/** the remote address it was paired at; none: a browser on this computer */
+	readonly at?: string;
 }
 
 interface WebFile {
@@ -95,7 +106,7 @@ export async function revokeSessions(home: string): Promise<number> {
 
 /** The name a session goes by in the list: a hash of its hash, so it neither signs anyone in nor tells what does. */
 const idOf = (s: Session): string => sha256(`device:${s.hash}`).slice(0, 16);
-const kept = (s: Session): boolean => typeof s.createdAt === "number" && Date.now() - s.createdAt < COOKIE_AGE_S * 1000;
+const kept = (s: Session): boolean => typeof s.createdAt === "number" && Date.now() - s.createdAt < (s.at === undefined ? COOKIE_AGE_S : REMOTE_AGE_S) * 1000;
 
 /** "Safari on macOS", from what the browser says of itself: two words of ours, never its own text. */
 function browserName(agent: string): string {
@@ -108,49 +119,66 @@ function browserName(agent: string): string {
 export class Auth {
 	readonly #file: string;
 	readonly #cookie: string;
-	readonly #codes = new Map<string, number>();
+	readonly #remote: Remote | undefined;
+	readonly #codes = new Map<string, { readonly made: number; readonly at: string | undefined }>();
+	/** when the remote address was given a wrong code */
+	#wrong: readonly number[] = [];
 	#sessions: readonly Session[] = [];
 	/** the sessions whose use is being written down */
 	readonly #noting = new Set<string>();
 	#stamp = "";
 
-	constructor(home: string, port: number) {
+	constructor(home: string, port: number, remote?: Remote) {
 		this.#file = webFile(home);
 		this.#cookie = cookieName(port);
+		this.#remote = remote;
 	}
 
-	/** A fresh one-time code for the browser's address. */
-	code(): string {
+	/** The address a request was made to: the remote one's origin, or undefined for this computer (remote.ts let the request in). */
+	#at(req: Pick<IncomingMessage, "headers">): string | undefined {
+		return this.#remote !== undefined && req.headers.host === this.#remote.host ? this.#remote.origin : undefined;
+	}
+
+	/** A fresh one-time code for the browser's address; `at`: for a device at the remote one. */
+	code(at?: string): string {
 		const now = Date.now();
-		for (const [c, at] of this.#codes) if (now - at > CODE_TTL_MS) this.#codes.delete(c);
+		for (const [c, { made }] of this.#codes) if (now - made > CODE_TTL_MS) this.#codes.delete(c);
 		const code = randomBytes(24).toString("base64url");
-		this.#codes.set(sha256(code), now);
+		this.#codes.set(sha256(code), { made: now, at });
 		return code;
 	}
 
-	/** Trade a code for a new session: the Set-Cookie value, or null (unknown, used or expired). */
-	async connect(code: unknown, agent = ""): Promise<string | null> {
-		if (typeof code !== "string" || code.length > 128) return null;
-		const key = sha256(code);
-		const at = this.#codes.get(key);
-		this.#codes.delete(key);
-		if (at === undefined || Date.now() - at > CODE_TTL_MS) return null;
-		const session = randomBytes(32).toString("base64url");
+	/** Trade a code for a new session: the Set-Cookie value, or null (unknown, used, expired, or made for the other address). */
+	async connect(code: unknown, req: Pick<IncomingMessage, "headers">): Promise<string | null> {
+		const at = this.#at(req);
 		const now = Date.now();
-		await updateSessions(this.#file, (all) => [...all.filter(kept).slice(-(MAX_SESSIONS - 1)), { hash: sha256(session), createdAt: now, name: browserName(agent), lastSeen: now }]);
+		if (at !== undefined && (this.#wrong = this.#wrong.filter((t) => now - t < CODE_TTL_MS)).length >= MAX_WRONG) throw new Refusal(429, "too many wrong codes: wait two minutes");
+		const key = typeof code === "string" && code.length <= 128 ? sha256(code) : "";
+		const made = this.#codes.get(key);
+		this.#codes.delete(key);
+		if (made === undefined || now - made.made > CODE_TTL_MS || made.at !== at) {
+			if (at !== undefined) this.#wrong = [...this.#wrong, now];
+			return null;
+		}
+		const agent = req.headers["user-agent"] ?? "";
+		const session = randomBytes(32).toString("base64url");
+		await updateSessions(this.#file, (all) => [...all.filter(kept).slice(-(MAX_SESSIONS - 1)), { hash: sha256(session), createdAt: now, name: browserName(agent), lastSeen: now, ...(at === undefined ? {} : { at }) }]);
+		if (at !== undefined) return `${REMOTE_COOKIE}=${session}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${REMOTE_AGE_S}`;
 		return `${this.#cookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_AGE_S}`;
 	}
 
 	/** The session whose cookie the request carries, as `holds` takes it, or null: no cookie, or one revoked or too old. */
 	signedIn(req: Pick<IncomingMessage, "headers">): string | null {
+		const at = this.#at(req);
+		const name = at === undefined ? this.#cookie : REMOTE_COOKIE;
 		const given = (req.headers.cookie ?? "")
 			.split(";")
 			.map((part) => part.trim())
-			.find((part) => part.startsWith(`${this.#cookie}=`))
-			?.slice(this.#cookie.length + 1);
+			.find((part) => part.startsWith(`${name}=`))
+			?.slice(name.length + 1);
 		if (given === undefined || given === "") return null;
 		const hash = Buffer.from(sha256(given));
-		const found = this.#kept().find((s) => s.hash.length === hash.length && timingSafeEqual(Buffer.from(s.hash), hash));
+		const found = this.#kept().find((s) => s.at === at && s.hash.length === hash.length && timingSafeEqual(Buffer.from(s.hash), hash));
 		if (found === undefined) return null;
 		if (Date.now() - (found.lastSeen ?? 0) > SEEN_EVERY_MS) void this.#saw(found.hash);
 		return found.hash;
@@ -164,7 +192,7 @@ export class Auth {
 	/** The signed-in browsers, the latest first. */
 	list(req: Pick<IncomingMessage, "headers">): readonly Device[] {
 		const mine = this.signedIn(req);
-		return [...this.#kept()].reverse().map((s) => ({ id: idOf(s), name: s.name ?? null, createdAt: s.createdAt, lastSeen: s.lastSeen ?? null, current: s.hash === mine }));
+		return [...this.#kept()].reverse().map((s) => ({ id: idOf(s), name: s.name ?? null, createdAt: s.createdAt, lastSeen: s.lastSeen ?? null, current: s.hash === mine, ...(s.at === undefined ? {} : { at: s.at }) }));
 	}
 
 	/** Forget one session; false when there is none by that id. */

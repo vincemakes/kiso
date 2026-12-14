@@ -53,7 +53,14 @@ export interface DeskContext {
 	readonly prStates: PrStates;
 	/** the browsers signed in to this host (auth.ts); the host cuts what a revoked one has open */
 	readonly devices: { readonly list: (req: IncomingMessage) => readonly Device[]; readonly revoke: (id: string) => Promise<boolean> };
+	/** with a remote address (ADR-0066): whether a request came through it, and a link that signs one device in there */
+	readonly remote?: { readonly away: (req: IncomingMessage) => boolean; readonly pair: () => string };
 }
+
+/** What only this computer's own pages may ask: a key typed in, a window or an app opened here, a preview served here. Against
+ *  accidents: a signed-in device can ask the model for as much. */
+const HERE_ONLY: ReadonlySet<string> = new Set(["/desk/login", "/desk/pick-folder", "/desk/env-open", "/desk/preview", "/desk/preview-close"]);
+const NOT_AWAY = "only on the computer kiso runs on";
 
 /** An answer: JSON, or bytes (an image) with their headers. */
 export interface DeskAnswer {
@@ -87,7 +94,9 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 	const where = url.searchParams.get("key");
 	const space = where === null || where === "" ? ctx.current : ctx.spaceFor(where);
 	const post = req.method === "POST";
+	const away = ctx.remote?.away(req) === true;
 	try {
+		if (away && HERE_ONLY.has(path)) throw new Refusal(403, NOT_AWAY);
 		if (path === "/desk/at-files") {
 			if (space === null) return json(404, {});
 			const session = url.searchParams.get("session") ?? "";
@@ -334,8 +343,13 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			return json(200, { recent: rows });
 		}
 		if (path === "/desk/devices") {
-			if (post && !(await ctx.devices.revoke(str((await readJson(req))["revoke"]) ?? ""))) return json(404, { error: "no such sign-in" });
-			return json(200, { devices: ctx.devices.list(req) });
+			const body = post ? await readJson(req) : {};
+			if (body["pair"] === true && ctx.remote !== undefined) {
+				if (away) throw new Refusal(403, NOT_AWAY);
+				return json(200, { link: ctx.remote.pair() });
+			}
+			if (post && !(await ctx.devices.revoke(str(body["revoke"]) ?? ""))) return json(404, { error: "no such sign-in" });
+			return json(200, { devices: ctx.devices.list(req), ...(ctx.remote !== undefined && !away ? { pairs: true } : {}) });
 		}
 		if (path === "/desk/login" && post) {
 			const b = await readJson(req);

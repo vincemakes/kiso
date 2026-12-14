@@ -80,6 +80,8 @@ To keep it on the desktop, open the page once and add it as an app: Safari (macO
 
 Sign-in is local: the command opens the page on a one-time code, which the page trades for a session cookie. **A signed-in session is a key to this machine's shell**: whoever holds it can run commands as you. The host listens on 127.0.0.1 only. Settings lists the signed-in browsers and signs out one; `kiso web --revoke-sessions` signs every page out. Either ends that page's streams and refuses its requests; a run it already started continues, and is stopped from another signed-in page. A page signed out signs in again from the command. Deleting `~/.kiso/web.json` also signs every page out, should the command say that file is locked.
 
+From your phone or another computer: `kiso web --remote https://<name> --remote-user <login>`, behind `tailscale serve` on this machine. Off by default; each device is signed in with a link that works once. See [web-remote.md](docs/web-remote.md).
+
 ### Sessions and messages (preview)
 
 Off by default. With `KISO_WEB_SESSIONS=on kiso web`, Works created from then on can reach each other:
@@ -133,7 +135,7 @@ An extension is a plain `.mjs` file — no build step. Five ship built in: MCP, 
 
 ## Under the hood
 
-- **Small and inspectable.** The kernel is capped at 2,200 lines (2,125 of 2,200 today); a session is a JSONL log you can read; every design decision is one of 50 ADRs, with why, and when to overturn it.
+- **Small and inspectable.** The kernel is capped at 2,200 lines (2,125 of 2,200 today); a session is a JSONL log you can read; every design decision is one of 51 ADRs, with why, and when to overturn it.
 - **Measured.** Every release is benched against the one before it, paired, on the same route; the numbers are in [bench/README.md](bench/README.md).
 
 Keys, commands and the status row: [docs/cli.md](docs/cli.md). `?` shows the keys in a session and `/help` lists the commands. `ctrl+v` attaches the clipboard image on macOS; elsewhere, put the image's path in your message.

@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { kisoHome } from "@vincemakes/kiso-runtime";
 import { revokeSessions } from "./auth.js";
 import { startFromEnv } from "./env.js";
+import { parseRemote, type Remote } from "./remote.js";
 
 /**
- * `kiso-web [--port 4317] [--no-open] [--revoke-sessions]`: the host in this process, the page at http://127.0.0.1:<port>, and the
+ * `kiso-web [--port 4317] [--no-open] [--remote https://<name> --remote-user <login>] [--revoke-sessions]`: the host in this process, the page at http://127.0.0.1:<port>, and the
  * default browser opened once on `#c=<one-time connect code>`. The port is fixed (a page added to the Dock keeps its address): if
  * another kiso-web host holds it, the browser is opened on that host; anything else holding it is an error that names the process.
  * The server runs while the command runs. Configuration beyond the flags: env.ts. It prints `READY {json}` once it listens (the proofs
@@ -15,7 +16,7 @@ import { startFromEnv } from "./env.js";
  */
 
 const DEFAULT_PORT = 4317;
-const USAGE = "usage: kiso-web [--port <n>] [--no-open] [--revoke-sessions]";
+const USAGE = "usage: kiso-web [--port <n>] [--no-open] [--remote https://<machine>.<tailnet>.ts.net --remote-user <login>] [--revoke-sessions]";
 
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
 const fail = (line: string): never => {
@@ -23,20 +24,25 @@ const fail = (line: string): never => {
 	process.exit(1);
 };
 
-function parseArgs(argv: readonly string[]): { readonly port: number; readonly open: boolean; readonly revoke: boolean } {
+function parseArgs(argv: readonly string[]): { readonly port: number; readonly open: boolean; readonly revoke: boolean; readonly remote: Remote | undefined } {
 	let port = Number(process.env["KISO_WEB_PORT"] || DEFAULT_PORT);
 	let open = true;
 	let revoke = false;
+	let address: string | undefined;
+	let login: string | undefined;
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!;
 		if (arg === "--no-open") open = false;
 		else if (arg === "--revoke-sessions") revoke = true;
+		else if (arg === "--remote" || arg.startsWith("--remote=")) address = arg.includes("=") ? arg.slice(9) : (argv[++i] ?? "");
+		else if (arg === "--remote-user" || arg.startsWith("--remote-user=")) login = arg.includes("=") ? arg.slice(14) : (argv[++i] ?? "");
 		else if (arg === "--port" || arg.startsWith("--port=")) port = Number(arg.includes("=") ? arg.slice(7) : argv[++i]);
 		else if (arg === "--help" || arg === "-h") (say(USAGE), process.exit(0));
 		else fail(`unknown argument ${arg}\n${USAGE}`);
 	}
 	if (!Number.isInteger(port) || port < 0 || port > 65_535) fail(`--port must be a port number\n${USAGE}`);
-	return { port, open, revoke };
+	if (login !== undefined && address === undefined) fail(`--remote-user goes with --remote\n${USAGE}`);
+	return { port, open, revoke, remote: address === undefined ? undefined : parseRemote(address, login) };
 }
 
 /** Where a running host leaves its scripts' token for another `kiso-web` on the same port (mode 0600, removed on exit). */
@@ -87,11 +93,13 @@ async function addressFrom(home: string, port: number): Promise<string> {
 }
 
 async function main(): Promise<void> {
-	const { port, open, revoke } = parseArgs(process.argv.slice(2));
+	const { port, open, revoke, remote } = parseArgs(process.argv.slice(2));
 	const home = process.env["KISO_WEB_DATA"] ?? kisoHome();
 	if (revoke) return say(`kiso-web: ${await revokeSessions(home)} session(s) revoked; each browser signs in again from kiso web.`);
 	if (port !== 0) {
 		const found = await probe(port);
+		// never a silent "already running": that host was started without this address, or with another
+		if (found === "kiso-web" && remote !== undefined) fail(`kiso web is already running at http://127.0.0.1:${port}, and takes --remote only when it starts. Stop it first.`);
 		if (found === "kiso-web") {
 			const url = await addressFrom(home, port);
 			if (open) openBrowser(url);
@@ -99,17 +107,21 @@ async function main(): Promise<void> {
 		}
 		if (found === "other") fail(`port ${port} is held by ${holder(port)}. Stop it, or start kiso web on another port with --port.`);
 	}
-	const host = await startFromEnv({ port }).catch((error: unknown) =>
+	const host = await startFromEnv({ port, remote }).catch((error: unknown) =>
 		(error as { code?: string }).code === "EADDRINUSE" ? fail(`port ${port} is held by ${holder(port)}. Stop it, or start kiso web on another port with --port.`) : Promise.reject(error),
 	);
 	const record = hostFile(home, host.port);
 	writeFileSync(record, JSON.stringify({ pid: process.pid, token: host.token }), { mode: 0o600 });
 	chmodSync(record, 0o600);
 	const url = `${host.origin}/#c=${host.connectCode()}`;
-	process.stdout.write(`READY ${JSON.stringify({ origin: host.origin, port: host.port, pid: process.pid, openRuns: host.service.openRuns(), ...(open ? {} : { connect: url }) })}\n`);
+	process.stdout.write(`READY ${JSON.stringify({ origin: host.origin, port: host.port, pid: process.pid, openRuns: host.service.openRuns(), ...(open ? {} : { connect: url }), ...(remote === undefined || open ? {} : { pair: host.pairLink() }) })}\n`);
 	say(`kiso web is running at ${host.origin} (Ctrl-C stops it).`);
 	if (open) openBrowser(url);
 	else say(`Open ${url} (the code in it works once, for two minutes).`);
+	if (remote !== undefined) {
+		say(`Remote: ${remote.origin}, for the devices of ${remote.login}, once this runs on this computer: tailscale serve --bg ${host.port}`);
+		say(`To sign a device in, open this on it (it works once, for two minutes; Settings makes another): ${host.pairLink()}`);
+	}
 	let stopping = false;
 	const stop = (): void => {
 		if (stopping) return;

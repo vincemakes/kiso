@@ -206,6 +206,10 @@ export const en = {
 	deviceSeen: "Last seen {when}",
 	deviceSince: "signed in {when}",
 	deviceSignOut: "Sign out",
+	devicePair: "Add a device",
+	devicePairNote: "Makes a link to open on it. The link works once, for two minutes; the device can then run commands on this computer",
+	devicePairMake: "Make a link",
+	devicePairAgain: "Make another",
 	deviceFailed: "Not signed out. Try again",
 	notSent: "Not sent, the run was stopped: {line}",
 	/** a run that ended other than cleanly or by a stop: said under it, never left blank */
@@ -347,6 +351,7 @@ export const en = {
 	failed: "failed",
 	loading: "Loading…",
 	latest: "↓ Latest",
+	signedOutAway: "Not signed in. In kiso web on your computer, open Settings and add this device.",
 	signedOut: "Not signed in. Run kiso web in a terminal: it opens this page signed in.",
 	foldersTitle: "Choose a folder",
 	foldersHome: "Home",

@@ -32,12 +32,12 @@ export function checker(name) {
 
 /** Spawn the host (`kiso-web --no-open`, port 0 unless KISO_WEB_PORT names one); resolves once it printed READY. The scripts' bearer
  *  token is the proof's own (the host never prints one). */
-export function launch({ data, workspace, fauxScript, env = {} }) {
+export function launch({ data, workspace, fauxScript, env = {}, args = [] }) {
 	const scriptPath = join(data, "faux.json");
 	if (fauxScript !== undefined) writeFileSync(scriptPath, JSON.stringify(fauxScript));
 	const token = env.KISO_WEB_TOKEN ?? randomBytes(16).toString("hex");
 	// follow-ups and titles off unless a proof asks: either request would take the faux script's next turn
-	const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/main/headless.js", import.meta.url)), "--no-open", "--port", env.KISO_WEB_PORT ?? "0"], {
+	const child = spawn(process.execPath, [fileURLToPath(new URL("../../dist/main/headless.js", import.meta.url)), "--no-open", "--port", env.KISO_WEB_PORT ?? "0", ...args], {
 		env: { ...process.env, KISO_HOME: data, KISO_WEB_DATA: data, KISO_WEB_WORKSPACE: workspace, ...(fauxScript !== undefined ? { KISO_WEB_FAUX: scriptPath } : {}), KISO_WEB_FOLLOWUP: "off", KISO_WEB_TASK_WAKE: "off", KISO_AUTO_TITLE: "off", KISO_NO_UPDATE_CHECK: "1", ...env, KISO_WEB_TOKEN: token },
 		stdio: ["ignore", "pipe", "pipe"],
 	});

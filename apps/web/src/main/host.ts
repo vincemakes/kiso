@@ -13,8 +13,10 @@ import { beginWork, type WorkStart } from "./start-session-tool.js";
 import type { SessionService } from "@vincemakes/kiso-server";
 import type { Settings } from "./settings.js";
 import { Auth } from "./auth.js";
+import { cameFrom, type Remote } from "./remote.js";
 import { ApprovalWatch, type Notice, type Presence } from "./approvals.js";
 import { deskApi, type DeskContext } from "./desk-api.js";
+import { Refusal } from "./files.js";
 import { History } from "./history.js";
 import { Previews } from "./preview.js";
 import { PrStates, prOfEvents } from "./prs.js";
@@ -26,7 +28,7 @@ import { UpdateWatch } from "./update-check.js";
 import { sweepBuried } from "./works.js";
 
 /**
- * The loopback host: the hosted-session service behind HTTP + SSE on
+ * The loopback host (and, named by the person, one remote address a proxy on this machine passes on: remote.ts): the hosted-session service behind HTTP + SSE on
  * 127.0.0.1, Host and Origin checks on every request, and two ways in: the
  * page's session cookie (auth.ts) and, for scripts on this machine, a
  * per-launch bearer token the page never sees; plus the page that prints the stream. The transport (routes, framing,
@@ -52,6 +54,8 @@ export interface HostOptions {
 	/** 0: the system picks (the proofs); the command passes its fixed port. */
 	readonly port?: number;
 	readonly token?: string;
+	/** The one remote address and the login that may use it (ADR-0066); none: this computer only. */
+	readonly remote?: Remote | undefined;
 	/** Project thinking text on the wire (default true: the page shows it). */
 	readonly exposeThinking?: boolean;
 	/** "default": the server's sanitizer; "web": ours. */
@@ -76,6 +80,8 @@ export interface Host {
 	readonly token: string;
 	/** A one-time connect code for the browser's address (`#c=<code>`), good for two minutes. */
 	readonly connectCode: () => string;
+	/** The address that signs one device in at the remote address, once, within two minutes; null with no remote address. */
+	readonly pairLink: () => string | null;
 	/** The service, store and tasks of the folder in use. */
 	readonly service: SessionService;
 	readonly store: SessionStore;
@@ -177,6 +183,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const tokenBytes = Buffer.from(token);
 	let auth: Auth | undefined;
 
+	const remote = options.remote;
+	const away = (req: IncomingMessage): boolean => remote !== undefined && req.headers.host === remote.host;
+	const pairLink = (): string | null => (remote === undefined ? null : `${remote.origin}/#c=${auth!.code(remote.origin)}`);
 	let presence: Presence | null = null;
 	const previews = new Previews(options.previewLog);
 	const requestLog = options.requestLog;
@@ -187,7 +196,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
 	const updates = new UpdateWatch({ home, version: (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version, choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
 	updates.start();
-	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) } };
+	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }) };
 
 	let origins: ReadonlySet<string> = new Set();
 	let hosts: ReadonlySet<string> = new Set();
@@ -217,7 +226,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		if (path === "/auth/status" && req.method === "GET") return answer(res, 200, { app: "kiso-web", signedIn: sessionOf(req) !== null });
 		if (path === "/auth/connect" && req.method === "POST") {
 			// only our own page may trade a code: a browser always names the origin of a POST
-			if (!origins.has(req.headers.origin ?? "")) return refuse(res, 403, "Origin not allowed");
+			if (away(req) ? req.headers.origin !== remote!.origin : !origins.has(req.headers.origin ?? "")) return refuse(res, 403, "Origin not allowed");
 			let text = "";
 			for await (const chunk of req) if ((text += chunk).length > 1024) return refuse(res, 413, "too large");
 			let code: unknown;
@@ -228,9 +237,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			}
 			let cookie: string | null;
 			try {
-				cookie = await auth!.connect(code, req.headers["user-agent"]);
+				cookie = await auth!.connect(code, req);
 			} catch (error) {
 				// the page only knows it is not signed in: the terminal says why
+				if (error instanceof Refusal && error.status === 429) return refuse(res, 429, error.message);
 				const why = error instanceof Error ? error.message : String(error);
 				process.stderr.write(`kiso-web: sign-in failed: ${why}\n`);
 				return refuse(res, 503, why);
@@ -249,7 +259,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	};
 	const TYPES: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 	/** A file of the bundled renderer, by URL path; nothing outside its folder is served. */
-	const serveStatic = (res: ServerResponse, pathname: string): void => {
+	const serveStatic = (res: ServerResponse, pathname: string, local: string): void => {
 		const full = resolve(rendererDir, pathname === "/" ? "index.html" : `.${pathname}`);
 		const type = TYPES[extname(full)];
 		try {
@@ -260,7 +270,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				"content-type": type,
 				"cache-control": "no-store",
 				"x-content-type-options": "nosniff",
-				"content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; media-src http://localhost:* http://127.0.0.1:*; manifest-src 'self'; frame-src http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'",
+				"content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:; media-src ${local}; manifest-src 'self'; frame-src ${local}; base-uri 'none'; form-action 'none'`,
 			});
 			res.end(body);
 		} catch {
@@ -271,13 +281,16 @@ export async function startHost(options: HostOptions): Promise<Host> {
 
 	const server: Server = createServer((req, res) => {
 		void (async () => {
+			const from = remote === undefined ? "here" : cameFrom(remote, req.headers);
+			if (typeof from === "object") return refuse(res, 403, from.refused);
+			const here = from === "here";
 			// DNS rebinding: a name that resolves to 127.0.0.1 but is not ours
-			if (!hosts.has(req.headers.host ?? "")) return refuse(res, 403, "unknown Host");
+			if (here && !hosts.has(req.headers.host ?? "")) return refuse(res, 403, "unknown Host");
 			// the proofs read which requests reached the host, and from where
 			if (requestLog !== undefined) appendFileSync(requestLog, `${req.method} ${req.url} site=${req.headers["sec-fetch-site"] ?? "-"} origin=${req.headers.origin ?? "-"} cookie=${(req.headers.cookie ?? "").includes("kiso_web_") ? "yes" : "no"}\n`);
 			const url = new URL(req.url ?? "/", "http://localhost");
 			const origin = req.headers.origin;
-			if (origin !== undefined && !origins.has(origin)) return refuse(res, 403, "Origin not allowed");
+			if (here && origin !== undefined && !origins.has(origin)) return refuse(res, 403, "Origin not allowed");
 			if (url.pathname.startsWith("/auth/")) return authRoute(req, res, url.pathname);
 			const other = /^\/w\/([A-Za-z0-9._-]+)\/v1\//.exec(url.pathname);
 			if (!url.pathname.startsWith("/v1/") && other === null && !url.pathname.startsWith("/desk/")) {
@@ -285,7 +298,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 					res.writeHead(405);
 					return void res.end();
 				}
-				return serveStatic(res, url.pathname);
+				return serveStatic(res, url.pathname, here ? "http://localhost:* http://127.0.0.1:*" : "'none'"); // the previews are this computer's
 			}
 			if (!bearerOk(req)) {
 				const session = sessionOf(req);
@@ -324,7 +337,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const port = (server.address() as AddressInfo).port;
 	origins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
 	hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-	auth = new Auth(home, port);
+	auth = new Auth(home, port, remote);
 
 	watchFile(join(kisoHome(), "auth.json"), { interval: 1000 }, () => [...spaces.values()].forEach((space) => [...space.opened()].forEach((id) => void space.reopen(id).catch(() => {})))); // a key stored meanwhile reaches open Works (a running one once it settles)
 	const cutting = setInterval(() => opened.size > 0 && cutRevoked(), 1_000);
@@ -343,5 +356,5 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		for (const space of spaces.values()) await space.close();
 	};
 
-	return { origin: `http://127.0.0.1:${port}`, port, token, connectCode: () => auth!.code(), service: current.service, store: current.store, tasks: current.tasks, current: { key: current.key, workspace }, close };
+	return { origin: `http://127.0.0.1:${port}`, port, token, connectCode: () => auth!.code(), pairLink, service: current.service, store: current.store, tasks: current.tasks, current: { key: current.key, workspace }, close };
 }
