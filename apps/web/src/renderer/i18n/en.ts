@@ -1,3 +1,5 @@
+import { updates } from "./updates.js";
+
 /** The interface's strings. English only in v1; a locale is another file of this shape. */
 export const en = {
 	working: "Working",
@@ -211,6 +213,8 @@ export const en = {
 	devicePairMake: "Make a link",
 	devicePairAgain: "Make another",
 	deviceFailed: "Not signed out. Try again",
+	doorMissing: "The kiso web that is running does not have this",
+	doorFailed: "kiso web could not do this (error {status})",
 	notSent: "Not sent, the run was stopped: {line}",
 	/** a run that ended other than cleanly or by a stop: said under it, never left blank */
 	runEnd: { error: "The run failed: {detail}", max_tokens: "The answer was cut off: the model reached its output limit", max_turns: "Stopped after {detail} rounds: the round budget is used up", hook_stopped: "A Stop hook ended the run ({detail})" } as Readonly<Record<string, string>>,
@@ -367,25 +371,7 @@ export const en = {
 	notifyOn: "On",
 	notifyTurnOn: "Turn on",
 	notifyTurnOff: "Turn off",
-	updateAvailable: "Update available",
-	updateHide: "Hide for this version",
-	updateIs: "Kiso {latest} is available (you have {current})",
-	updateCopy: "Copy command",
-	updateCopied: "Copied",
-	updateThen: "then restart kiso web",
-	updateWhatsNew: "What's new",
-	settingsVersion: "Version",
-	settingsVersionNote: "The kiso web you are running, and the newest release the npm registry last reported",
-	updateRunning: "running {current}",
-	updateLatest: "latest {latest}",
-	updateUnknown: "latest not known yet",
-	updateCheckNow: "Check now",
-	updateChecking: "Checking...",
-	settingsUpdates: "Check for updates",
-	settingsUpdatesNote: "Once a day, kiso web asks the npm registry for the newest release. It sends no identity and no usage",
-	updateOn: "On",
-	updateOff: "Off",
-	updateOffByEnv: "Off: KISO_NO_UPDATE_CHECK is set",
+	...updates,
 	notifyBlocked: "Blocked by the browser: allow notifications for this page in the browser's settings",
 	notifyUnsupported: "This browser cannot show notifications",
 	noticeWaiting: "Kiso is waiting for you",
