@@ -34,7 +34,7 @@ await put(app, "not yet");
 check(await waitUntil(async () => ((await app.text("[data-kind=held]")) ?? "").includes(`pid ${writer.pid}`)) && (await app.evaluate("document.querySelector('[data-act=send]').disabled")), "the box says why it cannot send yet");
 const before = files("ext");
 const second = await app.chrome.open(pageUrl(app.host(), { session: "ext" }));
-check(await waitUntil(async () => (await second.count("[data-kind=elsewhere]")) === 1) && (await second.text("[data-kind=answer]")) === "part one,", "a page opened mid-run shows the same");
+check(await waitUntil(async () => (await second.count("[data-kind=elsewhere]")) === 1 && (await second.text("[data-kind=answer]")) === "part one,"), "a page opened mid-run shows the same");
 await sleep(2_500);
 check(before !== "" && files("ext") === before, "opening and watching it wrote nothing to the Work's files");
 await second.close();

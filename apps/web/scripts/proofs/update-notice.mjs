@@ -107,8 +107,8 @@ await app2.shot("pr-h-3-after-close");
 const hh = () => app2.host();
 check((await get(hh())).hidden === true && JSON.parse(readFileSync(join(data, "desktop.json"), "utf8")).updateHidden === "9.9.9", "it is remembered for that release, in desktop.json");
 await app2.restart();
-await sleep(1500);
-check((await get(hh())).hidden === true && (await get(hh())).newer === true, "after a restart, still hidden for 9.9.9");
+let again = {}; // the restarted host asks the registry on its own clock
+check(await waitUntil(async () => (again = await get(hh())).newer === true, 10_000) && again.hidden === true, "after a restart, still hidden for 9.9.9");
 // a newer release shows it again
 stub.latest = "9.9.10";
 const forced = await post(hh(), { check: true });

@@ -49,6 +49,8 @@ check((await rows("repos")) === "acme/site · #7", "Repositories: the pull reque
 const first = await menu("f0");
 check(/Copy path/.test(first) && /Open repository on GitHub/.test(first) && /Add folder…/.test(first) && !/Remove|Add to this Work/.test(first), `the primary's menu (${first})`);
 check(/Add to this Work/.test(await menu("f2")) && !/Add to this Work/.test(await menu("f1")) && /Open repository on GitHub/.test(await menu("r" + "https://github.com/acme/site/pull/7")) && (await menu("b0")) === "Copy branch name", "a Recent row offers Add to this Work; a Repository row GitHub and Copy name; a branch Copy branch name");
+// `gh` is asked off the request and its answer rides the next read of the folders, which is the one adding a folder makes: it is in first
+await waitUntil(async () => (await q(`fetch("/desk/env?session=e1").then((r) => r.json()).then((e) => e.rows.repos.some((r) => r.branch === "feat/site-fix"))`)) === true, 10_000);
 await q(`fetch("/desk/work-pr", { method: "POST", body: JSON.stringify({ session: "e1", pr: "https://github.com/other/lib/pull/3" }) })`);
 await app.click(`[data-env-row=f2]`);
 await app.click(`[data-menu-act="Add to this Work"]`);

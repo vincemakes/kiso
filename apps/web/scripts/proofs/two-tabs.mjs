@@ -12,9 +12,9 @@ const app = await launchApp({ data: scratch("tt-data"), workspace, env: { KISO_W
 	{ events: [{ type: "text_delta", text: "Done." }, { type: "stop", reason: "end_turn" }] },
 	{ events: [{ type: "tool_call_end", callId: "t2", name: "shell", input: { command: "echo twice >> runs.txt" } }, { type: "stop", reason: "tool_use" }] },
 	{ events: [{ type: "text_delta", text: "Settled." }, { type: "stop", reason: "end_turn" }] },
-	{ events: [{ type: "delay", ms: 6000 }, { type: "text_delta", text: "Busy." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "text_delta", text: "Working." }, { type: "delay", ms: 6000 }, { type: "text_delta", text: " Busy." }, { type: "stop", reason: "end_turn" }] },
 	{ events: [{ type: "text_delta", text: "Read it." }, { type: "stop", reason: "end_turn" }] },
-	{ events: [{ type: "delay", ms: 5000 }, { type: "text_delta", text: "Cut." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "text_delta", text: "Going." }, { type: "delay", ms: 6000 }, { type: "text_delta", text: " Cut." }, { type: "stop", reason: "end_turn" }] },
 	{ events: [{ type: "text_delta", text: "Both." }, { type: "stop", reason: "end_turn" }] },
 ] });
 const host = app.host();
@@ -58,9 +58,15 @@ const answered = (reply) => winner.evaluate(`(async () => { const f = window.fet
 const [untold, closed] = [await answered({ needsResume: false }), await answered({ needsResume: false, verdict: null })];
 check(untold === null && closed === "Your answer was not used: the run had already ended.", `a reply with no verdict field: no message; with null: told (${JSON.stringify([untold, closed])})`);
 
+/** Send, then wait until both tabs show the model's first words. `running` is true before the run's first request, and a line added
+ *  in that moment is read at once instead of waiting; after the first words nothing is read until the model's delay is over. */
+const begin = async (line, words) => {
+	await app.evaluate(`window.__kiso.send(${JSON.stringify(line)})`);
+	check(await inEach((t) => t.evaluate(`window.__kiso.state.turns.at(-1)?.user === ${JSON.stringify(line)} && document.body.textContent.includes(${JSON.stringify(words)})`)), `"${line}" is past its first request, in both tabs`);
+};
+const lastUsers = async () => JSON.stringify(await Promise.all(tabs.map((t) => t.evaluate("window.__kiso.state.turns.slice(-2).map((x) => x.user)"))));
 // a waiting line in each; one is taken back
-await app.evaluate(`window.__kiso.send("work")`);
-await waitUntil(async () => (await clientFor(host).session("tt").state()).running, 5_000, 50);
+await begin("work", "Working.");
 await app.evaluate(`window.__kiso.steer("from the first")`);
 await other.evaluate(`window.__kiso.steer("from the second")`);
 const waits = (t) => waitUntil(async () => (await t.count("[data-kind=pending-steer]")) === 1, 3_000, 50);
@@ -72,12 +78,11 @@ check(await inEach(async (t) => (await t.evaluate("document.body.textContent.inc
 const read = (await clientFor(host).session("tt").replay()).events.filter((e) => e.type === "user_input").map((e) => e.content);
 check(JSON.stringify(read) === JSON.stringify(["run it", "again", "work", "from the first"]), `the other tab's line was read, the one taken back was not (${JSON.stringify(read)})`);
 // Send now stops the step, which would drop every waiting line: the other tab's goes with it, in order
-await app.evaluate(`window.__kiso.send("more")`);
-await waitUntil(async () => (await clientFor(host).session("tt").state()).running, 5_000, 50);
+await begin("more", "Going.");
 await app.evaluate(`window.__kiso.steer("one")`);
 await other.evaluate(`window.__kiso.steer("two")`);
 await other.evaluate("window.__kiso.sendNow()");
-check(await inEach(async (t) => (await t.evaluate("window.__kiso.state.turns.at(-1)?.user")) === "one\n\ntwo"), "Send now in one tab sends the line waiting in the other too");
+check(await inEach(async (t) => (await t.evaluate("window.__kiso.state.turns.at(-1)?.user")) === "one\n\ntwo"), `Send now in one tab sends the line waiting in the other too (the last turns: ${await lastUsers()})`);
 await other.close();
 await app.close();
 verdict();

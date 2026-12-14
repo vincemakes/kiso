@@ -6,7 +6,7 @@ const { check, verdict } = checker("rename-ui");
 const say = (text, ms = 0) => ({ events: [{ type: "delay", ms }, { type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
 const app = await launchApp({ data: scratch("rn-data"), workspace: scratch("rn-ws"), env: { KISO_WEB_SESSION: "rn" }, fauxScript: [say("hi"), say("long", 5000)] });
 const q = (js) => app.evaluate(js);
-await q(`window.__kiso.send("first")`); await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 20_000);
+await q(`window.__kiso.send("first")`); await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1 && (await app.count(".item[data-work=rn] .tt")) === 1, 20_000); // the row comes with the history, on its own clock
 await q("window.__rn = []; const f = fetch; window.fetch = (u, o) => (String(u).includes('/desk/rename') && window.__rn.push(JSON.parse(o.body).name), f(u, o)); true");
 const seen = () => q("JSON.stringify([document.querySelector('[data-field=title]')?.textContent, document.querySelector('.item[data-work=rn] .tt')?.textContent])").then(JSON.parse);
 const key = (k) => app.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : 27 }).then(() => app.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : 27 }));
