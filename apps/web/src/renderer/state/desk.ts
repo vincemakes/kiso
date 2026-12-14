@@ -1,6 +1,7 @@
 import type { DirsReply } from "../../shared/files.js";
 import type { ContextParts, SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import type { GitReply, PrRow } from "../../shared/git.js";
+import type { MemoryReply } from "../../shared/memory.js";
 
 /** The page's calls to the host's own doors (`/desk/...`); the session cookie goes with each, the page adds nothing. */
 
@@ -53,6 +54,9 @@ export const postPr = (key: string | null, title: string, body: string, session:
 export const linkPr = (key: string | null, session: string, pr: string | null): Promise<unknown> => call(withKey("/desk/work-pr", key), { session, pr });
 /** Name a Work (empty clears the name, back to its first-request title); the answer is the name kept. */
 export const renameWork = (key: string | null, session: string, name: string): Promise<{ readonly name: string | null }> => call(withKey("/desk/rename", key), { session, name });
+/** The memory notes of the folder's repository; on the person's word one is deleted, or saved as edited (the host refuses in words). */
+export const fetchMemory = (key: string | null): Promise<MemoryReply> => call(withKey("/desk/memory", key));
+export const changeMemory = (key: string | null, body: { readonly forget: string } | { readonly save: string; readonly text: string; readonly was: string }): Promise<MemoryReply> => call(withKey("/desk/memory", key), body);
 /** What a Work's requests always carry (bytes), and its compaction sizes. */
 export const fetchContext = (key: string | null, session: string): Promise<ContextParts> => call(withKey("/desk/context", key, { session }));
 /** The files `@` can name in a Work's folder (git's list, else a bounded walk). */

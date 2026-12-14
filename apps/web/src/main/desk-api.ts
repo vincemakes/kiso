@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { canonicalPath, claimProjectDir, projectDirFor } from "@vincemakes/kiso-code/config";
 import { atFiles, deskRead, SAFE_ID } from "./fs-routes.js";
 import { contextParts } from "./context.js";
+import { changeMemory, memoryOf } from "./memory.js";
 import { rename } from "./names.js";
 import { forkWork } from "./fork.js";
 import { answerCard, answerHeld, workLinks } from "./start-session-tool.js";
@@ -32,7 +33,7 @@ import type { AskBridge } from "./ask-bridge.js";
 
 /**
  * The page's own doors (everything under `/desk/`), behind the host's guard: settings, a Work's environment, the folder's tree
- * and files, the files `@` can name, task logs and stopping a task, the Context parts, a Work's name, git's changes and, on the person's confirm, a commit and a pull request, which paths exist (the chips), the history, picking a folder, signing in with a key, the demo, and the page's presence. Each answers
+ * and files, the files `@` can name, task logs and stopping a task, the Context parts, a Work's name, the folder's memory notes, git's changes and, on the person's confirm, a commit and a pull request, which paths exist (the chips), the history, picking a folder, signing in with a key, the demo, and the page's presence. Each answers
  * `{ status, body }`; a body never holds a credential.
  */
 
@@ -151,6 +152,12 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			if (!SAFE_ID.test(session) || !space.store.ids().includes(session)) return json(404, {});
 			if (post) await changeFolders(space, session, str(body["add"]), str(body["remove"]));
 			return json(200, foldersOf(space, session));
+		}
+		if (path === "/desk/memory") {
+			// the repository's memory notes: listed, or (POST) one deleted or edited, by file name
+			if (space === null) return json(404, {});
+			if (!post && req.method !== "GET") return json(405, {});
+			return json(200, post ? changeMemory(space.workspace, await readJson(req)) : memoryOf(space.workspace));
 		}
 		if (path === "/desk/rename") {
 			if (!post) return json(405, {});

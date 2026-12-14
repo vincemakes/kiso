@@ -166,6 +166,12 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 								<span className="r-nm">{t.railHere}</span>
 							</div>
 							<Environment env={env} where={where} session={session} onChanged={onEnvChanged} />
+							<button className="r-row r-grp" onClick={() => openPanel("memory")} data-act="memory">
+								<span className="r-ic">
+									<I.memory />
+								</span>
+								<span className="r-nm">{t.mem.title}</span>
+							</button>
 						</Section>
 					)}
 					<section className={`r-sec r-ctx${folded["context"] ? " closed" : ""}`} data-section="context">
