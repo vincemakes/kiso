@@ -14,7 +14,7 @@ import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
 import { Settings } from "./settings/Settings.js";
 import { Guide } from "./home/Guide.js";
 import { Tray } from "./home/Tray.js";
-import { UpdatePill } from "./home/UpdatePill.js";
+import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
 import { Folders } from "./home/Folders.js";
 import { actOnWork, forkWork, renameWork, chooseFolder, fetchAtFiles, fetchContext, fetchGit, fetchPrDraft, fetchSettings, postCommit, linkPr, postPr, saveSettings, sendPresence, stopTask, type OpenWork } from "./state/desk.js";
 import { CommitDialog, PrDialog } from "./rail/GitDialogs.js";
@@ -334,7 +334,7 @@ export function App(): ReactNode {
 				onNewIn={(key) => goTo(key, newWorkId())}
 				onSettings={() => setView("settings")}
 			/>
-			<main className="main">
+			<main className="main">{signedIn === true ? <VersionLine /> : null}
 				{view === "settings" ? (
 					<Settings />
 				) : (

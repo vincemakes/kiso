@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
 import { checkUpdateNow, fetchUpdate, switchUpdateCheck } from "../state/update.js";
-import type { UpdateReply } from "../../shared/update.js";
+import { isNewer, type UpdateReply } from "../../shared/update.js";
 
 /** The Settings rows for the check for a newer kiso web: the version row (running, latest known, Check now) and the switch. */
 export function UpdateRows(): ReactNode {
@@ -26,7 +26,7 @@ export function UpdateRows(): ReactNode {
 				t.settingsVersion,
 				t.settingsVersionNote,
 				<span data-field="version">
-					{fmt(t.updateRunning, { current: u.current })} · {u.latest === null ? t.updateUnknown : fmt(t.updateLatest, { latest: u.latest })}
+					{fmt(t.updateRunning, { current: u.current })}{u.installed != null && isNewer(u.current, u.installed) ? ` · ${fmt(t.updateOnDisk, { installed: u.installed })}` : null} · {u.latest === null ? t.updateUnknown : fmt(t.updateLatest, { latest: u.latest })}
 					{u.enabled ? (
 						<>
 							<button className="chip" data-act="update-check" disabled={busy} onClick={() => (setBusy(true), void checkUpdateNow().then(setU, () => undefined).finally(() => setBusy(false)))}>

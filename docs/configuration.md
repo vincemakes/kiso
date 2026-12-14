@@ -323,6 +323,11 @@ new-conversation screen only; a click shows the command to copy (`npm install -g
 kiso web" and the releases page. kiso web never runs npm. The close mark hides the chip for that release only. What it
 remembers is `update-check-web.json` (the last answer) and, in `desktop.json`, the switch and the release whose chip was closed.
 
+**After an upgrade, restart kiso web.** `npm install -g` replaces the files of a kiso web that is running, and the running one goes
+on as the release it was started with. The chip then reads "Update installed" and asks for the restart only. A page loaded after the
+upgrade is the new release already: while its host is the old one, a line over the page says so. A page that was open before the
+restart says to reload it. kiso web never restarts itself, as a run may be going.
+
 `kiso web --remote` lets your own devices use it: [web-remote.md](web-remote.md).
 
 The rest of kiso web's environment is listed in `apps/web/src/main/env.ts`.

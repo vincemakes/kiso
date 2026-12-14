@@ -32,11 +32,12 @@
 }
 
 @media (pointer: coarse) and (max-width: 863px) {
-	:root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
+	:root { --st: calc(env(safe-area-inset-top, 0px) + var(--vl, 0px)); --sb: env(safe-area-inset-bottom, 0px); }
 	:root.keys { --sb: 0px; }
 	body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 	/* the window is the part in sight (state/viewport.ts), and what is fixed over the page is fixed to it */
 	.win { inset: var(--vvt, 0px) 0 auto; height: var(--vvh, 100dvh); contain: layout; padding: var(--st) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+	.verline { top: var(--vvt, 0px); height: var(--st); padding-top: env(safe-area-inset-top, 0px); }
 	.sidetoggle { left: 6px; top: calc(5px + var(--st)); }
 	.win[data-side="1"] .sidetoggle { left: calc(var(--sw) - 50px); }
 	.brand { top: calc(10px + var(--st)); }

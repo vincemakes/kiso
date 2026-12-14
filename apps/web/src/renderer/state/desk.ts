@@ -2,6 +2,7 @@ import type { DirsReply } from "../../shared/files.js";
 import type { ContextParts, SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import type { GitReply, PrRow } from "../../shared/git.js";
 import type { MemoryReply } from "../../shared/memory.js";
+import { said } from "./said.js";
 
 /** The page's calls to the host's own doors (`/desk/...`); the session cookie goes with each, the page adds nothing. */
 
@@ -24,7 +25,7 @@ export class Refusal extends Error {
 async function call<T>(path: string, body?: unknown): Promise<T> {
 	const response = await fetch(path, { method: body === undefined ? "GET" : "POST", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 	const answer = (await response.json().catch(() => ({}))) as { message?: string };
-	if (!response.ok) throw new Refusal(response.status, answer.message ?? `${response.status}`);
+	if (!response.ok) throw new Refusal(response.status, said(response.status, answer.message));
 	return answer as T;
 }
 

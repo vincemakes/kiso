@@ -3,6 +3,7 @@ import type { HistoryReply, WorkRow } from "../../shared/history.js";
 import type { EnvReply } from "../../shared/settings.js";
 import { t } from "../i18n/index.js";
 import type { Attachment } from "./view.js";
+import { said } from "./said.js";
 
 /**
  * The Works the page knows of: which one is open, where its routes are, how
@@ -86,7 +87,7 @@ export async function fetchEnv(key: string | null, session?: string): Promise<En
 export async function answerCard(key: string | null, session: string, callId: string, action: "start" | "here" | "dismiss"): Promise<string | undefined> {
 	const response = await fetch(`/desk/session-card${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session, callId, action }) });
 	const body = (await response.json().catch(() => ({}))) as { id?: string; error?: string };
-	if (!response.ok) throw new Error(body.error ?? `card ${response.status}`);
+	if (!response.ok) throw new Error(said(response.status, body.error));
 	return body.id;
 }
 
@@ -94,20 +95,20 @@ export async function answerCard(key: string | null, session: string, callId: st
 export async function rewindLine(key: string | null, session: string): Promise<{ readonly text: string; readonly attached: readonly Attachment[] }> {
 	const response = await fetch(`/desk/rewind${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session }) });
 	const content = ((await response.json()) as { content?: unknown }).content;
-	if (!response.ok || content === undefined) throw new Error(`rewind ${response.status}`);
+	if (!response.ok || content === undefined) throw new Error(said(response.status));
 	return draftOf(content);
 }
 
 /** ADR-0062 § 10c: the person's answer to a waiting ask_user call. */
 export async function answerAsk(key: string | null, session: string, callId: string, result: unknown): Promise<void> {
 	const response = await fetch(`/desk/ask${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session, callId, result }) });
-	if (!response.ok) throw new Error(`ask ${response.status}`);
+	if (!response.ok) throw new Error(said(response.status));
 }
 
 /** ADR-0062: the person admits or drops a held message. */
 export async function answerHeld(key: string | null, session: string, messageId: string, action: "admit" | "drop"): Promise<void> {
 	const response = await fetch(`/desk/held${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session, messageId, action }) });
-	if (!response.ok) throw new Error(`held ${response.status}`);
+	if (!response.ok) throw new Error(said(response.status));
 }
 
 export async function fetchHistory(fresh?: string): Promise<HistoryReply> {
