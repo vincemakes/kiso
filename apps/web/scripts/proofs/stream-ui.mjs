@@ -121,8 +121,11 @@ await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 20_00
 const ended = Date.now();
 check((await waitUntil(async () => (await row()) === "idle", 1000, 50)) && Date.now() - ended <= 1000, `the row stops spinning ${Date.now() - ended} ms after the run's end (at most 1,000)`);
 check((await app.evaluate("[...document.querySelectorAll('[data-kind=process]')].at(-1).querySelectorAll('.ph, .think').length")) === 1 && (await app.count(".ph")) === 1, "a run with no tool steps has no group line, only its thinking row");
-const bottom = await sc("return el.scrollHeight - el.scrollTop - el.clientHeight");
-check(bottom < 2, `a run the person followed at the bottom ends at the bottom, fold included (${bottom} px above it)`);
+// the footer and the reply's actions come in a commit of their own once the answer is drawn to its end, and the pinned view catches up
+// in that frame's resize observer, before it paints: the end is read over a frame, not once between the two commits (a view that
+// never catches up is still short after the wait)
+const bottom = () => sc("return el.scrollHeight - el.scrollTop - el.clientHeight");
+check(await waitUntil(async () => (await bottom()) < 2, 1000, 25), `a run the person followed at the bottom ends at the bottom, fold included (${await bottom()} px above it)`);
 await app.shot("6-zero-steps-sidebar-idle");
 // a step that fails on a path in the Work's folder: its message once, in red, with the folder's paths relative and its root by name, here and in the rail
 await app.evaluate(`window.__kiso.send("read the notes")`);
