@@ -95,8 +95,36 @@ takeover: the session object is poisoned and dropped, as today.
 `holdsSession(store, id)` answers "is the lock ours now" for the owner writes
 of rule 5.
 
-- *Not yet built:* PR 2, two web hosts taking turns on one session; PR 3, web
-  to terminal to web, and terminal to terminal, as real processes.
+A claim that finds the store ahead of the object (another process wrote while
+it was let go) drops the object, builds it again from disk and claims again, at
+most three times. After the third the entry gets `StaleWriterError`, which the
+HTTP layer answers as 409 `locked`, like a session held elsewhere: the page
+hands the line back. Never a hang, never a write, never a throw inside a run.
+Nothing that only reads claims: a page's state, its refresh of a Work held
+elsewhere, the follow stream, the history list, a title read, and a poke while
+another process holds the Work.
+
+- `idle-release.test.ts` (server): after a run settles another process writes
+  the session, and the next run here rebuilds from the store (one log, no gap);
+  a run asked the moment the last one settled waits for the release and claims
+  afresh. Red on main (the other process was refused).
+- `idle-release.test.ts`, "a line sent while the release is in progress": the
+  line arrives while the session is `releasing`, waits for the release, claims
+  afresh and lands once.
+- `claim-behind.test.ts`: a store that stays ahead: three rebuilds, then 409
+  `locked`, and no file written.
+- The `handoff` proof: two web hosts on one data folder take turns A, B, A, B
+  on one Work; each line lands once, in order, answered by the host that took
+  it. Two hosts sending at the same instant: one line lands, the other is
+  refused as `locked` with nothing written. Red on main (B was refused). And a
+  host that only looks at a Work another host is running (its state every 2 s,
+  the follow stream, the history list, and a message one of its Works sends
+  there) only ever sees the other host holding it, catches up with its turns,
+  and once the Work is let go writes nothing by looking. That part guards
+  against a regression; it is green on main too, where the runner never lets
+  go.
+- *Not yet built:* PR 3, web to terminal to web, and terminal to terminal, as
+  real processes.
 
 ### Rule 4: the idle predicate
 
@@ -108,8 +136,26 @@ in flight or waking; no peer message pending and no peer wake starting or
 scheduled; no sidecar write of the session in progress; no title or follow-up
 request outstanding that will write when it returns.
 
-- *Not yet built:* PR 2 (the server's predicate, one case per clause) and
-  PR 3 (the terminal's).
+In the server: `sessionQuiet(session)` (runtime, internal) answers for the
+session's own clauses (no run, no task unended, nothing the task or peer
+delivery would wake or hand on); the service adds the rest (no entry, steered
+line, approval, parking, uncertain execution or open run) and the product's
+`hooks.busy` (the web host: a title asked or about to be). It is looked at
+after a run's `onSettled`, after each write, on `settle(id)`, and whenever a
+delivery took a step on its own (`onSessionChanged`), so no timer polls it. A
+notice that waits for the person's next line (no wake for it), a held message
+and a spent chain's message do not hold the session: the next process to claim
+finds them in the journal and the inbox. In particular, with task wake off a
+pending task notice does not hold the session (otherwise such a Work would
+never be let go): the next claim recomputes it from the journal, and it rides
+that entry's run.
+
+- `idle-release.test.ts`: held while an approval waits and while the product is
+  busy; let go on `settle` once it is not.
+- `session-quiet.test.ts`: not quiet while a task runs or its end is waking a
+  run, or while a message a wake would carry waits; quiet with a held message
+  and a spent chain's.
+- *Not yet built:* PR 3 (the terminal's).
 
 ### Rule 5: the sidecar
 
@@ -146,12 +192,14 @@ From this ADR on:
 - **The one-time summary migration** (0.40.0) writes under the sidecar's lock
   too; it only fills a row a session does not have yet.
 
-Still made before a claim, and moved in later PRs: the profile revision written
-on open when the binding drifted (`agent.ts`; moving it now would show the
-drift notice again on every resume until the first write: PR 2, where opening
-becomes Observe); the revision a model switch or a legacy session's first run
-writes (PR 2 and PR 3, which claim before a turn); the Work cards the web host
-writes (PR 2).
+Moved in PR 2: the profile revision a drifted binding needs is no longer
+written on open; the session writes it with its first write (a newer revision
+written first, a model switch, supersedes it). Until then the drift notice is
+shown again on each open, which is the accepted cost. Under the server the
+first write, a legacy session's revision 1 and a web model switch (a reopen)
+all come after a claim; the terminal's turn claims in PR 3. The web host's Work
+cards and a new Work's `startedBy` and name are written through
+`service.write`, under the Work's claim.
 
 - `sidecar-concurrent-writers.test.ts`: two processes write different fields
   300 times each; before each write a process reads its own field back. Red on
@@ -169,8 +217,10 @@ writes (PR 2).
 - `owner-writes-held-elsewhere.test.ts`: a run refused because another live
   process holds the session leaves the sidecar byte-identical. Red on main
   (the run's end rewrote the summary).
-- *Not yet built:* PR 2, a drifted binding on open writes nothing until the
-  first claim.
+- `session-quiet.test.ts`, "opening a session whose binding changed writes
+  nothing": the sidecar is byte-identical after open; the first write records
+  revision N+1. Red on main (rewritten at open). The XP-1 tests now check both
+  halves.
 
 ### Rule 6: a handle that lost the lock touches nothing
 
@@ -204,8 +254,21 @@ message from another Work, a task's end): the owner's decision of 2026-12-15.
 A held session that is dropped has its task and peer subscriptions, timers and
 caches disposed first.
 
-- *Not yet built:* PR 2, three hand-offs in a row and one task end deliver
-  exactly one notice; a peer message is neither lost nor doubled.
+In the server a wake that never started (the task delivery's `onWake` promise
+rejects) puts its notices back to ride the next run and says so on stderr; a
+dropped object's deliveries are disposed (`hooks.activate` returns their
+disposers). In the web host a message wakes a released Work only when the host
+claimed it for that wake (`poke`) or once a run of it settled there; a Work
+claimed for a person's line takes its waiting messages into that run.
+
+- `session-quiet.test.ts`, "a task wake whose run never started": the next run
+  carries the notice, once. Red on main (no run ever carried it).
+- `idle-release.test.ts`: activated once per object; a rebuilt object's
+  deliveries replace the old one's, which are disposed.
+- The `handoff-notices` proof: a message wakes an idle Work nobody holds; a
+  command that outlives its wait holds its Work until it ends and wakes it;
+  then three hand-offs on each Work, and each notice is in its log exactly
+  once. Red on main (the hand-offs were refused).
 
 ### Rule 8: the input recovery contract
 
@@ -219,8 +282,12 @@ caches disposed first.
 A poisoned session object is never made healthy again; the holder disposes it
 and builds a new one from disk.
 
-- *Not yet built:* PR 2 (the page), PR 3 (the terminal): a refused claim hands
-  the line back.
+- The page: a refused send already puts the text and attachments back in the
+  box with the host's words; lines a run never admitted that the page sends
+  again come back to the box (finding #54's path) when that send is refused as
+  `locked`. The `handoff` proof checks the host's half: the refused line is
+  written nowhere.
+- *Not yet built:* PR 3 (the terminal).
 
 ### Rule 9: Observe and Activate
 
@@ -230,9 +297,15 @@ model, poke the inbox or repair. The first entry that must write activates:
 claim, then install deliveries, poke the inbox, repair an interrupted
 `message` or `ask_user`, and settle a drifted profile.
 
-- *Not yet built:* PR 2, open a Work held by nobody with a message in its
-  inbox, an interrupted `ask_user` and a changed model binding: the lock file,
-  the log and the sidecar are byte-identical afterwards.
+In the web host `onSession` only records the session; `hooks.activate`
+installs the task and peer deliveries, repairs an interrupted `message` or
+`ask_user` (awaited, so they land before the entry's own write) and asks for a
+title. So a Work left unnamed is asked for its title at its next write, not
+when it is opened (the `title-durable` proof, changed with this rule).
+
+- The `handoff` proof: a Work held by nobody, with a message in its inbox, an
+  `ask_user` a crash cut off and a changed model, is opened, replayed and
+  watched; every file of it is byte-identical afterwards. Red on main.
 
 ## 3. What this does not do
 
