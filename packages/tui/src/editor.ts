@@ -621,6 +621,12 @@ export class Editor {
 		return new Map(this.#attachments);
 	}
 
+	#firstKeyCbs: (() => void)[] = [];
+	/** The empty box just got its first character (typed, pasted or recalled). Called after the keys were handled and drawn. */
+	onFirstKey(cb: () => void): () => void {
+		return hear(this.#firstKeyCbs, cb);
+	}
+
 	onRedirect(cb: (line: string) => void): () => void {
 		return hear(this.#redirectCbs, cb);
 	}
@@ -1275,6 +1281,7 @@ export class Editor {
 	feed(raw: Uint8Array): void {
 		const outer = this.#feeding;
 		const outerHandedOff = this.#handedOff;
+		const empty = this.#chars.length === 0;
 		this.#feeding = true;
 		if (!outer) this.#handedOff = false;
 		try {
@@ -1283,6 +1290,7 @@ export class Editor {
 			this.#feeding = outer;
 			if (!outer) this.#handedOff = outerHandedOff;
 		}
+		if (!outer && empty && this.#chars.length > 0) for (const cb of [...this.#firstKeyCbs]) cb();
 	}
 
 	#feedKeys(raw: Uint8Array): void {

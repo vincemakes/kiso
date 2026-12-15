@@ -276,3 +276,92 @@ export function fauxScript(turns: unknown[]): string {
 export function spares(n = 2): unknown[] {
 	return Array.from({ length: n }, (_, i) => ({ events: [{ type: "text_delta", text: `(spare ${i})` }, { type: "stop", reason: "end_turn" }] }));
 }
+
+/**
+ * A scenario with another process in it. Steps run in order, and a needle is searched only in what came after the step before it
+ * (so the same words can be waited for twice). `run` runs a command to its end beside the terminal; `start`/`kill` leave one
+ * running and end it with SIGKILL; `file` waits until a file's text contains (or, with `is`, equals) something.
+ */
+export type PtyStep =
+	| { readonly wait: string }
+	| { readonly send: string }
+	| { readonly run: readonly string[] }
+	| { readonly start: readonly string[] }
+	| { readonly kill: true }
+	| { readonly file: string; readonly has?: string; readonly is?: string }
+	| { readonly mark: string };
+
+const STEP_DRIVER = `
+import pty, os, sys, time, select, struct, fcntl, termios, signal, json, subprocess, threading
+cli, args, env, steps, timeout, cwd, rows, cols = json.loads(sys.stdin.read())
+full_env = dict(os.environ); full_env.update(env); full_env["COLORTERM"] = "truecolor"
+for k in ("NO_COLOR", "TERM_PROGRAM", "KISO_THEME", "COLORFGBG"):
+    if k not in env: full_env.pop(k, None)
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(cwd)
+    os.execvpe("node", ["node", cli] + args, full_env)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+full = b""; alive = True; end = time.time() + timeout; runs = []; marks = {}; child = None; failed = None
+def pump(t=0.02):
+    global full, alive
+    if not alive: time.sleep(t); return
+    if select.select([fd], [], [], t)[0]:
+        try: data = os.read(fd, 65536)
+        except OSError: data = b""
+        if data: full += data
+        else: alive = False
+at = 0
+for i, s in enumerate(steps):
+    ok = False
+    if "send" in s: at = len(full); os.write(fd, s["send"].encode()); ok = True
+    elif "mark" in s: marks[s["mark"]] = [len(full), time.time()]; ok = True
+    elif "run" in s:
+        at = len(full)
+        p = subprocess.Popen(s["run"], env=full_env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        got = []; th = threading.Thread(target=lambda: got.append(p.communicate()[0])); th.start()
+        while th.is_alive() and time.time() < end: pump()
+        if th.is_alive(): p.kill()
+        else: ok = True; runs.append({"code": p.returncode, "out": got[0].decode(errors="replace")})
+    elif "start" in s: child = subprocess.Popen(s["start"], env=full_env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); ok = True
+    elif "kill" in s: child.kill(); child.wait(); child = None; ok = True
+    else:
+        while time.time() < end and not ok:
+            if "wait" in s:
+                j = full.find(s["wait"].encode(), at)
+                if j >= 0: ok = True; at = j + len(s["wait"].encode()); break
+            else:
+                try: text = open(s["file"], errors="replace").read()
+                except OSError: text = None
+                if text is not None and (text == s["is"] if "is" in s else s["has"] in text): ok = True; break
+            pump()
+    if not ok: failed = i; break
+if child is not None: child.kill()
+stop = time.time() + (5 if failed is None else 0)
+while alive and time.time() < stop: pump()
+exited = not alive
+if alive:
+    try: os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError: pass
+try: os.waitpid(pid, 0)
+except ChildProcessError: pass
+sys.stdout.write(json.dumps({"raw": full.decode(errors="replace"), "failed": failed, "exited": exited, "runs": runs, "marks": marks}))
+`;
+
+export interface PtyStepsResult {
+	readonly raw: string;
+	/** What each `run` step printed. */
+	readonly runs: readonly { readonly code: number; readonly out: string }[];
+	/** Byte offset and wall clock (seconds) at each `mark`. */
+	readonly marks: Readonly<Record<string, readonly [number, number]>>;
+}
+
+/** Runs the steps; throws, with the end of the screen, when one was never reached or the terminal did not exit after the last. */
+export function ptySteps(args: string[], env: NodeJS.ProcessEnv, steps: readonly PtyStep[], opts: { cwd: string; timeout?: number; rows?: number; cols?: number }): PtyStepsResult {
+	const res = spawnSync("python3", ["-c", STEP_DRIVER], { encoding: "utf8", timeout: 240_000, maxBuffer: 1 << 28, env: process.env, input: JSON.stringify([CLI, args, env, steps, opts.timeout ?? 40, opts.cwd, opts.rows ?? 40, opts.cols ?? 110]) });
+	if (res.status !== 0) throw new Error(`pty driver failed (${res.status}): ${res.stderr}`);
+	const got = JSON.parse(res.stdout) as PtyStepsResult & { failed: number | null; exited: boolean };
+	if (got.failed !== null) throw new Error(`step ${got.failed} was never reached: ${JSON.stringify(steps[got.failed])}; runs: ${JSON.stringify(got.runs).slice(-600)}; the screen ended with:\n${got.raw.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").slice(-1500)}`);
+	if (!got.exited) throw new Error(`the terminal did not exit after the last step; it ended with:\n${got.raw.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").slice(-1500)}`);
+	return got;
+}

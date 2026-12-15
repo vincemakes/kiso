@@ -123,6 +123,7 @@
   "apps/cli/tests/task-claims-cli.test.ts",
   "apps/cli/tests/task-wake-cli.test.ts",
   "apps/cli/tests/tasks-cli-3e-pty.test.ts",
+  "apps/cli/tests/terminal-idle-release-pty.test.ts",
   "apps/cli/tests/thinking-toggle-pty.test.ts",
   "apps/cli/tests/tps1-tok-per-sec-pty.test.ts",
   "apps/cli/tests/tui-modes.test.ts",

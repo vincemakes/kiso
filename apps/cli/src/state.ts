@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { AT_CAP, AT_SKIP, Dock, type AtItem, type Body, type PanelVerdict, type PanelView, type SaferAnswer, type SessionCardView } from "@vincemakes/kiso-tui";
 import type { TaskDeliveryItem } from "@vincemakes/kiso-core";
 import { projectMessages, type Event, type Message } from "@vincemakes/kiso-core";
+import type { SessionStore } from "@vincemakes/kiso-runtime";
 import { kisoHome, readEnvironment, type KisoExtension, type StoreRecord } from "@vincemakes/kiso-runtime";
 import type { ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import { TaskManager } from "@vincemakes/kiso-runtime/internal";
@@ -577,6 +578,8 @@ export interface LineInput {
 	/** The follow-up: a line the person may send next, dim in the empty box, Tab takes it; null clears it. Optional: the
 	 *  readline input has no box to draw it in. */
 	setGhost?(text: string | null): void;
+	/** ADR-0067: the empty box just got its first character, which is already on screen. Optional: the readline input has no box. */
+	onFirstKey?(cb: () => void): Off;
 	/** R3a: cross-session history — seed the recall buffer, register the
 	 *  append sink. The pipe path has no recall keys; optional. */
 	bindHistory?(seed: readonly string[], persist: (line: string) => void): void;
@@ -614,8 +617,8 @@ export function bodyLog(text: string, wrap?: "words"): void {
  *  process. The navigation surfaces need its read side (load) to project
  *  the badges, and a second store on the same root would be a second
  *  lock manager for a job that never writes. */
-export let sessionStoreRef: { load(id: string): readonly StoreRecord[] } | null = null;
-export function setSessionStore(value: { load(id: string): readonly StoreRecord[] }): void {
+export let sessionStoreRef: SessionStore | null = null;
+export function setSessionStore(value: SessionStore): void {
 	sessionStoreRef = value;
 }
 

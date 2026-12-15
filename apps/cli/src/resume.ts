@@ -5,7 +5,9 @@
 
 import { STATUS_GLYPHS, workingRow, type RunUsage } from "@vincemakes/kiso-tui";
 import type { AgentSession } from "@vincemakes/kiso-runtime";
-import { dock, retryOnRow, type LineInput } from "./state.js";
+import { claimSession } from "@vincemakes/kiso-runtime/internal";
+import { heldLine } from "./hold.js";
+import { body, dock, retryOnRow, sessionStoreRef, type LineInput } from "./state.js";
 import { pendingAsk, resolveUncertains } from "./trust-ui.js";
 import { failOnFauxExhaustion } from "./faux-glue.js";
 import { setTitleState } from "./window-title.js";
@@ -95,6 +97,15 @@ export async function resume(session: AgentSession, prompt: string | undefined, 
 		}
 	});
 	try {
+		// ADR-0067: held before it asks, so no other process can answer while the question is on screen
+		if (sessionStoreRef !== null && session.uncertainExecutions().length > 0) {
+			const claim = await claimSession(sessionStoreRef, session.id, session.log.lastSeq + 1);
+			if (claim.kind !== "claimed") {
+				body.notice(claim.kind === "held" ? heldLine(claim.pid) : "This session was continued in another kiso process just now. Run the command again.");
+				process.exitCode = 1;
+				return;
+			}
+		}
 		await resolveUncertains(session, input, () => cancelled);
 		if (!cancelled) {
 			await withRun(session.resume());
