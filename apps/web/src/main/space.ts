@@ -130,7 +130,17 @@ export function createSpace(options: SpaceOptions): Space {
 		if (session === undefined || store.holder(sessionId) !== null) return; // finding #42: another process has the Work
 		tries.set(sessionId, (tries.get(sessionId) ?? 0) + 1);
 		const failed = (): void => ensureTitle(sessionId);
-		void session.title(text, { signal: AbortSignal.timeout(15_000) }).then((name) => (name === "" ? failed() : (titleIfUnnamed(options.dir, sessionId, name), autoTitles.set(sessionId, name))), failed);
+		// ADR-0067: a title that cannot be written (the name file's lock held elsewhere, an fs error) is skipped, never an unhandled
+		// rejection that takes the host down; it is asked again when a run of the Work settles or the Work is opened
+		const write = (name: string): void => {
+			try {
+				titleIfUnnamed(options.dir, sessionId, name);
+				autoTitles.set(sessionId, name);
+			} catch {
+				// skipped: ensureTitle asks again at the next settle or open
+			}
+		};
+		void session.title(text, { signal: AbortSignal.timeout(15_000) }).then((name) => (name === "" ? failed() : write(name)), failed);
 	};
 	const title = (sessionId: string, event: Extract<Event, { type: "user_input" }>): void => {
 		const session = sessions.get(sessionId);

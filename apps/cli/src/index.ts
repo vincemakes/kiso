@@ -35,7 +35,8 @@ import { basename, dirname, join } from "node:path";
 import { Body, Editor, PROMPT, bannerLines, currentGround, currentGroundRgb, parseOscColor, resolveGround, setGround, escapeTerminal, extensionsBannerText, extensionsFact, idColumn, interactivePrompt, palette, renderSessionLine, sessionListFooter, sessionListHeader, sessionListRow, sessionListUnknownLine, slashCommandNames, type BannerExtension, type Rgb, type SessionCardView } from "@vincemakes/kiso-tui";
 import { disposeExtensions, SessionStore } from "@vincemakes/kiso-runtime";
 import { readEnvironment } from "@vincemakes/kiso-runtime";
-import { listSessionSidecars, migrateSummaries, readProfile, readSessionName, summaryMigrationPending, writeSessionName, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
+import { listSessionSidecars, migrateSummaries, readProfile, readSessionName, summaryMigrationPending, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
+import { writeAutoTitle } from "./auto-title.js";
 import { skillMenuItems } from "./skill-invoke.js";
 import { canonicalPath, hasSession, locateSession, projectLayoutActive, sessionFolders, type SessionFolder, type SessionRoute } from "./projects.js";
 import { reverseMigration } from "./session-migration.js";
@@ -1195,12 +1196,14 @@ async function chatLoop(
 							const [titling, mine, dir] = [session, session.id, activeStoreDir];
 							if (readSessionName(dir, mine) !== null) return;
 							void titling.title(firstMessage, { signal: AbortSignal.timeout(15_000) }).then((title) => {
-								if (title === "" || readSessionName(dir, mine) !== null) return;
-								writeSessionName(dir, mine, title);
-								// `id` is the loop's: the session open now (a switch moves it on)
-								if (id !== mine) return;
-								setTitleName(title);
-								paintWindowTitle();
+								if (title === "") return;
+								// ADR-0067: a write that fails is retried once later, never thrown into this chain
+								writeAutoTitle(dir, mine, title, () => {
+									// `id` is the loop's: the session open now (a switch moves it on)
+									if (id !== mine) return;
+									setTitleName(title);
+									paintWindowTitle();
+								});
 							}, () => undefined);
 						},
 					}),

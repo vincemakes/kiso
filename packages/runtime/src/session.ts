@@ -76,7 +76,8 @@ import { contextAnchor } from "./context-anchor.js";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { estimateTokens } from "./estimate-tokens.js";
-import { StaleWriterError, type SessionStore, type StoreRecord } from "./store.js";
+import { claimSession, holdsSession, StaleWriterError, type SessionStore, type StoreRecord } from "./store.js";
+import { LockedError } from "./lock-adapter.js";
 import { composeHooks, composeSystemPrompt, runBasePrompt } from "./compose.js";
 import { checkpointBoundarySeq } from "./checkpoint.js";
 import { ABORTED_BEFORE_EXECUTION, unansweredAbortedCalls } from "./aborted-calls.js";
@@ -454,9 +455,14 @@ export class AgentSession {
 		try {
 			// DC-60: a NEW session's revision 1 lands with its first durable
 			// event and BEFORE it — a log line never exists without its profile.
+			// ADR-0067 rule 5: and only once the session is ours. The lock is
+			// claimed first; a refusal is the one the append would have given.
 			if (this.#newSession !== undefined) {
 				const { workspace } = this.#newSession;
 				this.#newSession = undefined;
+				const claim = await claimSession(this.#store, this.id, event.seq);
+				if (claim.kind === "held") throw new LockedError(`session ${this.id} is locked by another writer${claim.pid === null ? "" : ` (pid ${claim.pid})`}`);
+				if (claim.kind === "behind") throw new StaleWriterError(claim.seq, event.seq);
 				this.#writeProfileRevision(workspace);
 			}
 			if (event.type === "tool_execution_started") this.#executing.add(event.executionId);
@@ -487,7 +493,8 @@ export class AgentSession {
 	 *  recorded one (a new Work's revision 1 already has it). Done once; a failed write is tried again with the next event. */
 	#followTheHost(): void {
 		const follow = this.#followHost;
-		if (follow === undefined) return;
+		// ADR-0067 rule 5: an owner's write, only while the lock is ours; else it waits for the next event
+		if (follow === undefined || !holdsSession(this.#store, this.id)) return;
 		try {
 			if (hasSessionsTools(this.#store.root, this.id) !== follow.sessionsTools) writeSessionsTools(this.#store.root, this.id, follow.sessionsTools);
 			const prior = readProfile(this.#store.root, this.id);
@@ -1026,6 +1033,9 @@ export class AgentSession {
 		// DC-60: a session with no durable event has no row — writing one made
 		// a session that never began appear in the list.
 		if (this.log.all.length === 0) return;
+		// ADR-0067 rule 5: an owner's write. A run whose writes were refused (another process holds the session) leaves that
+		// process's row alone
+		if (!holdsSession(this.#store, this.id)) return;
 		try {
 			const prior = readProfile(this.#store.root, this.id);
 			writeSummary(

@@ -1,8 +1,8 @@
 /**
  * A Work's added folders (ADR-0058 Amendment 19): one small file per session, `<id>.environment.json`.
  *
- * It is apart from `<id>.meta.json` on purpose: the sidecar's writers replace the whole file with no lock, and a rename in one
- * process could write back a list read a moment earlier. This file has one writer, under its own short lock.
+ * It is apart from `<id>.meta.json` on purpose: the sidecar's writers replace the whole file, and before ADR-0067 they took no lock,
+ * so a rename in one process could write back a list read a moment earlier. This file has one writer, under its own short lock.
  *
  * The file tools read it on every call, so nothing holds a stale copy. It decides what the file tools may reach and nothing else:
  * what the model has been told is the conversation's business, and authorisation never reads the conversation.
