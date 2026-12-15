@@ -409,6 +409,8 @@ export class Body {
 	// box top), the live caps shrink by their rows, and the status
 	// row's right hint shows the count while any turn waits.
 	#queueState: () => readonly string[] = () => [];
+	/** whether a foreground command is running: a steer waits for it (ADR-0057 Amendment, finding #56) */
+	#queueCommand: () => boolean = () => false;
 
 	/** REL-0150-D1 — the conservative frame mode. Terminal.app does not
 	 *  support DEC 2026 synchronized output (half-frames paint on its own
@@ -485,6 +487,7 @@ export class Body {
 		this.#panelState = dockBindings.panel;
 		this.#sheetState = dockBindings.sheet;
 		if (dockBindings.queue !== null) this.#queueState = dockBindings.queue;
+		if (dockBindings.command !== null) this.#queueCommand = dockBindings.command;
 	}
 
 	/** Live re-check — a TTY whose size lands after construction flips in. */
@@ -1876,8 +1879,9 @@ export class Body {
 	 *  the queued rows render in the menu-rows family and the live caps
 	 *  shrink by their rows (Graphite §8.7). The status bar does not
 	 *  count them; without a bar the status row's hint still does. */
-	bindQueue(state: () => readonly string[]): void {
+	bindQueue(state: () => readonly string[], command?: () => boolean): void {
 		this.#queueState = state;
+		if (command !== undefined) this.#queueCommand = command;
 	}
 
 	/** The input line's edit column — the old dock's API. v6: the CURSOR
@@ -2538,8 +2542,9 @@ export class Body {
 		// that row carries the count, so the cap hides nothing without
 		// saying so.
 		// the main-sync round (owner, 2026-09-30): a steer waits for an open
-		// approval — it never answers one — and its row says so
-		const waiting = this.#panelState?.()?.view.flavor === "approval" ? "approval" : "step";
+		// approval — it never answers one — and its row says so; it waits for
+		// a running command too (ADR-0057 Amendment, finding #56)
+		const waiting = this.#panelState?.()?.view.flavor === "approval" ? "approval" : this.#queueCommand() ? "command" : "step";
 		const keep = Math.max(1, H - 9);
 		if (lines.length <= keep) return pendingQueueRows(lines, W, waiting);
 		const p = palette();
@@ -3369,13 +3374,15 @@ export class Dock {
 	}
 	/** W22: bind the pending-turn queue — the queued rows (the CLI
 	 *  binds it from chat(); the editor's pop keys ride
-	 *  the LineInput's own bindQueue). */
-	bindQueue(state: () => readonly string[]): void {
+	 *  the LineInput's own bindQueue). `command`: whether a foreground
+	 *  command is running, so a steer's row says it waits for it. */
+	bindQueue(state: () => readonly string[], command?: () => boolean): void {
 		if (compositorRef === null) {
 			dockBindings.queue = state;
+			if (command !== undefined) dockBindings.command = command;
 			return;
 		}
-		compositorRef.bindQueue(state);
+		compositorRef.bindQueue(state, command);
 	}
 	editCol(): number {
 		return compositorRef?.editCol() ?? 1;
@@ -3403,4 +3410,5 @@ const dockBindings: {
 	panel: (() => PanelState | null) | null;
 	sheet: (() => boolean | ((W: number) => string[])) | null;
 	queue: (() => readonly string[]) | null;
-} = { state: null, prompt: "", menu: null, at: null, pick: null, panel: null, sheet: null, queue: null };
+	command: (() => boolean) | null;
+} = { state: null, prompt: "", menu: null, at: null, pick: null, panel: null, sheet: null, queue: null, command: null };

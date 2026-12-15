@@ -525,17 +525,19 @@ class UserMessage implements Component {
  *
  * ADR-0057: Enter while a run works steers it — there is no queue on a
  * terminal — and the steer lands inside the same run at its next quiet
- * step, or after an open approval, which it never answers. The gold `◇`
+ * step, or after an open approval, which it never answers, or after the
+ * command that is running (ADR-0057 Amendment, finding #56). The gold `◇`
  * (a message the person sent that has not landed, §4) in the mark column
  * and the text at the content edge; no label word (owner: the mark says
  * it). The keys at the right say what happens next and give way first
  * when the row is short. DECLARED REVERSAL of the `◇ queued … after this
  * turn · ↑ edit` row, whose queue main retired in 0.45.0.
  */
-export function pendingQueueRows(lines: readonly string[], W: number, waiting: "step" | "approval" = "step"): string[] {
+export function pendingQueueRows(lines: readonly string[], W: number, waiting: "step" | "approval" | "command" = "step"): string[] {
 	const p = palette();
 	const mark = p.goldMark === "" ? "\u25c7" : `${p.goldMark}\u25c7${p.fgEnd}`;
-	const keys = `${waiting === "approval" ? "after the approval" : "next step"} \u00b7 \u2191 takes back`;
+	// ADR-0057 Amendment (finding #56): a steer waits for a running command, and says so
+	const keys = `${waiting === "approval" ? "after the approval" : waiting === "command" ? "after the command" : "next step"} \u00b7 \u2191 takes back`;
 	return lines.map((line) => {
 		const lead = `${mark} `;
 		const leadW = visibleWidth(lead);

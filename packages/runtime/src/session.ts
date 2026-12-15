@@ -268,8 +268,10 @@ export function cleanTitle(text: string): string {
 	return /[\p{L}\p{N}]/u.test(cut) ? cut : "";
 }
 
-/** ADR-0057 §5 (3e D1): a steer detaches a foreground command only once it
- *  is this old — a command about to end on its own is left to end. */
+/** ADR-0057 §5 (3e D1): the age a steer detached a foreground command at,
+ *  the default until the ADR-0057 Amendment (finding #56): a steer now
+ *  detaches nothing unless the host passes `autoDetachMinAgeMs`. Kept as
+ *  the value a host that wants the earlier rule can pass. */
 export const AUTO_DETACH_MIN_AGE_MS = 2_000;
 
 /** First-party (`./internal`, never the root): the agent's live-session map hears each settled run of a session and asks
@@ -593,7 +595,7 @@ export class AgentSession {
 
 	#delivery: TaskDelivery | undefined;
 	#tasks: TaskManager | undefined;
-	#autoDetachMinAgeMs = AUTO_DETACH_MIN_AGE_MS;
+	#autoDetachMinAgeMs: number | undefined;
 
 	/** Deliver this session's task transitions to the model: into a live
 	 *  run at its next safe point, or — idle — held for the next run, or one
@@ -601,7 +603,8 @@ export class AgentSession {
 	useTasks(
 		manager: TaskManager,
 		// autoDetachMinAgeMs (3e D1): how old a foreground command must be
-		// before a steer detaches it — default AUTO_DETACH_MIN_AGE_MS
+		// before a steer detaches it — left out, never: a steer waits for
+		// the running command (ADR-0057 Amendment, finding #56)
 		options: Pick<TaskDeliveryOptions, "wake" | "onWake" | "windowMs" | "maxWakes" | "onLost" | "onBudgetSpent"> & { readonly autoDetachMinAgeMs?: number } = {},
 	): () => void {
 		this.#delivery?.close();
@@ -609,7 +612,7 @@ export class AgentSession {
 		const delivery = new TaskDelivery({ ...deliveryOptions, manager, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0], changed: changed(this) });
 		this.#delivery = delivery;
 		this.#tasks = manager;
-		this.#autoDetachMinAgeMs = autoDetachMinAgeMs ?? AUTO_DETACH_MIN_AGE_MS;
+		this.#autoDetachMinAgeMs = autoDetachMinAgeMs;
 		return () => {
 			delivery.close();
 			if (this.#delivery === delivery) this.#delivery = undefined;
@@ -639,18 +642,21 @@ export class AgentSession {
 		return this.#peers?.poke() ?? "waiting";
 	}
 
-	/** ADR-0057 §5 (3e D1) — a person's steer arrived: the foreground
-	 *  commands running NOW stop holding it back. Each is detached once it is
-	 *  `autoDetachMinAgeMs` old — at once if it already is — so a command
-	 *  about to end anyway is not turned into a task. Commands started after
-	 *  the steer are never touched; a command that ends first unregistered
-	 *  itself, and its detach is a no-op. Called by the run. */
+	/** ADR-0057 §5 (3e D1) — a person's steer arrived. By default nothing
+	 *  happens here: the steer waits for the running command and is read at
+	 *  the next safe point (ADR-0057 Amendment, finding #56). A host that
+	 *  passed `autoDetachMinAgeMs` keeps the earlier rule: the foreground
+	 *  commands running NOW are each detached once they are that old — at
+	 *  once if they already are. Commands started after the steer are never
+	 *  touched; a command that ends first unregistered itself, and its detach
+	 *  is a no-op. Called by the run. */
 	detachForSteer(): void {
 		const manager = this.#tasks;
-		if (manager === undefined) return;
+		const minAge = this.#autoDetachMinAgeMs;
+		if (manager === undefined || minAge === undefined) return;
 		const now = Date.now();
 		for (const { executionId, startedAt } of manager.detachable()) {
-			const wait = Math.max(0, this.#autoDetachMinAgeMs - (now - startedAt));
+			const wait = Math.max(0, minAge - (now - startedAt));
 			if (wait === 0) manager.detach(executionId, "steer");
 			else (setTimeout(() => manager.detach(executionId, "steer"), wait) as { unref?: () => void }).unref?.();
 		}

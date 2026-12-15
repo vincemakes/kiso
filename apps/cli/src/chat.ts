@@ -1859,8 +1859,9 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 	// meanwhile does, as a notify, never a wake
 	if (taskManager !== undefined) await taskManager.collectPending();
 	// KISO_AUTO_DETACH_MS — the test rigs' knob (like KISO_STREAM_IDLE_MS):
-	// how old a command must be before a steer detaches it (3e D1). The
-	// rigs that hold a steer pending behind a long command raise it.
+	// when set, how old a command must be before a steer detaches it (3e
+	// D1). Unset, a steer detaches nothing: it waits for the running
+	// command (ADR-0057 Amendment, finding #56).
 	const autoDetachFromEnv = Number.parseInt(process.env.KISO_AUTO_DETACH_MS ?? "", 10);
 	const stopDelivery =
 		taskManager === undefined
@@ -1930,7 +1931,8 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 	// W22: the visibility invariant's binds — the dock renders the
 	// pending chips, the editor routes the pop keys.
 	const pendingLines = (): readonly string[] => [...steering.map((s) => s.line), ...pendingTurns.map((s) => s.line)];
-	dock.bindQueue(pendingLines);
+	// a steer waits for the running foreground command; its row says so (ADR-0057 Amendment, finding #56)
+	dock.bindQueue(pendingLines, detachableNow);
 	input.bindQueue(pendingLines, popPending);
 	const dispatchCtx: DispatchCtx = {
 		session,
