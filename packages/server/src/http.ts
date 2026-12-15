@@ -349,8 +349,9 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 				if (typeof executionId !== "string" || executionId === "" || (resolution !== "rerun" && resolution !== "abandoned")) {
 					throw new BadRequest('executionId (string) and resolution ("rerun" | "abandoned") are required');
 				}
-				// a verdict on a call a live run is still executing would record a rerun of something running
-				if (service.isRunning(sessionId)) return (fail(res, 409, "in_flight", "a run is live: its actions are not uncertain"), true);
+				// a verdict on a call a live run is still executing would record a rerun of something running; one on an action that
+				// already has its verdict (another client answered, and the run went on) writes nothing, and is told which one stands
+				if (service.isRunning(sessionId) && service.verdictOn(sessionId, executionId) === null) return (fail(res, 409, "in_flight", "a run is live: its actions are not uncertain"), true);
 				json(res, 200, await service.resolveUncertain(sessionId, executionId, resolution));
 				return true;
 			}

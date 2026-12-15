@@ -221,7 +221,7 @@ describe("R4: the HTTP + SSE transport", () => {
 		expect(state).toMatchObject({ running: false, openRun: "r-dead", uncertain: [{ executionId: "ex-1", callId: "c1", name: "t" }] });
 		const verdict = await h.post("/s/uncertain", { executionId: "ex-1", resolution: "abandoned" });
 		expect(verdict.status).toBe(200);
-		expect(await verdict.json()).toEqual({ remaining: 0 });
+		expect(await verdict.json()).toEqual({ remaining: 0, resolution: "abandoned" });
 	});
 
 	it("a parked run: abort → 409 parked with the approval; approve → 200 needsResume false; then completed", async () => {

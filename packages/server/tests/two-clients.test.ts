@@ -1,9 +1,10 @@
 /**
- * Two clients on one session, each told the truth (findings RS-3 and RS-4).
+ * Two clients on one session, each told the truth (findings RS-3, RS-4 and RS-5).
  *
  * RS-3: an approval takes one answer. The reply to every answer carries the verdict on the log, so the client whose answer
  * came second knows which one stood. RS-4: a steer's reply names the line, and a retract that names a line takes back that
- * one only; another client's waiting line is still admitted.
+ * one only; another client's waiting line is still admitted. RS-5: an action cut off by a crash takes one verdict. The reply to
+ * every verdict names the one on the log, also when it comes late: while the run goes on (from another process: `idle-release.test.ts`).
  */
 
 import { mkdtempSync } from "node:fs";
@@ -194,6 +195,52 @@ describe("RS-4: a retract that names a line takes back that line only", () => {
 	});
 });
 
+const resolved = (events: readonly Event[]) => events.flatMap((e) => (e.type === "tool_execution_resolved" ? [e.resolution] : []));
+/** A run a dead process left, one action in it cut off: its result is unknown. */
+async function cutOff(store: SessionStore, executions: readonly string[] = ["ex-1"]): Promise<void> {
+	const events: object[] = [{ type: "user_input", content: "ship" }];
+	for (const ex of executions) events.push({ type: "tool_call_end", callId: `c-${ex}`, name: "deploy", input: {} });
+	for (const ex of executions) events.push({ type: "tool_execution_started", executionId: ex, callId: `c-${ex}`, name: "deploy", input: {} });
+	for (const [seq, e] of events.entries()) await store.append("s", "r-dead", { seq, ...e } as Event);
+}
+
+describe("RS-5: the reply to a verdict on a cut-off action names the one on the log", () => {
+	for (const [first, second] of [["abandoned", "rerun"], ["rerun", "abandoned"]] as const) {
+		it(`opposite verdicts at once (${first} first): one on the log, and both replies name it`, async () => {
+			const h = harness([END]);
+			await cutOff(h.store);
+			const replies = await Promise.all([h.service.resolveUncertain("s", "ex-1", first), h.service.resolveUncertain("s", "ex-1", second)]);
+			expect(replies).toEqual([{ remaining: 0, resolution: first }, { remaining: 0, resolution: first }]);
+			expect(resolved(h.service.events("s"))).toEqual([first]);
+		});
+
+		it(`the opposite verdict after the run is over (${first} first): the one that stood, nothing written`, async () => {
+			const h = harness([END]);
+			await cutOff(h.store);
+			await h.service.resolveUncertain("s", "ex-1", first);
+			await (await h.service.resume("s")).done;
+			const before = h.service.highWater("s");
+			expect(await h.service.resolveUncertain("s", "ex-1", second)).toEqual({ remaining: 0, resolution: first });
+			expect([h.service.highWater("s"), resolved(h.service.events("s"))]).toEqual([before, [first]]);
+		});
+	}
+
+	it("the same verdict twice: both replies name it, one is on the log", async () => {
+		const h = harness([END]);
+		await cutOff(h.store);
+		const replies = await Promise.all([h.service.resolveUncertain("s", "ex-1", "rerun"), h.service.resolveUncertain("s", "ex-1", "rerun")]);
+		expect(replies.map((r) => r.resolution)).toEqual(["rerun", "rerun"]);
+		expect(resolved(h.service.events("s"))).toEqual(["rerun"]);
+	});
+
+	it("a late verdict counts the other actions still waiting", async () => {
+		const h = harness([END]);
+		await cutOff(h.store, ["ex-1", "ex-2"]);
+		expect(await h.service.resolveUncertain("s", "ex-1", "rerun")).toEqual({ remaining: 1, resolution: "rerun" });
+		expect(await h.service.resolveUncertain("s", "ex-1", "abandoned")).toEqual({ remaining: 1, resolution: "rerun" });
+	});
+});
+
 describe("over HTTP", () => {
 	let server: Server | null = null;
 	afterEach(() => void (server?.closeAllConnections(), server?.close(), (server = null)));
@@ -222,5 +269,29 @@ describe("over HTTP", () => {
 		expect(both.map((r) => [r.status, r.body["verdict"]])).toEqual([[200, stood[0]], [200, stood[0]]]);
 		await run.done;
 		expect(inputs(h.service.events("s"))).toEqual(["go", "theirs"]);
+	});
+
+	it("a late opposite verdict while the run goes on is told the one that stood (200, not in_flight), and writes nothing", async () => {
+		const h = harness([call("slow", "c9"), END]);
+		await cutOff(h.store);
+		const http = createHttpHandler(h.service, { authorize: () => true, keepaliveMs: 0 });
+		server = createServer((req, res) => void http.handle(req, res));
+		await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+		const verdict = async (executionId: string, resolution: string) => {
+			const r = await fetch(`http://127.0.0.1:${(server!.address() as { port: number }).port}/v1/sessions/s/uncertain`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ executionId, resolution }) });
+			return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+		};
+		expect(await verdict("ex-1", "abandoned")).toEqual({ status: 200, body: { remaining: 0, resolution: "abandoned" } });
+		const run = await h.service.resume("s");
+		await h.begun[0];
+		const before = h.service.highWater("s");
+		const late = await verdict("ex-1", "rerun");
+		expect([late.status, late.body["resolution"]]).toEqual([200, "abandoned"]);
+		const executing = h.service.events("s").findLast((e) => e.type === "tool_execution_started") as { executionId: string };
+		expect((await verdict(executing.executionId, "rerun")).body, "the call the run is executing takes no verdict").toMatchObject({ code: "in_flight" });
+		expect(h.service.highWater("s")).toBe(before);
+		h.release();
+		await run.done;
+		expect(resolved(h.service.events("s"))).toEqual(["abandoned"]);
 	});
 });

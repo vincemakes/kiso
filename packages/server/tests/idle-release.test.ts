@@ -156,3 +156,42 @@ describe("ADR-0067: the service lets an idle session go", () => {
 		expect(log, "behind: the old object was disposed, the rebuilt one activated").toEqual(["activate s", "dispose s", "activate s"]);
 	}, 30_000);
 });
+
+describe("RS-5: a verdict another process already gave", () => {
+	it("is named to this host's late one, while that process holds the session and after; nothing is claimed or written here", async () => {
+		const { dir, store, service } = host([]);
+		const seed = new SessionStore(dir); // the run a dead process left, its action cut off
+		const left: Event[] = [
+			{ seq: 0, type: "user_input", content: "ship" },
+			{ seq: 1, type: "tool_call_end", callId: "c1", name: "deploy", input: {} },
+			{ seq: 2, type: "tool_execution_started", executionId: "ex-1", callId: "c1", name: "deploy", input: {} } as Event,
+		];
+		for (const e of left) await seed.append("s", "r-dead", e);
+		await seed.closeAll();
+		expect(await service.uncertainExecutions("s"), "this host has the log from before the answer").toHaveLength(1);
+		const child = spawn(process.execPath, ["--input-type=module", "-e", `
+import { createFauxProvider } from ${dist("evals")};
+import { createAgent, SessionStore } from ${dist("runtime")};
+const store = new SessionStore(${JSON.stringify(dir)});
+const session = await createAgent({ model: "faux", store, tools: [], adapter: createFauxProvider([]) }).session({ id: "s" });
+await session.resolveUncertain("ex-1", "abandoned");
+process.stdout.write("answered");
+process.stdin.once("data", async () => { await store.closeAll(); process.exit(0); });
+`], { stdio: ["pipe", "pipe", "ignore"] });
+		const lock = (): string => readFileSync(join(dir, "s.lock"), "utf8");
+		try {
+			await new Promise((r) => child.stdout.once("data", r));
+			const theirs = lock();
+			expect(service.heldElsewhere("s")).toMatchObject({ pid: child.pid });
+			expect(await service.resolveUncertain("s", "ex-1", "rerun"), "held by the other process").toEqual({ remaining: 0, resolution: "abandoned" });
+			expect(lock()).toBe(theirs);
+			await new Promise((r) => (child.once("exit", r), child.stdin.write("go")));
+			const free = lock();
+			expect(await service.resolveUncertain("s", "ex-1", "rerun"), "let go by the other process").toEqual({ remaining: 0, resolution: "abandoned" });
+			expect([lock(), service.isClaimed("s")], "the late verdict took no lock").toEqual([free, false]);
+			expect(store.load("s").flatMap((r) => (r.event.type === "tool_execution_resolved" ? [r.event.resolution] : []))).toEqual(["abandoned"]);
+		} finally {
+			child.kill("SIGKILL");
+		}
+	}, 30_000);
+});
