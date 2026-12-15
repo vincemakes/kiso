@@ -1,6 +1,7 @@
 // Finding #54: "Send now" takes the waiting lines back, stops the run and sends them, in three requests. Whatever happens between two
 // of them, every line it took back ends in a run or in the box. The page's real store runs here twice (two pages, no browser) against a
 // real host; what another page or the host does in between is put exactly there, before the request it must come before.
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
@@ -14,15 +15,17 @@ const { openSession } = await import(pathToFileURL(join(outDir, "store.mjs")).hr
 
 const real = globalThis.fetch;
 let token = "";
-/** Run once, right before the next POST of `action`. */
+/** Run once, right before the next POST of `action`; with `reply`, the host never sees that POST and the page reads `reply`. */
 let before = null;
+let origin = "";
 globalThis.fetch = async (url, init = {}) => {
 	if (before !== null && init.method === "POST" && String(url).endsWith(`/${before.action}`)) {
-		const { run } = before;
+		const { run, reply } = before;
 		before = null;
 		await run();
+		if (reply !== undefined) return reply;
 	}
-	return real(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
+	return real(String(url).startsWith("/") ? origin + url : url, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
 };
 const says = (ms, text) => ({ events: [{ type: "delay", ms }, { type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
 // the model writes before it waits: once a page shows it, the first request is out and nothing more is read until the wait is over
@@ -31,8 +34,11 @@ const shell = (input) => ({ events: [{ type: "tool_call_end", callId: "c", name:
 
 /** Two pages on one Work, both past the model's first words of the run "more". */
 async function pages(fauxScript, env = {}, first = "Going.") {
-	const host = await launch({ data: scratch("sn-data"), workspace: scratch("sn-ws"), fauxScript, env: { KISO_WEB_MODE: "full-access", ...env } });
+	const data = scratch("sn-data");
+	const workspace = scratch("sn-ws");
+	const host = await launch({ data, workspace, fauxScript, env: { KISO_WEB_MODE: "full-access", ...env } });
 	token = host.token;
+	origin = host.origin;
 	const open = () => openSession({ baseUrl: `${host.origin}/v1/sessions`, sessionId: "sn", key: null });
 	const [a, b] = [open(), open()];
 	for (const p of [a, b]) p.attach();
@@ -47,7 +53,12 @@ async function pages(fauxScript, env = {}, first = "Going.") {
 		host.child.kill("SIGTERM");
 		await new Promise((r) => (host.child.exitCode !== null || host.child.signalCode !== null ? r() : host.child.once("exit", r)));
 	};
-	return { a, b, api, inputs, close };
+	// the words the model is given for the tool call: the session's own log (the wire carries no tool output)
+	const result = async () => {
+		const key = (await real(`${host.origin}/desk/history`, { headers: { authorization: `Bearer ${host.token}` } }).then((r) => r.json())).current.key;
+		return String(readFileSync(join(data, "projects", key, "sn.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event).find((e) => e.type === "tool_result")?.content ?? "");
+	};
+	return { a, b, api, inputs, result, workspace, close };
 }
 const boxed = (p) => p.view.back?.text ?? null;
 const now = (p) => p.sendNow().then(() => "done", (e) => `rejected: ${e.code ?? e}`);
@@ -136,6 +147,48 @@ for (const what of ["another page's run", "a task's end"]) {
 	before = { action: "run", run: () => Promise.reject(new TypeError("offline")) };
 	await now(b);
 	check(boxed(b) === "one\n\ntwo" && b.view.back.attached.length === 1 && (await inputs()).length === 1, `no run can take them: both are back in the box, in order, with the picture (${JSON.stringify(boxed(b))})`);
+	await close();
+}
+// Send now while something can be moved to the background: it is, and the lines are read in that same run; nothing is stopped
+const stops = async (api) => (await api.replay()).events.filter((e) => e.type === "terminal" && e.outcome.kind === "aborted").length;
+const going = (input) => ({ events: [{ type: "text_delta", text: "Going." }, ...shell(input).events] });
+// the gate: the command wrote "begun", so its execution is registered as one that can be moved (a step shows running before that)
+const begun = (workspace) => waitUntil(() => existsSync(join(workspace, "begun")), 15_000, 50);
+for (const [what, input, said] of [
+	["a running command", { command: "touch begun; sleep 20" }, "moved to the background by the person"],
+	["a wait for a ready line", { command: "touch begun; sleep 20; echo listening", background: true, readyWhen: "listening" }, "moved on by the person"],
+]) {
+	const { a, api, inputs, result: said_, workspace, close } = await pages([going(input), says(0, "Read it.")]);
+	check(await begun(workspace), `${what}: it has started and can be moved`);
+	await a.steer("one");
+	await now(a);
+	await waitUntil(async () => (await inputs()).includes("one"), 8_000, 50);
+	const [sent, stopped, result] = [await inputs(), await stops(api), await said_()];
+	check(JSON.stringify(sent) === '["more","one"]' && stopped === 0 && result.includes(said) && boxed(a) === null, `${what}: Send now moves it to the background and the same run reads the line; nothing stopped (read ${JSON.stringify(sent)}, ${stopped} stopped, result ${JSON.stringify(result.slice(0, 80))})`);
+	await close();
+}
+{
+	// the step ended between the click and the host's answer: the line is a waiting steer of a live run, so nothing is stopped
+	const { a, api, inputs, close } = await pages([going({ command: "sleep 3" }), says(0, "Read it.")]);
+	await waitUntil(() => a.state.turns.at(-1).items.some((i) => i.kind === "step" && i.status === "running"), 5_000, 20);
+	await a.steer("one");
+	before = { action: "background", run: async () => undefined, reply: new Response('{"moved":[]}', { status: 200 }) };
+	await now(a);
+	await waitUntil(async () => (await inputs()).includes("one"), 8_000, 50);
+	const [sent, stopped] = [await inputs(), await stops(api)];
+	check(JSON.stringify(sent) === '["more","one"]' && stopped === 0 && boxed(a) === null, `nothing moved while the page still shows the step running: no stop, the line is read at the next safe point (read ${JSON.stringify(sent)}, ${stopped} stopped)`);
+	await close();
+}
+{
+	// a host without the route: today's Send now, the step stopped and the line sent as the next run
+	const { a, api, inputs, close } = await pages([going({ command: "sleep 20" }), says(0, "Read it.")]);
+	await waitUntil(() => a.state.turns.at(-1).items.some((i) => i.kind === "step" && i.status === "running"), 5_000, 20);
+	await a.steer("one");
+	before = { action: "background", run: async () => undefined, reply: new Response("{}", { status: 404 }) };
+	await now(a);
+	await waitUntil(async () => (await inputs()).includes("one"), 8_000, 50);
+	const [sent, stopped] = [await inputs(), await stops(api)];
+	check(JSON.stringify(sent) === '["more","one"]' && stopped === 1 && boxed(a) === null, `an older host (no route): the step is stopped and the line sent as the next run, as before (read ${JSON.stringify(sent)}, ${stopped} stopped)`);
 	await close();
 }
 verdict();
