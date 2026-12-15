@@ -1,7 +1,8 @@
 import { ClientError, createClient, type ConnectionState, type SessionClient } from "@vincemakes/kiso-client";
 import { worded } from "./said.js";
 import type { WireInput } from "@vincemakes/kiso-protocol";
-import { initialState, reduce, type Input, type State } from "./model.js";
+import { detachableStep, initialState, reduce, type Input, type State } from "./model.js";
+import { background } from "./desk.js";
 import { fmt, t } from "../i18n/index.js";
 import { unadmittedInput } from "./unadmitted.js";
 import { draftOf, picturesOf, splitLine, type Attached } from "./line.js";
@@ -322,6 +323,10 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 				if (waiting.length === 0) return;
 				await Promise.all(waiting.map((w) => w.line));
 				if ((await api.state()).pendingApprovals.length > 0) return say(t.parked); // the stop would be refused: the lines stay where they are
+				// a step that can go to the background goes there, and the lines are read in this run; an older host (null) stops as before.
+				// Nothing moved while the page still shows the step running: it ended in between, and the lines are read at the next safe point.
+				const moved = await background(options.key, options.sessionId).then((r) => r.moved.length, () => null);
+				if (moved !== null && (moved > 0 || detachableStep(state))) return;
 				const lines = [...((await api.retract()).items ?? [])];
 				setWaiting([]);
 				if (lines.length === 0) return say(t.alreadyRead);
