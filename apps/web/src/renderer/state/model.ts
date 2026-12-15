@@ -153,6 +153,9 @@ function stepOf(turn: Turn | undefined, callId: string): Step | undefined {
 }
 
 /** Apply one input; mutates and returns the state with a new version. */
+/** The page's own sign that the step in progress can be moved to the background: a running shell step (a command or a ready wait). */
+export const detachableStep = (s: State): boolean => (s.turns.at(-1)?.items ?? []).some((i) => i.kind === "step" && i.name === "shell" && i.status === "running");
+
 export function reduce(s: State, input: Input): State {
 	s.version += 1;
 	if (input.kind === "snapshot") {

@@ -108,6 +108,10 @@ check(kept.every(Boolean) && ["a.md", "b.md"].every((f) => readFileSync(join(not
 const did = [];
 for (const body of edits) did.push((await through("/desk/memory", body === undefined ? phone : { ...phone, origin: AT }, body)).status);
 check(did.join() === "200,200,200" && readFileSync(join(notes, "a.md"), "utf8") === note("new") && !existsSync(join(notes, "b.md")), `with the device's own cookie all three are done (${did})`);
+// Send now's move to the background (a person's running command): each lock refuses alone; with the device's cookie it is reached
+const moves = [];
+for (const [, headers, want] of alone) moves.push((await ask("/desk/background", headers, { session: "none" })).status === want);
+check(moves.every(Boolean) && (await through("/desk/background", { ...phone, origin: AT }, { session: "none" })).status === 404, `the move to the background: each lock refuses alone; the device itself reaches it (a session not there: 404)`);
 const open = [];
 for (const [, headers, want] of alone.filter(([, , w]) => w === 403)) for (const path of ["/", "/auth/status"]) open.push((await ask(path, headers)).status === want);
 check(open.every(Boolean), "the doors that need no sign-in (the page, the status) refuse the same 403 ones");

@@ -65,6 +65,8 @@ export const fetchContext = (key: string | null, session: string): Promise<Conte
 export const fetchAtFiles = (key: string | null, session?: string): Promise<{ readonly files: readonly string[]; readonly truncated: boolean }> => call(`/desk/at-files?${new URLSearchParams({ ...(key === null ? {} : { key }), ...(session === undefined ? {} : { session }) }).toString()}`);
 export const saveKey = (profile: string, key: string): Promise<{ readonly ok: true }> => call("/desk/login", { profile, key });
 /** Stop one background task of a Work (the rail's stop): the task manager's own stop, as `/tasks` does in the terminal. */
+/** Moves what can go to the background (a running command, a ready wait) there; the ids moved. An older host answers 404. */
+export const background = (key: string | null, session: string): Promise<{ readonly moved: readonly string[] }> => call(`/desk/background${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { session });
 export const stopTask = (key: string | null, session: string, task: string): Promise<{ readonly stopped: boolean }> => call(`/desk/task-stop${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { session, task });
 /** Fork a Work at the end of one of its runs; the answer is the new Work's id (the host refuses in words: a seq not at a run's end, a verdict still owed). */
 export const forkWork = (key: string | null, session: string, atSeq?: number): Promise<{ readonly id: string }> => call(withKey("/desk/fork", key), { session, ...(atSeq === undefined ? {} : { atSeq }) });

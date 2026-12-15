@@ -232,6 +232,13 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			if (!SAFE_ID.test(session) || !SAFE_ID.test(task) || !space.store.ids().includes(session)) return json(404, {});
 			return json(200, { stopped: space.tasks.managerFor(session).stop(task, "person") });
 		}
+		// Send now while a step can be moved to the background (a command, a ready wait): the person's detach, nothing stopped
+		if (path === "/desk/background") {
+			if (!post) return json(405, {});
+			const session = str((await readJson(req))["session"]) ?? "";
+			if (space === null || !SAFE_ID.test(session) || !space.store.ids().includes(session)) return json(404, {});
+			return json(200, { moved: space.tasks.managerFor(session).detachAll("person") });
+		}
 		if (path === "/desk/fs/tree" || path === "/desk/fs/file" || path === "/desk/task-log") {
 			if (space === null) return json(404, {});
 			return req.method === "GET" ? deskRead(url, space) : json(405, {});
