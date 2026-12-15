@@ -5,7 +5,8 @@ import { Rail } from "./rail/Rail.js";
 import { PanelContext } from "./panels/context.js";
 import { Panels } from "./panels/Panels.js";
 import { PanelMenu } from "./panels/Menu.js";
-import type { PanelKind, PanelMode } from "./state/panels.js";
+import type { PanelKind } from "./state/panels.js";
+import { closedPanel, dropSides, keptInside, openedIn, railKey, railShut, sideOf, widened, withSide, type Side, type Sides } from "./state/sides.js";
 import { isLive } from "./state/live.js";
 import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
@@ -85,23 +86,21 @@ export function App(): ReactNode {
 	const session = opened !== null && opened.target === target ? opened.session : null;
 	const [history, setHistory] = useState<HistoryReply | null>(null);
 	const [env, setEnv] = useState<EnvReply | null>(null);
-	// the big panel: which, how wide, and the task a click in the rail asked for
-	const [panel, setPanel] = useState<{ readonly kind: PanelKind; readonly mode: PanelMode; readonly focus: string | null } | null>(null);
+	// each Work's own right side (finding #55, see state/sides.ts): its big panel and its rail; no window width closes the rail
+	const slot = slotOf(target.key, target.sessionId);
+	const [sides, setSides] = useState<Sides>(new Map());
+	const { panel, rail: railChoice, inside } = sideOf(sides, slot, narrow);
+	const setSide = useCallback((change: (s: Side) => Side) => setSides((m) => withSide(m, slot, isNarrow(), change)), [slot]);
 	const [settings, setSettings] = useState<SettingsReply | null>(null);
 	const [settingsBump, setSettingsBump] = useState(0);
 	// an approval a system notification pointed at: its card is scrolled to and focused once the Work shows it
 	const [focusDecision, setFocusDecision] = useState<string | null>(null);
-	// the rail is open unless the person closes it with the overview key; no window width closes it
-	const [railChoice, setRailChoice] = useState(() => !isNarrow());
 	// narrow: both float closed when the window gets narrow and when another Work is opened; a tap on the veil closes the one open
-	useEffect(() => {
-		if (narrow) (setOpen(false), setRailChoice(false));
-	}, [narrow, target]);
+	useEffect(() => void (narrow && (setOpen(false), setSide(railShut))), [narrow, target]);
 
 	useEffect(() => {
 		if (signedIn !== true) return;
 		// the Work's state is kept when it is left (a few Works, see workcache.ts); only the Work shown holds a stream
-		const slot = slotOf(target.key, target.sessionId);
 		const next = workCache.acquire(slot, () => openSession({ baseUrl: sessionsUrl(location.origin, target.key), sessionId: target.sessionId, key: target.key, onRefused: () => setSignedIn(false) }));
 		next.attach();
 		(window as unknown as { __kiso?: Session; __works?: typeof workCache }).__kiso = next; // read by the proof scripts through the debugging port
@@ -173,7 +172,7 @@ export function App(): ReactNode {
 		}),
 		[settings, target, settingsBump],
 	);
-	const openPanel = useCallback((kind: PanelKind, focus?: string): void => setPanel((p) => ({ kind, mode: p?.mode ?? "half", focus: focus ?? null })), []);
+	const openPanel = useCallback((kind: PanelKind, focus?: string): void => setSide(openedIn(kind, focus ?? null)), [setSide]);
 	useEffect(() => {
 		if (view === "work" && signedIn === true) void fetchSettings(target.sessionId).then(setSettings, () => undefined);
 	}, [target, view, settingsBump, signedIn]);
@@ -249,7 +248,7 @@ export function App(): ReactNode {
 	const header =
 		railOn && session !== null ? (
 			<Header title={title} onRename={onRename}>
-				<button className={`railtoggle${railOpen ? " on" : ""}`} onClick={() => (narrow && setOpen(false), panel !== null ? (setPanel(null), setRailChoice(true)) : setRailChoice(!railChoice))} aria-label={t.overview} aria-pressed={railOpen} data-act="rail">
+				<button className={`railtoggle${railOpen ? " on" : ""}`} onClick={() => (narrow && setOpen(false), setSide(railKey))} aria-label={t.overview} aria-pressed={railOpen} data-act="rail">
 					<Overview />
 				</button>
 				<PanelMenu onPick={openPanel} />
@@ -293,7 +292,7 @@ export function App(): ReactNode {
 		<PanelContext.Provider value={openPanel}>
 		<LightboxContext.Provider value={setLightbox}>
 		<ControlsContext.Provider value={controls}>
-		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setRailChoice(false)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && panel !== null ? panel.mode : "closed"}>
+		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && panel !== null ? panel.mode : "closed"}>
 			{browsing ? <Folders onChoose={openFolder} onClose={() => setBrowsing(false)} /> : null}
 			{/* the brand: the mark and the word at the top of the open sidebar, nothing beside the toggle with it closed; a click does nothing (New Conversation is the button below it) */}
 			{open ? (
@@ -302,7 +301,7 @@ export function App(): ReactNode {
 					<span className="word">Kiso</span>
 				</div>
 			) : null}
-			<button className="sidetoggle" onClick={() => (narrow && !open && setRailChoice(false), narrow || sideSave(!open), setOpen(!open))} aria-label={open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
+			<button className="sidetoggle" onClick={() => (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open))} aria-label={open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
 				<SidebarIcon />
 			</button>
 			<Sidebar
@@ -312,7 +311,7 @@ export function App(): ReactNode {
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
-					return actOnWork(keyOf(row), row.id, act).then(() => (gone.forEach((w) => workCache.drop(slotOf(keyOf(w), w.id))), gone.some((w) => w.id === target.sessionId) && setTarget({ key: null, sessionId: newWorkId() }), reread(row.key)), (e: Error) => (gone.forEach((w) => markGone(w, false)), Promise.reject(e)));
+					return actOnWork(keyOf(row), row.id, act).then(() => (gone.forEach((w) => workCache.drop(slotOf(keyOf(w), w.id))), setSides((m) => dropSides(m, gone.map((w) => slotOf(keyOf(w), w.id)))), gone.some((w) => w.id === target.sessionId) && setTarget({ key: null, sessionId: newWorkId() }), reread(row.key)), (e: Error) => (gone.forEach((w) => markGone(w, false)), Promise.reject(e)));
 				}}
 				onRename={(row, name) => renameRow(keyOf(row), row.id, name)}
 				onLinkPr={(row, pr) => linkPr(keyOf(row), row.id, pr).then(() => reread(row.key))}
@@ -359,16 +358,17 @@ export function App(): ReactNode {
 								lead={lead}
 							/></CardsContext.Provider></ForkContext.Provider></WorkContext.Provider></KeyContext.Provider></RootContext.Provider>}</div>
 						{railOn && panel !== null && session !== null ? (
-							<Panels
+							<Panels key={slot}
 								kind={panel.kind}
 								mode={panel.mode}
 								state={session.state}
 								wkey={target.key}
 								sessionId={target.sessionId}
 								focus={panel.focus}
+								asked={panel.asked} inside={inside} onInside={(i) => setSide(keptInside(i))}
 								sidebarOpen={open}
-								onFull={() => setPanel({ ...panel, mode: panel.mode === "full" ? "half" : "full" })}
-								onClose={() => setPanel(null)}
+								onFull={() => setSide(widened)}
+								onClose={() => setSide(closedPanel)}
 							/>
 						) : null}
 					</div>
