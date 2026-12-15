@@ -9,18 +9,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isolatedEnv, stripANSI } from "../../../tests/helpers/isolated-cli.mjs";
+import { TITLE_PROMPT } from "@vincemakes/kiso-runtime/internal";
 import { CLI, ptySteps, type PtyStep } from "./helpers/pty.js";
 
 const STUB = `
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
-const [portFile, logFile] = process.argv.slice(2);
+const [portFile, logFile, marker] = process.argv.slice(2);
 let n = 0;
 const server = createServer((req, res) => {
 	let body = "";
 	req.on("data", (c) => (body += c));
 	req.on("end", () => {
 		const p = JSON.parse(body);
+		if (body.includes(marker)) { // the session's title, slower than its first turn
+			writeFileSync(logFile + ".title", "asked");
+			setTimeout(() => {
+				res.writeHead(200, { "content-type": "text/event-stream" });
+				res.end("data: " + JSON.stringify({ id: "t", object: "chat.completion.chunk", created: 0, model: p.model, choices: [{ index: 0, delta: { role: "assistant", content: "Coastal Trip" }, finish_reason: "stop" }] }) + "\\n\\ndata: [DONE]\\n\\n");
+			}, 3000);
+			return;
+		}
 		const text = (c) => (typeof c === "string" ? c : c.map((b) => b.text ?? "<image>").join(" "));
 		const users = p.messages.filter((m) => m.role === "user").map((m) => text(m.content));
 		const last = users.at(-1) ?? "";
@@ -62,7 +71,7 @@ async function world(): Promise<{ env: NodeJS.ProcessEnv; dir: string; log: stri
 	writeFileSync(join(dir, "stub.mjs"), STUB);
 	const portFile = join(dir, "port");
 	const askedFile = join(dir, "asked");
-	stub = spawn(process.execPath, [join(dir, "stub.mjs"), portFile, askedFile], { stdio: "ignore" });
+	stub = spawn(process.execPath, [join(dir, "stub.mjs"), portFile, askedFile, JSON.stringify(TITLE_PROMPT).slice(1, 41)], { stdio: "ignore" });
 	for (let i = 0; i < 100 && !(existsSync(portFile) && readFileSync(portFile, "utf8") !== ""); i++) await new Promise((r) => setTimeout(r, 50));
 	const { env, dirs } = isolatedEnv({ TB_KEY: "k-test", KISO_WT: dir });
 	const profile = (model: string): object => ({ kind: "openai-compat", model, apiKeyEnv: "TB_KEY", baseUrl: `http://127.0.0.1:${readFileSync(portFile, "utf8")}/v1` });
@@ -274,6 +283,29 @@ console.log((await claimSession(store, "s1", store.load("s1").length)).kind);`,
 		const r = ptySteps(["resume", "s1"], w.env, [{ wait: "rerun it?" }, { run: claimNow(w) }, { send: "1" }, { wait: "ANSWER-2-model-a" }], { cwd: w.dir });
 		expect(r.runs.map((x) => x.out.trim())).toEqual(["held"]);
 		expect(resolved(w)).toEqual(["rerun"]);
+	}, 120_000);
+
+	const size = (file: string): PtyStep => ({ run: [process.execPath, "-p", `require("node:fs").statSync(${JSON.stringify(file)}).size`] });
+	const titled = async () => {
+		const w = await world();
+		const { KISO_AUTO_TITLE: _, ...env } = w.env;
+		return { w, env, lock: join(w.log, "..", "s1.lock"), name: { file: join(w.log, "..", "s1.meta.json"), has: "Coastal Trip" } };
+	};
+
+	it("the session stays held while its title is asked: the title is written by the process that holds it", async () => {
+		const { w, env, lock, name } = await titled();
+		const r = ptySteps(
+			["--mode", "bypass", "chat", "s1"],
+			env,
+			[{ wait: "/mode to switch" }, { send: "first question\r" }, { wait: "ANSWER-1-model-a" }, { wait: "took " }, { file: `${w.askedFile}.title`, has: "asked" }, { run: ["sleep", "0.7"] }, size(lock), name, w.idle, { send: "exit\r" }],
+			{ cwd: w.dir },
+		);
+		expect(Number(r.runs[1]!.out), "held after the turn, while the title is on its way").toBeGreaterThan(0);
+	}, 120_000);
+
+	it("a session left for another one while its title is asked is let go once the title is in", async () => {
+		const { w, env, name } = await titled();
+		ptySteps(["--mode", "bypass", "chat", "s1"], env, [{ wait: "/mode to switch" }, { send: "first question\r" }, { wait: "ANSWER-1-model-a" }, { wait: "took " }, { send: "/clear\r" }, name, w.idle, { send: "exit\r" }], { cwd: w.dir });
 	}, 120_000);
 
 	it("after a replacement every entry that writes works on the new object", async () => {

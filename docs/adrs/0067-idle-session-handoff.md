@@ -194,10 +194,16 @@ that entry's run.
   and a spent chain's.
 
 In the terminal `Hold.letGoIfIdle` asks the same of the session, and of the
-terminal itself: no run, no waiting line, no open question.
+terminal itself: no run, no waiting line, no open question, no title asked or
+its write still to be tried again (15 s and 5 s at most, after a session's
+first message only). A session left for another one while its title is asked is
+let go when the title is in. The follow-up line writes nothing, so it does not
+hold the session.
 
 - `hold.test.ts`: held while an entry or the terminal is busy, let go when the
   last one ends.
+- `terminal-idle-release-pty.test.ts`, the two title tests: held while the title
+  is asked, red before; and let go after a switch.
 
 ### Rule 5: the sidecar
 

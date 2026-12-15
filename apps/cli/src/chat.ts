@@ -1398,8 +1398,9 @@ export interface ChatNav {
 	/** 0.40.0: an id outside this project's folder — refused, or opened where it is */
 	readonly route?: (id: string) => SessionRoute | null;
 	readonly pick?: () => Promise<string | null>;
-	/** the session's first message was sent: the caller may title the session from it (Session.title) */
-	readonly titled?: (firstMessage: string) => void;
+	/** the session's first message was sent: the caller may title the session from it (Session.title). Settles when no write of the
+	 *  title is left to come, and says whether the session is still the one open here. */
+	readonly titled?: (firstMessage: string) => Promise<boolean>;
 	/** ADR-0067: read the session again from the store (another process has written). Writes nothing. Absent: this terminal never
 	 *  lets its session go. */
 	readonly reopen?: () => Promise<AgentSession>;
@@ -1493,7 +1494,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 			input.setGhost?.(null); // a new turn: the last run's follow-up no longer applies
 			const content = via !== undefined ? text : attachImages(text, input.attachments?.(), protectedFiles());
 			// the person's first message of the session: a title is made from it beside the run, never in its way
-			if (via === undefined && !session.log.all.some((e) => e.type === "user_input")) nav?.titled?.(text);
+			if (via === undefined && !session.log.all.some((e) => e.type === "user_input")) titleOf(text);
 			// ADR-0058: a task notice is the runtime's input — source "system"
 			const run = via !== undefined ? session.run(content, { via, ...(via.kind === "tasks" ? { source: "system" as const } : {}) }) : session.run(content);
 			currentRun = run;
@@ -1665,6 +1666,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	// pre-ready lines are replayed by this one.
 	let leaving = false;
 	let ended = false;
+	let titling = false;
 	offs.push(() => void (ended = true));
 	// B area: user-turn counter for the status line. /last and /think read
 	// the body (the ToolCell / ThinkingCell final states).
@@ -1885,7 +1887,17 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		return true;
 	};
 	// ── ADR-0067: the session is this terminal's only while it writes ──────
-	const hold = nav?.reopen === undefined || sessionStoreRef === null ? null : new Hold(sessionStoreRef, () => session, () => !replReady || currentRun !== null || queued > 0 || pendingAsk !== null);
+	const hold = nav?.reopen === undefined || sessionStoreRef === null ? null : new Hold(sessionStoreRef, () => session, () => !replReady || currentRun !== null || queued > 0 || pendingAsk !== null || titling);
+	/** ADR-0067 rule 4: the title is written when it comes, so the session stays held until then. One left for another session
+	 *  meanwhile has nobody else to let it go; one opened again here is its new chat()'s to let go. */
+	const titleOf = (text: string): void => {
+		if (nav?.titled === undefined) return;
+		titling = true;
+		void nav.titled(text).catch(() => true).then((open) => {
+			titling = false;
+			if (!ended || !open) hold?.letGoIfIdle();
+		});
+	};
 	/** the last event on this screen that the object here does not have; how often another process's turns were drawn */
 	let shown = -1;
 	let drawn = 0;
