@@ -330,7 +330,7 @@ export class SessionStore {
 	/** sessionId → the lock handle THIS instance holds (ADR-0050). */
 	readonly #lockHandles = new Map<string, LockHandle>();
 	/** sessionId → what the last load read: the file it was (device, inode, size, mtime), the byte after its last committed line, and the records (load's tail read). */
-	readonly #loaded = new Map<string, { dev: number; ino: number; size: number; mtimeMs: number; committed: number; lines: number; records: StoreRecord[] }>();
+	readonly #loaded = new Map<string, { dev: number; ino: number; size: number; mtimeMs: number; committed: number; records: StoreRecord[] }>();
 	readonly #lockAdapter: LockAdapter;
 	/** round 4 (adversarial): serialize concurrent acquireLock calls ON this instance —
 	 *  two racing appends must not issue two acquisitions and fight each other. */
@@ -653,9 +653,7 @@ export class SessionStore {
 		const raw = readFileSync(path);
 		const records = this.#loadWhole(raw.toString("utf8"));
 		const end = raw.lastIndexOf(0x0a);
-		let lines = 0;
-		for (let i = 0; i <= end; i++) if (raw[i] === 0x0a) lines += 1;
-		this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed: end + 1, lines, records });
+		this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed: end + 1, records });
 		return records.slice();
 	}
 
@@ -697,10 +695,8 @@ export class SessionStore {
 		const body = held.committed > 0 ? chunk.subarray(1) : chunk;
 		const end = body.lastIndexOf(0x0a);
 		const records = held.records.slice();
-		let line = held.lines;
 		if (end >= 0) {
 			for (const text of body.subarray(0, end).toString("utf8").split("\n")) {
-				line += 1;
 				if (text === "") continue;
 				let parsed: unknown;
 				try {
@@ -712,7 +708,7 @@ export class SessionStore {
 				records.push(parsed);
 			}
 		}
-		this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed: held.committed + (end >= 0 ? end + 1 : 0), lines: line, records });
+		this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed: held.committed + (end >= 0 ? end + 1 : 0), records });
 		return records.slice();
 	}
 

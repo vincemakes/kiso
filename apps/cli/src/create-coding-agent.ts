@@ -100,9 +100,11 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 	// TUI2-R2 ②/③: the navigation surfaces read through THIS store — one
 	// store per process, and the picker/listing never write through it.
 	setSessionStore(store);
-	// E area: the durable script position — computed AFTER the verdict
-	// (fauxSkip's session-log read is a home read: pre-trust zero-read).
-	const fauxSkipTurns = sessionId === undefined ? 0 : fauxSkip(sessionId);
+	// Finding #58: the log is read HERE, after the verdict (a home read:
+	// pre-trust zero-read), so a damaged one is refused before any extension
+	// or MCP server starts. The agent opens the session through this same
+	// store, whose load finds the file unchanged and reads nothing again.
+	if (sessionId !== undefined) store.load(sessionId);
 	// E1: the startup extension scan — a broken extension fails the process
 	// LOUDLY here (loadExtensions throws), never silently.
 	const user = await loadExtensions(extensionsDir());
@@ -344,7 +346,9 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 					// adapterOptionsFor.
 					...(resolved.profile.streamIdleMs !== undefined ? { streamIdleMs: resolved.profile.streamIdleMs } : {}),
 				}
-			: { adapter: createFauxProvider(readFauxScript().slice(fauxSkipTurns)) }),
+			: // E area: the demo script goes on at its durable position, which
+				// loads the log in a store of its own: for the demo model only (#58).
+				{ adapter: createFauxProvider(readFauxScript().slice(sessionId === undefined ? 0 : fauxSkip(sessionId))) }),
 		// LT-1: KISO_STREAM_IDLE_MS (the test rigs' knob) beats the profile —
 		// the last spread wins, which is why it sits after the profile's.
 		...(idleFromEnv !== undefined ? { streamIdleMs: idleFromEnv } : {}),
