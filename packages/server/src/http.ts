@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createGzip } from "node:zlib";
 import type { Event } from "@vincemakes/kiso-core";
 import { RunClosedError } from "@vincemakes/kiso-runtime";
-import { LockedError } from "@vincemakes/kiso-runtime/internal";
+import { LockedError, StaleWriterError } from "@vincemakes/kiso-runtime/internal";
 import type { AbortReply, SessionState, WireError, WireErrorCode, WireFrame, WireInput, WireSource } from "@vincemakes/kiso-protocol";
 import { DrainingError, InFlightError, NotRunningError, OpenRunError, HeldElsewhereError } from "./errors.js";
 import type { SessionService } from "./service.js";
@@ -101,7 +101,8 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 	};
 	/** The service's refusals → the wire's codes. */
 	const refuse = (res: ServerResponse, err: unknown): void => {
-		if (err instanceof HeldElsewhereError || err instanceof LockedError) return fail(res, 409, "locked", err.message);
+		// ADR-0067 (9.5): refused at the claim, nothing written: the client keeps its input
+		if (err instanceof HeldElsewhereError || err instanceof LockedError || err instanceof StaleWriterError) return fail(res, 409, "locked", err.message);
 		if (err instanceof InFlightError) return fail(res, 409, "in_flight", err.message, err.runId);
 		if (err instanceof OpenRunError) return fail(res, 409, "open_run", err.message, err.runId);
 		if (err instanceof DrainingError) return fail(res, 503, "draining", err.message);

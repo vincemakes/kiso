@@ -1,6 +1,6 @@
 import type { ContentBlock, Event, MessageSource, UserInputVia } from "@vincemakes/kiso-core";
 import type { Agent, ApprovalRequest, Run, Session, SessionStore } from "@vincemakes/kiso-runtime";
-import { LockedError, openRunId } from "@vincemakes/kiso-runtime/internal";
+import { claimSession, LockedError, onSessionChanged, openRunId, releaseSession, sessionQuiet, StaleWriterError } from "@vincemakes/kiso-runtime/internal";
 import { DrainingError, HeldElsewhereError, InFlightError, NotRunningError, OpenRunError, StoreMismatchError } from "./errors.js";
 import { executionDelta } from "./execution.js";
 import { Followers } from "./follow.js";
@@ -64,6 +64,13 @@ export interface SessionServiceOptions {
 		 *  service itself never starts a run on its own. Runs after the
 		 *  store check, so a mismatched session never reaches it. */
 		readonly onSettled?: (settled: SettledRun) => Promise<void> | void;
+		/** ADR-0067 (9.6), Activate: the session was just claimed here for the first time (opening it only observes). The product
+		 *  installs what may write or start a run: its task and peer deliveries, repairs. What it returns is disposed when the
+		 *  session object is dropped (rebuilt, behind, lost, reopened). */
+		readonly activate?: (sessionId: string, session: Session) => readonly (() => void)[] | void;
+		/** ADR-0067 (9.2): the product still has something of the session in hand that will write when it returns (a title or
+		 *  follow-up request, a sidecar write): the session is not let go yet. Ask `settle` again when it is done. */
+		readonly busy?: (sessionId: string) => boolean;
 	};
 }
 
@@ -142,6 +149,14 @@ interface Held {
 	mismatch: StoreMismatchError | null;
 	/** ADR-0057: what the latest run accepted and never admitted, keyed by its terminal. */
 	unadmitted: { readonly runId: string; readonly terminalSeq: number; readonly items: readonly (string | readonly ContentBlock[])[] } | null;
+	/** ADR-0067: released (this process holds no lock on it; opening and reading only), claimed (the lock is held: writes may go
+	 *  on), releasing (the session was found idle and is being let go: a new entry waits, then claims afresh). */
+	state: "released" | "claimed" | "releasing";
+	releasing: Promise<void> | null;
+	/** Entries that write, in progress (claimed, not finished): the session is not let go under one. */
+	ops: number;
+	/** What `hooks.activate` installed on this object, disposed when it is dropped; null until it was activated. */
+	disposers: (() => void)[] | null;
 }
 
 export class SessionService {
@@ -171,7 +186,7 @@ export class SessionService {
 		const opening = (async (): Promise<Held> => {
 			const agent = await this.#open(sessionId);
 			const session = await agent.session({ id: sessionId });
-			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lines: [], landed: [], lost: false, mismatch: null, unadmitted: null };
+			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lines: [], landed: [], lost: false, mismatch: null, unadmitted: null, state: "released", releasing: null, ops: 0, disposers: null };
 			this.#held.set(sessionId, held);
 			return held;
 		})();
@@ -203,14 +218,130 @@ export class SessionService {
 	}
 
 	#forget(sessionId: string): void {
+		const held = this.#held.get(sessionId);
 		this.#held.delete(sessionId);
 		this.#opening.delete(sessionId);
+		if (held !== undefined) this.#disposeHeld(held);
 	}
 
-	/** Before anything that writes: refused while another process holds the session, and never on a stale log. */
-	#writable(sessionId: string): void {
+	/** ADR-0067 (9.4): a dropped session object takes its subscriptions, timers and deliveries with it, so a rebuilt one never
+	 *  leaves a second delivery subscribed. Only once nothing runs in it: a run's own end drops it then (`#pump`). Never
+	 *  `agent.close()`, which would close the shared store. */
+	#disposeHeld(held: Held): void {
+		if (held.live !== null || held.ops > 0 || held.disposers === null) return;
+		for (const dispose of held.disposers.splice(0)) {
+			try {
+				dispose();
+			} catch {
+				// a product's disposer never keeps the next one from running
+			}
+		}
+		held.disposers = null;
+	}
+
+	/**
+	 * ADR-0067 (9.1): every entry that may write first claims the session. Until the claim has succeeded nothing is admitted and
+	 * no model request is made. Released: the lock is taken and the file's last seq must be the one this object's log ends at;
+	 * another process wrote since (behind), so the object is dropped and built again from the store, and claimed afresh. Held by
+	 * another live process: refused, nothing written (the caller's input is not committed). Releasing: wait for it, then claim.
+	 * The entry is counted (`ops`) in the same step the claim lands, so no release can fall between.
+	 */
+	async #claimed(sessionId: string): Promise<Held> {
+		// held by another live process: refused before anything is opened here (and a stale object here is dropped)
 		const holder = this.heldElsewhere(sessionId);
 		if (holder !== null) throw new HeldElsewhereError(sessionId, holder.pid);
+		for (let attempt = 0; ; attempt++) {
+			const held = await this.#hold(sessionId);
+			if (held.lost) {
+				this.#forget(sessionId);
+				continue;
+			}
+			if (held.releasing !== null) {
+				await held.releasing;
+				continue;
+			}
+			if (held.state === "claimed") {
+				held.ops += 1;
+				return held;
+			}
+			const claim = await claimSession(this.#store, sessionId, held.session.log.lastSeq + 1);
+			if (this.#held.get(sessionId) !== held) continue; // dropped while it claimed: look again
+			if (claim.kind === "claimed") {
+				held.state = "claimed";
+				held.ops += 1;
+				this.#activate(held);
+				return held;
+			}
+			if (claim.kind === "held") throw new HeldElsewhereError(sessionId, claim.pid);
+			if (attempt >= 2) throw new StaleWriterError(claim.seq, held.session.log.lastSeq + 1);
+			this.#forget(sessionId); // behind: another process wrote while it was let go
+		}
+	}
+
+	#activate(held: Held): void {
+		if (held.disposers !== null) return;
+		// a delivery that took a step on its own (a task ended, a wake was refused) may have left the session idle
+		held.disposers = [onSessionChanged(held.session, () => queueMicrotask(() => this.#letGoIfIdle(held)))];
+		try {
+			held.disposers.push(...(this.#hooks.activate?.(held.id, held.session) ?? []));
+		} catch {
+			// a product's activation that throws leaves the session claimed and writable; its own error is its to report
+		}
+	}
+
+	/** An entry that writes, from its claim to its end; then the session is let go if it is idle. */
+	async #writing<T>(sessionId: string, fn: (held: Held) => Promise<T>): Promise<T> {
+		const held = await this.#claimed(sessionId);
+		try {
+			return await fn(held);
+		} finally {
+			held.ops -= 1;
+			this.#letGoIfIdle(held);
+		}
+	}
+
+	/** ADR-0067 (9.2): nothing of the session is running, waiting for a person, or about to write. */
+	#idle(held: Held): boolean {
+		if (held.live !== null || held.pumping !== null || held.ops > 0 || held.lines.length > 0 || held.lost || held.mismatch !== null) return false;
+		if (held.session.pendingApprovals().length > 0 || (this.#hooks.parkedBy?.(held.id) ?? []).length > 0) return false;
+		if (held.session.uncertainExecutions().length > 0 || openRunId(this.#store.load(held.id)) !== undefined) return false;
+		return sessionQuiet(held.session) && !(this.#hooks.busy?.(held.id) ?? false);
+	}
+
+	/** ADR-0067 (9.1 rule 3): decided and started in one synchronous step. From the moment the state is `releasing` an entry waits
+	 *  for the release and claims afresh; a release refused because something was queued behind it leaves the session claimed. */
+	#letGoIfIdle(held: Held): void {
+		if (held.state !== "claimed" || this.#held.get(held.id) !== held || !this.#idle(held)) return;
+		held.state = "releasing";
+		held.releasing = releaseSession(this.#store, held.id).then(
+			(r) => {
+				held.state = r.kind === "released" ? "released" : "claimed";
+			},
+			() => {
+				held.state = "claimed"; // the lock is not known to be let go: it is still this process's
+			},
+		);
+		void held.releasing.finally(() => {
+			held.releasing = null;
+		});
+	}
+
+	/** The product finished something `hooks.busy` named (a title written, a wake started or refused): let the session go if it is
+	 *  idle now. */
+	settle(sessionId: string): void {
+		const held = this.#held.get(sessionId);
+		if (held !== undefined) this.#letGoIfIdle(held);
+	}
+
+	/** ADR-0067 (9.3): a write of the product's that belongs to the session's owner (a card, who started it): claimed first, like
+	 *  every other write, so it never lands while another process holds the session. */
+	write<T>(sessionId: string, fn: (session: Session) => T | Promise<T>): Promise<T> {
+		return this.#writing(sessionId, async (held) => fn(held.session));
+	}
+
+	/** Whether this process holds the session's lock now (claimed, and not letting it go). */
+	isClaimed(sessionId: string): boolean {
+		return this.#held.get(sessionId)?.state === "claimed";
 	}
 
 	/** One look at a watched session that is not running here: what the store has past the last line sent, from whoever
@@ -237,8 +368,10 @@ export class SessionService {
 		// a run that started while the factory worked keeps the session it started on: the rebuild is refused, not swapped under it
 		const racing = held.live as Held["live"]; // (the await above may have changed it; the compiler's narrowing does not know)
 		if (racing !== null) throw new InFlightError(sessionId, racing.runId);
+		this.#disposeHeld(held); // the old object's deliveries go with it
 		held.agent = agent;
 		held.session = session;
+		if (held.state !== "released") this.#activate(held);
 	}
 
 	/** Fan out every event on the open log that the watchers have not had, in seq order. A run's events arrive through
@@ -268,7 +401,7 @@ export class SessionService {
 					wake();
 				}
 			} catch (err) {
-				if (err instanceof LockedError) held.lost = true; // taken between the check and the first append
+				if (err instanceof LockedError || err instanceof StaleWriterError) held.lost = true; // taken from under a claim: abnormal (ADR-0067 9.1 rule 4)
 				throw err;
 			} finally {
 				if (held.live === run) {
@@ -287,6 +420,22 @@ export class SessionService {
 				held.mismatch = new StoreMismatchError(held.id, run.runId, held.highWater);
 				throw held.mismatch;
 			}
+			// ADR-0067 (9.2): the run's what-next has run before the session is let go
+			held.ops += 1;
+			try {
+				await this.#settled(held, run);
+			} finally {
+				held.ops -= 1;
+				this.#letGoIfIdle(held);
+			}
+		})();
+		held.pumping = pumping;
+		void pumping.catch(() => {}); // a host that does not await `done` gets no unhandled rejection
+		return { runId: run.runId, done: pumping };
+	}
+
+	async #settled(held: Held, run: Run): Promise<void> {
+		{
 			if (this.#hooks.onSettled !== undefined) {
 				const terminal = [...held.session.log.all].reverse().find((e) => e.type === "terminal");
 				await this.#hooks.onSettled({
@@ -298,10 +447,7 @@ export class SessionService {
 					unadmitted: run.unadmitted(),
 				});
 			}
-		})();
-		held.pumping = pumping;
-		void pumping.catch(() => {}); // a host that does not await `done` gets no unhandled rejection
-		return { runId: run.runId, done: pumping };
+		}
 	}
 
 	/** ADR-0057 — hand the session's live run a person's input; it is
@@ -349,28 +495,28 @@ export class SessionService {
 	 *  `resumeFirst`) or `DrainingError`. */
 	async run(sessionId: string, input: string | readonly ContentBlock[], options: RunOptions = {}): Promise<RunHandle> {
 		if (this.#draining) throw new DrainingError();
-		this.#writable(sessionId);
-		const held = await this.#hold(sessionId);
-		if (held.mismatch !== null) throw held.mismatch;
-		if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
-		const open = openRunId(this.#store.load(sessionId));
-		if (open !== undefined) {
-			if (options.resumeFirst !== true) throw new OpenRunError(sessionId, open);
-			await this.#pump(held, held.session.resume()).done;
-		}
-		const run = held.session.run(input, { ...(options.source !== undefined ? { source: options.source } : {}), ...(options.via !== undefined ? { via: options.via } : {}) });
-		return this.#pump(held, run);
+		return this.#writing(sessionId, async (held) => {
+			if (held.mismatch !== null) throw held.mismatch;
+			if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
+			const open = openRunId(this.#store.load(sessionId));
+			if (open !== undefined) {
+				if (options.resumeFirst !== true) throw new OpenRunError(sessionId, open);
+				await this.#pump(held, held.session.resume()).done;
+			}
+			const run = held.session.run(input, { ...(options.source !== undefined ? { source: options.source } : {}), ...(options.via !== undefined ? { via: options.via } : {}) });
+			return this.#pump(held, run);
+		});
 	}
 
 	/** Drive the open run (one a previous process left, or one parked at an
 	 *  approval that has since been answered) to its terminal. */
 	async resume(sessionId: string): Promise<RunHandle> {
 		if (this.#draining) throw new DrainingError();
-		this.#writable(sessionId);
-		const held = await this.#hold(sessionId);
-		if (held.mismatch !== null) throw held.mismatch;
-		if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
-		return this.#pump(held, held.session.resume());
+		return this.#writing(sessionId, async (held) => {
+			if (held.mismatch !== null) throw held.mismatch;
+			if (held.live !== null) throw new InFlightError(sessionId, held.live.runId);
+			return this.#pump(held, held.session.resume());
+		});
 	}
 
 	/** Stop the run in flight. A run waiting for a person (a kernel approval,
@@ -406,14 +552,15 @@ export class SessionService {
 	 *  this one when another client answered first, and null when the request
 	 *  closed with none (its run ended). */
 	async approve(sessionId: string, decisionId: string, allow: boolean, reason?: string): Promise<{ readonly needsResume: boolean; readonly verdict: "approved" | "denied" | null }> {
-		this.#writable(sessionId);
-		const held = await this.#hold(sessionId);
-		const wasLive = held.live !== null;
-		await held.session.approve(decisionId, allow, reason);
-		// a live run appends the verdict itself and `#pump` fans it out once it
-		// is on disk; only a verdict appended with no run live is published here
-		if (held.live === null) this.#publish(held);
-		return { needsResume: !wasLive, verdict: await this.#verdict(held, decisionId) };
+		const held = await this.#writing(sessionId, async (held) => {
+			const wasLive = held.live !== null;
+			await held.session.approve(decisionId, allow, reason);
+			// a live run appends the verdict itself and `#pump` fans it out once it
+			// is on disk; only a verdict appended with no run live is published here
+			if (held.live === null) this.#publish(held);
+			return { held, wasLive };
+		});
+		return { needsResume: !held.wasLive, verdict: await this.#verdict(held.held, decisionId) };
 	}
 
 	/** The decision the log holds for a request. A live run writes it itself just after it is answered, so this waits for the
@@ -429,11 +576,11 @@ export class SessionService {
 	/** ADR-0062 § 10b: take back the session's last line (the session's rule says when): its content, or null. The veto is
 	 *  appended with no run live, so it is published here, as an idle verdict is. */
 	async rewind(sessionId: string): Promise<string | readonly ContentBlock[] | null> {
-		this.#writable(sessionId);
-		const held = await this.#hold(sessionId);
-		const content = await held.session.rewind();
-		if (content !== null) this.#publish(held);
-		return content;
+		return this.#writing(sessionId, async (held) => {
+			const content = await held.session.rewind();
+			if (content !== null) this.#publish(held);
+			return content;
+		});
 	}
 
 	/** Empty, and nothing opened, while another process holds the session: its questions are not this host's. `holder` is
@@ -454,11 +601,11 @@ export class SessionService {
 	 *  still await one; the host resumes when it reaches zero — the service
 	 *  does not start runs on its own. */
 	async resolveUncertain(sessionId: string, executionId: string, resolution: "rerun" | "abandoned"): Promise<{ readonly remaining: number }> {
-		this.#writable(sessionId);
-		const held = await this.#hold(sessionId);
-		await held.session.resolveUncertain(executionId, resolution);
-		if (held.live === null) this.#publish(held);
-		return { remaining: held.session.uncertainExecutions().length };
+		return this.#writing(sessionId, async (held) => {
+			await held.session.resolveUncertain(executionId, resolution);
+			if (held.live === null) this.#publish(held);
+			return { remaining: held.session.uncertainExecutions().length };
+		});
 	}
 
 	// ---- observation ----------------------------------------------------------
