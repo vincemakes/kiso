@@ -136,9 +136,13 @@ through one variable.
   empty box the terminal looks at the size of the log file, after the key is
   drawn; if it grew and nobody holds the session, it draws the new turns. This
   look only reads. Nothing is followed live while the session is let go.
-- A claim that finds new turns at Enter draws them and gives the waiting lines
-  back (rule 8). A wake, or a script's line, is not an answer to the screen:
-  it goes on.
+- A claim that finds new turns draws them and gives every waiting line the
+  person typed back (rule 8), whatever claimed: a line, a command or a wake. A
+  wake, or a script's line, is not an answer to the screen: it goes on.
+- A question about an interrupted action is asked only while this terminal
+  holds the session, in the chat and in `kiso resume`, so no other process can
+  answer it meanwhile. One that was answered elsewhere before is not asked:
+  that answer arrives with the other process's events.
 - The model a person chose in this terminal is kept over a replacement. If
   they chose none, the session is bound as a fresh resume would bind it, and a
   change is announced as there.
@@ -150,7 +154,8 @@ through one variable.
 - `terminal-idle-release-pty.test.ts`, each with a real second process: a turn
   there and the next here; the model kept, or treated as by a fresh resume; a
   line and a model switch refused while the other works; the other killed in
-  the middle of a run, which is shown and finished here; and after five
+  the middle of a run, which is shown and finished here, or inside a command,
+  which is asked about here; and after five
   replacements a turn, an approval, `/name`, `/model`, `/compact` and a task's
   wake all work on the new object. That last test fails when the commands or
   the task delivery keep the old one.

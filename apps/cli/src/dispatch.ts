@@ -1125,8 +1125,6 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 								// display — a direct provider/model has none.
 								profileName: direct === null ? profName : null,
 							};
-							// MP-1 (0.40.7): who pays BEFORE the switch, read while the
-							// session still names the outgoing profile
 							// ADR-0067: the switch is recorded in the session. Refused, nothing has moved: the old model stays
 							if (!(await ctx.mayWrite())) {
 								body.notice(`still on ${currentProfileName ?? agentModel}`);
@@ -1134,6 +1132,8 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 								return;
 							}
 							wrote = ctx.wrote;
+							// MP-1 (0.40.7): who pays BEFORE the switch, read while the
+							// session still names the outgoing profile
 							const prevProfile = currentProfileName !== null ? configModels[currentProfileName] : undefined;
 							const payeeBefore = prevProfile !== undefined ? payeeOf(prevProfile) : null;
 							// the notices round (owner, 2026-10-14): the MODEL row says what it

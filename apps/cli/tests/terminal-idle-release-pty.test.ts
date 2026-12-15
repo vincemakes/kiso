@@ -215,6 +215,67 @@ describe("ADR-0067: the terminal hands its session off while it is idle", () => 
 		}
 	}, 120_000);
 
+	it("lines typed behind a command that brings in the new turns go back too, and run once, on the model now shown", async () => {
+		const w = await world();
+		ptySteps(
+			["--mode", "bypass", "chat", "s1"],
+			w.env,
+			[...first(w), { run: w.other("from the other process") }, { send: "/model bb\rtyped while it loads\r" }, { wait: "Continued in another" }, { wait: "Not sent" }, { wait: "takes effect" }, w.idle, { send: "\r" }, { wait: "ANSWER-3-model-b" }, w.idle, { send: "exit\r" }],
+			{ cwd: w.dir },
+		);
+		expect(w.asked().map((a) => a.users.at(-1))).toEqual(["first question", "from the other process", "typed while it loads"]);
+	}, 120_000);
+
+	const CUT_OFF = 'CALL {"command":"sleep 3"}';
+	/** what another process is told that wants to write now */
+	const claimNow = (w: { log: string }): readonly string[] => [
+		process.execPath,
+		"--input-type=module",
+		"-e",
+		`import { claimSession, SessionStore } from ${JSON.stringify(new URL("../../../packages/runtime/dist/internal.js", import.meta.url).href)};
+const store = new SessionStore(${JSON.stringify(join(w.log, ".."))});
+console.log((await claimSession(store, "s1", store.load("s1").length)).kind);`,
+	];
+	const resolved = (w: { log: string }) => readFileSync(w.log, "utf8").split("\n").filter((l) => l !== "").map((l) => (JSON.parse(l) as { event: { type: string; resolution?: string } }).event).flatMap((e) => (e.type === "tool_execution_resolved" ? [e.resolution] : []));
+
+	it("the other process died inside a command: the question is asked here, and nobody else can answer it meanwhile", async () => {
+		const w = await world();
+		const r = ptySteps(
+			["--mode", "bypass", "chat", "s1"],
+			w.env,
+			[
+				...first(w),
+				{ start: w.other(CUT_OFF, "--mode", "bypass") },
+				{ file: w.log, has: "tool_execution_started" },
+				{ kill: true },
+				{ send: "my line\r" },
+				{ wait: "Not sent" },
+				{ wait: "rerun it?" },
+				{ run: claimNow(w) },
+				{ send: "1\r" }, // the habitual Enter after a choice is the panel's, never the draft's
+				{ wait: "ANSWER-3-model-a" },
+				w.idle,
+				{ send: "\r" },
+				{ wait: "ANSWER-4-model-a" },
+				w.idle,
+				{ send: "exit\r" },
+			],
+			{ cwd: w.dir },
+		);
+		expect(r.runs.map((x) => x.out.trim())).toEqual(["held"]);
+		expect(resolved(w)).toEqual(["rerun"]);
+	}, 120_000);
+
+	it("kiso resume holds the session before it asks the same question", async () => {
+		const w = await world();
+		const other = spawn(process.execPath, [CLI, "resume", "--mode", "bypass", "s1", CUT_OFF], { cwd: w.dir, env: { ...process.env, ...w.env }, stdio: "ignore" });
+		await expect.poll(() => existsSync(w.log) && readFileSync(w.log, "utf8").includes("tool_execution_started"), { timeout: 15_000 }).toBe(true);
+		other.kill("SIGKILL");
+		const r = ptySteps(["resume", "s1"], w.env, [{ wait: "rerun it?" }, { run: claimNow(w) }, { send: "1" }, { wait: "ANSWER-2-model-a" }], { cwd: w.dir });
+		expect(r.runs.map((x) => x.out.trim())).toEqual(["held"]);
+		expect(resolved(w)).toEqual(["rerun"]);
+	}, 120_000);
+
 	it("after a replacement every entry that writes works on the new object", async () => {
 		const w = await world();
 		const replace = (n: number): PtyStep[] => [w.idle, { run: w.other(`other ${n}`) }];

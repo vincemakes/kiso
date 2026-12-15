@@ -33,3 +33,17 @@ describe("onFirstKey", () => {
 		expect(fired).toBe(0);
 	});
 });
+
+it("a listener that removes itself while the list is walked does not hide the next one (Esc)", () => {
+	const heard: string[] = [];
+	const editor = new Editor(() => {});
+	const off = editor.onEscape(() => {
+		heard.push("first");
+		off();
+	});
+	editor.onEscape(() => heard.push("second"));
+	editor.feed(enc("\x1b"));
+	expect(heard).toEqual(["first", "second"]);
+	editor.feed(enc("\x1b"));
+	expect(heard).toEqual(["first", "second", "second"]);
+});

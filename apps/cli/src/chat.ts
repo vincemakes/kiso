@@ -1815,13 +1815,13 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		queued += 1;
 		chainRef.current = chainRef.current.then(async () => {
 			if (slot.cancelled) return; // the pop already dropped it — no double count
-			// ADR-0067: claimed before anything is admitted. A line the person typed looking at an older screen goes back to them;
-			// one the terminal sends by itself (a wake), or a script's, was not a reading of the screen and goes on
-			const reading = steerable && via?.kind !== "tasks";
-			const got = await claimed(reading ? () => returnLines(slot, "Not sent: the conversation went on in another kiso process. Read what is new, then press Enter to send.") : undefined);
-			if (got === "held") {
-				returnLines(slot);
-				refused?.(new Error("the session is in use in another kiso process"));
+			// ADR-0067: claimed before anything is admitted
+			if ((await claimed()) === "held") {
+				returnTyped();
+				if (slot.cancelled) return;
+				drop(slot); // not a person's line: a wake's notice is the delivery's to keep, a script's line is printed
+				if (refused !== undefined) refused(new Error("the session is in use in another kiso process"));
+				else body.notice(`not sent: ${escapeTerminal(line)}`);
 				return;
 			}
 			try {
@@ -1921,10 +1921,10 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	};
 	/**
 	 * Before anything that writes. `held`: another process is working in the session; that was said, and nothing may be written.
-	 * `mine`: held here until `hold.done()`. Another process that wrote meanwhile is read first, its turns drawn (`onNew` is then
-	 * called at once), the person's model choice put back, and a run it left unfinished resumed as at a start.
+	 * `mine`: held here until `hold.done()`. Another process that wrote meanwhile is read first, its turns drawn, the lines
+	 * typed before they were on screen given back, the person's model choice put back, and a run it left unfinished resumed as at a start.
 	 */
-	const claimed = async (onNew?: () => void): Promise<"mine" | "held"> => {
+	const claimed = async (): Promise<"mine" | "held"> => {
 		if (hold === null) return "mine";
 		try {
 			for (let rebuilds = 0; ; rebuilds += 1) {
@@ -1937,7 +1937,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 				if (rebuilds === 3) throw new StaleWriterError(claim.seq, session.log.lastSeq + 1);
 				const since = onScreen();
 				await replaceSession();
-				if (drawNew(session.log.all, since)) onNew?.();
+				if (drawNew(session.log.all, since)) returnTyped("Not sent: the conversation went on in another kiso process. Read what is new, then press Enter to send.");
 			}
 		} catch (err) {
 			// the entry is refused, and the command chain lives on
@@ -1965,19 +1965,19 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		}
 		return "mine";
 	};
-	/** The waiting lines the person typed go back to the box, in order; a script's are printed, since it has no box. */
-	const returnLines = (slot: (typeof pendingTurns)[number], why?: string): void => {
-		const back = pendingTurns.filter((s) => s === slot || (steerable && slot.via?.kind !== "tasks" && s.via?.kind !== "tasks"));
-		for (const s of back) {
-			s.cancelled = true;
-			pendingTurns.splice(pendingTurns.indexOf(s), 1);
-			queued = Math.max(0, queued - 1);
-		}
-		if (slot.via?.kind === "tasks" || back.length === 0) return; // a wake's notice is the delivery's to keep; or given back already
-		const text = back.map((s) => s.line).join("\n");
+	const drop = (slot: (typeof pendingTurns)[number]): void => {
+		slot.cancelled = true;
+		pendingTurns.splice(pendingTurns.indexOf(slot), 1);
+		queued = Math.max(0, queued - 1);
+	};
+	/** Every waiting line the person typed goes back to the box, in order. A wake and a script's line were no reading of the screen:
+	 *  they stay. */
+	const returnTyped = (why?: string): void => {
+		const back = steerable && input.restore !== undefined ? pendingTurns.filter((s) => s.via?.kind !== "tasks") : [];
+		if (back.length === 0) return;
+		back.forEach(drop);
 		if (why !== undefined) body.notice(why);
-		if (steerable && input.restore !== undefined) input.restore(text);
-		else body.notice(`not sent: ${escapeTerminal(text)}`);
+		input.restore?.(back.map((s) => s.line).join("\n"));
 		input.prompt();
 	};
 	const submitTurn = (line: string, via?: UserInputVia): void => {
