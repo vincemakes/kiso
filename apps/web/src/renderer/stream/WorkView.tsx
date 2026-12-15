@@ -5,7 +5,7 @@ import { PinnedContext } from "./Artifacts.js";
 import { Composer } from "./Composer.js";
 import { useLink } from "./LinkLine.js";
 import { Turn } from "./Turn.js";
-import { elsewhereOf, isInterrupted, isLive } from "../state/live.js";
+import { elsewhereOf, heldLine, isInterrupted, isLive } from "../state/live.js";
 import { READING } from "../state/reading.js";
 import { detachableStep } from "../state/model.js";
 import type { Session } from "../state/store.js";
@@ -87,7 +87,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const suggestion = useFollowUp(turns.at(-1));
 	const interrupted = isInterrupted(session.state);
 	const uncertain = uncertainOf(session.state).length > 0; // never while a run is live (ADR-0038)
-	const held = elsewhere !== null ? fmt(live ? t.elsewhereSend : t.elsewhereIdle, { pid: elsewhere }) : uncertain ? t.verdictFirst : null;
+	const held = heldLine(session.state, isAsking(turns) || (turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decision === "open")) ?? (uncertain ? t.verdictFirst : null);
 	const message = session.message();
 	// Stick to the bottom while the person is there. Once they scroll up, the view is never moved for them: whatever the content does
 	// (a step grows, the process folds at the end), the line they were reading stays where it was, and a "Latest" pill offers the way down.

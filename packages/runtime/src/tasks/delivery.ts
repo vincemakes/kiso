@@ -70,7 +70,7 @@ export interface TaskDeliveryOptions {
 	 *  Replaces ADR-0058 §8 guard 3 (lineage depth 1). Default 20. */
 	readonly maxWakes?: number;
 	/** Start ONE continuation run whose first input is this notice. A promise that rejects says the run never started (ADR-0067: another
-	 *  process holds the session): the notice goes back, to ride the next run, and is reported. */
+	 *  process holds the session): the notice goes back, to ride the next run; the host says so to the person. */
 	readonly onWake?: (input: { readonly content: string; readonly via: UserInputVia }) => void | Promise<void>;
 	/** ADR-0067 (9.2): called after a step this delivery took on its own (a task heard, a window flushed, a look after a run, a
 	 *  refused wake), so a holder waiting for the session to be idle looks again. */
@@ -109,6 +109,29 @@ const spentSentence = (wakes: number): string => `chain budget spent: ${wakes} a
 const CHILD_EXCERPT_BYTES = CHILD_HANDOFF_BYTES;
 const GROUP_EXCERPT_BYTES = GROUP_HANDOFF_BYTES;
 
+/** The tasks whose end the model has not been told of: ended, named by no notice in the log, reported by no tool result. The journal
+ *  minus the receipts (ADR-0067 rule 7), read only, so a host can ask it of a session it has not claimed. */
+export function untoldTasks(tasks: readonly TaskInfo[], events: readonly Event[]): readonly string[] {
+	const ended = tasks.flatMap((task) => {
+		const item = itemOf(task);
+		return item === null || item.transition === "ready" ? [] : [{ task, item }];
+	});
+	if (ended.length === 0) return [];
+	const told = new Set(events.flatMap((e) => (e.type === "user_input" && e.via?.kind === "tasks" ? e.via.items.map(key) : [])));
+	return ended.filter(({ task, item }) => {
+		if (told.has(key(item))) return false;
+		// a tool result reported it: the claim alone decides (Amendment 7) —
+		// for an agent task, once its claiming call's result is durable (0.49.0 A)
+		const claim = task.claims?.find((c) => c.transition === item.transition);
+		return claim === undefined || (task.agent !== undefined && !toldByResult(events, claim.executionId));
+	}).map(({ task }) => task.id);
+}
+
+/** 0.49.0 A: the call that claimed a child returned — its tool_result is
+ *  durable (error or not: it carries the handoffs either way). A crashed
+ *  call has none: the kernel records an uncertain execution instead. */
+const toldByResult = (events: readonly Event[], executionId: string): boolean => events.some((e) => e.type === "tool_result" && (e as { executionId?: string }).executionId === executionId);
+
 export class TaskDelivery {
 	readonly #o: TaskDeliveryOptions;
 	readonly #receipts = new Set<string>();
@@ -141,13 +164,11 @@ export class TaskDelivery {
 		this.#scan();
 		const missed: { item: TaskDeliveryItem; line: string }[] = [];
 		const lost: string[] = [];
-		for (const task of this.#safeList()) {
-			const item = itemOf(task);
-			if (item === null || item.transition === "ready" || this.#receipts.has(key(item))) continue;
-			// a tool result reported it: the claim alone decides (Amendment 7) —
-			// for an agent task, once its claiming call's result is durable (0.49.0 A)
-			const claim = task.claims?.find((c) => c.transition === item.transition);
-			if (claim !== undefined && (task.agent === undefined || this.#toldByResult(claim.executionId))) continue;
+		const tasks = this.#safeList();
+		const untold = new Set(untoldTasks(tasks, options.events()));
+		for (const task of tasks) {
+			const item = untold.has(task.id) ? itemOf(task) : null;
+			if (item === null) continue;
 			if (item.transition === "unknown") lost.push(task.id);
 			if (task.agent !== undefined) this.#ended.set(task.id, { restart: true });
 			else missed.push({ item, line: this.#line(task, item) });
@@ -263,22 +284,21 @@ export class TaskDelivery {
 		this.#waking = true;
 		const no = ++this.#wakeNo;
 		// ADR-0067 (9.4): a wake whose run never started gives its notices back, never leaves them in no list: into the run that
-		// started meanwhile, else pending for the next one; and it says so
-		const back = (err: unknown): void => {
+		// started meanwhile, else pending for the next one. The host that refused it says so (it has the words and the screen)
+		const back = (): void => {
 			if (no !== this.#wakeNo) return;
 			this.#waking = false;
 			const left = all.filter((p) => p.notice.items.some((i) => this.#inFlight.delete(key(i))));
 			const run = this.#o.liveRun();
 			for (const p of left) if (run !== undefined) this.#hand(run, p.notice, false); // a refused hand keeps it pending itself
 			else this.#pending.push({ notice: p.notice, wake: false });
-			process.stderr.write(`kiso: a task notice's wake did not start (${err instanceof Error ? err.message : String(err)}); it rides the session's next run\n`);
 			this.#o.changed?.();
 		};
 		try {
 			const started = this.#o.onWake({ content, via: { kind: "tasks", items } });
 			if (started instanceof Promise) started.catch(back);
-		} catch (err) {
-			back(err);
+		} catch {
+			back();
 		}
 	}
 
@@ -476,7 +496,7 @@ export class TaskDelivery {
 			if (item === null) continue;
 			// 0.49.0 A: its delegate call's own result carried it
 			const claim = task.claims?.find((c) => c.transition === item.transition);
-			if (claim !== undefined && this.#toldByResult(claim.executionId)) {
+			if (claim !== undefined && toldByResult(this.#o.events(), claim.executionId)) {
 				lines.push(`<kiso-task id="${task.id}" kind="agent" role="${task.agent?.role ?? ""}" status="${item.transition}" reported="earlier"/>`);
 				continue;
 			}
@@ -506,13 +526,6 @@ export class TaskDelivery {
 		if (run !== undefined && this.#hand(run, notice, wake)) return;
 		if (run === undefined) this.#pending.push({ notice, wake });
 		this.#pump();
-	}
-
-	/** 0.49.0 A: the call that claimed a child returned — its tool_result is
-	 *  durable (error or not: it carries the handoffs either way). A crashed
-	 *  call has none: the kernel records an uncertain execution instead. */
-	#toldByResult(executionId: string): boolean {
-		return this.#o.events().some((e) => e.type === "tool_result" && (e as { executionId?: string }).executionId === executionId);
 	}
 
 	/** handed to a run, or held for one, or already in the log */

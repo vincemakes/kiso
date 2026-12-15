@@ -7,12 +7,12 @@ import type { Event, UserInputVia } from "@vincemakes/kiso-core";
 import { sessionsFor, type SessionsHost } from "./sessions-tool.js";
 import type { WireFrame } from "@vincemakes/kiso-protocol";
 import { createWebAgent, routeOf, type ModelChoice, type PermissionMode } from "./agent.js";
-import { createTaskHub, rowsOf, type TaskHub } from "./tasks.js";
+import { createTaskHub, taskFrames, type TaskHub } from "./tasks.js";
 import { runRate, runTotals, usageFrameAt } from "./usage.js";
 import { webSanitize } from "./sanitize.js";
 import { StampCache, TimeIndex } from "./times.js";
 import { artifactsOf, LogImages, type CallInfo } from "./artifacts.js";
-import type { AtFrame, TasksFrame, ToolOutputFrame } from "../shared/frames.js";
+import type { AtFrame, ToolOutputFrame } from "../shared/frames.js";
 import type { AskBridge } from "./ask-bridge.js";
 
 /** ADR-0062 § 10c: what the model reads for a question a restart cut off, so it asks again (the card cannot come back alone). */
@@ -325,31 +325,7 @@ export function createSpace(options: SpaceOptions): Space {
 		return [];
 	};
 
-	// The tasks frame: not tied to any event (a command can end while nothing
-	// else happens), so it is the host's own source, polled while a stream is open.
-	const frames: NonNullable<HttpHandlerOptions["frames"]> = (sessionId, push) => {
-		let last = "";
-		const tick = (): void => {
-			if (!opened.has(sessionId)) return; // finding #42: a Work only watched (another process drives it) mounts no task manager here
-			try {
-				const rows = rowsOf(tasks.managerFor(sessionId));
-				// elapsed time of a running task changes every tick; the state does not
-				const key = JSON.stringify(rows.map((r) => [r.id, r.label]));
-				const running = rows.some((r) => r.endedAt === null);
-				if (key !== last || running) {
-					last = key;
-					const frame: TasksFrame = { at: Date.now(), tasks: rows };
-					push({ event: "tasks", data: frame });
-				}
-			} catch {
-				// a corrupt journal is the terminal's to report; the stream goes on
-			}
-		};
-		tick();
-		const timer = setInterval(tick, 1_000);
-		timer.unref();
-		return () => clearInterval(timer);
-	};
+	const frames = taskFrames({ hub: tasks, dir: options.dir, opened: (id) => opened.has(id), events: (id) => service.events(id), held: (id) => store.holder(id) !== null, session: (id) => sessions.get(id) });
 
 	const handler = createHttpHandler(service, {
 		prefix: options.prefix,

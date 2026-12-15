@@ -1658,7 +1658,7 @@ async function main(): Promise<void> {
 			const session = await agent.session({ id, ...(acceptDrift() ? { acceptDrift: true } : {}) });
 			bindRestoredSession(session); // CTX-1 (F34-1): the -p door, too
 			faux = currentFaux;
-			await resume(session, printPrompt, faux, input);
+			if (!(await resume(session, printPrompt, faux, input))) return; // busy elsewhere: said, and the exit code is set
 			const last = [...session.log.all].reverse().find((e) => e.type === "terminal");
 			process.exitCode = last !== undefined && (last as { outcome: { kind: string } }).outcome.kind === "completed" ? 0 : 1;
 			return;

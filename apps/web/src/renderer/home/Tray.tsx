@@ -1,23 +1,22 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { EnvReply } from "../../shared/settings.js";
 import { t } from "../i18n/index.js";
-import { fetchRecent, pickFolder, Refusal } from "../state/desk.js";
+import { fetchRecent } from "../state/desk.js";
+import { askFolder } from "../state/folders.js";
 import { I } from "../stream/Icons.js";
 
 interface Props {
 	readonly env: EnvReply | null;
-	/** the page's own folder browser: the fallback where the system has no picker the host can open */
-	readonly onPick: () => void;
-	/** a folder from the recent list */
+	/** a folder chosen, or from the recent list */
 	readonly onOpen: (path: string) => void;
 }
 
 /** Under the input box: the folder this Work runs in (a click chooses another). The tier is the composer's own pill. */
-export function Tray({ env, onPick, onOpen }: Props): ReactNode {
+export function Tray({ env, onOpen }: Props): ReactNode {
 	const [menu, setMenu] = useState(false);
 	const [recent, setRecent] = useState<readonly { readonly folder: string; readonly path: string }[]>([]);
-	// the system's own picker, asked of the host (the menu closes on the click; the picker window is the answer); where there is none the page's own browser opens instead (not while one is already open: 409)
-	const choose = (): void => void pickFolder().then((r) => r.path !== undefined && onOpen(r.path), (e: unknown) => (e instanceof Refusal && e.status === 409 ? undefined : onPick()));
+	// the menu closes on the click; the picker, or the page's own browser, is the answer
+	const choose = (): void => void askFolder(false).then((path) => path !== null && onOpen(path));
 	useEffect(() => {
 		if (!menu) return;
 		void fetchRecent().then((r) => setRecent(r.recent), () => undefined);

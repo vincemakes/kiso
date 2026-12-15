@@ -1,6 +1,6 @@
 // Background tasks: a real `sleep 8` outlives its foreground wait and becomes a task, a second is started in the background
 // and stopped with task_stop; the tasks frame lists state and elapsed time while the stream stays open.
-import { launch, clientFor, scratch, checker, sleep } from "./lib.mjs";
+import { launch, clientFor, scratch, checker, sleep, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("tasks");
 const call = (callId, input) => ({ type: "tool_call_end", callId, name: "shell", input });
@@ -45,4 +45,19 @@ check(t1.some((t) => t.label === "exited 0" && t.elapsedMs >= 7500 && t.elapsedM
 check(rows.some((t) => t.id === "t2" && t.label === "stopped") && outputs.some((o) => /stopped task t2/.test(o.head.join(" "))), "t2 was stopped by task_stop");
 check(notices.length === 1 && /<kiso-task id="t1"/.test(notices[0].content), 'the model is told t1 ended through one user_input with source "system"');
 check(beforeNext.includes("t1 is done."), "t1's end woke the idle Work: a run of its own, with no line from the person, answered it");
+// with waking off, an end waits for the person's next line, and the row says so until that line took it
+const ok = { events: [{ type: "text_delta", text: "ok" }, { type: "stop", reason: "end_turn" }] };
+const quiet = await launch({ data: scratch("tasks-data-2"), workspace: scratch("tasks-ws-2"), env: { KISO_WEB_MODE: "full-access" }, fauxScript: [{ events: [call("w1", { command: "sleep 1", background: true }), { type: "stop", reason: "tool_use" }] }, ok, ok] });
+const w = clientFor(quiet).session("waits");
+const seen = [];
+const stop = new AbortController();
+await w.run("start it");
+const follow = (async () => { for await (const ev of w.events({ signal: stop.signal })) if (ev.kind === "frame" && ev.event === "tasks") seen.push(ev.data); })();
+check(await waitUntil(() => seen.at(-1)?.tasks[0]?.waiting === true, 10_000) && !seen.some((f) => f.tasks[0]?.endedAt === null && f.tasks[0].waiting), "ended with no wake: the row waits for the next line, and never while it runs");
+check(seen.at(-1).busy === false && seen.some((f) => f.busy), "the frame says whether a command still runs");
+await w.run("next");
+check(await waitUntil(() => seen.at(-1)?.tasks[0]?.waiting === undefined, 10_000), "the next line took it: the row no longer says so");
+stop.abort();
+await follow;
+quiet.child.kill("SIGTERM");
 verdict();

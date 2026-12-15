@@ -3,7 +3,7 @@
  * there. Real terminals, a real second kiso, and a loopback model in its own process that answers with the model's name and says
  * what it was asked.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -283,6 +283,30 @@ console.log((await claimSession(store, "s1", store.load("s1").length)).kind);`,
 		const r = ptySteps(["resume", "s1"], w.env, [{ wait: "rerun it?" }, { run: claimNow(w) }, { send: "1" }, { wait: "ANSWER-2-model-a" }], { cwd: w.dir });
 		expect(r.runs.map((x) => x.out.trim())).toEqual(["held"]);
 		expect(resolved(w)).toEqual(["rerun"]);
+	}, 120_000);
+
+	it("kiso resume and kiso -p on a session busy elsewhere say so on stderr and fail, though its last turn completed", async () => {
+		const w = await world();
+		const env = { ...process.env, ...w.env };
+		const once = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: w.dir, env, encoding: "utf8", timeout: 60_000 });
+		expect(once("-p", "first question", "s1").status).toBe(0);
+		const [node, ...claim] = claimNow(w);
+		const holder = spawn(node!, [...claim.slice(0, -1), `${claim.at(-1)!}\nsetInterval(() => {}, 1000);`], { cwd: w.dir, stdio: ["ignore", "pipe", "ignore"] });
+		try {
+			await new Promise((r) => holder.stdout.once("data", r));
+			const before = readFileSync(w.log, "utf8");
+			for (const args of [["-p", "second question", "s1"], ["resume", "s1", "second question"], ["resume", "s1"]]) {
+				const r = once(...args);
+				expect(r.stderr, args.join(" ")).toContain(`This session is running in another kiso process (pid ${holder.pid}). You can continue here when that process is idle.`);
+				expect(r.stderr).not.toContain("locked by another writer");
+				expect(r.status, args.join(" ")).toBe(1);
+			}
+			expect(readFileSync(w.log, "utf8"), "nothing written").toBe(before);
+			expect(w.asked()).toHaveLength(1);
+		} finally {
+			holder.kill("SIGKILL");
+		}
+		expect(once("-p", "second question", "s1").status, "and goes on once it is free").toBe(0);
 	}, 120_000);
 
 	const size = (file: string): PtyStep => ({ run: [process.execPath, "-p", `require("node:fs").statSync(${JSON.stringify(file)}).size`] });
