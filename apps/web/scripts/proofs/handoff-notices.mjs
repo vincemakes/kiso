@@ -11,7 +11,7 @@ const ok = { events: [{ type: "text_delta", text: "ok" }, { type: "stop", reason
 const call = (name, input) => ({ events: [{ type: "tool_call_end", callId: `c-${name}`, name, input }, { type: "stop", reason: "tool_use" }] });
 const [data, ws, faux] = [scratch("hn-data"), scratch("hn-ws"), scratch("hn-faux")];
 const env = (name) => ({ KISO_WEB_FAUX: join(faux, name), KISO_WEB_SESSIONS: "on", KISO_WEB_TASK_WAKE: "on", KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0" });
-writeFileSync(join(faux, "a.json"), JSON.stringify([ok, call("message", { to: "receiver task", text: "the API changed" }), ok, ok, call("shell", { command: "sleep 2; echo built", foregroundMs: 300 }), ok, ok, ...Array(6).fill(ok)]));
+writeFileSync(join(faux, "a.json"), JSON.stringify([ok, call("message", { to: "receiver task", text: "the API changed" }), ok, ok, call("shell", { command: "sleep 4; echo built", foregroundMs: 60_000 }), ok, ok, ...Array(6).fill(ok)]));
 writeFileSync(join(faux, "b.json"), JSON.stringify(Array(8).fill(ok)));
 const [a, b] = [await launch({ data, workspace: ws, env: env("a.json") }), await launch({ data, workspace: ws, env: env("b.json") })];
 const dir = () => join(data, "projects", readdirSync(join(data, "projects"))[0]);
@@ -33,7 +33,16 @@ await turn(a, "rcv", "receiver task");
 await turn(a, "snd", "sender task");
 check(await waitUntil(() => via("rcv", "peer").length > 0, 10_000), "the message woke the idle receiver: host A claimed it for the wake");
 await idle("rcv");
+// Send now's detach (#624) is the holder's: asked of host B, which only looks at the Work A runs a command in, it moves nothing and
+// B never holds it; asked of A, the command becomes a task, and A keeps the Work until the task's end is delivered, then lets go once
+const detach = (h) => fetch(`${h.origin}/desk/background`, { method: "POST", headers: { authorization: `Bearer ${h.token}`, "content-type": "application/json" }, body: JSON.stringify({ session: "tsk" }) }).then((r) => r.json());
 await clientFor(a).session("tsk").run("build it");
+await waitUntil(() => events("tsk").some((x) => x.type === "tool_execution_started"), 10_000);
+const fromB = await detach(b);
+check(fromB.moved?.length === 0 && (await clientFor(b).session("tsk").state()).heldBy?.pid === a.pid && !events("tsk").some((x) => x.type === "tool_result"), "Send now on a host that only looks moves nothing, and that host never holds the Work");
+check((await detach(a)).moved?.length === 1, "on the holder it moves the command to the background");
+await waitUntil(() => events("tsk").some((x) => x.type === "terminal"), 10_000);
+check(via("tsk", "tasks").length === 0 && (await clientFor(b).session("tsk").state()).heldBy?.pid === a.pid, "the run ended with the task still running: the holder keeps the Work");
 check(await waitUntil(() => via("tsk", "tasks").length > 0, 15_000), "the command became a task, held its Work, and its end woke it");
 await idle("tsk");
 const turns = [];
