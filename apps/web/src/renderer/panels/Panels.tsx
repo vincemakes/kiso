@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
 import { fetchTree } from "../state/api.js";
 import type { State } from "../state/model.js";
 import type { PanelKind, PanelMode } from "../state/panels.js";
+import type { Inside, WebTabs } from "../state/sides.js";
 import { Changes } from "./Changes.js";
 import { Files } from "./Files.js";
 import { Open } from "./Open.js";
@@ -21,6 +22,11 @@ interface Props {
 	readonly wkey: string | null;
 	readonly sessionId: string;
 	readonly focus: string | null;
+	/** which request to open this is: one the panel took before it was drawn again (another Work, then back) is not taken twice */
+	readonly asked: number;
+	/** what was chosen inside it the last time this Work showed it, and where to keep the choices */
+	readonly inside: Inside | null;
+	readonly onInside: (inside: Inside) => void;
 	readonly sidebarOpen: boolean;
 	readonly onFull: () => void;
 	readonly onClose: () => void;
@@ -29,7 +35,7 @@ interface Props {
 const NAMES: Readonly<Record<PanelKind, string>> = { term: t.panelTerm, diff: t.panelDiff, web: t.panelWeb, files: t.panelFiles, open: t.panelOpen };
 
 /** The big panel: full height beside the rail, half the Work's width by default, full screen on request. The ⋮ menu that switches panels lives with the rail's keys. */
-export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen, onFull, onClose }: Props): ReactNode {
+export function Panels({ kind, mode, state, wkey, sessionId, focus, asked, inside, onInside, sidebarOpen, onFull, onClose }: Props): ReactNode {
 	const [root, setRoot] = useState<string | null>(null);
 	// the folder's real path, to match the paths the run wrote against the tree
 	useEffect(() => {
@@ -37,8 +43,10 @@ export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen,
 	}, [wkey]);
 	// tabs of one kind, in the panel's top bar: several pages in the browser (each its own frame, kept while another is shown), one
 	// per background task in the terminal plus the run's commands
-	const [web, setWeb] = useState<{ readonly tabs: readonly { readonly id: number; readonly url: string | null }[]; readonly on: number }>({ tabs: [{ id: 1, url: kind === "web" ? focus : null }], on: 1 });
-	const [termTab, setTermTab] = useState<string>((kind === "term" ? focus : null) ?? state.tasks.find(isRunning)?.id ?? COMMANDS);
+	const [web, setWeb] = useState<WebTabs>(inside?.web ?? { tabs: [{ id: 1, url: kind === "web" ? focus : null }], on: 1 });
+	const [termTab, setTermTab] = useState<string>(inside?.term ?? (kind === "term" ? focus : null) ?? state.tasks.find(isRunning)?.id ?? COMMANDS);
+	const [at, setAt] = useState({ dir: inside?.dir ?? "", file: inside?.file ?? null });
+	const seen = useRef(inside?.seen ?? 0);
 	const [finMenu, setFinMenu] = useState(false);
 	// finding #10: tabs for the running tasks, Commands and the one in focus; every other task is in one Finished list, each still openable
 	const finished = state.tasks.filter((x) => !isRunning(x) && x.id !== termTab);
@@ -63,7 +71,8 @@ export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen,
 		};
 	}, [finMenu]);
 	useEffect(() => {
-		if (focus === null) return;
+		if (focus === null || seen.current === asked) return;
+		seen.current = asked;
 		if (kind === "term") return setTermTab(focus);
 		if (kind !== "web") return;
 		// an address a link asked for: its tab if one shows it, the empty tab in front, else a new tab
@@ -75,7 +84,9 @@ export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen,
 			const id = Math.max(...w.tabs.map((x) => x.id)) + 1;
 			return { tabs: [...w.tabs, { id, url: focus }], on: id };
 		});
-	}, [kind, focus]);
+	}, [kind, focus, asked]);
+	// after the request is taken, so the Work keeps it as taken
+	useEffect(() => onInside({ web, term: termTab, ...at, seen: seen.current }), [web, termTab, at, asked]);
 	const addWeb = (): void => setWeb((w) => ({ tabs: [...w.tabs, { id: Math.max(...w.tabs.map((x) => x.id)) + 1, url: null }], on: Math.max(...w.tabs.map((x) => x.id)) + 1 }));
 	const closeWeb = (id: number): void => setWeb((w) => (w.tabs.length === 1 ? w : { tabs: w.tabs.filter((x) => x.id !== id), on: w.on === id ? w.tabs.filter((x) => x.id !== id).at(-1)!.id : w.on }));
 	const tabs =
@@ -145,7 +156,7 @@ export function Panels({ kind, mode, state, wkey, sessionId, focus, sidebarOpen,
 			</div>
 			<div className={`pv-b${kind === "web" ? " flush" : ""}`}>
 				{kind === "diff" ? <Changes state={state} root={root} /> : null}
-				{kind === "files" ? <Files state={state} wkey={wkey} root={root} onRoot={setRoot} /> : null}
+				{kind === "files" ? <Files state={state} wkey={wkey} root={root} onRoot={setRoot} at={at} onAt={setAt} /> : null}
 				{kind === "term" ? <Term state={state} wkey={wkey} sessionId={sessionId} tab={termTab} /> : null}
 				{kind === "web"
 					? web.tabs.map((x, i) => (
