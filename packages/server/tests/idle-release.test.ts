@@ -5,7 +5,7 @@
  * session it had written to until it exited, so the child's turn was refused (the session was locked by the host).
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -65,6 +65,33 @@ describe("ADR-0067: the service lets an idle session go", () => {
 		expect(events.map((e) => e.seq), "one log, no gap, no repeat").toEqual(events.map((_, i) => i));
 		expect(texts(events), "both processes' turns, in order").toEqual(["first here", "elsewhere", "second here"]);
 	}, 30_000);
+
+	it("an ordinary run ends and nothing else happens: the release starts from the run's own end, and the lock is the released marker within a tick", async () => {
+		const { dir, service } = host([say("a")]); // no hooks, no settle(), no delivery: only the run
+		const lock = join(dir, "s.lock");
+		const run = await service.run("s", "one");
+		await until(() => existsSync(lock) && readFileSync(lock, "utf8") !== "");
+		await run.done;
+		expect(service.isClaimed("s"), "letting go began before done resolved").toBe(false);
+		await new Promise((r) => setImmediate(r));
+		expect(readFileSync(lock, "utf8"), "the empty released marker").toBe("");
+	});
+
+	it("two entries that claim a released session together both wait for its one activation", async () => {
+		let calls = 0;
+		let open!: () => void;
+		const gate = new Promise<void>((r) => (open = r));
+		let activated = false;
+		const { service } = host([], { activate: async () => (calls++, await gate, (activated = true), []) });
+		const seen: boolean[] = [];
+		const writes = [service.write("s", () => void seen.push(activated)), service.write("s", () => void seen.push(activated))];
+		await new Promise((r) => setTimeout(r, 100));
+		expect(seen, "neither wrote while the activation was pending").toEqual([]);
+		open();
+		await Promise.all(writes);
+		expect(seen, "both wrote after it").toEqual([true, true]);
+		expect(calls, "the product's hook ran once").toBe(1);
+	});
 
 	it("a run asked for the moment the last one settled waits for the release and claims afresh", async () => {
 		const { service } = host([say("a"), say("b")]);

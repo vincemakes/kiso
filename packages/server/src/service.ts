@@ -157,6 +157,8 @@ interface Held {
 	ops: number;
 	/** What `hooks.activate` installed on this object, disposed when it is dropped; null until it was activated. */
 	disposers: (() => void)[] | null;
+	/** The one activation of this object (ADR-0067 9.6), shared by every entry that claimed it; null once disposed. */
+	activation: Promise<void> | null;
 }
 
 export class SessionService {
@@ -186,7 +188,7 @@ export class SessionService {
 		const opening = (async (): Promise<Held> => {
 			const agent = await this.#open(sessionId);
 			const session = await agent.session({ id: sessionId });
-			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lines: [], landed: [], lost: false, mismatch: null, unadmitted: null, state: "released", releasing: null, ops: 0, disposers: null };
+			const held: Held = { id: sessionId, agent, session, live: null, pumping: null, executing: 0, highWater: -1, lines: [], landed: [], lost: false, mismatch: null, unadmitted: null, state: "released", releasing: null, ops: 0, disposers: null, activation: null };
 			this.#held.set(sessionId, held);
 			return held;
 		})();
@@ -237,6 +239,7 @@ export class SessionService {
 			}
 		}
 		held.disposers = null;
+		held.activation = null;
 	}
 
 	/**
@@ -250,7 +253,7 @@ export class SessionService {
 		// held by another live process: refused before anything is opened here (and a stale object here is dropped)
 		const holder = this.heldElsewhere(sessionId);
 		if (holder !== null) throw new HeldElsewhereError(sessionId, holder.pid);
-		for (let attempt = 0; ; attempt++) {
+		for (let rebuilds = 0; ; ) {
 			const held = await this.#hold(sessionId);
 			if (held.lost) {
 				this.#forget(sessionId);
@@ -262,6 +265,12 @@ export class SessionService {
 			}
 			if (held.state === "claimed") {
 				held.ops += 1;
+				try {
+					await this.#activate(held); // a second entry that claimed alongside the first waits for the same activation
+				} catch (err) {
+					held.ops -= 1;
+					throw err;
+				}
 				return held;
 			}
 			const claim = await claimSession(this.#store, sessionId, held.session.log.lastSeq + 1);
@@ -278,13 +287,20 @@ export class SessionService {
 				return held;
 			}
 			if (claim.kind === "held") throw new HeldElsewhereError(sessionId, claim.pid);
-			if (attempt >= 2) throw new StaleWriterError(claim.seq, held.session.log.lastSeq + 1);
-			this.#forget(sessionId); // behind: another process wrote while it was let go
+			// behind: another process wrote while it was let go. Only these rebuilds count toward the three tries (a lost object or a
+			// release waited for is not a try)
+			if (++rebuilds >= 3) throw new StaleWriterError(claim.seq, held.session.log.lastSeq + 1);
+			this.#forget(sessionId);
 		}
 	}
 
-	async #activate(held: Held): Promise<void> {
-		if (held.disposers !== null) return;
+	/** One activation per object, stored: every entry that claimed it awaits the same one, so none writes before the product's
+	 *  repairs and deliveries are in place (two entries arriving together on a released session both get `claimed`). */
+	#activate(held: Held): Promise<void> {
+		return (held.activation ??= this.#activation(held));
+	}
+
+	async #activation(held: Held): Promise<void> {
 		// a delivery that took a step on its own (a task ended, a wake was refused) may have left the session idle
 		const disposers = (held.disposers = [onSessionChanged(held.session, () => queueMicrotask(() => this.#letGoIfIdle(held)))]);
 		const session = held.session;
