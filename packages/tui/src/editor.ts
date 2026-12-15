@@ -235,6 +235,15 @@ const shown = (chars: readonly number[]): string => {
 	return chars.map((cp) => (cp === 0x09 ? `${p.dim}\u2192${p.reset}` : String.fromCodePoint(cp))).join("");
 };
 
+/** Add a listener; the returned function takes it away again (finding #59: the editor outlives the session that listens). */
+function hear<T>(list: T[], cb: T): () => void {
+	list.push(cb);
+	return () => {
+		const at = list.indexOf(cb);
+		if (at >= 0) list.splice(at, 1);
+	};
+}
+
 /**
  * The editor. Raw mode + bracketed paste (?2004h) on enter, restored on
  * exit. The input row is rendered by `onRender` (the CLI wires it to the
@@ -358,8 +367,8 @@ export class Editor {
 	#sigintCb: (() => void) | null = null;
 	#eotCb: (() => void) | null = null;
 	// W18: the escape LIST — the run-abort (chat) and the /compact cancel
-	// (dispatch) coexist; a listener removes itself via an unarmed guard
-	// (the compact's handler no-ops after its abort has fired).
+	// (dispatch) coexist; each takes itself away through the function
+	// `onEscape` returns.
 	#escapeCbs: (() => void)[] = [];
 	// KC2 §2: the redirect LIST — mirrors #escapeCbs. The editor FORWARDS
 	// the gesture with the buffer's text; it never interprets it. What a
@@ -515,8 +524,8 @@ export class Editor {
 		this.#eotCb = cb;
 	}
 
-	onEscape(cb: () => void): void {
-		this.#escapeCbs.push(cb);
+	onEscape(cb: () => void): () => void {
+		return hear(this.#escapeCbs, cb);
 	}
 
 	#onModeCycle: (() => void) | null = null;
@@ -528,30 +537,30 @@ export class Editor {
 	}
 
 	/** E1 §3 — the copy key (ctrl+x). */
-	onCopy(cb: () => void): void {
-		this.#copyCbs.push(cb);
+	onCopy(cb: () => void): () => void {
+		return hear(this.#copyCbs, cb);
 	}
 
-	onExpand(cb: () => void): void {
-		this.#expandCbs.push(cb);
+	onExpand(cb: () => void): () => void {
+		return hear(this.#expandCbs, cb);
 	}
 
 	/** §2.3: the thinking key (ctrl+t) — the chain-level action, wired
 	 *  exactly like ctrl+o because it is the same kind of thing: a switch
 	 *  the compositor throws, never an interpretation the editor makes. */
-	onThink(cb: () => void): void {
-		this.#thinkCbs.push(cb);
+	onThink(cb: () => void): () => void {
+		return hear(this.#thinkCbs, cb);
 	}
 
 	/** ADR-0058 (3e): the background key (ctrl+b) — move the running
 	 *  foreground command to the background. Forwarded, like ctrl+t. */
-	onBackground(cb: () => void): void {
-		this.#backgroundCbs.push(cb);
+	onBackground(cb: () => void): () => void {
+		return hear(this.#backgroundCbs, cb);
 	}
 
 	/** §2.4: the external-editor key (ctrl+g). */
-	onEditor(cb: () => void): void {
-		this.#editorCbs.push(cb);
+	onEditor(cb: () => void): () => void {
+		return hear(this.#editorCbs, cb);
 	}
 
 	/** §2.4 — hand the terminal to an external program, and take it back.
@@ -612,8 +621,8 @@ export class Editor {
 		return new Map(this.#attachments);
 	}
 
-	onRedirect(cb: (line: string) => void): void {
-		this.#redirectCbs.push(cb);
+	onRedirect(cb: (line: string) => void): () => void {
+		return hear(this.#redirectCbs, cb);
 	}
 
 	/** W22: bind the pending-turn queue — the CLI's live slots. The ↑

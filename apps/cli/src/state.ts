@@ -490,6 +490,10 @@ export function atWalkFor(root: string, excludeRoots: readonly string[]): readon
 	return atWalk(root, "", [], excludeRoots);
 }
 
+/** Finding #59: what takes a listener away again. The input outlives a session, so a session that ends takes its listeners with it;
+ *  an input without the key returns nothing. */
+export type Off = (() => void) | void;
+
 /**
  * v2c — the interactive input source. TTYs use the raw-mode Editor (the
  * self-drawn input row — width-aware, the CJK-drift root cause retired,
@@ -503,32 +507,32 @@ export interface LineInput {
 	readonly literal?: boolean;
 	onLine(cb: (line: string) => void): void;
 	onSigint(cb: () => void): void;
-	onEot(cb: () => void): void;
-	onEscape(cb: () => void): void;
+	onEot(cb: () => void): Off;
+	onEscape(cb: () => void): Off;
 	/** W15: the expand key (ctrl+o) — the chain-level action, never the
 	 *  editor's own interpretation. */
-	onExpand(cb: () => void): void;
+	onExpand(cb: () => void): Off;
 	/** §2.3: the thinking key (ctrl+t) — the same chain-level shape as
 	 *  onExpand. Optional: the readline input has no such key, and a
 	 *  dock-less session has nothing to reprint. */
-	onThink?(cb: () => void): void;
+	onThink?(cb: () => void): Off;
 	/** §2.4: the external-editor key (ctrl+g). */
-	onEditor?(cb: () => void): void;
+	onEditor?(cb: () => void): Off;
 	/** ADR-0058 (3e): the background key (ctrl+b). Optional: the readline
 	 *  input has no such key — `/tasks` and a steer still reach the tasks. */
-	onBackground?(cb: () => void): void;
+	onBackground?(cb: () => void): Off;
 	/** §2.4: hand the terminal over, run `edit`, take it back. The editor
 	 *  owns the handover; the CLI owns the spawn. */
 	externalEdit?(edit: (text: string) => string | null): void;
 	/** E1 §3: the copy key (ctrl+x) — the chain-level action, never the
 	 *  composer's own. The readline input ignores it; `/copy` is the
 	 *  route that works everywhere. */
-	onCopy(cb: () => void): void;
+	onCopy(cb: () => void): Off;
 	/** KC2 §2: the redirect gesture (Alt+Enter / Ctrl+Enter) — the
 	 *  buffer's text arrives as a line at the same instant the run is told
 	 *  to stop. OPTIONAL: the pipe path has no raw keys and never wires
 	 *  it, so readline stays exactly as it was. */
-	onRedirect?(cb: (line: string) => void): void;
+	onRedirect?(cb: (line: string) => void): Off;
 	/** REL-0152-D11: an empty bracketed paste is the image case — a
 	 *  terminal cannot put binary in a byte stream, so pasting one sends
 	 *  nothing. The callback returns text to insert (a path) or null.
