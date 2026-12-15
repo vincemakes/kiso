@@ -115,13 +115,24 @@ describe("ADR-0005 Amendment 2 — a retry you can see", () => {
 		const chunks = JSON.parse(out) as [number, string][];
 		expect(chunks.length, "the driver read something").toBeGreaterThan(0);
 
-		// Replay into the emulator; after every read, note the retry row if
-		// one is on screen, and the first moment the answer is.
+		// Replay into the emulator; at the end of every frame, note the retry
+		// row if one is on screen, and the first moment the answer is. Not at
+		// every read: a read can end inside a frame, where the row is painted
+		// and the status bar, the frame's last row, is not yet.
+		const FRAME_END = "\x1b[?2026l";
 		const emu = new VtScreen(24, 80);
 		const retryRows: { at: number; row: string; bar: string }[] = [];
 		let answerAt = -1;
+		const frames: [number, string][] = [];
+		let open = "";
 		for (const [at, hex] of chunks) {
-			emu.write(Buffer.from(hex, "hex"));
+			const parts = (open + Buffer.from(hex, "hex").toString("latin1")).split(FRAME_END);
+			open = parts.pop()!;
+			for (const part of parts) frames.push([at, part + FRAME_END]);
+		}
+		frames.push([chunks[chunks.length - 1]![0], open]);
+		for (const [at, bytes] of frames) {
+			emu.write(Buffer.from(bytes, "latin1"));
 			const grid = emu.visible();
 			const row = grid.find((r) => r.includes("retrying"));
 			if (row !== undefined && retryRows[retryRows.length - 1]?.row !== row) retryRows.push({ at, row: row.trimEnd(), bar: grid[23]! });
