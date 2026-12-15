@@ -59,15 +59,17 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	const listeners = new Set<() => void>();
 	let queue: Input[] = [];
 	// the last event the reducer APPLIED (not merely received: the queue drains once a frame): where a stream resumes after a detach
-	const view: View = { pos: null, draft: null };
+	const view: View = { pos: null, draft: null, back: null };
 	let applied = -1;
 	let stale = false;
 	let attached = false;
 	let scheduled = false;
 	let message: string | null = null;
 	// ADR-0057: a steer is admitted at the next safe boundary; until then the page draws it as waiting
-	let waiting: { readonly id: number; readonly input: WireInput; /** its name at the host, once there */ readonly line: Promise<string | undefined>; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[] = [];
+	let waiting: { readonly id: number; readonly input: WireInput; /** what the host was given: the input, and a note the host had for it */ readonly sent: WireInput; /** its name at the host, once there */ readonly line: Promise<string | undefined>; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }[] = [];
 	let waitingId = 0;
+	let runOpen = false; // an input of the person's that opens a run is not a waiting line it read
+	let atEnd: typeof waiting = []; // what this page still had waiting when the last run ended
 	const setWaiting = (next: typeof waiting): void => ((waiting = next), listeners.forEach((l) => l()));
 	let messageTimer: ReturnType<typeof setTimeout> | undefined;
 	const flush = (): void => {
@@ -95,6 +97,12 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			push({ kind: "frame", name: "message", data: null });
 		}, 5_000);
 		push({ kind: "frame", name: "message", data: text });
+	};
+	/** Finding #54: lines that found no run go back to the person: into the box (the composer takes `view.back`), in their order, with what was attached. */
+	const giveBack = (lines: readonly WireInput[]): void => {
+		const drafts = [...(view.back === null ? [] : [view.back]), ...lines.map(draftOf)];
+		view.back = { text: drafts.map((d) => d.text).filter((x) => x !== "").join("\n\n"), attached: drafts.flatMap((d) => d.attached) };
+		push({ kind: "frame", name: "message", data: message }); // drawn at the next frame
 	};
 	/** Ask the host what it knows: an open run, uncertain executions, whether a run is live. */
 	// the replay is caught up once the stream has reached the last event the host had when the Work opened
@@ -148,8 +156,15 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		const input = unadmittedInput(data.items);
 		if (input === null || handedBack.has(data.runId) || (target !== null && terminalSeq < target)) return; // a replayed old one: its terminal is not the last event
 		handedBack.add(data.runId);
-		// a stop is not a send: the person's added line is not run behind their back, and not lost silently either
-		if (stopped) return say(fmt(t.notSent, { line: typeof input === "string" ? input : "" }));
+		// a stop is not a send: the person's added line is not run behind their back, and not lost either: the page that sent it has it
+		// back in its box; another page says it (that one may be closed)
+		if (stopped) {
+			const mine = new Set(atEnd.map((w) => JSON.stringify(w.sent)));
+			const [own, others] = [true, false].map((is) => data.items.filter((i) => mine.has(JSON.stringify(i)) === is)) as [WireInput[], WireInput[]];
+			if (own.length > 0) giveBack(own);
+			if (others.length > 0) say(fmt(t.notSent, { line: others.map((i) => draftOf(i).text).join("\n\n") }));
+			return;
+		}
 		try {
 			if ((await api.state()).highWater === terminalSeq) await act(() => api.run(input));
 		} catch {
@@ -192,8 +207,12 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 					if (ev.event.type === "terminal") stopped = ev.event.outcome.kind === "aborted";
 					push({ kind: "event", event: ev.event });
 					// the run took the oldest waiting line (admission keeps their order); at its end none is waiting any more
-					if (live && waiting.length > 0 && ev.event.type === "user_input" && (ev.event as { source?: string }).source !== "system") setWaiting(waiting.slice(1));
-					if (live && waiting.length > 0 && ev.event.type === "terminal") setWaiting([]);
+					if (live && runOpen && waiting.length > 0 && ev.event.type === "user_input" && (ev.event as { source?: string }).source !== "system") setWaiting(waiting.slice(1));
+					if (ev.event.type === "user_input") runOpen = true;
+					if (ev.event.type === "terminal") {
+						[runOpen, atEnd] = [false, waiting];
+						if (live && waiting.length > 0) setWaiting([]);
+					}
 					if (live && (ev.event.type === "terminal" || ev.event.type === "user_input")) void refresh();
 					catchUp();
 				} else if (ev.kind === "frame") {
@@ -224,28 +243,50 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		}
 	};
 	const resume = (): Promise<void> => act(() => api.resume()).catch((e: unknown) => say(e instanceof Error ? e.message : String(e))); // never a silent refusal (finding #42)
-	/** A new run for a line, waiting (up to 10 s) while the run before it is still closing (409 in_flight), rather than losing the line. */
-	/** A line for the live run, admitted at its next boundary; with no run to join, or one already closing, it starts a run of its own. */
-	const steerLine = async (text: WireInput): Promise<void> => {
+	/** One line to the live run, drawn as waiting until the run takes it. */
+	const post = async (sent: WireInput, input: WireInput = sent): Promise<void> => {
 		const id = ++waitingId;
-		const sent = api.steer(withNote(options.key, options.sessionId, text));
-		setWaiting([...waiting, { id, input: text, line: sent.then((r) => r.line, () => undefined), ...splitLine(typeof text === "string" ? text : [...text]), pictures: picturesOf(text) }]);
+		const reply = api.steer(sent);
+		setWaiting([...waiting, { id, input, sent, line: reply.then((r) => r.line, () => undefined), ...splitLine(typeof input === "string" ? input : [...input]), pictures: picturesOf(input) }]);
 		try {
-			await sent;
+			await reply;
 		} catch (e) {
 			setWaiting(waiting.filter((w) => w.id !== id));
-			if (e instanceof ClientError && (e.code === "idle" || e.code === "closed")) await runWhenFree(text);
-			else throw e;
+			throw e;
 		}
 	};
-	const runWhenFree = async (input: WireInput): Promise<void> => {
-		for (let tries = 0; ; tries++) {
+	const over = (e: unknown): boolean => e instanceof ClientError && (e.code === "idle" || e.code === "closed");
+	/** Lines into the live run, in order: each leaves `lines` once the host has it. A run that is over takes no more: the rest stay. */
+	const join = async (lines: WireInput[]): Promise<void> => {
+		try {
+			for (; lines.length > 0; lines.shift()) await post(lines[0]!);
+		} catch (e) {
+			if (!over(e)) throw e;
+		}
+	};
+	/** Lines as one next message, a run of its own. The run `closing` may take a moment to end (409 in_flight, up to 10 s). Another
+	 *  run that took its place (a task's end woke the Work, another page sent) is not waited out: the lines join it. What found no
+	 *  place is still in `lines` when this throws. */
+	const deliver = async (lines: WireInput[], closing: string | undefined): Promise<void> => {
+		for (let tries = 0; lines.length > 0; tries++) {
 			try {
-				return void (await api.run(input));
+				await api.run(unadmittedInput(lines)!);
+				lines.length = 0;
 			} catch (e) {
 				if (!(e instanceof ClientError && e.code === "in_flight") || tries >= 50) throw e;
-				await new Promise((r) => setTimeout(r, 200));
+				if (e.runId !== closing) await join(lines);
+				if (lines.length > 0) await new Promise((r) => setTimeout(r, 200));
 			}
+		}
+	};
+	/** A line for the live run, admitted at its next boundary; with no run to join, or one already closing, it starts a run of its own. */
+	const steerLine = async (text: WireInput): Promise<void> => {
+		const line = withNote(options.key, options.sessionId, text);
+		try {
+			await post(line, text);
+		} catch (e) {
+			if (!over(e)) throw e;
+			await deliver([line], (e as ClientError).runId);
 		}
 	};
 	return {
@@ -279,14 +320,20 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 				if (waiting.length === 0) return;
 				await Promise.all(waiting.map((w) => w.line));
 				if ((await api.state()).pendingApprovals.length > 0) return say(t.parked); // the stop would be refused: the lines stay where they are
-				const items = (await api.retract()).items ?? [];
+				const lines = [...((await api.retract()).items ?? [])];
 				setWaiting([]);
-				if (items.length === 0) return say(t.alreadyRead);
-				await api.abort();
-				// one next message, as the terminal's redirect makes it: the lines in their order, each with what was attached to it.
-				// The stopped run may still be closing for a moment (409 in_flight): the line waits for it, up to 10 s, rather than being lost
-				const line = unadmittedInput(items)!;
-				await runWhenFree(withNote(options.key, options.sessionId, line)).catch((e: unknown) => (say(fmt(t.notSent, { line: draftOf(line).text })), Promise.reject(e)));
+				if (lines.length === 0) return say(t.alreadyRead);
+				// Finding #54. From here the lines are nowhere but in `lines`. The invariant: when this returns, every line taken back is in a
+				// run or in the box. Each step takes a line out of `lines` only once the host has it, and whatever is left goes to the box.
+				try {
+					const stop = await api.abort();
+					// an approval opened since the look above: the run was not stopped, so they go back into it
+					if (stop.kind === "parked") (say(t.parked), await join(lines));
+					if (lines.length > 0) lines[0] = withNote(options.key, options.sessionId, lines[0]!);
+					await deliver(lines, stop.kind === "stopped" ? stop.runId : undefined);
+				} catch {
+					giveBack(lines);
+				}
 			}),
 		abort: () =>
 			act(async () => {

@@ -8,6 +8,7 @@ export interface Attached {
 }
 
 /** Notes before a line for the model, never shown as the person's: a fork's (runtime fork.ts forkNote) and the host's Environment update (state/envnote.ts). */
+const NOTE = /^(This session was forked from the session |Environment update from kiso \()/;
 
 /** An attached file as the composer sends it: a text block of its own, `<name>:` then the text in a fence. */
 const FILE_BLOCK = /^([^\n`]+):\n```\n([\s\S]*)\n```$/;
@@ -19,7 +20,7 @@ export function splitLine(content: unknown): { readonly text: string; readonly f
 	const files: Attached[] = [];
 	let text = "";
 	for (const b of content as readonly { type?: string; text?: unknown }[]) {
-		if (b?.type !== "text" || /^(This session was forked from the session |Environment update from kiso \()/.test(String(b.text ?? ""))) continue;
+		if (b?.type !== "text" || NOTE.test(String(b.text ?? ""))) continue;
 		const m = FILE_BLOCK.exec(String(b.text ?? ""));
 		if (m !== null) files.push({ name: m[1]!, text: m[2]! });
 		else text += String(b.text ?? "");
@@ -45,7 +46,7 @@ export const picturesOf = (content: unknown): readonly string[] => (Array.isArra
 /** A line taken back (a rewound line, a waiting steer) as the box holds it: the words, and its attachments again. */
 export function draftOf(content: unknown): { readonly text: string; readonly attached: readonly Attachment[] } {
 	if (typeof content === "string") return { text: content, attached: [] };
-	const blocks = content as readonly Block[];
+	const blocks = (content as readonly Block[]).filter((b) => b.type !== "text" || !NOTE.test(b.text ?? "")); // a note for the model is not the person's text
 	const file = (b: string): RegExpExecArray | null => FILE_BLOCK.exec(b);
 	const text = blocks.filter((b) => b.type === "text" && file(b.text ?? "") === null).map((b) => b.text).join("\n");
 	return { text, attached: blocks.flatMap((b, n): Attachment[] => (b.type === "image" ? [{ kind: "image", name: `picture-${n + 1}`, mediaType: b.mediaType!, data: b.data ?? "" }] : b.type === "text" && file(b.text ?? "") !== null ? [{ kind: "file", name: file(b.text!)![1]!, text: file(b.text!)![2]! }] : [])) };

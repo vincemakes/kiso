@@ -6,4 +6,6 @@ export type Attachment = { readonly kind: "image"; readonly name: string; readon
 export interface View {
 	pos: { readonly turn: string; readonly n: number; readonly top: number } | null;
 	draft: { readonly text: string; readonly attached: readonly Attachment[] } | null;
+	/** lines that could not be sent (finding #54), for the box to take: kept here until it does, so another Work's box never gets them */
+	back: { readonly text: string; readonly attached: readonly Attachment[] } | null;
 }
