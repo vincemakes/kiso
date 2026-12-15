@@ -15,7 +15,7 @@ import { createServer, request, type IncomingMessage, type Server } from "node:h
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, gunzipSync } from "node:zlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineTool } from "@vincemakes/kiso-core";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import type { WireError } from "@vincemakes/kiso-protocol";
@@ -416,5 +416,35 @@ describe("compress: a gzipped stream for the requests the host names", () => {
 		const zipped = await raw(`${h.base}/s/events`, "gzip");
 		await until(() => unzip(zipped.bytes()).includes("line 399 "));
 		expect(zipped.bytes().length * 5).toBeLessThan(unzip(zipped.bytes()).length);
+	});
+
+	it.each([["gzipped", true], ["plain", false]])("%s: a client that leaves leaves nothing behind, also when it left while the session was still opening", async (_name, zip) => {
+		for (const opening of [false, true]) {
+			let sources = 0, started = 0;
+			let gone: () => void = () => {};
+			const left = new Promise<void>((r) => (gone = r));
+			const h = await host({ handler: {
+				compress: () => zip,
+				authorize: (req) => (req.socket.once("close", gone), true),
+				frames: () => (started++, sources++, () => void sources--),
+			} });
+			let watching = 0;
+			let open: () => void = () => {};
+			const opened = opening ? new Promise<void>((r) => (open = r)) : Promise.resolve();
+			const subscribe = h.service.subscribe.bind(h.service);
+			h.service.subscribe = async (...args) => {
+				await opened;
+				const leave = await subscribe(...args);
+				watching += 1;
+				return () => ((watching -= 1), leave());
+			};
+			const client = await raw(`${h.base}/s/events`, "gzip");
+			if (!opening) await until(() => started === 1);
+			client.res.destroy();
+			await left; // the server has seen it go
+			open();
+			await until(() => started === 1);
+			await vi.waitFor(() => expect({ watching, sources }).toEqual({ watching: 0, sources: 0 }), 1000);
+		}
 	});
 });

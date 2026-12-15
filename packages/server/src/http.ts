@@ -235,8 +235,11 @@ export function createHttpHandler(service: SessionService, options: HttpHandlerO
 			stopFrames?.();
 			unsubscribe();
 		};
+		const gone = (): void => (end(), void zip?.destroy());
 		req.on("close", end);
-		res.on("close", () => (end(), zip?.destroy()));
+		res.on("close", gone);
+		// the client may have left while the session was opening: its "close" has been and gone, and no other comes
+		if (res.destroyed) gone();
 		if (until !== undefined) {
 			await until.catch(() => {});
 			await chain; // every frame of the run has been written
