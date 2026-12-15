@@ -29,6 +29,9 @@ export interface PeerDeliveryOptions {
 	/** ADR-0062 § 10c.1: a live run accepted a line (`run.deliver` said yes), before the log holds it. A host with a question
 	 *  waiting in that run's tool call uses it to end the wait, so the line is admitted at the next boundary. */
 	readonly onAccepted?: (messageId: string) => void;
+	/** ADR-0067 (9.2): called after a step this delivery took on its own (a look after a run, a refused wake), so a holder
+	 *  waiting for the session to be idle looks again. */
+	readonly changed?: () => void;
 }
 
 /** What every message and completion notice ends with: a session's words are never the person's approval, and what it
@@ -86,6 +89,7 @@ export class PeerDelivery {
 			if (no !== this.#wakeNo || !this.#waking) return; // a run began since (takeForRun), or a later wake owns the state
 			this.#waking = false;
 			this.#inFlight.delete(id);
+			this.#o.changed?.();
 		};
 		try {
 			const started = this.#o.onWake({ content: first.content as string, via: first.via });
@@ -112,6 +116,7 @@ export class PeerDelivery {
 		setTimeout(() => {
 			this.#soon = false;
 			this.poke();
+			this.#o.changed?.();
 		}, 0); // never start a run from inside the settling one
 	}
 

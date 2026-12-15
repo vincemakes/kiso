@@ -72,6 +72,9 @@ export interface TaskDeliveryOptions {
 	/** Start ONE continuation run whose first input is this notice. A promise that rejects says the run never started (ADR-0067: another
 	 *  process holds the session): the notice goes back, to ride the next run, and is reported. */
 	readonly onWake?: (input: { readonly content: string; readonly via: UserInputVia }) => void | Promise<void>;
+	/** ADR-0067 (9.2): called after a step this delivery took on its own (a task heard, a window flushed, a look after a run, a
+	 *  refused wake), so a holder waiting for the session to be idle looks again. */
+	readonly changed?: () => void;
 	/** Transitions within this window merge into one notice. Default 1 s. */
 	readonly windowMs?: number;
 	/** ADR-0058 Amendment 8: a loss the model has not been told of, at
@@ -129,7 +132,10 @@ export class TaskDelivery {
 
 	constructor(options: TaskDeliveryOptions) {
 		this.#o = options;
-		this.#unsubscribe = options.manager.subscribe((task, transition) => this.#hear(task, transition));
+		this.#unsubscribe = options.manager.subscribe((task, transition) => {
+			this.#hear(task, transition);
+			this.#o.changed?.(); // a task that ended changes whether the session is idle, whatever is delivered for it
+		});
 		// a restart: what ended while nobody listened, and was never
 		// delivered, is delivered now as a notify — never a wake at startup
 		this.#scan();
@@ -180,6 +186,7 @@ export class TaskDelivery {
 		setTimeout(() => {
 			this.#soon = false;
 			this.#pump();
+			this.#o.changed?.();
 		}, 0);
 	}
 
@@ -229,7 +236,7 @@ export class TaskDelivery {
 		if (mode === "silent") return;
 		const spent = mode === "notify" && this.#eligible(task, item) ? this.#spent([task.id]) : null;
 		this.#buffer.push({ item, line: spent !== null ? `${this.#line(task, item)}\n${spent}` : this.#line(task, item), mode });
-		if (this.#timer === null) this.#timer = setTimeout(() => this.#flush(), this.#o.windowMs ?? 1_000);
+		if (this.#timer === null) this.#timer = setTimeout(() => (this.#flush(), this.#o.changed?.()), this.#o.windowMs ?? 1_000);
 	}
 
 	#flush(): void {
@@ -265,6 +272,7 @@ export class TaskDelivery {
 			for (const p of left) if (run !== undefined) this.#hand(run, p.notice, false); // a refused hand keeps it pending itself
 			else this.#pending.push({ notice: p.notice, wake: false });
 			process.stderr.write(`kiso: a task notice's wake did not start (${err instanceof Error ? err.message : String(err)}); it rides the session's next run\n`);
+			this.#o.changed?.();
 		};
 		try {
 			const started = this.#o.onWake({ content, via: { kind: "tasks", items } });
@@ -411,7 +419,7 @@ export class TaskDelivery {
 			else if (this.#complete(group)) this.#deliverGroup(group.members);
 		}
 		if (open) {
-			this.#recheck = setTimeout(() => this.#groups(), this.#o.windowMs ?? 1_000);
+			this.#recheck = setTimeout(() => (this.#groups(), this.#o.changed?.()), this.#o.windowMs ?? 1_000);
 			(this.#recheck as { unref?: () => void }).unref?.();
 		}
 	}

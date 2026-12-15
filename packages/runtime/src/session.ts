@@ -281,6 +281,18 @@ export function sessionHasActiveRun(session: AgentSession): boolean {
 	return activeRunCount(session) > 0;
 }
 let quietOf: (session: AgentSession) => boolean;
+const changedListeners = new WeakMap<AgentSession, Set<() => void>>();
+/** ADR-0067 (9.2): `listener` runs after the session's task or peer delivery took a step on its own (a task ended, a wake was
+ *  refused, a look after a run): whether the session is idle may have changed. Returns the unsubscribe. */
+export function onSessionChanged(session: AgentSession, listener: () => void): () => void {
+	let listeners = changedListeners.get(session);
+	if (listeners === undefined) changedListeners.set(session, (listeners = new Set()));
+	listeners.add(listener);
+	return () => void listeners.delete(listener);
+}
+const changed = (session: AgentSession) => (): void => {
+	for (const listener of changedListeners.get(session) ?? []) listener();
+};
 /** ADR-0067 (9.2), the session's half of the idle predicate: no run in it, no task of it unended, and nothing its task or peer
  *  delivery would wake or hand on. Read only. */
 export function sessionQuiet(session: AgentSession): boolean {
@@ -594,7 +606,7 @@ export class AgentSession {
 	): () => void {
 		this.#delivery?.close();
 		const { autoDetachMinAgeMs, ...deliveryOptions } = options;
-		const delivery = new TaskDelivery({ ...deliveryOptions, manager, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0] });
+		const delivery = new TaskDelivery({ ...deliveryOptions, manager, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0], changed: changed(this) });
 		this.#delivery = delivery;
 		this.#tasks = manager;
 		this.#autoDetachMinAgeMs = autoDetachMinAgeMs ?? AUTO_DETACH_MIN_AGE_MS;
@@ -613,7 +625,7 @@ export class AgentSession {
 	 *  point, or — idle — one wake run through `onWake`. Reads the inbox at once. */
 	usePeers(options: Pick<PeerDeliveryOptions, "root" | "onWake" | "mayWake" | "onAccepted">): () => void {
 		this.#peers?.close();
-		const peers = new PeerDelivery({ ...options, sessionId: this.id, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0] });
+		const peers = new PeerDelivery({ ...options, sessionId: this.id, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0], changed: changed(this) });
 		this.#peers = peers;
 		peers.poke();
 		return () => {
