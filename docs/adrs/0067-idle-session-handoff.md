@@ -128,6 +128,13 @@ From this ADR on:
   the run goes on; the profile a new session writes with its first event fails
   that write, as an fs error does today; a person's rename is refused in words,
   never dropped.
+- **No sidecar write ends a process.** The auto title (web host and terminal)
+  catches a refused write: the web host asks again when a run settles or the
+  Work opens, the terminal tries once more 5 s later. The terminal's `/name`
+  says a refused rename in words. Writes from the web host's routes and tools
+  already end in an error reply. The wait blocks the process's thread (it is
+  synchronous, like every sidecar write), so a stuck holder freezes the
+  writer for up to 3 s per write: PR 2 and 3 measure it.
 - **Owner writes** (the profile, the summary, the host's tool mark, the Work
   cards) are made only while this process holds the session. In this PR: the
   profile a new session writes with its first event is written after a claim;
@@ -155,6 +162,10 @@ writes (PR 2).
   3.6 s, then a throw); an unnamed lock after about a second; a holder stuck
   3 s makes the write throw and change nothing; a run during 300 ms of
   contention completes and writes its summary.
+- `auto-title-write-fails-pty.test.ts` (terminal) and the `title-busy` proof
+  (web host): the title's write meets a held lock; the process and the next
+  run carry on, and the title lands later. Red before (both processes died of
+  the unhandled rejection).
 - `owner-writes-held-elsewhere.test.ts`: a run refused because another live
   process holds the session leaves the sidecar byte-identical. Red on main
   (the run's end rewrote the summary).

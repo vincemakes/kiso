@@ -759,17 +759,21 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 				const named = readSessionName(root, ctx.session.id);
 				const derived = sessionTitle(ctx.session.log.all.map((event) => ({ runId: "", ts: 0, event }) as StoreRecord));
 				body.notice(named !== null ? `name: ${escapeTerminal(named)} \u00b7 /name - clears it` : `unnamed \u2014 /resume lists it as "${escapeTerminal(derived)}" \u00b7 /name <words> names it`);
-			} else if (words === "-") {
-				writeSessionName(root, ctx.session.id, null);
-				setTitleName(null);
+			} else {
+				const name = words === "-" ? null : [...words].slice(0, NAME_MAX).join("");
+				// ADR-0067: the write can be refused (the name file's lock held by another process): said in words, never a throw
+				// into the command chain, which would end the terminal
+				try {
+					writeSessionName(root, ctx.session.id, name);
+				} catch (err) {
+					body.notice(`not renamed: ${escapeTerminal(err instanceof Error ? err.message : String(err))}`);
+					ctx.input.prompt();
+					return;
+				}
+				setTitleName(name);
 				// the tasks round: the tab says kiso since the card round, so what the
 				// first line names again is the session in /resume
-				body.notice("name cleared \u2014 /resume lists it by its first line again");
-			} else {
-				const name = [...words].slice(0, NAME_MAX).join("");
-				writeSessionName(root, ctx.session.id, name);
-				setTitleName(name);
-				body.notice(`named "${escapeTerminal(name)}"`);
+				body.notice(name === null ? "name cleared \u2014 /resume lists it by its first line again" : `named "${escapeTerminal(name)}"`);
 			}
 			ctx.input.prompt();
 		});
