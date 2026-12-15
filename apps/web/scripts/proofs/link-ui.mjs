@@ -23,7 +23,8 @@ check(await waitUntil(async () => (await line())?.startsWith("Reconnecting"), 3_
 const send = await q(`JSON.stringify({ off: document.querySelector('[data-act=send]').disabled, title: document.querySelector('[data-act=send]').title, box: !document.querySelector('textarea').disabled })`).then(JSON.parse);
 check(send.off && send.title.startsWith("Reconnecting") && send.box, `Send is disabled with the reason as its title, the box still takes typing`);
 await q(`Date.now = ((now) => () => now() + 31_000)(Date.now)`); // 31 s pass
-check(await waitUntil(async () => (await line())?.startsWith("Can't reach Kiso. Trying again in"), 3_000) && (await app.count("[data-act=retry-now]")) === 1, "after 30 s: Can't reach kiso, the time of the next try, Retry now");
+// the words and the button are there between two tries, not during one: read together
+check(await waitUntil(() => q(`document.querySelector('[data-kind=link]')?.textContent.startsWith("Can't reach Kiso. Trying again in") === true && document.querySelectorAll('[data-act=retry-now]').length === 1`), 3_000, 25), "after 30 s: Can't reach kiso, the time of the next try, Retry now");
 await back();
 await app.click("[data-act=retry-now]");
 check(await waitUntil(async () => (await line()) === null, 5_000), "the host is back: Retry now connects at once and the line goes");

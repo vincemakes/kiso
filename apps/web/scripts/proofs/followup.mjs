@@ -26,8 +26,9 @@ if ((await q("document.querySelector('.win').dataset.side")) !== "1") await app.
 await waitUntil(async () => (await app.count('.item[data-work="fu"]')) === 1, 20_000);
 await app.click('.item[data-work="fu"]');
 const replayed = await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 20_000);
-await sleep(500);
-const after = await q(`${box}?.placeholder ?? null`);
+let after = null; // the host is asked for the line once the run's end is drawn
+await waitUntil(async () => (after = await q(`${box}?.placeholder ?? null`)) === "Fix the sub bug", 10_000);
+await sleep(500); // a second ask of the model would be on the trace by now
 check(replayed && after === "Fix the sub bug" && JSON.stringify(trace()) === '["run","follow-up"]', `back to the Work after a reload: the same line ("${after}"), and no second ask of the model (${trace().join()})`);
 await q(`window.__kiso.send("Fix it")`);
 const cleared = await waitUntil(async () => (await q(`${box}.placeholder`)) !== "Fix the sub bug", 10_000);

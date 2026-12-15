@@ -43,7 +43,9 @@ await waitUntil(async () => (await h.session("big").state()).pendingApprovals.le
 await put("small draft");
 const t0 = Date.now();
 await app.click(".item[data-work=big]");
-check(await waitUntil(async () => (await q("window.__kiso === window.__big && window.__kiso.state.turns.length === 13")), 200, 10), `back on the big Work its runs are drawn at once, from the kept state, not a new one (${Date.now() - t0} ms)`);
+check(await waitUntil(async () => (await q("window.__kiso === window.__big && window.__kiso.state.turns.length >= 12")), 200, 10), `back on the big Work its runs are drawn at once, from the kept state, not a new one (${Date.now() - t0} ms)`);
+// the run that started while it was away comes with the stream, opened again: not a part of the kept state
+check(await waitUntil(async () => (await q("window.__kiso === window.__big && window.__kiso.state.turns.length === 13")), 10_000, 25), "the run that started while it was away is added to them");
 await sleep(300);
 const back = await q("JSON.stringify({ top: document.querySelector('.scroll').scrollTop, draft: document.querySelector('textarea').value, latest: !!document.querySelector('[data-act=latest]') })").then(JSON.parse);
 check(Math.abs(back.top - 200) < 60 && back.draft === "a line not sent yet" && back.latest, `back on the big Work the reading position (${back.top} of 200) and the unsent line are back, and the way to the end is offered (${JSON.stringify(back)})`);

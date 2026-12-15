@@ -48,8 +48,9 @@ check(end.map((g) => g.label).join("|") === "Read 2 files|Wrote a file|Created a
 check(end[0].delta === null && end[1].delta === "modified" && end[2].delta === "+6−1", `+N -N only where exact: none for a read, "modified" for a write over a file, +6 -1 for a new file plus an edit (${end.map((g) => g.delta)})`);
 const rows = await q("JSON.stringify([...document.querySelectorAll('.step')].map((s) => s.querySelector('[data-field=delta]')?.textContent ?? null))").then(JSON.parse);
 check(rows.join() === ",,modified,+4,+2−1,", `each row its own: the overwrite "modified", the new file +4, the edit +2 -1 (${rows.join()})`);
-const chips = await q("[...document.querySelectorAll('[data-kind=answer] [data-chip]')].map((c) => c.dataset.chip).join()");
-check(chips === "plan.md,src/app.ts,notes.md", `the answer's files are chips (${chips})`);
+// a name becomes a chip once the host has said the file exists
+let chips = "";
+check(await waitUntil(async () => (chips = await q("[...document.querySelectorAll('[data-kind=answer] [data-chip]')].map((c) => c.dataset.chip).join()")) === "plan.md,src/app.ts,notes.md", 5_000, 50), `the answer's files are chips (${chips})`);
 await app.click("[data-kind=group] .ph");
 await sleep(500);
 await app.shot("groups-2-ended-with-chips");

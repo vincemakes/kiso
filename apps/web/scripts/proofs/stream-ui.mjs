@@ -23,7 +23,7 @@ const app = await launchApp({ data: scratch("ui-data"), workspace, env: { KISO_W
 	{ events: [call("c3", "shell", { command: "sleep 4; echo 12 tests passed", foregroundMs: 800 }), use(1400, 40, 1300), stop] },
 	// the answer: small deltas, then the rest in one burst of hundreds of characters
 	{ events: [...slow(ANSWER.slice(0, 90), 6, 20, "text_delta"), { type: "text_delta", text: ANSWER.slice(90) }, use(1500, 120, 1400), { type: "stop", reason: "end_turn" }] },
-	{ events: [...slow("Nothing to run for this, the answer is in what I read.", 9, 60, "thinking"), { type: "text_delta", text: "Yes." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [...slow("Nothing to run for this, the answer is in what I read.", 9, 300, "thinking"), { type: "text_delta", text: "Yes." }, { type: "stop", reason: "end_turn" }] },
 	{ events: [call("c4", "read_file", { path: join(workspace, "missing/notes.txt") }), stop] },
 	{ events: [{ type: "text_delta", text: "Not there." }, { type: "stop", reason: "end_turn" }] },
 	// narration with a table, a heading and a table too wide for the column, then a step and the answer
@@ -115,8 +115,10 @@ check((await chev(".th-h")) === "false,none,true,1" && (await chev(".ph")) === "
 await app.click("[data-act=sidebar]");
 await app.evaluate(`window.__kiso.send("is that all?")`);
 const row = () => app.evaluate("document.querySelector('.item[data-work=ui]')?.dataset.state ?? null");
-check(await waitUntil(async () => (await row()) === "running", 10_000), "the sidebar row spins while the run works");
-check(await app.evaluate("(() => { const r = document.querySelector('.item[data-work=ui]'), s = r.querySelector('.dot.run').getBoundingClientRect(), t = r.querySelector('.tt').getBoundingClientRect(); return s.left >= t.right - 1; })()"), "the spinner sits at the right of the row, after its title");
+// the row's state and its spinner are read together: the run is short, and the spinner goes with it
+let spinner = null;
+check(await waitUntil(async () => (spinner = await app.evaluate("(() => { const r = document.querySelector('.item[data-work=ui]'), s = r?.querySelector('.dot.run')?.getBoundingClientRect(), t = r?.querySelector('.tt').getBoundingClientRect(); return r?.dataset.state === 'running' && s ? { right: s.left >= t.right - 1 } : null; })()")) !== null, 10_000, 50), "the sidebar row spins while the run works");
+check(spinner?.right === true, "the spinner sits at the right of the row, after its title");
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 20_000);
 const ended = Date.now();
 check((await waitUntil(async () => (await row()) === "idle", 1000, 50)) && Date.now() - ended <= 1000, `the row stops spinning ${Date.now() - ended} ms after the run's end (at most 1,000)`);
