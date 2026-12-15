@@ -264,7 +264,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{asking ? <div className="needs" data-kind="needs-input"><span className="dot" />{t.needsInput}</div> : null}
 					<InboxRows seen={new Set(turns.flatMap((u) => u.items.flatMap((i) => (i.kind === "peer" ? [i.messageId] : []))))} after={open.length > 0} />
 					<div ref={spacer} aria-hidden="true" />
-					{elsewhere !== null && live ? <ElsewhereCard pid={elsewhere} /> : uncertain ? <VerdictPanel state={session.state} onVerdict={(id, r) => void session.verdict(id, r)} /> : interrupted ? <ResumeCard onResume={() => session.resume()} /> : null}
+					{elsewhere !== null && live ? <ElsewhereCard pid={elsewhere} /> : uncertain ? <VerdictPanel state={session.state} onVerdict={(id, r) => session.verdict(id, r)} /> : interrupted ? <ResumeCard onResume={() => session.resume()} /> : null}
 				</div>
 			</div>
 			{behind && turns.length > 0 ? (

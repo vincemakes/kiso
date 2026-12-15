@@ -280,33 +280,35 @@ function editorInput(editor: Editor): LineInput {
 			// The stream's 'end' fires the same EOT callback; the chat/resume
 			// exit condition (no run, no panel, empty line) decides, so the
 			// exit sequence — and with it the lock release — runs.
-			process.stdin.on("end", () => cb());
+			const onEnd = (): void => cb();
+			process.stdin.on("end", onEnd);
+			return () => void process.stdin.off("end", onEnd);
 		},
 		onEscape(cb) {
-			editor.onEscape(cb);
+			return editor.onEscape(cb);
 		},
 		onExpand(cb) {
-			editor.onExpand(cb);
+			return editor.onExpand(cb);
 		},
 		onThink(cb) {
-			editor.onThink(cb);
+			return editor.onThink(cb);
 		},
 		onBackground(cb) {
-			editor.onBackground(cb);
+			return editor.onBackground(cb);
 		},
 		onEditor(cb) {
-			editor.onEditor(cb);
+			return editor.onEditor(cb);
 		},
 		externalEdit(edit) {
 			editor.externalEdit(edit);
 		},
 		onCopy(cb) {
-			editor.onCopy(cb);
+			return editor.onCopy(cb);
 		},
 		// KC2 §2: the redirect gesture — the editor decides WHEN (the
 		// same-chunk pair, the precedence gate); chat decides what it MEANS.
 		onRedirect(cb) {
-			editor.onRedirect(cb);
+			return editor.onRedirect(cb);
 		},
 		onClipboardPaste(cb) {
 			editor.onClipboardPaste(cb);

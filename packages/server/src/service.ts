@@ -1,5 +1,5 @@
 import type { ContentBlock, Event, MessageSource, UserInputVia } from "@vincemakes/kiso-core";
-import type { Agent, ApprovalRequest, Run, Session, SessionStore } from "@vincemakes/kiso-runtime";
+import { executionLedger, type Agent, type ApprovalRequest, type Run, type Session, type SessionStore } from "@vincemakes/kiso-runtime";
 import { claimSession, LockedError, onSessionChanged, openRunId, releaseSession, sessionQuiet, StaleWriterError } from "@vincemakes/kiso-runtime/internal";
 import { DrainingError, HeldElsewhereError, InFlightError, NotRunningError, OpenRunError, StoreMismatchError } from "./errors.js";
 import { executionDelta } from "./execution.js";
@@ -626,13 +626,29 @@ export class SessionService {
 
 	/** Record a verdict on an uncertain execution. `remaining` is how many
 	 *  still await one; the host resumes when it reaches zero — the service
-	 *  does not start runs on its own. */
-	async resolveUncertain(sessionId: string, executionId: string, resolution: "rerun" | "abandoned"): Promise<{ readonly remaining: number }> {
+	 *  does not start runs on its own. An action takes ONE verdict: the reply
+	 *  carries the one on the log, which is not this one when another client
+	 *  answered first. That is read before anything is claimed, so a late
+	 *  verdict is told whoever holds the session, and writes nothing. */
+	async resolveUncertain(sessionId: string, executionId: string, resolution: "rerun" | "abandoned"): Promise<{ readonly remaining: number; readonly resolution?: "rerun" | "abandoned" }> {
+		const given = this.verdictOn(sessionId, executionId);
+		if (given !== null) return given;
 		return this.#writing(sessionId, async (held) => {
 			await held.session.resolveUncertain(executionId, resolution);
 			if (held.live === null) this.#publish(held);
-			return { remaining: held.session.uncertainExecutions().length };
+			return this.verdictOn(sessionId, executionId) ?? { remaining: held.session.uncertainExecutions().length };
 		});
+	}
+
+	/** The verdict an execution already has, and how many others await one; null when it has none. Read from the store's file as it
+	 *  is now, not from the session open here, which may be behind another process's writes (ADR-0067). Claims nothing. */
+	verdictOn(sessionId: string, executionId: string): { readonly remaining: number; readonly resolution: "rerun" | "abandoned" } | null {
+		const events = this.#store.load(sessionId).map((r) => r.event);
+		for (const e of events) {
+			if (e.type !== "tool_execution_resolved" || e.executionId !== executionId) continue;
+			return { remaining: [...executionLedger(events).values()].filter((r) => r.status === "uncertain").length, resolution: e.resolution };
+		}
+		return null;
 	}
 
 	// ---- observation ----------------------------------------------------------

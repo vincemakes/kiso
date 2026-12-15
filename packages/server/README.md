@@ -56,7 +56,10 @@ await service.close(5_000);                              // abort what is live, 
   `steer()` names the line it accepted; `retract(id, line)` takes back
   that one, `retract(id)` every waiting one, and both return the content.
 - **After the last uncertain verdict** the service does not resume;
-  `resolveUncertain` returns `{ remaining }` and the host resumes at zero.
+  `resolveUncertain` returns `{ remaining, resolution }` and the host
+  resumes at zero. An action takes one verdict: `resolution` is the one on
+  the log, so a client whose verdict came second can say so. A verdict that
+  comes late is answered from the store, claims nothing and writes nothing.
 - **Executing tools** are counted from `tool_execution_started` and the
   three ending events (succeeded, failed, resolved) — `EXECUTION_ENDED`,
   stated once.
@@ -107,7 +110,8 @@ second host) is not opened here. `heldElsewhere(id)` names the holder's
 pid; the snapshot carries it as `heldBy`, with nothing pending or
 uncertain; `subscribe` reads and follows the store while someone watches
 (`followMs`, default 500); `run`, `resume`, `approve`, `resolveUncertain`
-and `rewind` throw `HeldElsewhereError` (409 `locked` over HTTP). Once the
+and `rewind` throw `HeldElsewhereError` (409 `locked` over HTTP), except
+`resolveUncertain` on an action that already has its verdict. Once the
 holder lets go the session is built again from the store.
 
 ## The HTTP + SSE transport — `@vincemakes/kiso-server/http`

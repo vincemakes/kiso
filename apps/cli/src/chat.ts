@@ -44,7 +44,7 @@ import type { AgentSession, Run } from "@vincemakes/kiso-runtime";
 import type { UserInputVia } from "@vincemakes/kiso-core";
 import { dispatch, markAutoCompact, markCompactWhy, type DispatchCtx, abortBangCommand } from "./dispatch.js";
 import { setTitleState } from "./window-title.js";
-import { agentBaseUrl, agentModel, body, bodyLog, configuredWindow, dock, retryOnRow, retryShown, setRetryShown, floorOn, protectedFiles, upstreamOf, VERSION, type LineInput } from "./state.js";
+import { agentBaseUrl, agentModel, body, bodyLog, configuredWindow, dock, retryOnRow, retryShown, setRetryShown, floorOn, protectedFiles, upstreamOf, VERSION, type LineInput, type Off } from "./state.js";
 import { attachImages } from "./attachments.js";
 import { installedVersion, staleVersionNotice } from "./stale-version.js";
 import { learnedWindowFor } from "./learned-windows.js";
@@ -1400,7 +1400,17 @@ export interface ChatNav {
 	readonly titled?: (firstMessage: string) => void;
 }
 
+/** Finding #59: the input outlives every `chat()`. Whatever this one listens to is in `offs`, and goes when it ends, however it ends. */
 export async function chat(session: AgentSession, faux: boolean, input: LineInput, autoCompact?: AutoCompact, nav?: ChatNav, seed?: readonly string[]): Promise<ChatEnd> {
+	const offs: Off[] = [];
+	try {
+		return await chatIn(offs, session, faux, input, autoCompact, nav, seed);
+	} finally {
+		for (const off of offs) off?.();
+	}
+}
+
+async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: LineInput, autoCompact?: AutoCompact, nav?: ChatNav, seed?: readonly string[]): Promise<ChatEnd> {
 	// the switch directive — set once by dispatch's /clear or /resume,
 	// resolved through the end signal so the final awaits still run
 	let switchTo: string | null = null;
@@ -1575,13 +1585,13 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 			input.clearLine(); // v2c: Ctrl+C on a non-empty line clears it
 		}
 	});
-	input.onEot(() => {
+	offs.push(input.onEot(() => {
 		// E group (the graceful-exit gate ③): the 'end' may fire MID-run —
 		// the exit defers to the run's end (the re-checks below).
 		eotSeen = true;
 		if (!currentRun) exitAtEmptyPrompt();
-	});
-	input.onEscape(() => {
+	}));
+	offs.push(input.onEscape(() => {
 		// §2.2: a `!` command is offered the key FIRST. The two are never
 		// both in flight — the dispatcher is serialized on the chain — so
 		// this is an ordering, not a precedence rule.
@@ -1595,13 +1605,13 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 			giveBack();
 			currentRun.abort();
 		}
-	});
+	}));
 	// KC2 §2/§3 — the redirect: "stop, and do THIS instead". No stream
 	// injection, no new durable or op state — the run aborts (its terminal
 	// is an honest `aborted`) and the buffer's text becomes the next turn.
 	// With no run in flight the gesture is simply an Enter, which is what
 	// the human means by it: there is nothing to stop.
-	input.onRedirect?.((line) => {
+	offs.push(input.onRedirect?.((line) => {
 		if (currentRun === null) return dispatch(line, dispatchCtx);
 		console.log("\n[redirecting run]");
 		pendingAsk?.();
@@ -1623,7 +1633,7 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 		for (let i = jumped.length; i > 0; i -= 1) popQueue();
 		queueTurn(unsent.length > 0 ? [line, ...unsent.map((u) => u.content)].join("\n\n") : line);
 		for (const j of jumped) queueTurn(j.content, j.via);
-	});
+	}));
 
 	// round 5 (P1-11): the PERSISTENT line listener is installed BEFORE the
 	// startup recovery — a cancelled question's re-emitted "line" needs a
@@ -1643,6 +1653,8 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 	// queued here and replayed by the NEXT chat() entry, exactly as
 	// pre-ready lines are replayed by this one.
 	let leaving = false;
+	let ended = false;
+	offs.push(() => void (ended = true));
 	// B area: user-turn counter for the status line. /last and /think read
 	// the body (the ToolCell / ThinkingCell final states).
 	let turnNo = 0;
@@ -1990,6 +2002,11 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 		else dispatch(line, dispatchCtx);
 	};
 	input.onLine((line) => {
+		// after this chat() has ended the next one has not bound its own yet: the line waits where that one looks
+		if (ended) {
+			queuedSwitchLines.push(line);
+			return;
+		}
 		if (!replReady || leaving) {
 			queuedLines.push(line);
 			return;
@@ -1999,14 +2016,14 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 	// W15: the expand key — the editor forwards ctrl+o; dispatch runs the
 	// chain action (the sentinel's control char marks the key, so a typed
 	// "expand" turn is never intercepted).
-	input.onExpand(() => dispatch("\x12expand", dispatchCtx));
-	input.onThink?.(() => dispatch("\x14think", dispatchCtx));
+	offs.push(input.onExpand(() => dispatch("\x12expand", dispatchCtx)));
+	offs.push(input.onThink?.(() => dispatch("\x14think", dispatchCtx)));
 	// ADR-0058 (3e): ctrl+b — the running command to the background, now
-	input.onBackground?.(() => dispatch("\x02background", dispatchCtx));
-	input.onEditor?.(() => dispatch("\x07editor", dispatchCtx));
+	offs.push(input.onBackground?.(() => dispatch("\x02background", dispatchCtx)));
+	offs.push(input.onEditor?.(() => dispatch("\x07editor", dispatchCtx)));
 	// E1 §3 — ctrl+x and `/copy` are the same action reached two ways, so
 	// they are the same sentinel: one implementation, one behaviour.
-	input.onCopy(() => dispatch("\x18copy", dispatchCtx));
+	offs.push(input.onCopy(() => dispatch("\x18copy", dispatchCtx)));
 	// R3a — Shift+Tab: the approval-tier cycle (the /mode ring, in the
 	// OFFERED order — a session started in `manual` steps to the first).
 	// The switch is the SAME live-extension flip /mode performs; the status
@@ -2086,6 +2103,7 @@ export async function chat(session: AgentSession, faux: boolean, input: LineInpu
 	}
 	// The REPL is ready: replay anything that arrived during recovery.
 	replReady = true;
+	queuedLines.push(...queuedSwitchLines.splice(0)); // entered while this session was being opened
 	// v2c: dispatch SYNCHRONOUSLY — each call appends its segment to the
 	// chain variable; the final `await chain` then covers every replayed
 	// turn. A chain.then(() => dispatch()) indirection would capture the
