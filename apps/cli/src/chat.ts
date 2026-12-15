@@ -32,12 +32,14 @@ import {
 } from "@vincemakes/kiso-tui";
 import { askView, coldResumeLine, coldResumeView, deletionRiskHint, editFileHunksDiff, hunksOf, writeFileDiff, type DiffResult, type SaferAnswer, type SaferFailure, type SaferOption } from "@vincemakes/kiso-tui";
 import { canonicalTargetPath, isProtectedPath, protectedIdentity, shellProgressPath } from "@vincemakes/kiso-tools-node";
-import { deliveryLines, liveTasks, lostToldOf, mergedConfig, queuedSwitchLines, setExitTasks, tasksFor, taskWhatOf } from "./state.js";
+import { heldLine, Hold } from "./hold.js";
+import { replaySince } from "./replay.js";
+import { deliveryLines, lastBinding, type LastBinding, liveTasks, sessionStoreRef, lostToldOf, mergedConfig, queuedSwitchLines, setExitTasks, tasksFor, taskWhatOf } from "./state.js";
 import { budgetSpentLine, cappedWaitLine, taskCounts, taskNoticeLines, taskNoticeRows, tasksForDisplay } from "./task-notice.js";
 import { current as inRunCompaction, takeKept as takeKeptCompaction } from "./in-run-compaction.js";
 import { echoText } from "@vincemakes/kiso-tui-cells/render";
-import { canonicalizeUsage, RunClosedError } from "@vincemakes/kiso-runtime";
-import { canonicalizeUsageForModel, requestBudget, tiersFor } from "@vincemakes/kiso-runtime/internal";
+import { canonicalizeUsage, RunClosedError, StaleWriterError } from "@vincemakes/kiso-runtime";
+import { canonicalizeUsageForModel, onSessionChanged, openRunId, requestBudget, tiersFor } from "@vincemakes/kiso-runtime/internal";
 import { homedir } from "node:os";
 import { currentBranch } from "./git-branch.js";
 import type { AgentSession, Run } from "@vincemakes/kiso-runtime";
@@ -1396,8 +1398,17 @@ export interface ChatNav {
 	/** 0.40.0: an id outside this project's folder — refused, or opened where it is */
 	readonly route?: (id: string) => SessionRoute | null;
 	readonly pick?: () => Promise<string | null>;
-	/** the session's first message was sent: the caller may title the session from it (Session.title) */
-	readonly titled?: (firstMessage: string) => void;
+	/** the session's first message was sent: the caller may title the session from it (Session.title). Settles when no write of the
+	 *  title is left to come, and says whether the session is still the one open here. */
+	readonly titled?: (firstMessage: string) => Promise<boolean>;
+	/** ADR-0067: read the session again from the store (another process has written). Writes nothing. Absent: this terminal never
+	 *  lets its session go. */
+	readonly reopen?: () => Promise<AgentSession>;
+	/** the object `reopen` gave is the one in use, and the session is held: show its model (`chosen`: the person's own choice was
+	 *  kept, so a changed binding is not announced). */
+	readonly reopened?: (session: AgentSession, chosen: boolean) => void;
+	/** the binding a /clear-fresh session took over from the one before it */
+	readonly inherited?: LastBinding;
 }
 
 /** Finding #59: the input outlives every `chat()`. Whatever this one listens to is in `offs`, and goes when it ends, however it ends. */
@@ -1483,7 +1494,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 			input.setGhost?.(null); // a new turn: the last run's follow-up no longer applies
 			const content = via !== undefined ? text : attachImages(text, input.attachments?.(), protectedFiles());
 			// the person's first message of the session: a title is made from it beside the run, never in its way
-			if (via === undefined && !session.log.all.some((e) => e.type === "user_input")) nav?.titled?.(text);
+			if (via === undefined && !session.log.all.some((e) => e.type === "user_input")) titleOf(text);
 			// ADR-0058: a task notice is the runtime's input — source "system"
 			const run = via !== undefined ? session.run(content, { via, ...(via.kind === "tasks" ? { source: "system" as const } : {}) }) : session.run(content);
 			currentRun = run;
@@ -1534,8 +1545,9 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 					// asked of the session's own model with the run's own prefix (Session.followUp); shown dim in the
 					// empty box only while no other turn has started or waits; off with the faux model and KISO_FOLLOWUP=off
 					if (last?.type === "terminal" && last.outcome.kind === "completed" && !faux && input.setGhost !== undefined && process.env["KISO_FOLLOWUP"] !== "off" && queued === 0) {
+						const heard = drawn;
 						void session.followUp({ maxTokens: 200, signal: AbortSignal.timeout(15_000) }).then((line) => {
-							if (turnNo === myTurn && currentRun === null && queued === 0 && !leaving) input.setGhost?.(line === "" ? null : line);
+							if (turnNo === myTurn && currentRun === null && queued === 0 && !leaving && drawn === heard) input.setGhost?.(line === "" ? null : line);
 						}, () => undefined);
 					}
 					// the ergonomics batch C8: the opt-in auto-compact — checked AFTER the
@@ -1654,6 +1666,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	// pre-ready lines are replayed by this one.
 	let leaving = false;
 	let ended = false;
+	let titling = false;
 	offs.push(() => void (ended = true));
 	// B area: user-turn counter for the status line. /last and /think read
 	// the body (the ToolCell / ThinkingCell final states).
@@ -1797,34 +1810,49 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		if (usd === null) return;
 		spentUsd = (spentUsd ?? 0) + usd;
 	};
-	const queueTurn = (line: string, via?: UserInputVia): void => {
+	/** `refused`: the line came from no person (a wake), and whoever sent it keeps it when another process has the session. */
+	const queueTurn = (line: string, via?: UserInputVia, refused?: (err: Error) => void): void => {
 		const slot = { line: via?.kind === "skill" ? via.line : via?.kind === "tasks" ? (deliveryLines(session.id, via.items).join(" · ") || taskNoticeLines(via.items, taskWhatOf(session.id)).join(" · ")) : line, content: line, ...(via !== undefined ? { via } : {}), cancelled: false };
 		pendingTurns.push(slot);
 		queued += 1;
 		chainRef.current = chainRef.current.then(async () => {
 			if (slot.cancelled) return; // the pop already dropped it — no double count
-			const idx = pendingTurns.indexOf(slot);
-			if (idx >= 0) pendingTurns.splice(idx, 1); // the chip leaves when the turn STARTS
-			// KC2 §4 — the FRESH-TURN uncertainty gate. The runtime's fresh
-			// path checks only the open-run gate before persisting
-			// user_input (ResumeBlockedError guards the RESUME derivation
-			// alone), and the CLI resolved uncertains at startup recovery
-			// only — so a turn queued behind an abort-mid-tool could reach
-			// the model before the human said whether the side effect
-			// applied. It asks HERE, before the turn starts, with the same
-			// recovery UI; a human who declines leaves it uncertain and the
-			// turn does not start. The resolution's own model-facing fill
-			// also answers the dangling tool_use, so the next request never
-			// carries an unanswered call. Composed from existing APIs: zero
-			// core lines, zero runtime lines.
-			if (session.uncertainExecutions().length > 0) await resolveUncertains(session, input, () => cancelled);
-			if (session.uncertainExecutions().length === 0) return turn(line, via);
-			// The human declined (round 10: a cancelled ask records NOTHING —
-			// the execution stays uncertain and durable), so the turn does not
-			// start. It is never swallowed in silence: the held text is
-			// printed back, so the human can see what is waiting on them.
-			queued = Math.max(0, queued - 1);
-			body.notice(`[turn held — the interrupted execution is still undecided] ${escapeTerminal(line)}`);
+			// ADR-0067: claimed before anything is admitted
+			if ((await claimed()) === "held") {
+				returnTyped();
+				if (slot.cancelled) return;
+				drop(slot); // not a person's line: a wake's notice is the delivery's to keep, a script's line is printed
+				if (refused !== undefined) refused(new Error("the session is in use in another kiso process"));
+				else body.notice(`not sent: ${escapeTerminal(line)}`);
+				return;
+			}
+			try {
+				if (slot.cancelled) return; // given back, or popped while it claimed
+				const idx = pendingTurns.indexOf(slot);
+				if (idx >= 0) pendingTurns.splice(idx, 1); // the chip leaves when the turn STARTS
+				// KC2 §4 — the FRESH-TURN uncertainty gate. The runtime's fresh
+				// path checks only the open-run gate before persisting
+				// user_input (ResumeBlockedError guards the RESUME derivation
+				// alone), and the CLI resolved uncertains at startup recovery
+				// only — so a turn queued behind an abort-mid-tool could reach
+				// the model before the human said whether the side effect
+				// applied. It asks HERE, before the turn starts, with the same
+				// recovery UI; a human who declines leaves it uncertain and the
+				// turn does not start. The resolution's own model-facing fill
+				// also answers the dangling tool_use, so the next request never
+				// carries an unanswered call. Composed from existing APIs: zero
+				// core lines, zero runtime lines.
+				if (session.uncertainExecutions().length > 0) await resolveUncertains(session, input, () => cancelled);
+				if (session.uncertainExecutions().length === 0) return await turn(line, via);
+				// The human declined (round 10: a cancelled ask records NOTHING —
+				// the execution stays uncertain and durable), so the turn does not
+				// start. It is never swallowed in silence: the held text is
+				// printed back, so the human can see what is waiting on them.
+				queued = Math.max(0, queued - 1);
+				body.notice(`[turn held — the interrupted execution is still undecided] ${escapeTerminal(line)}`);
+			} finally {
+				hold?.done();
+			}
 		});
 	};
 	// W22: the ↑/esc pop — the LAST queued slot leaves the queue
@@ -1858,6 +1886,112 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		steering.push({ line: (via?.kind === "skill" ? via.line : undefined) ?? line, content: line, ...(via !== undefined ? { via } : {}) });
 		return true;
 	};
+	// ── ADR-0067: the session is this terminal's only while it writes ──────
+	const hold = nav?.reopen === undefined || sessionStoreRef === null ? null : new Hold(sessionStoreRef, () => session, () => !replReady || currentRun !== null || queued > 0 || pendingAsk !== null || titling);
+	/** ADR-0067 rule 4: the title is written when it comes, so the session stays held until then. One left for another session
+	 *  meanwhile has nobody else to let it go; one opened again here is its new chat()'s to let go. */
+	const titleOf = (text: string): void => {
+		if (nav?.titled === undefined) return;
+		titling = true;
+		void nav.titled(text).catch(() => true).then((open) => {
+			titling = false;
+			if (!ended || !open) hold?.letGoIfIdle();
+		});
+	};
+	/** the last event on this screen that the object here does not have; how often another process's turns were drawn */
+	let shown = -1;
+	let drawn = 0;
+	/** the binding the person chose here, kept over a replacement */
+	let chosen: LastBinding | null = nav?.inherited ?? null;
+	let replaced = false;
+	let toRecover = false;
+	let recover: () => Promise<void> = async () => {};
+	const onScreen = (): number => Math.max(shown, session.log.lastSeq);
+	const unfinished = (): boolean => session.uncertainExecutions().length > 0 || (hold !== null && openRunId(hold.store.load(session.id)) !== undefined);
+	/** Draws what another process wrote after `since`. True when there was something to draw. */
+	const drawNew = (events: readonly import("@vincemakes/kiso-core").Event[], since: number): boolean => {
+		shown = Math.max(since, events.at(-1)?.seq ?? -1);
+		hold?.caughtUp();
+		if (!replaySince(body, events as Parameters<typeof replaySince>[1], since, tasksForDisplay(tasksFor(session.id)))) return false;
+		drawn += 1;
+		input.setGhost?.(null); // a follow-up to a turn that is no longer the last
+		return true;
+	};
+	/** At the first key in an empty box, after it is drawn: what another process wrote is shown before the person presses Enter.
+	 *  It only reads. While that process still works, nothing is shown: half a turn would read as one that stopped. */
+	const look = (): void => {
+		if (hold === null || !hold.released || currentRun !== null || leaving || hold.store.holder(session.id) !== null) return;
+		drawNew(hold.store.load(session.id).map((r) => r.event), onScreen());
+	};
+	/** THE replacement: the object read again takes the old one's place, and what listened to the old one listens to it. All of
+	 *  chat() reads `session`, so nothing keeps the old one. */
+	const replaceSession = async (): Promise<void> => {
+		stopDelivery();
+		session = await nav!.reopen!();
+		replaced = toRecover = true;
+		listen();
+	};
+	/**
+	 * Before anything that writes. `held`: another process is working in the session; that was said, and nothing may be written.
+	 * `mine`: held here until `hold.done()`. Another process that wrote meanwhile is read first, its turns drawn, the lines
+	 * typed before they were on screen given back, the person's model choice put back, and a run it left unfinished resumed as at a start.
+	 */
+	const claimed = async (): Promise<"mine" | "held"> => {
+		if (hold === null) return "mine";
+		try {
+			for (let rebuilds = 0; ; rebuilds += 1) {
+				const claim = await hold.claim();
+				if (claim.kind === "held") {
+					body.notice(heldLine(claim.pid));
+					return "held";
+				}
+				if (claim.kind === "claimed") break;
+				if (rebuilds === 3) throw new StaleWriterError(claim.seq, session.log.lastSeq + 1);
+				const since = onScreen();
+				await replaceSession();
+				if (drawNew(session.log.all, since)) returnTyped("Not sent: the conversation went on in another kiso process. Read what is new, then press Enter to send.");
+			}
+		} catch (err) {
+			// the entry is refused, and the command chain lives on
+			body.notice(`this session could not be taken up again: ${escapeTerminal(err instanceof Error ? err.message : String(err))}`);
+			return "held";
+		}
+		try {
+			if (replaced) {
+				replaced = false;
+				const want = faux ? null : chosen;
+				const same = want === null || (session.model === want.model && session.baseUrl === want.baseUrl && (want.reasoning === undefined || (session.reasoning.effort === want.reasoning.effort && session.reasoning.thinking === want.reasoning.thinking)));
+				if (!same) session.setModelBinding(want);
+				nav?.reopened?.(session, want !== null);
+				taskRow = null;
+				paintIdle();
+			}
+			if (toRecover) {
+				toRecover = false;
+				if (unfinished()) await recover();
+			}
+		} catch (err) {
+			hold.done();
+			body.notice(`this session could not be taken up again: ${escapeTerminal(err instanceof Error ? err.message : String(err))}`);
+			return "held";
+		}
+		return "mine";
+	};
+	const drop = (slot: (typeof pendingTurns)[number]): void => {
+		slot.cancelled = true;
+		pendingTurns.splice(pendingTurns.indexOf(slot), 1);
+		queued = Math.max(0, queued - 1);
+	};
+	/** Every waiting line the person typed goes back to the box, in order. A wake and a script's line were no reading of the screen:
+	 *  they stay. */
+	const returnTyped = (why?: string): void => {
+		const back = steerable && input.restore !== undefined ? pendingTurns.filter((s) => s.via?.kind !== "tasks") : [];
+		if (back.length === 0) return;
+		back.forEach(drop);
+		if (why !== undefined) body.notice(why);
+		input.restore?.(back.map((s) => s.line).join("\n"));
+		input.prompt();
+	};
 	const submitTurn = (line: string, via?: UserInputVia): void => {
 		if (!steer(line, via)) queueTurn(line, via);
 	};
@@ -1875,24 +2009,35 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	// D1). Unset, a steer detaches nothing: it waits for the running
 	// command (ADR-0057 Amendment, finding #56).
 	const autoDetachFromEnv = Number.parseInt(process.env.KISO_AUTO_DETACH_MS ?? "", 10);
-	const stopDelivery =
-		taskManager === undefined
-			? () => {}
-			: session.useTasks(taskManager, {
-					wake: mergedConfig.taskWake !== false,
-					...(mergedConfig.maxWakes !== undefined ? { maxWakes: mergedConfig.maxWakes } : {}),
-					onWake: (w) => queueTurn(w.content, w.via),
-					// Amendment 8: a loss is said when kiso concludes it — the
-					// model's notice still rides the next run, and is not said again
-					onLost: (ids) => {
-						const told = lostToldOf(session.id);
-						for (const id of ids) told.add(id);
-						for (const line of taskNoticeLines(ids.map((taskId) => ({ taskId, transition: "unknown" as const })), taskWhatOf(session.id))) body.notice(line);
-					},
-					// 0480-F9: the chain went quiet on its budget — say so, once
-					onBudgetSpent: (info) => body.notice(budgetSpentLine(info)),
-					...(Number.isFinite(autoDetachFromEnv) && autoDetachFromEnv >= 0 ? { autoDetachMinAgeMs: autoDetachFromEnv } : {}),
-				});
+	let stopDelivery: () => void = () => {};
+	/** What listens to the session OBJECT: bound again to each one that replaces it. */
+	const listen = (): void => {
+		const offTasks =
+			taskManager === undefined
+				? () => {}
+				: session.useTasks(taskManager, {
+						wake: mergedConfig.taskWake !== false,
+						...(mergedConfig.maxWakes !== undefined ? { maxWakes: mergedConfig.maxWakes } : {}),
+						onWake: (w) => new Promise<void>((_, refuse) => queueTurn(w.content, w.via, refuse)),
+						// Amendment 8: a loss is said when kiso concludes it — the
+						// model's notice still rides the next run, and is not said again
+						onLost: (ids) => {
+							const told = lostToldOf(session.id);
+							for (const id of ids) told.add(id);
+							for (const line of taskNoticeLines(ids.map((taskId) => ({ taskId, transition: "unknown" as const })), taskWhatOf(session.id))) body.notice(line);
+						},
+						// 0480-F9: the chain went quiet on its budget — say so, once
+						onBudgetSpent: (info) => body.notice(budgetSpentLine(info)),
+						...(Number.isFinite(autoDetachFromEnv) && autoDetachFromEnv >= 0 ? { autoDetachMinAgeMs: autoDetachFromEnv } : {}),
+					});
+		// a task that ended, or a wake not taken, may have left the session idle
+		const offChanged = onSessionChanged(session, () => queueMicrotask(() => hold?.letGoIfIdle()));
+		stopDelivery = () => {
+			offChanged();
+			offTasks();
+		};
+	};
+	listen();
 	// 3e: a task's change repaints the row it is counted on
 	const stopHearing =
 		taskManager?.subscribe(() => {
@@ -1947,13 +2092,20 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	dock.bindQueue(pendingLines, detachableNow);
 	input.bindQueue(pendingLines, popPending);
 	const dispatchCtx: DispatchCtx = {
-		session,
+		get session() {
+			return session; // never a copy: the object can be replaced (ADR-0067)
+		},
+		mayWrite: async () => (await claimed()) !== "held",
+		wrote: () => hold?.done(),
 		input,
 		chainRef,
 		confirmExit,
 		isRunning: () => currentRun !== null,
 		paintIdle,
-		modelSwitched,
+		modelSwitched: () => {
+			chosen = lastBinding();
+			modelSwitched();
+		},
 		submitTurn,
 		estimateCtx: () => displayCtxRatio(session),
 		contextWindow: () => contextWindowTokens(),
@@ -2045,7 +2197,17 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	// otherwise the interrupted run dangles while a new one starts.
 	// round 8: the startup resume is bound to currentRun — Ctrl+C during it
 	// aborts the recovery, exactly like the interactive turns.
-	await resolveUncertains(session, input, () => cancelled);
+	//
+	// ADR-0067: it writes, so it claims. A session busy in another process is only shown: its open run is that process's.
+	const elsewhere = hold?.store.holder(session.id) ?? null;
+	let mine = true;
+	let recovering = false;
+	if (elsewhere !== null) {
+		body.notice(heldLine(elsewhere.pid));
+		mine = false;
+	} else if (hold !== null && unfinished()) recovering = mine = (await claimed()) !== "held"; // the steps below are the recovery
+	toRecover = !mine;
+	if (mine) await resolveUncertains(session, input, () => cancelled);
 	// 0.40.0 item 9: a big session whose cache has gone cold compacts BEFORE
 	// its first request, on the person's word — or without asking in
 	// dontAsk, where compacting is not an approval. A piped session is left
@@ -2058,7 +2220,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	// about a bill already paid (and the in-run tiers have usually shrunk the
 	// context by then, so it is never asked at all). The compaction settles
 	// before the run resumes: the run continues on the compacted projection.
-	const cold = !cancelled && process.stdin.isTTY ? coldResumeOffer(session) : null;
+	const cold = mine && !cancelled && process.stdin.isTTY ? coldResumeOffer(session) : null;
 	if (cold !== null) {
 		// Graphite P1b (owner, 2026-09-30): either way the compaction row
 		// says why it runs — `cold cache` — so on a dock dontAsk needs no line
@@ -2073,7 +2235,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		}
 		await chainRef.current;
 	}
-	if (!cancelled) {
+	const resumeOpenRun = async (): Promise<void> => {
 		const recoveryRun = session.resume();
 		currentRun = recoveryRun;
 		turnNo += 1;
@@ -2095,7 +2257,25 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		// as the turn path — the recovery run's end is also a safe point.
 		if (eotSeen) exitAtEmptyPrompt();
 		maybeAutoCompact(); // the ergonomics batch C8: the recovery run ended too — same check (awaited by the exit re-await)
-	}
+	};
+	recover = async () => {
+		await resolveUncertains(session, input, () => cancelled);
+		if (session.uncertainExecutions().length > 0) return; // undecided: the gate before the next turn asks again
+		runStart = Date.now();
+		const stopSpinner = startStatusSpinner((g) => {
+			runGlyph = g;
+			paintRunning();
+		});
+		setTitleState("working");
+		try {
+			await resumeOpenRun();
+		} finally {
+			stopSpinner();
+			currentRun = null;
+			paintIdle();
+		}
+	};
+	if (mine && !cancelled) await resumeOpenRun();
 	if (cancelled) {
 		input.close();
 		await input.closed;
@@ -2114,6 +2294,9 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	}
 	queuedLines.length = 0;
 	input.prompt();
+	if (recovering) hold?.done();
+	else hold?.letGoIfIdle();
+	if (hold !== null) offs.push(input.onFirstKey?.(() => void (hold.released && hold.grew() && setImmediate(look))));
 	// the REPL ends by CLOSE (exit) or by SWITCH (/clear, /resume) — the
 	// switch leaves the editor alive for the next chat() entry
 	await Promise.race([input.closed, endSignal]);

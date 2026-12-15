@@ -34,7 +34,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { Body, Editor, PROMPT, bannerLines, currentGround, currentGroundRgb, parseOscColor, resolveGround, setGround, escapeTerminal, extensionsBannerText, extensionsFact, idColumn, interactivePrompt, palette, renderSessionLine, sessionListFooter, sessionListHeader, sessionListRow, sessionListUnknownLine, slashCommandNames, type BannerExtension, type Rgb, type SessionCardView } from "@vincemakes/kiso-tui";
 import { disposeExtensions, SessionStore } from "@vincemakes/kiso-runtime";
-import { readEnvironment } from "@vincemakes/kiso-runtime";
+import { type AgentSession, readEnvironment } from "@vincemakes/kiso-runtime";
 import { listSessionSidecars, migrateSummaries, readProfile, readSessionName, summaryMigrationPending, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import { writeAutoTitle } from "./auto-title.js";
 import { skillMenuItems } from "./skill-invoke.js";
@@ -309,6 +309,9 @@ function editorInput(editor: Editor): LineInput {
 		// same-chunk pair, the precedence gate); chat decides what it MEANS.
 		onRedirect(cb) {
 			return editor.onRedirect(cb);
+		},
+		onFirstKey(cb) {
+			return editor.onFirstKey(cb);
 		},
 		onClipboardPaste(cb) {
 			editor.onClipboardPaste(cb);
@@ -863,13 +866,13 @@ function bindRestoredSession(session: {
 		readonly reasoningReset: { readonly thinking: string; readonly effort: string };
 	} | null;
 	setContextWindow(n: number): void;
-}): void {
+}, sayDrift = true): void {
 	// 0.40.1 (the owner's ruling of 2026-09-21): a changed binding is neither
 	// blocked nor "acknowledged" — it is recorded as the next revision under
 	// the CURRENT configuration, and this ONE line says which binding and why
 	// (the owner-ruled reasoning reset rides with it, silently until 0.40.0).
 	const ack = session.driftAcknowledgement ?? null;
-	if (ack !== null) {
+	if (ack !== null && sayDrift) {
 		const was = ack.reasoningReset;
 		const prior = [was.effort !== "default" ? `effort ${was.effort}` : "", was.thinking !== "default" ? `thinking ${was.thinking}` : ""].filter((s) => s !== "").join(", ");
 		bodyLog(`binding changed — now on ${session.model}: ${ack.reasons.join("; ")}; reasoning reset to defaults${prior === "" ? "" : ` (was ${prior})`}`);
@@ -959,6 +962,10 @@ async function reloadAgent(
 	// it true: a failed reload is atomic, which is what load-then-swap
 	// promises. (Lead's review of 5bee644, observation 1.)
 	const oldCfg = {
+		// ADR-0067: the chat claims its session through this store. Left at the failed attempt's, this process would hold the
+		// session against its own agent
+		store: sessionStoreRef,
+		storeDir: activeStoreDir,
 		// RL-F6: createCodingAgent publishes this BEFORE createAgent, and createAgent
 		// throws on a tool-name collision — a user extension exposing
 		// `read_file` is enough — so a failure CAN land after it. Left
@@ -997,6 +1004,8 @@ async function reloadAgent(
 		mergedTempPaths.push(...oldTemps);
 		setExtensionLists(oldBuiltIn, oldUser, oldProject, oldLoaded);
 		setCurrentAgentExtensions(oldCfg.agentExtensions);
+		if (oldCfg.store !== null) setSessionStore(oldCfg.store);
+		setActiveStoreDir(oldCfg.storeDir);
 		setMergedConfig(oldCfg.merged);
 		setConfigModels(oldCfg.models);
 		setConfiguredWindow(oldCfg.window);
@@ -1054,14 +1063,11 @@ async function chatLoop(
 		// project's. A failed rebuild switches nothing.
 		const folder = sessionFolderOf(id);
 		if (folder !== activeStoreDir) {
-			const was = { dir: activeStoreDir, store: sessionStoreRef };
+			const was = activeStoreDir;
 			setOpenSessionFolder(folder === ownSessionsDir() ? null : folder);
 			const next = await reloadAgent(agent, id, input, false);
 			if (next === agent) {
-				// createCodingAgent may have built the new store before it failed
-				setActiveStoreDir(was.dir);
-				if (was.store !== null) setSessionStore(was.store);
-				setOpenSessionFolder(was.dir === ownSessionsDir() ? null : was.dir);
+				setOpenSessionFolder(was === ownSessionsDir() ? null : was);
 				if (prev === null) return;
 				id = prev;
 				rebuilt = true;
@@ -1181,6 +1187,24 @@ async function chatLoop(
 		setTitleName(readSessionName(activeStoreDir, session.id));
 		paintWindowTitle();
 		const nav = {
+			// ADR-0067: another process wrote: the same session, read again. chat() replaces its object and says when it is in use
+			reopen: async (): Promise<AgentSession> => {
+				const next = await agent.session({ id });
+				if (currentFaux) next.setAdapter(createFauxProvider(readFauxScript().slice(fauxSkip(id))));
+				session = next;
+				return next;
+			},
+			reopened: (next: AgentSession, chosen: boolean): void => {
+				const was = agentModel;
+				bindRestoredSession(next, !chosen);
+				if (next.model !== was) {
+					setCurrentModelName(next.model);
+					setCurrentProfileName(next.profileName);
+				}
+				setTitleName(readSessionName(activeStoreDir, next.id));
+				paintWindowTitle();
+			},
+			...(session.log.all.length === 0 && inherited !== null && !currentFaux ? { inherited } : {}),
 			// 0.40.0 dogfood: the ids only — agent.sessions() read every log whole
 			// (seconds on the owner's 118 sessions) before /resume could open
 			sessions: () => agent.sessionIds(),
@@ -1192,21 +1216,22 @@ async function chatLoop(
 			...(currentFaux || process.env["KISO_AUTO_TITLE"] === "off" || process.stdin.isTTY !== true
 				? {}
 				: {
-						titled: (firstMessage: string) => {
+						titled: async (firstMessage: string): Promise<boolean> => {
 							// the session and its folder as they are NOW: a /resume or a switch before the title lands must not
 							// send it to another session, nor repaint another session's window title
 							const [titling, mine, dir] = [session, session.id, activeStoreDir];
-							if (readSessionName(dir, mine) !== null) return;
-							void titling.title(firstMessage, { signal: AbortSignal.timeout(15_000) }).then((title) => {
-								if (title === "") return;
+							if (readSessionName(dir, mine) !== null) return true;
+							const title = await titling.title(firstMessage, { signal: AbortSignal.timeout(15_000) }).catch(() => "");
+							if (title !== "") {
 								// ADR-0067: a write that fails is retried once later, never thrown into this chain
-								writeAutoTitle(dir, mine, title, () => {
+								await writeAutoTitle(dir, mine, title, () => {
 									// `id` is the loop's: the session open now (a switch moves it on)
 									if (id !== mine) return;
 									setTitleName(title);
 									paintWindowTitle();
 								});
-							}, () => undefined);
+							}
+							return id === mine;
 						},
 					}),
 		};
