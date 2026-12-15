@@ -15,7 +15,8 @@ import { readFileSync, statSync } from "node:fs";
 // src/main 4,800, src/renderer 8,900 and scripts/proofs 6,300 from 2026-12-14 (owner, for the phone layout of remote sessions; relayed by the leader); they were 4,700, 8,600 and 6,000.
 // scripts/proofs 6,500 from 2026-12-15 (owner, for #617 and #618 landing with #614; about 90 lines of headroom); it was 6,300.
 // scripts/proofs 6,700 from 2026-12-15, the second raise that day (owner, relayed by the leader: #619 and #622 land together past 6,500 though each fits alone); it was 6,500.
-const BUDGETS = { "src/main": 4800, "src/shared": 400, "src/renderer": 8900, "scripts/gates": 800, "scripts/proofs": 6700 };
+// scripts/proofs 7,200 from 2026-12-15, the third raise that day (owner, relayed by the leader: #623's hand-off proofs and #624 land together); it was 6,700.
+const BUDGETS = { "src/main": 4800, "src/shared": 400, "src/renderer": 8900, "scripts/gates": 800, "scripts/proofs": 7200 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;
