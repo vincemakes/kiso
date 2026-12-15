@@ -137,6 +137,7 @@ export const en = {
 	pendingCancel: "Take it back to the box",
 	sendNow: "Send now",
 	pendingNote: "Read at the next step",
+	pendingCommand: "Read when the running command ends",
 	read: "Read",
 	showMore: "Show more",
 	showLess: "Show less",

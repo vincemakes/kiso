@@ -185,12 +185,17 @@ describe("§8.7 — a steer that has not landed is one row (the main-sync round,
 		expect(row).toMatch(/^◇ tidy the imports +after the approval · ↑ takes back$/);
 	});
 
+	it("while a command runs it lands after the command (ADR-0057 Amendment, finding #56)", () => {
+		const [row] = pendingQueueRows(["tidy the imports"], 80, "command").map(plain);
+		expect(row).toMatch(/^◇ tidy the imports +after the command · ↑ takes back$/);
+	});
+
 	it("a long message elides before its keys go; a narrow row keeps the text", () => {
 		const long = "x".repeat(200);
 		const [wide] = pendingQueueRows([long], 80).map(plain);
 		expect(wide).toContain("…");
 		expect(wide!.endsWith("next step · ↑ takes back")).toBe(true);
-		for (const waiting of ["step", "approval"] as const) for (let W = 12; W <= 100; W += 1) for (const r of pendingQueueRows([long, "hi"], W, waiting)) expect(plain(r).length, `W=${W}`).toBeLessThanOrEqual(W);
+		for (const waiting of ["step", "approval", "command"] as const) for (let W = 12; W <= 100; W += 1) for (const r of pendingQueueRows([long, "hi"], W, waiting)) expect(plain(r).length, `W=${W}`).toBeLessThanOrEqual(W);
 	});
 });
 

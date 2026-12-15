@@ -1,11 +1,13 @@
 /**
  * ADR-0058 §2/§6 and ADR-0057 §5, step 3e — a running foreground command
  * becomes a task through the TaskManager's registry: by the person's key
- * at once, or by a steer once the command is AUTO_DETACH_MIN_AGE_MS old.
- * Only what was running when the steer arrived is touched, and a detach
- * happens once — two steers, or a key racing a pending auto-detach, make
- * one promotion. The commands here are fake detachables; the shell's own
- * registration is tools-node's test.
+ * at once. A steer waits for it (ADR-0057 Amendment, finding #56): by
+ * default a steer detaches nothing, and is read once the command has ended.
+ * A host that passes `autoDetachMinAgeMs` keeps the earlier rule: a steer
+ * detaches a command once it is that old. Only what was running when the
+ * steer arrived is touched, and a detach happens once — two steers, or a
+ * key racing a pending auto-detach, make one promotion. The commands here
+ * are fake detachables; the shell's own registration is tools-node's test.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,17 +67,18 @@ function command(m: TaskManager, ms: number, age: number, log: string[]) {
 	});
 }
 
-async function session(m: TaskManager, tool: ReturnType<typeof command>) {
+/** `autoDetachMinAgeMs`: the host's choice; left out (null below), a steer detaches nothing (the default). */
+async function session(m: TaskManager, tool: ReturnType<typeof command>, autoDetachMinAgeMs?: number) {
 	const call = { events: [{ type: "tool_call_end" as const, callId: "c", name: "cmd", input: {} }, { type: "stop" as const, reason: "tool_use" as const }] };
 	const end = { events: [{ type: "text_delta" as const, text: "ok" }, { type: "stop" as const, reason: "end_turn" as const }] };
 	const s = await createAgent({ model: "faux", store: new SessionStore(mkdtempSync(join(tmpdir(), "kiso-detach-s-"))), tools: [tool], adapter: createFauxProvider([call, end, end]) }).session({ id: "s" });
-	s.useTasks(m, { windowMs: 20 });
+	s.useTasks(m, { windowMs: 20, ...(autoDetachMinAgeMs === undefined ? {} : { autoDetachMinAgeMs }) });
 	return s;
 }
 
-async function steerDuring(m: TaskManager, ms: number, age: number, steers = 1, during?: () => void) {
+async function steerDuring(m: TaskManager, ms: number, age: number, steers = 1, during?: () => void, autoDetachMinAgeMs: number | null = 2_000) {
 	const log: string[] = [];
-	const s = await session(m, command(m, ms, age, log));
+	const s = await session(m, command(m, ms, age, log), autoDetachMinAgeMs ?? undefined);
 	const run = s.run("go");
 	const events: Event[] = [];
 	const drained = (async () => {
@@ -89,10 +92,42 @@ async function steerDuring(m: TaskManager, ms: number, age: number, steers = 1, 
 	const result = events.find((e): e is Event & { type: "tool_result" } => e.type === "tool_result")!;
 	const text = (c: unknown): string => (typeof c === "string" ? c : (c as { text?: string }[]).map((b) => b.text ?? "").join("\n"));
 	const inputs = events.filter((e): e is Event & { type: "user_input" } => e.type === "user_input").map((e) => text(e.content));
-	return { log, result: String(result.content), inputs, ms: Date.now() - t0 };
+	const at = (p: (e: Event) => boolean) => events.findIndex(p);
+	const order = { result: at((e) => e.type === "tool_result"), steer: at((e) => e.type === "user_input" && text((e as Event & { type: "user_input" }).content).startsWith("steer")) };
+	return { log, result: String(result.content), inputs, ms: Date.now() - t0, order };
 }
 
-describe("ADR-0057 §5 (3e D1) — a steer detaches a command by its age", () => {
+describe("ADR-0057 Amendment (finding #56) — by default a steer waits for the running command", () => {
+	it("a steer during a 5 s foreground command: its result reaches the model whole, no task, the steer after it", async () => {
+		const m = manager();
+		const r = await steerDuring(m, 5_000, 0, 1, undefined, null);
+		expect(r.log).toEqual([]);
+		expect(r.result).toBe("ended");
+		expect(m.list()).toEqual([]);
+		expect(r.inputs).toEqual(["go", "steer 1"]);
+		expect(r.order.steer).toBeGreaterThan(r.order.result);
+		expect(r.ms).toBeGreaterThanOrEqual(4_500);
+	}, 15_000);
+
+	it("a command that outlasts its wait is promoted by the wait rule, and the steer lands then", async () => {
+		// the shell's own wait rule ends the call with "continued as background task" at its wait; here, at 1 s
+		const r = await steerDuring(manager(), 1_000, 0, 1, undefined, null);
+		expect(r.log).toEqual([]);
+		expect(r.inputs).toEqual(["go", "steer 1"]);
+		expect(r.order.steer).toBeGreaterThan(r.order.result);
+	});
+
+	it("the person's own move to the background still moves it at once, and the steer lands next", async () => {
+		const m = manager();
+		const r = await steerDuring(m, 10_000, 5_000, 1, () => m.detachAll("person"), null);
+		expect(r.log).toEqual(["person"]);
+		expect(r.result).toBe("moved: person");
+		expect(r.inputs).toEqual(["go", "steer 1"]);
+		expect(r.ms).toBeLessThan(1_000);
+	});
+});
+
+describe("ADR-0057 §5 (3e D1) — a host that passes autoDetachMinAgeMs: a steer detaches a command by its age", () => {
 	it("a command already 2 s old is detached at once, and the steer lands next", async () => {
 		const r = await steerDuring(manager(), 10_000, 5_000);
 		expect(r.result).toBe("moved: steer");

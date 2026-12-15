@@ -1,8 +1,11 @@
 /**
  * 0.49.0 A through a real terminal: a foreground reader delegation is a
- * bounded join the person can end. ctrl+b and a steer move it to the
- * background at once — the session's 329 s with no way out is gone — and
- * the group's notice later wakes the model with the children's answers.
+ * bounded join the person can end. ctrl+b moves it to the background at
+ * once — the session's 329 s with no way out is gone — and the group's
+ * notice later wakes the model with the children's answers. A steer waits
+ * for the join, as it waits for a command (ADR-0057 Amendment 2, finding
+ * #56): the join is bounded at joinMs, and its children were tasks from
+ * the start, so nothing is lost by waiting.
  * The exit question counts joined children: they are tasks from their
  * start.
  *
@@ -78,21 +81,26 @@ describe("0.49.0 A — the person can always move a delegation to the background
 		expect(raw).toContain("NOTED-THEY-KEEP-GOING");
 	}, 180_000);
 
-	it("a steer ends the join so the person's message can land", () => {
-		const { env, dirs } = setup(20_000);
+	it("a steer waits for the join: the result is the summary with both answers, then the steer (ADR-0057 Amendment 2)", () => {
+		const { env, dirs } = setup(8_000);
 		ptyRun(["chat", "join-s"], env as NodeJS.ProcessEnv, {
 			feeds: [
 				[PROMPT, "go\r"],
+				// the steer, typed while the join waits
+				["ctrl+b background", "also check the tests\r"],
 				["NOTED-THEY-KEEP-GOING", "exit\r"],
-				["2 tasks are running", "\r"],
 			],
-			// the steer, typed while the join waits past its 2 s
-			delays: [[5, "also check the tests\r"]],
 			timeout: 90,
 		});
 		const events = eventsOf(dirs.home, "join-s");
-		expect(String(events.find((e) => e.type === "tool_result")?.content)).toMatch(/\nmoved to the background so the person's message could land: continued as background tasks t1, t2; /);
+		const at = events.findIndex((e) => e.type === "tool_result");
+		const result = String(events[at]?.content);
+		expect(result).toMatch(/^summary: 2 tasks /);
+		expect(result).toContain("ANSWER-OF-explorer");
+		expect(result).toContain("ANSWER-OF-reviewer");
+		expect(result).not.toContain("moved to the background");
 		expect(events.filter((e) => e.type === "user_input" && e.via === undefined).map((e) => String(e.content))).toEqual(["go", "also check the tests"]);
+		expect(events.findIndex((e) => e.type === "user_input" && String(e.content) === "also check the tests")).toBeGreaterThan(at);
 	}, 180_000);
 
 	it("the exit question counts joined children, and stopping them is a stop of the tasks", () => {

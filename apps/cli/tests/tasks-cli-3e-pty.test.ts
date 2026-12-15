@@ -6,8 +6,8 @@
  * `/tasks show` prints a task's output on the screen and NOWHERE else (no
  * user_input — the model never sees the inspection); a clean exit with
  * live tasks asks first and says what each answer does; "leave" keeps a
- * runner's task running and says so; a steer during a long command lands
- * without waiting for it (ADR-0057 §5). Amendment 8: a task kiso lost track
+ * runner's task running and says so; a steer during a running command
+ * waits for it, and its row says so (ADR-0057 Amendment, finding #56). Amendment 8: a task kiso lost track
  * of is said once in the transcript, by name, when kiso concludes it — live,
  * or as the session opens — and `/tasks` lists it; the status row counts
  * only what kiso manages.
@@ -79,22 +79,47 @@ describe("ADR-0058 (3e) — the person's side of tasks", () => {
 		expect(journal(dirs.home, "t3e-b", "t1")).toContain('"by":"exit"');
 	}, 180_000);
 
-	it("a steer during a long command lands without waiting for it (ADR-0057 §5)", () => {
-		const { env, dirs } = isolatedEnv({ KISO_MODE: "bypass", KISO_FAUX_SCRIPT: fauxScript([shellCall({ command: "sleep 30" }), text("heard you"), ...spares(3)]) });
-		ptyRun(["chat", "t3e-c"], env as NodeJS.ProcessEnv, {
+	it("a steer during a running command waits for it: its result whole, no task, then the steer (ADR-0057 Amendment, finding #56)", () => {
+		const { env, dirs } = isolatedEnv({ KISO_MODE: "bypass", KISO_FAUX_SCRIPT: fauxScript([shellCall({ command: "echo begun; sleep 6; echo finished" }), text("heard you"), ...spares(3)]) });
+		const raw = ptyRun(["chat", "t3e-c"], env as NodeJS.ProcessEnv, {
 			feeds: [
 				[PROMPT, "go\r"],
-				["esc stop", ""],
+				// the steer, typed while the command runs
+				["ctrl+b background", "also check the logs\r"],
+				["heard you", "exit\r"],
+			],
+			timeout: 60,
+		});
+		// its row says what it waits for
+		expect(raw).toContain("after the command");
+		const events = eventsOf(dirs.home, "t3e-c");
+		const result = events.findIndex((e) => e.type === "tool_result");
+		expect(String(events[result]?.content)).toContain("finished");
+		expect(String(events[result]?.content)).not.toContain("moved to the background");
+		expect(journal(dirs.home, "t3e-c", "t1")).toBe("");
+		expect(events.filter((e) => e.type === "user_input").map((e) => String(e.content))).toEqual(["go", "also check the logs"]);
+		expect(events.findIndex((e) => e.type === "user_input" && String(e.content) === "also check the logs")).toBeGreaterThan(result);
+	}, 120_000);
+
+	it("a steer during a wait for a ready line waits for it: the wait's result is whole, then the steer (ADR-0057 Amendment 2)", () => {
+		const { env, dirs } = isolatedEnv({ KISO_MODE: "bypass", KISO_FAUX_SCRIPT: fauxScript([shellCall({ command: "sleep 5; echo listening on 4000; sleep 60", background: true, readyWhen: "listening" }), text("heard you"), ...spares(3)]) });
+		ptyRun(["chat", "t3e-r"], env as NodeJS.ProcessEnv, {
+			feeds: [
+				[PROMPT, "go\r"],
+				// the steer, typed while the call waits for the ready line
+				["ctrl+b background", "also check the logs\r"],
 				["heard you", "exit\r"],
 				["1 task is running", "\r"],
 			],
-			// the steer, typed while the command runs past its 2 s
-			delays: [[5, "also check the logs\r"]],
 			timeout: 60,
 		});
-		const events = eventsOf(dirs.home, "t3e-c");
-		expect(String(events.find((e) => e.type === "tool_result")?.content)).toMatch(/^moved to the background so the person's message could land; continued as background task t1/);
-		expect(events.filter((e) => e.type === "user_input").map((e) => String(e.content))).toEqual(["go", "also check the logs"]);
+		const events = eventsOf(dirs.home, "t3e-r");
+		const at = events.findIndex((e) => e.type === "tool_result");
+		const result = String(events[at]?.content);
+		expect(result).toMatch(/^started background task t1; ready — the output contains "listening"/);
+		expect(result).not.toContain("could land");
+		expect(events.filter((e) => e.type === "user_input" && e.via === undefined).map((e) => String(e.content))).toEqual(["go", "also check the logs"]);
+		expect(events.findIndex((e) => e.type === "user_input" && String(e.content) === "also check the logs")).toBeGreaterThan(at);
 	}, 120_000);
 
 	it("a task kiso lost track of is said once, at once, by name — not again when the model is told; /tasks show says why (Amendment 8)", () => {

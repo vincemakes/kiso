@@ -256,7 +256,8 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 								<button className="ab" title={t.pendingCancel} aria-label={t.pendingCancel} onClick={() => void session.unsteer(w.id).then((back) => back !== null && dispatchEvent(new CustomEvent("kiso:restore", { detail: back })))} data-act="pending-cancel"><I.close /></button>
 								<button className="pend-now" onClick={() => void session.sendNow()} data-act="send-now">{t.sendNow}</button>
 							</div>
-							<div className="pend-note">{t.pendingNote}</div>
+							{/* a steer waits for a running command (ADR-0057 Amendment, finding #56); Send now stops the run instead */}
+							<div className="pend-note" data-field="pending-note">{(turns.at(-1)?.items ?? []).some((i) => i.kind === "step" && i.name === "shell" && i.status === "running") ? t.pendingCommand : t.pendingNote}</div>
 						</div>
 					))}
 					{asking ? <div className="needs" data-kind="needs-input"><span className="dot" />{t.needsInput}</div> : null}
