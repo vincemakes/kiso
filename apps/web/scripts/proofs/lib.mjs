@@ -32,6 +32,14 @@ export function checker(name) {
 
 /** Spawn the host (`kiso-web --no-open`, port 0 unless KISO_WEB_PORT names one); resolves once it printed READY. The scripts' bearer
  *  token is the proof's own (the host never prints one). */
+/** The hosts this proof started that are still running: ended, by pid, when the proof exits, throws or is stopped by a signal, so an
+ *  interrupted proof leaves none behind. A host that exited (a proof kills one itself and launches its replacement) is dropped. */
+const hosts = new Set();
+const endHosts = () => { for (const child of hosts) if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM"); };
+const endThenRaise = (signal) => function on() { endHosts(); process.off(signal, on); process.kill(process.pid, signal); };
+process.on("exit", endHosts); // also after an uncaught error or rejection, which end the process through exit
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, endThenRaise(signal));
+
 export function launch({ data, workspace, fauxScript, env = {}, args = [], pkg }) {
 	const scriptPath = join(data, "faux.json");
 	if (fauxScript !== undefined) writeFileSync(scriptPath, JSON.stringify(fauxScript));
@@ -41,6 +49,8 @@ export function launch({ data, workspace, fauxScript, env = {}, args = [], pkg }
 		env: { ...process.env, KISO_HOME: data, KISO_WEB_DATA: data, KISO_WEB_WORKSPACE: workspace, ...(fauxScript !== undefined ? { KISO_WEB_FAUX: scriptPath } : {}), KISO_WEB_FOLLOWUP: "off", KISO_WEB_TASK_WAKE: "off", KISO_AUTO_TITLE: "off", KISO_NO_UPDATE_CHECK: "1", ...env, KISO_WEB_TOKEN: token },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
+	hosts.add(child);
+	child.once("exit", () => hosts.delete(child));
 	return new Promise((resolve, reject) => {
 		let buf = "";
 		let err = "";
