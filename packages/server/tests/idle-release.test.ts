@@ -5,7 +5,7 @@
  * session it had written to until it exited, so the child's turn was refused (the session was locked by the host).
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -71,6 +71,31 @@ describe("ADR-0067: the service lets an idle session go", () => {
 		await (await service.run("s", "one")).done;
 		await (await service.run("s", "two")).done; // at once: the release may be in progress
 		expect(texts(service.events("s"))).toEqual(["a", "b"]);
+	});
+
+	it("a line sent while the release is in progress lands once, after it, under a fresh claim", async () => {
+		// the busy hook is asked last, just before the service lets go: a line sent from there arrives while it is releasing
+		let sent: Promise<{ done: Promise<unknown> }> | null = null;
+		let lockThen = false;
+		const h = host([say("a"), say("b")], {
+			busy: () => {
+				if (sent === null && h.service.events("s").some((e) => e.type === "terminal"))
+					queueMicrotask(() => {
+						lockThen = existsSync(join(h.dir, "s.lock")) && !h.service.isClaimed("s"); // releasing: the store's release is queued, not done
+						sent = h.service.run("s", "two");
+					});
+				return false;
+			},
+		});
+		await (await h.service.run("s", "one")).done;
+		await until(() => sent !== null);
+		await (await sent!).done;
+		expect(lockThen, "the line arrived while the release was in progress").toBe(true);
+		const events = h.service.events("s");
+		expect(events.filter((e) => e.type === "user_input").map((e) => (e as { content: unknown }).content), "it landed once").toEqual(["one", "two"]);
+		expect(texts(events)).toEqual(["a", "b"]);
+		expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
+		await until(() => !h.service.isClaimed("s"));
 	});
 
 	it("keeps the session while an approval waits, and while the product says it is busy", async () => {

@@ -67,7 +67,7 @@ export interface SessionServiceOptions {
 		/** ADR-0067 (9.6), Activate: the session was just claimed here for the first time (opening it only observes). The product
 		 *  installs what may write or start a run: its task and peer deliveries, repairs. What it returns is disposed when the
 		 *  session object is dropped (rebuilt, behind, lost, reopened). */
-		readonly activate?: (sessionId: string, session: Session) => readonly (() => void)[] | void;
+		readonly activate?: (sessionId: string, session: Session) => readonly (() => void)[] | void | Promise<readonly (() => void)[] | void>;
 		/** ADR-0067 (9.2): the product still has something of the session in hand that will write when it returns (a title or
 		 *  follow-up request, a sidecar write): the session is not let go yet. Ask `settle` again when it is done. */
 		readonly busy?: (sessionId: string) => boolean;
@@ -269,7 +269,12 @@ export class SessionService {
 			if (claim.kind === "claimed") {
 				held.state = "claimed";
 				held.ops += 1;
-				this.#activate(held);
+				try {
+					await this.#activate(held); // the entry waits for the product's repairs: they land before its own write
+				} catch (err) {
+					held.ops -= 1;
+					throw err;
+				}
 				return held;
 			}
 			if (claim.kind === "held") throw new HeldElsewhereError(sessionId, claim.pid);
@@ -278,12 +283,15 @@ export class SessionService {
 		}
 	}
 
-	#activate(held: Held): void {
+	async #activate(held: Held): Promise<void> {
 		if (held.disposers !== null) return;
 		// a delivery that took a step on its own (a task ended, a wake was refused) may have left the session idle
-		held.disposers = [onSessionChanged(held.session, () => queueMicrotask(() => this.#letGoIfIdle(held)))];
+		const disposers = (held.disposers = [onSessionChanged(held.session, () => queueMicrotask(() => this.#letGoIfIdle(held)))]);
+		const session = held.session;
 		try {
-			held.disposers.push(...(this.#hooks.activate?.(held.id, held.session) ?? []));
+			const installed = (await this.#hooks.activate?.(held.id, session)) ?? [];
+			disposers.push(...installed);
+			if (held.disposers !== disposers || held.session !== session) for (const dispose of installed) dispose(); // dropped meanwhile
 		} catch {
 			// a product's activation that throws leaves the session claimed and writable; its own error is its to report
 		}
@@ -371,7 +379,7 @@ export class SessionService {
 		this.#disposeHeld(held); // the old object's deliveries go with it
 		held.agent = agent;
 		held.session = session;
-		if (held.state !== "released") this.#activate(held);
+		if (held.state !== "released") await this.#activate(held);
 	}
 
 	/** Fan out every event on the open log that the watchers have not had, in seq order. A run's events arrive through
