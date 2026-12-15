@@ -124,6 +124,9 @@ describe("XP-1 — the model is part of the binding (re-ruled by the owner, 2026
 		const agent = createAgent({ model: "process-default-y", store: new SessionStore(dir), tools: [], adapter: DONE });
 		const session = await agent.session({ id: "s5b" });
 		expect(session.model, "the configuration is the authority").toBe("process-default-y");
+		const atOpen = readProfile(dir, "s5b");
+		expect(atOpen.kind === "ok" && atOpen.profile.revision, "ADR-0067 (9.6): opening writes nothing").toBe(3);
+		for await (const _ of session.resume()) void _; // the first write (the open run's resume) records it
 		const meta = readProfile(dir, "s5b");
 		expect(meta.kind === "ok" && meta.profile.revision, "recorded as the next revision").toBe(4);
 		expect(session.driftAcknowledgement?.reasons.join("; "), "and it names what moved").toMatch(/recorded model is recorded-x/);
@@ -150,6 +153,9 @@ describe("XP-1 — the model is part of the binding (re-ruled by the owner, 2026
 		// this open threw, and the refusal took the whole REPL down with it.)
 		const session = await agent.session({ id: "s6" });
 		expect(session.model, "the CURRENT binding runs").toBe("faux-y");
+		const atOpen = readProfile(dir, "s6");
+		expect(atOpen.kind === "ok" && atOpen.profile.revision, "ADR-0067 (9.6): opening writes nothing").toBe(2);
+		for await (const _ of session.resume()) void _; // the first write (the open run's resume) records it
 		const meta = readProfile(dir, "s6");
 		expect(meta.kind === "ok" && meta.profile.revision, "the change is durable history").toBe(3);
 		expect(session.driftAcknowledgement?.reasons[0], "and the session names what changed").toMatch(/deepseek/);

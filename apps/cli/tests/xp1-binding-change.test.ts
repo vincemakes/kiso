@@ -69,9 +69,11 @@ describe("XP-1 — a changed binding resumes under the CURRENT configuration", (
 		expect(out, "the change is said, once, in the body").toContain("binding changed");
 		expect(out).toContain("now on deepseek/deepseek-v4-flash");
 		expect(out, "and the recorded binding is named").toMatch(/unscoped/);
+		// ADR-0067 rule 5: opening writes nothing; the new revision is written with the session's first write (no request leaves
+		// this test, so none happens here: the runtime's xp1-profile tests hold that half)
 		const after = metaOf(dirs.home, "old");
-		expect(after.revision, "the change is durable history").toBe(2);
-		expect(after.providerId, "what will answer the next request").toBe("custom");
+		expect(after.revision, "opening the session wrote nothing").toBe(1);
+		expect(after.providerId, "the record still names the old binding until a write").toBeNull();
 	});
 
 	it("a BLOCKED session is a line too: the refusal prints, the REPL survives it, and it writes NOTHING", () => {
@@ -117,6 +119,6 @@ describe("XP-1 — a changed binding resumes under the CURRENT configuration", (
 		const out = stripANSI(`${run.stdout}${run.stderr}`);
 		expect(run.status, out).toBe(0);
 		expect(out, "the flag is not an error, and it is not needed either").not.toContain("accept-drift (");
-		expect(metaOf(dirs.home, "old").providerId, "the switch ran under the current binding").toBe("custom");
+		expect(out, "the switch ran under the current binding").toContain("now on deepseek/deepseek-v4-flash");
 	});
 });

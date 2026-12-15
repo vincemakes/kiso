@@ -49,6 +49,12 @@ async function loggedSession(id: string, dir: string): Promise<void> {
 	await store.closeAll();
 }
 
+/** ADR-0067 (9.6): the changed binding's revision is written at the session's first write, not at open. */
+const revisionOf = (dir: string, id: string): number | null => ((m) => (m.kind === "ok" ? m.profile.revision : null))(readProfile(dir, id));
+async function firstWrite(session: { resume(): AsyncIterable<unknown> }): Promise<void> {
+	for await (const _ of session.resume()) void _; // the logged run has no terminal: its resume is the first write
+}
+
 describe("XP-1 — the recorded binding is history, never a gate", () => {
 	it("an UNSCOPED record meeting a scoped process opens (DC-8's grandfather case)", async () => {
 		const dir = freshDir();
@@ -65,6 +71,8 @@ describe("XP-1 — the recorded binding is history, never a gate", () => {
 		// RED pre-patch: this open threw /accept-drift/ — every pre-0.16.0
 		// session met the new scope this way.
 		const session = await agent.session({ id: "g1" });
+		expect(revisionOf(dir, "g1"), "ADR-0067 (9.6): opening writes nothing").toBe(4);
+		await firstWrite(session);
 		expect(session.model, "the current configuration runs").toBe("deepseek-v4-flash");
 		const meta = readProfile(dir, "g1");
 		expect(meta.kind, "the change is durable history").toBe("ok");
@@ -97,6 +105,8 @@ describe("XP-1 — the recorded binding is history, never a gate", () => {
 			adapter: DONE,
 		});
 		const session = await agent.session({ id: "g2" });
+		expect(revisionOf(dir, "g2"), "ADR-0067 (9.6): opening writes nothing").toBe(2);
+		await firstWrite(session);
 		expect(session.model, "the current configuration runs — not the recorded model").toBe("deepseek/deepseek-v4-flash");
 		const meta = readProfile(dir, "g2");
 		expect(meta.kind === "ok" && meta.profile.revision).toBe(3);
@@ -131,6 +141,8 @@ describe("XP-1 — the recorded binding is history, never a gate", () => {
 			adapter: DONE,
 		});
 		const session = await agent.session({ id: "g2b" });
+		expect(revisionOf(dir, "g2b"), "ADR-0067 (9.6): opening writes nothing").toBe(2);
+		await firstWrite(session);
 		expect(session.model, "the current configuration runs").toBe("deepseek/deepseek-v4-flash");
 		const meta = readProfile(dir, "g2b");
 		expect(meta.kind === "ok" && meta.profile.revision, "and the change is durable history").toBe(3);
@@ -170,6 +182,8 @@ describe("XP-1 — the recorded binding is history, never a gate", () => {
 			adapter: DONE,
 		});
 		const session = await agent.session({ id: "g2c" });
+		expect(revisionOf(dir, "g2c"), "ADR-0067 (9.6): opening writes nothing").toBe(2);
+		await firstWrite(session);
 		expect(session.model, "the configuration wins, model included").toBe("gpt-6-astra");
 		const meta = readProfile(dir, "g2c");
 		expect(meta.kind === "ok" && meta.profile.revision, "and the change is durable history").toBe(3);

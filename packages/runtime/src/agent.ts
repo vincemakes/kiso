@@ -264,6 +264,7 @@ export class AgentRuntime {
 		let profilePending = false;
 		let newSession: { readonly workspace: string | null } | null = null;
 		let driftAcknowledgement: DriftAcknowledgement | null = null;
+		let pendingProfile: (() => void) | null = null;
 		if (meta.kind === "ok") {
 			const drift = assessProfileDrift(meta.profile, {
 				provider: startupScope ?? null,
@@ -288,15 +289,19 @@ export class AgentRuntime {
 				// history: nothing is acknowledged any more, the change is
 				// recorded and stated.
 				driftAcknowledgement = { reasons: drift.reasons, reasoningReset: meta.profile.reasoning };
-				writeProfile(store.root, options.id, {
+				// ADR-0067 (9.6): opening a session writes nothing. The revision is handed to the session, which writes it at its first
+				// write, under its owner's lock; a newer revision written before then (a model switch) supersedes it
+				const revision = meta.profile.revision + 1;
+				const workspace = meta.profile.workspace;
+				pendingProfile = () => writeProfile(store.root, options.id, {
 					...buildProfile({
-						revision: meta.profile.revision + 1,
+						revision,
 						modelId: this.#definition.model,
 						provider: startupScope ?? null,
 						profileName: this.#definition.profileName ?? null,
 						// history: where the session started is not where the
 						// acknowledging process happens to be
-						workspace: meta.profile.workspace,
+						workspace,
 						...(this.#definition.systemPrompt !== undefined ? { systemPrompt: this.#definition.systemPrompt } : {}),
 						registry: this.#registry,
 					}),
@@ -333,6 +338,7 @@ export class AgentRuntime {
 					? { reasoning: this.#definition.reasoning }
 					: {}),
 			...(profilePending ? { profilePending: true } : {}),
+			...(pendingProfile !== null ? { pendingProfile } : {}),
 			...(newSession !== null ? { newSession } : {}),
 			...(this.#definition.profileName !== undefined ? { profileName: this.#definition.profileName } : {}),
 			...(driftAcknowledgement !== null ? { driftAcknowledgement } : {}),

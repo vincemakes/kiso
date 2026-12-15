@@ -125,20 +125,30 @@ export function createSpace(options: SpaceOptions): Space {
 		const text = options.titles === true && (tries.get(sessionId) ?? 0) < 2 && !named(options.dir, sessionId) && !service.isRunning(sessionId) ? firstText(sessionId) : "";
 		if (text !== "") ask(sessionId, text);
 	};
+	// ADR-0067 (9.2): a title asked and not answered yet, or about to be asked: the Work is not let go under it
+	const titling = new Set<string>();
+	const titleSoon = new Set<string>();
+	const titleLater = (sessionId: string): void => {
+		titleSoon.add(sessionId);
+		setTimeout(() => (titleSoon.delete(sessionId), ensureTitle(sessionId), service.settle(sessionId)), 0);
+	};
 	const ask = (sessionId: string, text: string): void => {
 		const session = sessions.get(sessionId);
-		if (session === undefined || store.holder(sessionId) !== null) return; // finding #42: another process has the Work
+		if (session === undefined || !service.isClaimed(sessionId)) return; // ADR-0067 (9.3): an owner's write, only for a Work this host holds
 		tries.set(sessionId, (tries.get(sessionId) ?? 0) + 1);
-		const failed = (): void => ensureTitle(sessionId);
+		titling.add(sessionId);
+		const done = (): void => (titling.delete(sessionId), service.settle(sessionId));
+		const failed = (): void => (titling.delete(sessionId), ensureTitle(sessionId), service.settle(sessionId));
 		// ADR-0067: a title that cannot be written (the name file's lock held elsewhere, an fs error) is skipped, never an unhandled
 		// rejection that takes the host down; it is asked again when a run of the Work settles or the Work is opened
 		const write = (name: string): void => {
 			try {
-				titleIfUnnamed(options.dir, sessionId, name);
+				if (service.isClaimed(sessionId)) titleIfUnnamed(options.dir, sessionId, name);
 				autoTitles.set(sessionId, name);
 			} catch {
 				// skipped: ensureTitle asks again at the next settle or open
 			}
+			done();
 		};
 		void session.title(text, { signal: AbortSignal.timeout(15_000) }).then((name) => (name === "" ? failed() : write(name)), failed);
 	};
@@ -167,14 +177,52 @@ export function createSpace(options: SpaceOptions): Space {
 	const stale = new Set<string>(); // Works whose model changed mid-run: rebuilt when the run settles, before the next can start
 	const reopen = (id: string): Promise<"now" | "next"> =>
 		service.reopen(id).then(() => (stale.delete(id), "now" as const), (e: unknown) => (e instanceof InFlightError ? (stale.add(id), "next" as const) : Promise.reject(e)));
+	// ADR-0067 (9.4): a message from another Work may start a run here only when this host claimed the Work to wake it (poke), or
+	// once a run of it has settled here; a Work claimed for a person's line takes its waiting messages into that line's run
+	const wakeMay = new Set<string>();
 	const service = createSessionService({
 		store,
 		hooks: {
 			onSettled: async (s: { readonly sessionId: string; readonly runId: string }) => {
 				options.onSettled?.(s.sessionId, s.runId, store);
 				if (stale.has(s.sessionId)) await reopen(s.sessionId).catch(() => {}); // a run that won the race keeps it stale; another error is the next run's to say
-				setTimeout(() => ensureTitle(s.sessionId), 0); // after the run has let go of the Work
+				wakeMay.add(s.sessionId);
+				titleLater(s.sessionId); // after the run has let go of the Work
 			},
+			busy: (sessionId) => titling.has(sessionId) || titleSoon.has(sessionId),
+			// ADR-0067 (9.6): what may write or start a run is installed once the Work is claimed here, never when it is only opened
+			activate: async (sessionId, session) => {
+				// a task's end wakes an idle Work, as it does the terminal: one run whose input is the notice (ADR-0058 §8). The
+				// delivery hands the notice over once; a person's run that started in the same moment refuses it (in flight), so the
+				// wake waits for that run to end and goes then, rather than being dropped. A wake refused for good (another process
+				// holds the Work) rejects: the delivery takes the notice back for the next run
+				const wakeRun = (w: { readonly content: string; readonly via: UserInputVia }): Promise<void> =>
+					new Promise<void>((started, never) => {
+						const go = (tries: number): void =>
+							void service.run(sessionId, w.content, { source: "system", via: w.via }).then(
+								() => started(),
+								(e: unknown) => (e instanceof InFlightError && tries < 600 ? setTimeout(() => go(tries + 1), 1000) : never(e)),
+							);
+						go(0);
+					});
+				const stops = [session.useTasks(tasks.managerFor(sessionId), { wake: options.taskWake !== false, onWake: wakeRun }), () => void wakeMay.delete(sessionId)];
+				const repairs: Promise<unknown>[] = [];
+				// ADR-0062: messages from other Works, read from its inbox now and whenever one is written
+				if (options.sessions !== undefined) {
+					const handOff = (): Promise<void> => Promise.reject(new Error("a hand-off starts no run: the message rides the next one"));
+					stops.push(session.usePeers({ root: options.dir, onWake: (w) => (wakeMay.has(sessionId) ? wakeRun(w) : handOff()), mayWake: options.sessions.mayWake, onAccepted: () => void options.ask?.replaceWaiting(sessionId) }));
+					// ADR-0062 § 5: a send cut off by a crash is run again; it writes the same message id, so the receiver takes it once
+					for (const u of session.interruptedExecutions()) if (u.name === "message") repairs.push(session.resolveUncertain(u.executionId, "rerun").catch(() => undefined));
+				}
+				// ADR-0062 § 10c: a question cut off by a restart is asked again when the run resumes (ask_user is idempotent); only an
+				// interrupted one, never one a live run is still asking (ADR-0038)
+				for (const u of session.interruptedExecutions()) if (u.name === "ask_user") repairs.push(session.resolveUncertain(u.executionId, "rerun", ASKED_AGAIN).catch(() => undefined));
+				await Promise.all(repairs);
+				titleLater(sessionId); // a Work claimed again after a restart, still unnamed
+				return stops;
+			},
+			// what activation repairs above is not offered to the person for a verdict while the Work is only looked at (ADR-0067 9.6)
+			repairs: (_id, u) => u.name === "ask_user" || (u.name === "message" && options.sessions !== undefined),
 		},
 		open: async (sessionId) => {
 			if (options.buried?.(sessionId) === true) throw new Error(`the Work ${sessionId} was deleted`); // whatever path asked
@@ -192,34 +240,8 @@ export function createSpace(options: SpaceOptions): Space {
 				...(options.toolLimits !== undefined ? { toolLimits: options.toolLimits } : {}),
 				...(sessionsExt !== undefined ? { sessions: sessionsExt } : {}),
 				...(options.ask !== undefined ? { ask: await options.ask.extension() } : {}),
-				onSession: (sessionId, session) => {
-					sessions.set(sessionId, session);
-					setTimeout(() => ensureTitle(sessionId), 0); // a Work opened again after a restart, still unnamed
-					// a task's end wakes an idle Work, as it does the terminal: one run whose input is the notice (ADR-0058 §8). The
-					// delivery hands the notice over once; a person's run that started in the same moment refuses it (in flight), so the
-					// wake waits for that run to end and goes then, rather than being dropped
-					// resolves once the run started; rejects when it never will, so a peer wake is not left believed (finding G2)
-					const wakeRun = (w: { readonly content: string; readonly via: UserInputVia }): Promise<void> =>
-						new Promise<void>((started, never) => {
-							const go = (tries: number): void =>
-								void service.run(sessionId, w.content, { source: "system", via: w.via }).then(
-									() => started(),
-									(e: unknown) => (e instanceof InFlightError && tries < 600 ? setTimeout(() => go(tries + 1), 1000) : never(e)),
-								);
-							go(0);
-						});
-					const wake = (w: { readonly content: string; readonly via: UserInputVia }): void => void wakeRun(w).catch(() => undefined);
-					session.useTasks(tasks.managerFor(sessionId), { wake: options.taskWake !== false, onWake: wake });
-					// ADR-0062: messages from other Works, read from its inbox now and whenever one is written
-					if (options.sessions !== undefined) {
-						session.usePeers({ root: options.dir, onWake: wakeRun, mayWake: options.sessions.mayWake, onAccepted: () => void options.ask?.replaceWaiting(sessionId) });
-						// ADR-0062 § 5: a send cut off by a crash is run again; it writes the same message id, so the receiver takes it once
-						for (const u of session.interruptedExecutions()) if (u.name === "message") void session.resolveUncertain(u.executionId, "rerun").catch(() => undefined);
-					}
-					// ADR-0062 § 10c: a question cut off by a restart is asked again when the run resumes (ask_user is idempotent); only an
-					// interrupted one, never one a live run is still asking (ADR-0038)
-					for (const u of session.interruptedExecutions()) if (u.name === "ask_user") void session.resolveUncertain(u.executionId, "rerun", ASKED_AGAIN).catch(() => undefined);
-				},
+				// ADR-0067 (9.6): opening a Work only observes it; `activate` installs the rest once it is claimed
+				onSession: (sessionId, session) => void sessions.set(sessionId, session),
 			});
 		},
 	});
@@ -353,9 +375,16 @@ export function createSpace(options: SpaceOptions): Space {
 		followUp, reopen,
 		// the first line taken back takes its title with it: the next line names the Work (owner's dogfood, F15)
 		rewind: async (sessionId) => ((back) => (back !== null && firstText(sessionId) === "" && untitle(options.dir, sessionId, autoTitles.get(sessionId)) && (titled.delete(sessionId), tries.delete(sessionId)), back))(await service.rewind(sessionId)),
+		// ADR-0067, the owner's decision on question 4: a Work nobody holds is claimed here to run the wake
 		poke: async (sessionId) => {
 			if (service.heldElsewhere(sessionId) !== null) return "waiting"; // its own process reads its inbox
-			await service.pendingApprovals(sessionId); // opens the Work if it is not open yet
+			wakeMay.add(sessionId);
+			try {
+				await service.write(sessionId, () => undefined);
+			} catch {
+				wakeMay.delete(sessionId);
+				return "waiting"; // taken by another process meanwhile: that one reads its inbox
+			}
 			return sessions.get(sessionId)?.pokePeers() ?? "waiting";
 		},
 		drain: (graceMs) => service.drain(graceMs),

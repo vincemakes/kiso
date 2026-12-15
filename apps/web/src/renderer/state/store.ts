@@ -168,8 +168,10 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		}
 		try {
 			if ((await api.state()).highWater === terminalSeq) await act(() => api.run(input));
-		} catch {
+		} catch (e) {
 			handedBack.delete(data.runId);
+			// ADR-0067 (9.5): another process took the Work first; nothing was written, so the lines come back to the box
+			if (e instanceof ClientError && e.code === "locked") giveBack(data.items);
 		}
 	};
 	/** Open the stream. After a detach it resumes one event early: the last event applied is replayed with the frames that follow it (the

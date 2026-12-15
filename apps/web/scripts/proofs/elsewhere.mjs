@@ -1,7 +1,8 @@
 // finding #42: a run another kiso process is driving. A second host on the same data is that process (it holds the Work's
 // write lock). The page says where the run is, follows it, offers no Resume and no send, and writes nothing to the Work;
-// once the process is done the result stands and the box sends again; killed mid-run it reads as interrupted, and a
-// Resume the host refuses says why. Screenshots go outside.
+// once the run is over that process lets the Work go (ADR-0067), so within the page's refresh the box is gone and a line sent
+// from this page lands, once, while the other process is still up; killed mid-run it reads as interrupted, and a Resume the
+// host refuses says why. Screenshots go outside.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,8 @@ const slow = [{ events: [{ type: "text_delta", text: "part one, " }, { type: "de
 const script = join(data, "other.json");
 writeFileSync(script, JSON.stringify(slow));
 const env = { KISO_WEB_MODE: "full-access" };
-const app = await launchApp({ data, workspace, fauxScript: [{ events: [{ type: "text_delta", text: "resumed here" }, { type: "stop", reason: "end_turn" }] }], env: { ...env, KISO_WEB_SESSION: "ext" } });
+const say = (text) => ({ events: [{ type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
+const app = await launchApp({ data, workspace, fauxScript: [say("sent here"), say("resumed here")], env: { ...env, KISO_WEB_SESSION: "ext" } });
 const other = () => launch({ data, workspace, env: { ...env, KISO_WEB_FAUX: script } });
 const gone = (h) => new Promise((r) => (h.child.exitCode !== null || h.child.signalCode !== null ? r() : h.child.once("exit", r)));
 const key = (await fetch(`${app.host().origin}/desk/history`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json())).current.key;
@@ -41,11 +43,15 @@ await second.close();
 await app.front();
 await app.shot("42-1-running-elsewhere");
 check(await waitUntil(async () => (await app.text("[data-kind=answer]")) === "part one, part two" && (await app.count("[data-kind=footer]")) === 1, 30_000), "the result appears when the other process finishes");
-check(await waitUntil(async () => (await app.count("[data-kind=elsewhere]")) === 0 && /once that process exits/.test((await app.text("[data-kind=held]")) ?? "")), "the run is over; the process still has the Work open, and the box says so");
+check(await waitUntil(async () => (await app.count("[data-kind=elsewhere]")) === 0 && (await app.count("[data-kind=held]")) === 0 && !(await app.evaluate("document.querySelector('[data-act=send]').disabled")), 5_000), "the run is over: the other process let the Work go, and within the refresh the box sends again, with no reload");
+await app.shot("42-2-finished-elsewhere");
+await put(app, "a line from this page");
+await app.click("[data-act=send]");
+check(await waitUntil(async () => (await app.evaluate(`[...document.querySelectorAll("[data-kind=answer]")].at(-1)?.textContent`)) === "sent here", 20_000), "a line sent from this page runs here, with the other process still up");
+const lines = readFileSync(join(project, "ext.jsonl"), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l).event);
+check(lines.filter((e) => e.type === "user_input" && e.content === "a line from this page").length === 1 && lines.every((e, i) => e.seq === i), "it landed once, after the other process's run, in one log");
 writer.child.kill("SIGTERM");
 await gone(writer);
-check(await waitUntil(async () => (await app.count("[data-kind=held]")) === 0 && !(await app.evaluate("document.querySelector('[data-act=send]').disabled"))), "once it exits the box sends again, with no reload");
-await app.shot("42-2-finished-elsewhere");
 
 // 2. the other process is killed mid-run
 writer = await other();

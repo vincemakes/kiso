@@ -282,6 +282,24 @@ let activeRunCount: (session: AgentSession) => number;
 export function sessionHasActiveRun(session: AgentSession): boolean {
 	return activeRunCount(session) > 0;
 }
+let quietOf: (session: AgentSession) => boolean;
+const changedListeners = new WeakMap<AgentSession, Set<() => void>>();
+/** ADR-0067 (9.2): `listener` runs after the session's task or peer delivery took a step on its own (a task ended, a wake was
+ *  refused, a look after a run): whether the session is idle may have changed. Returns the unsubscribe. */
+export function onSessionChanged(session: AgentSession, listener: () => void): () => void {
+	let listeners = changedListeners.get(session);
+	if (listeners === undefined) changedListeners.set(session, (listeners = new Set()));
+	listeners.add(listener);
+	return () => void listeners.delete(listener);
+}
+const changed = (session: AgentSession) => (): void => {
+	for (const listener of changedListeners.get(session) ?? []) listener();
+};
+/** ADR-0067 (9.2), the session's half of the idle predicate: no run in it, no task of it unended, and nothing its task or peer
+ *  delivery would wake or hand on. Read only. */
+export function sessionQuiet(session: AgentSession): boolean {
+	return quietOf(session);
+}
 export function onSessionRunSettled(session: AgentSession, listener: () => void): () => void {
 	let listeners = runSettledListeners.get(session);
 	if (listeners === undefined) runSettledListeners.set(session, (listeners = new Set()));
@@ -323,6 +341,8 @@ export class AgentSession {
 	#profilePending: boolean;
 	/** DC-60: set until a NEW session's first durable event lands. */
 	#newSession: { readonly workspace: string | null } | undefined;
+	/** ADR-0067 (9.6): the profile revision a changed binding needs, recorded at the first write rather than at open. */
+	#pendingProfile: (() => void) | undefined;
 	/** ADR-0062 Amendment 1: the host's table, to be followed once the first event is written (the lock is held) */
 	#followHost: { readonly sessionsTools: boolean } | undefined;
 	/** 0.40.0: the config profile name of the live binding (configuration:
@@ -410,6 +430,7 @@ export class AgentSession {
 		this.#reasoning = config.reasoning ?? { thinking: "default", effort: "default" };
 		this.#profilePending = config.profilePending === true;
 		this.#newSession = config.newSession;
+		this.#pendingProfile = config.pendingProfile;
 		this.#followHost = config.followHost;
 		this.#profileName = config.profileName ?? null;
 		this.driftAcknowledgement = config.driftAcknowledgement ?? null;
@@ -467,6 +488,7 @@ export class AgentSession {
 				if (claim.kind === "behind") throw new StaleWriterError(claim.seq, event.seq);
 				this.#writeProfileRevision(workspace);
 			}
+			this.#settleProfile();
 			if (event.type === "tool_execution_started") this.#executing.add(event.executionId);
 			if (event.type === "tool_execution_succeeded" || event.type === "tool_execution_failed") this.#executing.delete(event.executionId);
 			// the commit point: an execution that already has a verdict keeps it. A receipt that arrives after it, or a second result,
@@ -505,6 +527,13 @@ export class AgentSession {
 		} catch (err) {
 			process.stderr.write(`kiso: the host's tool table was not recorded (${err instanceof Error ? err.message : String(err)}); it is tried again\n`);
 		}
+	}
+
+	/** ADR-0067 (9.6): the revision a changed binding needs, written once, with the session's first write. */
+	#settleProfile(): void {
+		const write = this.#pendingProfile;
+		this.#pendingProfile = undefined;
+		write?.();
 	}
 
 	/** Why `event` must not be written, or null: a receipt for an execution that already has a verdict, or a result after its
@@ -555,6 +584,11 @@ export class AgentSession {
 	static {
 		// the first-party probe below reads the private run set; a static block keeps it off the public class
 		activeRunCount = (session) => session.#activeRuns.size;
+		quietOf = (session) =>
+			session.#activeRuns.size === 0 &&
+			!(session.#tasks?.list().some((t) => t.endedAt === undefined) ?? false) &&
+			(session.#delivery?.quiet() ?? true) &&
+			(session.#peers?.quiet() ?? true);
 	}
 
 	// ── ADR-0058 (3c): the session's tasks reach the model ────────────────
@@ -575,7 +609,7 @@ export class AgentSession {
 	): () => void {
 		this.#delivery?.close();
 		const { autoDetachMinAgeMs, ...deliveryOptions } = options;
-		const delivery = new TaskDelivery({ ...deliveryOptions, manager, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0] });
+		const delivery = new TaskDelivery({ ...deliveryOptions, manager, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0], changed: changed(this) });
 		this.#delivery = delivery;
 		this.#tasks = manager;
 		this.#autoDetachMinAgeMs = autoDetachMinAgeMs;
@@ -594,7 +628,7 @@ export class AgentSession {
 	 *  point, or — idle — one wake run through `onWake`. Reads the inbox at once. */
 	usePeers(options: Pick<PeerDeliveryOptions, "root" | "onWake" | "mayWake" | "onAccepted">): () => void {
 		this.#peers?.close();
-		const peers = new PeerDelivery({ ...options, sessionId: this.id, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0] });
+		const peers = new PeerDelivery({ ...options, sessionId: this.id, events: () => this.log.all, liveRun: () => [...this.#activeRuns][0], changed: changed(this) });
 		this.#peers = peers;
 		peers.poke();
 		return () => {
@@ -1073,6 +1107,7 @@ export class AgentSession {
 	 *  the workspace a NEW session opened in; with no prior revision and no
 	 *  start (a legacy session's first revision) the start is unknown: null. */
 	#writeProfileRevision(startWorkspace: string | null): void {
+		this.#pendingProfile = undefined; // this revision records the live binding: the one deferred at open is older
 		const prior = readProfile(this.#store.root, this.id);
 		const revision = prior.kind === "ok" ? prior.profile.revision + 1 : 1;
 		writeProfile(
@@ -1797,6 +1832,8 @@ export interface SessionConfig {
 	readonly reasoning?: import("./provider/metadata.js").ReasoningSetting;
 	/** XP-1 internal: a legacy session's deferred revision-1 write. */
 	readonly profilePending?: true;
+	/** ADR-0067 (9.6) internal: the drift revision `Agent.session` found at open, written at the first write. */
+	readonly pendingProfile?: () => void;
 	/** DC-60 internal: a NEW session — nothing is on disk yet; its revision 1
 	 *  (with the workspace it opened in) lands with its first durable event. */
 	readonly newSession?: { readonly workspace: string | null };

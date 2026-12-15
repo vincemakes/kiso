@@ -70,9 +70,9 @@ export class NotRunningError extends Error {
 export class HeldElsewhereError extends Error {
 	constructor(
 		readonly sessionId: string,
-		readonly pid: number,
+		readonly pid: number | null,
 	) {
-		super(`session ${sessionId} is held by another kiso process (pid ${pid}): nothing can be written to it from here until that process is done`);
+		super(`session ${sessionId} is held by another kiso process${pid === null ? "" : ` (pid ${pid})`}: nothing can be written to it from here until that process is done`);
 		this.name = "HeldElsewhereError";
 	}
 }
