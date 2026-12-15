@@ -10,7 +10,7 @@
  * run's own events and ends.
  */
 
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -406,9 +406,11 @@ describe("compress: a gzipped stream for the requests the host names", () => {
 		}
 	});
 
-	it("a client that leaves mid-stream leaves nothing behind; a long replay is a fraction of its size", async () => {
+	it("a long replay is a fraction of its size, whole for the client after one that left", async () => {
 		const h = await host({ handler: { compress: () => true } });
-		for (let seq = 0; seq < 400; seq++) await h.store.append("s", "r1", { seq, type: "user_input", content: `line ${seq} of a long session, said again and again` });
+		// written as one file: 400 appends are 400 disk flushes, up to 15 s on a Windows runner, and none of them is under test
+		const line = (seq: number) => JSON.stringify({ runId: "r1", ts: 1000 + seq, event: { seq, type: "user_input", content: `line ${seq} of a long session, said again and again` } });
+		writeFileSync(join(h.store.root, "s.jsonl"), `${Array.from({ length: 400 }, (_, seq) => line(seq)).join("\n")}\n`);
 		const left = await raw(`${h.base}/s/events`, "gzip");
 		left.res.destroy();
 		const zipped = await raw(`${h.base}/s/events`, "gzip");
