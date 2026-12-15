@@ -11,15 +11,20 @@ interface Props {
 	readonly wkey: string | null;
 	readonly onRoot: (root: string) => void;
 	readonly root: string | null;
+	readonly at: { readonly dir: string; readonly file: string | null };
+	readonly onAt: (at: { readonly dir: string; readonly file: string | null }) => void;
 }
 
 const kb = (n: number): string => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 /** The folder as a tree (one level at a time), with a preview of a file; files the latest run changed are marked. */
-export function Files({ state, wkey, root, onRoot }: Props): ReactNode {
-	const [path, setPath] = useState("");
+export function Files({ state, wkey, root, onRoot, at, onAt }: Props): ReactNode {
+	const [path, setPath] = useState(at.dir);
 	const [tree, setTree] = useState<TreeReply | null>(null);
 	const [file, setFile] = useState<{ readonly path: string; readonly reply: FileReply | null; readonly why: string | null } | null>(null);
+	// the folder and the file in view are the Work's, kept while it is away (finding #55); the file is read again when it comes back
+	useEffect(() => onAt({ dir: path, file: file?.path ?? null }), [path, file?.path]);
+	useEffect(() => void (at.file !== null && read(at.file)), []);
 	const changed = new Set(changesOf(state, root).map((c) => c.path));
 	useEffect(() => {
 		let alive = true;
@@ -39,7 +44,9 @@ export function Files({ state, wkey, root, onRoot }: Props): ReactNode {
 	const open = (e: TreeEntry): void => {
 		if (e.folded === true || e.outside === true) return;
 		if (e.kind === "dir") return setPath(join(e.name));
-		const target = join(e.name);
+		read(join(e.name));
+	};
+	const read = (target: string): void => {
 		setFile({ path: target, reply: null, why: null });
 		void fetchFile(wkey, target).then(
 			(reply) => setFile({ path: target, reply, why: null }),
