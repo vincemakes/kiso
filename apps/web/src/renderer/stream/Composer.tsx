@@ -94,6 +94,15 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		addEventListener("kiso:restore", back);
 		return () => removeEventListener("kiso:restore", back);
 	}, []);
+	// finding #54: lines that could not be sent come back here too, with a note that stays until the person sends or attaches something
+	useEffect(() => {
+		const back = view?.back ?? null;
+		if (view === undefined || back === null) return;
+		view.back = null;
+		setText((now) => [now, back.text].filter((x) => x !== "").join("\n\n"));
+		setAttached((now) => [...now, ...back.attached]);
+		setNote(t.backInBox);
+	});
 	// the stream above keeps clear of the docked composer: its height, as --comp-h, sets where the stream ends
 	useLayoutEffect(() => {
 		const el = root.current;
