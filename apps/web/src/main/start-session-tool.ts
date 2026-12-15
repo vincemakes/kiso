@@ -46,9 +46,9 @@ const newWorkId = (now = new Date()): string => `${now.toISOString().slice(0, 19
 export async function beginWork(space: Space, settings: Settings, key: string, parent: string, o: WorkStart): Promise<string> {
 	const id = o.fork ? forkWork(space, settings, parent, undefined).id : newWorkId();
 	if (!o.fork) settings.started(parent, id);
-	writeStartedBy(space.dir, id, `${key}/${parent}`);
-	writeSessionName(space.dir, id, o.title);
-	writeCard(space.dir, parent, o.callId, { state: "started", title: o.title, at: Date.now(), work: id });
+	// ADR-0067 (9.3): owner writes, each under its Work's claim
+	await space.service.write(id, () => (writeStartedBy(space.dir, id, `${key}/${parent}`), writeSessionName(space.dir, id, o.title)));
+	await space.service.write(parent, () => writeCard(space.dir, parent, o.callId, { state: "started", title: o.title, at: Date.now(), work: id }));
 	await space.service.run(id, o.brief);
 	return id;
 }
@@ -60,7 +60,7 @@ export async function answerCard(space: Space, settings: Settings, key: string, 
 	const call = space.store.load(parent).map((r) => r.event).find((e) => e.type === "tool_call_end" && e.callId === callId);
 	const input = (call?.type === "tool_call_end" ? call.input : null) as { readonly brief?: string; readonly context?: string } | null;
 	if (action === "dismiss" || action === "here") {
-		writeCard(space.dir, parent, callId, { ...card, state: action === "here" ? "here" : "dismissed" });
+		await space.service.write(parent, () => writeCard(space.dir, parent, callId, { ...card, state: action === "here" ? "here" : "dismissed" }));
 		if (action === "here") await (space.service.isRunning(parent) ? Promise.resolve(space.service.steer(parent, "Do it here.")) : space.service.run(parent, "Do it here."));
 		return { status: 200, body: {} };
 	}

@@ -1,0 +1,41 @@
+// ADR-0067 PR 2 (9.4): a task's end and a message from another Work each reach their Work exactly once, however often the Work
+// changes hosts after. Host A: a message wakes an idle Work nobody holds (the host claims it for the wake), and a command that
+// outlives its wait keeps its Work until it ends and wakes it. Then three hand-offs, B, A, B, on each Work: the host that claims
+// it reads the task journal and the inbox afresh, and finds both already delivered.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { checker, clientFor, launch, scratch, waitUntil } from "./lib.mjs";
+
+const { check, verdict } = checker("handoff-notices");
+const ok = { events: [{ type: "text_delta", text: "ok" }, { type: "stop", reason: "end_turn" }] };
+const call = (name, input) => ({ events: [{ type: "tool_call_end", callId: `c-${name}`, name, input }, { type: "stop", reason: "tool_use" }] });
+const [data, ws, faux] = [scratch("hn-data"), scratch("hn-ws"), scratch("hn-faux")];
+const env = (name) => ({ KISO_WEB_FAUX: join(faux, name), KISO_WEB_SESSIONS: "on", KISO_WEB_TASK_WAKE: "on", KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0" });
+writeFileSync(join(faux, "a.json"), JSON.stringify([ok, call("message", { to: "receiver task", text: "the API changed" }), ok, ok, call("shell", { command: "sleep 2; echo built", foregroundMs: 300 }), ok, ok, ...Array(6).fill(ok)]));
+writeFileSync(join(faux, "b.json"), JSON.stringify(Array(8).fill(ok)));
+const [a, b] = [await launch({ data, workspace: ws, env: env("a.json") }), await launch({ data, workspace: ws, env: env("b.json") })];
+const dir = () => join(data, "projects", readdirSync(join(data, "projects"))[0]);
+const events = (id) => (existsSync(join(dir(), `${id}.jsonl`)) ? readFileSync(join(dir(), `${id}.jsonl`), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l).event) : []);
+const idle = async (id) => {
+	for (const h of [a, b]) await waitUntil(async () => !(await clientFor(h).session(id).state()).running, 10_000);
+	await waitUntil(async () => (await clientFor(a).session(id).state()).heldBy === undefined && (await clientFor(b).session(id).state()).heldBy === undefined, 10_000, 20);
+};
+const turn = async (h, id, text) => (await clientFor(h).session(id).run(text), await idle(id));
+const via = (id, kind) => events(id).filter((e) => e.type === "user_input" && e.via?.kind === kind);
+
+await turn(a, "rcv", "receiver task");
+await turn(a, "snd", "sender task");
+check(await waitUntil(() => via("rcv", "peer").length > 0, 10_000), "the message woke the idle receiver: host A claimed it for the wake");
+await idle("rcv");
+await clientFor(a).session("tsk").run("build it");
+check(await waitUntil(() => via("tsk", "tasks").length > 0, 15_000), "the command became a task, held its Work, and its end woke it");
+await idle("tsk");
+const turns = [];
+for (const h of [b, a, b]) for (const id of ["rcv", "tsk"]) turns.push(await turn(h, id, `hand-off to ${h === a ? "A" : "B"}`).then(() => "ok", (e) => e.message));
+check(turns.every((t) => t === "ok"), `three hand-offs on each Work, every turn taken (${turns.join()})`);
+check(via("rcv", "peer").length === 1, `the message reached its Work once (${via("rcv", "peer").length})`);
+check(via("tsk", "tasks").length === 1, `the task's end reached its Work once (${via("tsk", "tasks").length})`);
+check(["rcv", "tsk"].every((id) => events(id).every((e, i) => e.seq === i)), "both logs whole");
+for (const h of [a, b]) h.child.kill("SIGTERM");
+verdict();
+process.exit(process.exitCode ?? 0);
