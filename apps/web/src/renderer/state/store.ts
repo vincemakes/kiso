@@ -359,9 +359,12 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		resume,
 		verdict: (executionId, resolution) =>
 			act(async () => {
-				const reply = await api.resolveUncertain(executionId, resolution);
-				if (reply.remaining === 0) await api.resume(); // the last verdict is in: the run can go on
-			}),
+				const { remaining, resolution: stands } = await api.resolveUncertain(executionId, resolution);
+				// RS-5: another client answered first: say which answer stands, and start nothing on this one (undefined: a host from before the field)
+				if (stands !== undefined && stands !== resolution) return say(fmt(t.lostVerdict, { answer: stands === "rerun" ? t.rerun : t.abandon }));
+				// the last verdict is in: the run can go on. In flight: another page resumed it first, which is what this answer asked for
+				if (remaining === 0) await api.resume().catch((e: unknown) => (e instanceof ClientError && e.code === "in_flight" ? undefined : e instanceof ClientError && e.code === "locked" ? say(t.savedElsewhere) : Promise.reject(e)));
+			}).catch((e: unknown) => say(e instanceof Error ? e.message : String(e))), // never a silent refusal
 		stale: () => stale,
 		view,
 		attach,

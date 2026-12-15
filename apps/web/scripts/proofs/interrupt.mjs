@@ -36,6 +36,10 @@ const put = (v) => app.evaluate(`(() => { const t = document.querySelector('text
 await put("my message");
 const inputs = async () => (await clientFor(app.host()).session("int").replay()).events.filter((e) => e.type === "user_input").length;
 check(await waitUntil(async () => /Answer the card above first/.test((await app.text("[data-kind=held]")) ?? "") && (await app.evaluate("document.querySelector('[data-act=send]').disabled")) && (await app.evaluate("document.querySelector('textarea').value")) === "my message") && (await inputs()) === 1, "a line typed while the verdict waits stays in the box, Send waits with the reason, and nothing reaches the host");
+// an answer the host refuses (another process took the Work): the host's words, and the card's buttons work again
+await app.evaluate(`window.__no = 1; const f0 = window.fetch; window.fetch = (u, o) => (o?.method === "POST" && /\\/uncertain$/.test(String(u)) && window.__no-- > 0 ? Promise.resolve(new Response(JSON.stringify({ code: "locked", message: "held by another kiso process" }), { status: 409 })) : f0(u, o)); true`);
+await app.click("[data-act=abandon]");
+check(await waitUntil(async () => (await app.evaluate("window.__kiso.message()")) === "held by another kiso process" && (await app.evaluate(`(() => { const b = [...document.querySelectorAll("[data-kind=verdicts] button")]; return b.length === 2 && b.every((x) => !x.disabled); })()`)), 5_000, 50), "an answer the host refuses is said, and both buttons can be pressed again");
 await app.click("[data-act=abandon]");
 check(await waitUntil(async () => (await app.text("[data-kind=footer]")) !== null, 20_000) && (await app.text("[data-kind=answer]")) === "I will not assume it ran." && (await waitUntil(async () => (await app.count("[data-kind=verdicts]")) === 0, 5_000, 50)), "Skip it: the last verdict resumes the run, which answers");
 // what is held is the host's state, read again after the run's end

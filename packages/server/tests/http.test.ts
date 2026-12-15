@@ -10,12 +10,12 @@
  * run's own events and ends.
  */
 
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, gunzipSync } from "node:zlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineTool } from "@vincemakes/kiso-core";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import type { WireError } from "@vincemakes/kiso-protocol";
@@ -221,7 +221,7 @@ describe("R4: the HTTP + SSE transport", () => {
 		expect(state).toMatchObject({ running: false, openRun: "r-dead", uncertain: [{ executionId: "ex-1", callId: "c1", name: "t" }] });
 		const verdict = await h.post("/s/uncertain", { executionId: "ex-1", resolution: "abandoned" });
 		expect(verdict.status).toBe(200);
-		expect(await verdict.json()).toEqual({ remaining: 0 });
+		expect(await verdict.json()).toEqual({ remaining: 0, resolution: "abandoned" });
 	});
 
 	it("a parked run: abort → 409 parked with the approval; approve → 200 needsResume false; then completed", async () => {
@@ -406,13 +406,45 @@ describe("compress: a gzipped stream for the requests the host names", () => {
 		}
 	});
 
-	it("a client that leaves mid-stream leaves nothing behind; a long replay is a fraction of its size", async () => {
+	it("a long replay is a fraction of its size, whole for the client after one that left", async () => {
 		const h = await host({ handler: { compress: () => true } });
-		for (let seq = 0; seq < 400; seq++) await h.store.append("s", "r1", { seq, type: "user_input", content: `line ${seq} of a long session, said again and again` });
+		// written as one file: 400 appends are 400 disk flushes, up to 15 s on a Windows runner, and none of them is under test
+		const line = (seq: number) => JSON.stringify({ runId: "r1", ts: 1000 + seq, event: { seq, type: "user_input", content: `line ${seq} of a long session, said again and again` } });
+		writeFileSync(join(h.store.root, "s.jsonl"), `${Array.from({ length: 400 }, (_, seq) => line(seq)).join("\n")}\n`);
 		const left = await raw(`${h.base}/s/events`, "gzip");
 		left.res.destroy();
 		const zipped = await raw(`${h.base}/s/events`, "gzip");
 		await until(() => unzip(zipped.bytes()).includes("line 399 "));
 		expect(zipped.bytes().length * 5).toBeLessThan(unzip(zipped.bytes()).length);
+	});
+
+	it.each([["gzipped", true], ["plain", false]])("%s: a client that leaves leaves nothing behind, also when it left while the session was still opening", async (_name, zip) => {
+		for (const opening of [false, true]) {
+			let sources = 0, started = 0;
+			let gone: () => void = () => {};
+			const left = new Promise<void>((r) => (gone = r));
+			const h = await host({ handler: {
+				compress: () => zip,
+				authorize: (req) => (req.socket.once("close", gone), true),
+				frames: () => (started++, sources++, () => void sources--),
+			} });
+			let watching = 0;
+			let open: () => void = () => {};
+			const opened = opening ? new Promise<void>((r) => (open = r)) : Promise.resolve();
+			const subscribe = h.service.subscribe.bind(h.service);
+			h.service.subscribe = async (...args) => {
+				await opened;
+				const leave = await subscribe(...args);
+				watching += 1;
+				return () => ((watching -= 1), leave());
+			};
+			const client = await raw(`${h.base}/s/events`, "gzip");
+			if (!opening) await until(() => started === 1);
+			client.res.destroy();
+			await left; // the server has seen it go
+			open();
+			await until(() => started === 1);
+			await vi.waitFor(() => expect({ watching, sources }).toEqual({ watching: 0, sources: 0 }), 1000);
+		}
 	});
 });
