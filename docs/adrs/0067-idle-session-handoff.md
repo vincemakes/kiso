@@ -1,0 +1,214 @@
+# ADR-0067: An idle session changes hands
+
+> One writer; no input lost; no execution repeated.
+
+- **Status:** Proposed, 2026-12-15. The owner's merge of the PR that adds this
+  file accepts it.
+- **Baseline:** `origin/main` 49ce12ab.
+- **Layer:** `packages/runtime` in this ADR's first PR. `packages/server`, the
+  web host and the terminal follow in PRs 2 to 4. Nothing in `packages/core`.
+  Nothing the model sees changes: no tool, no prompt byte.
+- **Companions:** ADR-0050 (the session lock; Amendment 4 is this ADR's change
+  to it), ADR-0025 (the store releases its locks at `close()`), ADR-0062
+  (sessions and messages), ADR-0066 (kiso web's remote address).
+- **Reverses:** nothing. ADR-0050's rule that a live holder is never taken
+  over stands. ADR-0036's "no live multi-writer store" stands: this is one
+  writer at a time, changing between turns.
+
+## 1. The decision
+
+A session that is doing nothing can be continued from another kiso process.
+Today a session belongs to the process that last wrote to it until that
+process exits, so a Work used from the phone cannot be resumed in the
+terminal, and a session open in the terminal cannot be sent to from the
+phone. After this ADR a holder lets the session go the moment it is idle, and
+any process may take it, between turns, never during one.
+
+Three invariants rule every part of it:
+
+- **One writer.** At most one process writes a session's log at a time, and
+  every append still re-checks possession and the expected sequence number
+  (ADR-0050, the store's CAS). Nothing here weakens either check.
+- **No input lost.** A person's line is either in the log or back in their
+  hands. It is never dropped because another process wrote first.
+- **No execution repeated.** A tool that may have run is never run again by a
+  hand-off. A run that stops mid-way is an uncertain execution and goes to the
+  person (ADR-0038). Nothing is replayed.
+
+## 2. The rules
+
+Each rule names the test that holds it. Tests marked *not yet built* belong to
+a later PR of this stage, and that PR does not merge without them.
+
+### Rule 1: claim
+
+`claimSession(store, id, expectedSeq)` takes the lock, reads the log's real
+end and succeeds only when the next seq is `expectedSeq` (the caller's event
+count). Otherwise it returns `held` (with the live holder's pid when it can
+be read) or `behind` (with the real next seq). It gives back whatever it took,
+keeps a lock it already held, and writes no event. It runs in the session's
+append queue, so it is ordered with every append of that store.
+
+- `session-claim-release.test.ts`, "ADR-0067 rule 1: claim": a new and an
+  existing session; `behind` holds nothing and leaves the lock and the log
+  byte-identical; `held` names the live holder and writes nothing; **two real
+  processes racing claims** (60 rounds each): every claim is accounted for, the
+  log loads strictly (no duplicate or skipped seq), and each seq was written
+  by the process that claimed it.
+
+### Rule 2: release
+
+`releaseSession(store, id)` waits for the writes queued before it, then closes
+the log's file descriptor and releases the lock, leaving ADR-0050's empty
+released marker. It is not a close: the id does not join the store's closed
+set, no close listener hears it, and the next claim or append takes the lock
+again. It is refused (`queued`) when any write was queued behind it, and it
+then lets nothing go. A release of a session being closed leaves the cleanup
+to the close.
+
+A caller that never claims or releases keeps today's behaviour exactly: the
+lock is taken at the first append and released at close.
+
+- `session-claim-release.test.ts`, "ADR-0067 rule 2: release": release then
+  claim in the same process (no close listener, today's lazy lock for appends
+  that do not claim); release then claim in another process, after which the
+  first process is `behind` and its stale append is refused; a write queued
+  behind a release refuses it; a release after close.
+- The kill -9 gate, same file: the writer is killed between reading a dead
+  holder's lock and moving it away, between moving it and linking its own,
+  while it holds a claim, in the middle of a release (after moving its lock
+  away, before the released marker), and after a release. Each time a third
+  process claims and writes cleanly.
+
+### Rule 3: claim before every write
+
+Above the store a session is `released`, `claimed` or `releasing`. Every entry
+that may write (a person's run, a wake, an approval's answer, a verdict, a
+rewind, a repair) first reaches `claimed` through a successful claim. Until
+then nothing is admitted, nothing is in flight and no model request is made.
+Release is decided and begun in one synchronous step: the idle predicate is
+evaluated and the state becomes `releasing`; an entry arriving after that
+waits for the release and then claims afresh. While `claimed` the lock is held
+without a break, as today, so a refused append in that state is an abnormal
+takeover: the session object is poisoned and dropped, as today.
+
+`holdsSession(store, id)` answers "is the lock ours now" for the owner writes
+of rule 5.
+
+- *Not yet built:* PR 2, two web hosts taking turns on one session; PR 3, web
+  to terminal to web, and terminal to terminal, as real processes.
+
+### Rule 4: the idle predicate
+
+A holder releases only when all of these hold, and then at once (no timer):
+no run in flight or closing; no approval pending or parked; no uncertain
+execution awaiting a verdict; no task of the session unended; no line waiting
+to be admitted; the last run's `onSettled` finished; no task notice pending,
+in flight or waking; no peer message pending and no peer wake starting or
+scheduled; no sidecar write of the session in progress; no title or follow-up
+request outstanding that will write when it returns.
+
+- *Not yet built:* PR 2 (the server's predicate, one case per clause) and
+  PR 3 (the terminal's).
+
+### Rule 5: the sidecar
+
+`<id>.meta.json` is written by read-modify-write. The atomic rename keeps the
+file whole; it did not stop two processes from dropping each other's field.
+From this ADR on:
+
+- **Every write** reads, changes and writes under a short lock across processes
+  (`<id>.meta.json.lock`, the inbox's directory lock; a holder that died is
+  taken over after 10 s). One field's write never drops another's.
+- **Owner writes** (the profile, the summary, the host's tool mark, the Work
+  cards) are made only while this process holds the session. In this PR: the
+  profile a new session writes with its first event is written after a claim;
+  the summary and the tool mark are skipped when the lock is not ours.
+- **Anyone writes** (the name a person gives a session) may come from any
+  process, under the sidecar's lock.
+- **Creator writes** (`startedBy` and a fork's whole sidecar) are made on a new
+  session that no other process knows yet, under the sidecar's lock.
+- **The one-time summary migration** (0.40.0) writes under the sidecar's lock
+  too; it only fills a row a session does not have yet.
+
+Still made before a claim, and moved in later PRs: the profile revision written
+on open when the binding drifted (`agent.ts`; moving it now would show the
+drift notice again on every resume until the first write: PR 2, where opening
+becomes Observe); the revision a model switch or a legacy session's first run
+writes (PR 2 and PR 3, which claim before a turn); the Work cards the web host
+writes (PR 2).
+
+- `sidecar-concurrent-writers.test.ts`: two processes write different fields
+  300 times each; before each write a process reads its own field back. Red on
+  main (233 of 300 lost), green with the lock.
+- `owner-writes-held-elsewhere.test.ts`: a run refused because another live
+  process holds the session leaves the sidecar byte-identical. Red on main
+  (the run's end rewrote the summary).
+- *Not yet built:* PR 2, a drifted binding on open writes nothing until the
+  first claim.
+
+### Rule 6: a handle that lost the lock touches nothing
+
+A release first reads the lock path. When it no longer names this handle, the
+release does nothing. Moving a new holder's file away, even to restore it at
+once, left the path absent for a moment, and a third contender could link in
+and displace the holder.
+
+- `session-claim-release.test.ts`, "ADR-0067 rule 6": a handle whose lock was
+  taken over releases; the new holder's file keeps its inode and a link count
+  of 1, no tombstone is left, and a third contender is refused naming the
+  holder. Red on main (the file was moved and linked back: link count 2).
+
+### Rule 7: notices and subscriptions
+
+The task journal is the fact; a `user_input` carrying `via.items` in the log is
+the proof of delivery; memory is a cache, and pending is journal minus
+receipts. A wake that fails puts its items back and is reported, never
+swallowed. Every claim recomputes the pending set. A notice found at claim time
+rides the run the person is starting; a hand-off never starts a run by itself.
+The web host may claim an idle, released Work on its own to run a wake (a
+message from another Work, a task's end): the owner's decision of 2026-12-15.
+A held session that is dropped has its task and peer subscriptions, timers and
+caches disposed first.
+
+- *Not yet built:* PR 2, three hand-offs in a row and one task end deliver
+  exactly one notice; a peer message is neither lost nor doubled.
+
+### Rule 8: the input recovery contract
+
+| Where the refusal lands | What happens to the input |
+|---|---|
+| At the claim (nothing written) | Not committed: returned whole to the client that sent it, text and attachments, every queued line in order. Never sent again by itself. |
+| The first event was written | Committed: it is in the log, never submitted again. |
+| Mid-run, after a tool may have acted | The run stops; the log is the record; an execution without a result is uncertain and goes to the person. The line is never replayed. |
+| Unknown (the reply to a write was lost) | No automatic retry. The client reads the log again and shows which it was. |
+
+A poisoned session object is never made healthy again; the holder disposes it
+and builds a new one from disk.
+
+- *Not yet built:* PR 2 (the page), PR 3 (the terminal): a refused claim hands
+  the line back.
+
+### Rule 9: Observe and Activate
+
+Opening a session to look at it reads the log, subscribes to events and shows
+state. It does not claim, append, make an owner write to the sidecar, call a
+model, poke the inbox or repair. The first entry that must write activates:
+claim, then install deliveries, poke the inbox, repair an interrupted
+`message` or `ask_user`, and settle a drifted profile.
+
+- *Not yet built:* PR 2, open a Work held by nobody with a message in its
+  inbox, an interrupted `ask_user` and a changed model binding: the lock file,
+  the log and the sidecar are byte-identical afterwards.
+
+## 3. What this does not do
+
+No two writers. No hand-off in the middle of a run, under an approval or while
+a task runs. No change to the lock file's format or to ADR-0050's takeover
+rules. No relay, no new tool, no core change.
+
+## 4. The test-only affordance
+
+`KISO_LOCK_TEST_PAUSE_RELEASE_MS` (with `KISO_LOCK_TEST_READY_DIR`) stops a
+release after it moved its lock away, so the kill -9 gate can kill it there.
+Default off, like ADR-0050's other `KISO_LOCK_TEST_*` pauses.

@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { ToolRegistry } from "@vincemakes/kiso-core";
 import type { ReasoningSetting } from "./provider/metadata.js";
+import { withDirLockSync } from "./dir-lock.js";
 
 export interface ProfileModelRef {
 	readonly providerId: string;
@@ -129,13 +130,13 @@ function currentTenants(root: string, sessionId: string): Record<string, unknown
  *  the parent-directory fsync. 0.40.0 dogfood: the file holds two tenants
  *  (`profile`, `summary`); writing one preserves the other. */
 export function writeProfile(root: string, sessionId: string, profile: ExecutionProfile): void {
-	writeTenants(root, sessionId, { ...currentTenants(root, sessionId), profile });
+	updateTenants(root, sessionId, (t) => ({ ...t, profile }));
 }
 
 /** The 0.40.0 dogfood's `summary` tenant — what the session list reads
  *  instead of the log. Preserves the `profile` tenant byte for byte. */
 export function writeSummary(root: string, sessionId: string, summary: import("./session-summary.js").SessionSummary): void {
-	writeTenants(root, sessionId, { ...currentTenants(root, sessionId), summary });
+	updateTenants(root, sessionId, (t) => ({ ...t, summary }));
 }
 
 /** The summary tenant, or null (no sidecar, no summary, or unreadable). */
@@ -159,9 +160,11 @@ export function readSessionName(root: string, sessionId: string): string | null 
 /** Name the session, or clear its name (`null`). Atomic and fail-closed
  *  like every tenant's write; the others' bytes ride through. */
 export function writeSessionName(root: string, sessionId: string, name: string | null): void {
-	const tenants = { ...currentTenants(root, sessionId) };
-	delete tenants.name;
-	writeTenants(root, sessionId, name === null ? tenants : { ...tenants, name });
+	updateTenants(root, sessionId, (t) => {
+		const tenants = { ...t };
+		delete tenants.name;
+		return name === null ? tenants : { ...tenants, name };
+	});
 }
 
 /** ADR-0062 (Amendment 2): whether the host that last wrote to the session had the sessions extension in its tool table.
@@ -174,14 +177,16 @@ export function hasSessionsTools(root: string, sessionId: string): boolean {
 
 /** Mark the session as having the sessions extension; the other tenants ride through. */
 export function markSessionsTools(root: string, sessionId: string): void {
-	writeTenants(root, sessionId, { ...currentTenants(root, sessionId), sessionsTools: true });
+	updateTenants(root, sessionId, (t) => ({ ...t, sessionsTools: true }));
 }
 
 /** ADR-0062 Amendment 1: the mark follows the host that last wrote to the Work, so it is set or cleared (the tenant removed). */
 export function writeSessionsTools(root: string, sessionId: string, on: boolean): void {
-	const tenants = { ...currentTenants(root, sessionId) };
-	delete tenants.sessionsTools;
-	writeTenants(root, sessionId, on ? { ...tenants, sessionsTools: true } : tenants);
+	updateTenants(root, sessionId, (t) => {
+		const tenants = { ...t };
+		delete tenants.sessionsTools;
+		return on ? { ...tenants, sessionsTools: true } : tenants;
+	});
 }
 
 /** ADR-0062 § 7: the session that started this one with start_session (its address, `<folder key>/<session id>`), or null.
@@ -192,7 +197,7 @@ export function readStartedBy(root: string, sessionId: string): string | null {
 }
 
 export function writeStartedBy(root: string, sessionId: string, parent: string): void {
-	writeTenants(root, sessionId, { ...currentTenants(root, sessionId), startedBy: parent });
+	updateTenants(root, sessionId, (t) => ({ ...t, startedBy: parent }));
 }
 
 /** ADR-0062 § 9: the Work cards this session's start_session calls drew, by call id: pending until the person answers. */
@@ -205,13 +210,16 @@ export interface WorkCard {
 }
 
 export function readCards(root: string, sessionId: string): Readonly<Record<string, WorkCard>> {
-	const c = currentTenants(root, sessionId).cards;
+	return cardsOf(currentTenants(root, sessionId));
+}
+
+function cardsOf(tenants: Record<string, unknown>): Readonly<Record<string, WorkCard>> {
+	const c = tenants.cards;
 	return c !== null && typeof c === "object" && !Array.isArray(c) ? (c as Record<string, WorkCard>) : {};
 }
 
 export function writeCard(root: string, sessionId: string, callId: string, card: WorkCard): void {
-	const tenants = currentTenants(root, sessionId);
-	writeTenants(root, sessionId, { ...tenants, cards: { ...readCards(root, sessionId), [callId]: card } });
+	updateTenants(root, sessionId, (t) => ({ ...t, cards: { ...cardsOf(t), [callId]: card } }));
 }
 
 /** Where a fork came from (SessionStore.fork): the parent session, the seq of the parent's `terminal` it was cut after,
@@ -232,12 +240,27 @@ export function readForkOrigin(root: string, sessionId: string): ForkOrigin | nu
 /** A new fork's sidecar, whole: the parent's execution profile, the fork's name, its origin, and whether the parent carries the sessions tools. The parent's summary is
  *  not carried: it may describe runs after the cut, and the fork writes its own. */
 export function writeForkSidecar(root: string, sessionId: string, tenants: { readonly profile?: unknown; readonly name: string; readonly forkedFrom: ForkOrigin; readonly sessionsTools?: unknown }): void {
-	writeTenants(root, sessionId, { ...(tenants.profile !== undefined ? { profile: tenants.profile } : {}), name: tenants.name, forkedFrom: tenants.forkedFrom, ...(tenants.sessionsTools === true ? { sessionsTools: true } : {}) });
+	updateTenants(root, sessionId, () => ({ ...(tenants.profile !== undefined ? { profile: tenants.profile } : {}), name: tenants.name, forkedFrom: tenants.forkedFrom, ...(tenants.sessionsTools === true ? { sessionsTools: true } : {}) }));
 }
 
 /** The parent's tenants, read for a fork. */
 export function tenantsOf(root: string, sessionId: string): Record<string, unknown> {
 	return currentTenants(root, sessionId);
+}
+
+/** The sidecar's writers are read-modify-write: the atomic rename keeps the file whole, but two processes each reading, changing
+ *  one tenant and writing back would drop each other's change. ADR-0067 rule 5: the read, the change and the write happen under a
+ *  short lock across processes (`<id>.meta.json.lock`, the inbox's directory lock; a dead holder's is taken over after 10 s). */
+export class SidecarBusyError extends Error {
+	constructor(sessionId: string) {
+		super(`session ${sessionId}'s metadata is being written by another process; try again in a moment`);
+		this.name = "SidecarBusyError";
+	}
+}
+
+function updateTenants(root: string, sessionId: string, change: (tenants: Record<string, unknown>) => Record<string, unknown>): void {
+	const path = profilePath(root, sessionId);
+	withDirLockSync(`${path}.lock`, () => writeTenants(root, sessionId, change(currentTenants(root, sessionId))), () => new SidecarBusyError(sessionId));
 }
 
 function writeTenants(root: string, sessionId: string, tenants: Record<string, unknown>): void {

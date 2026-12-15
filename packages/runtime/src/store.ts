@@ -29,7 +29,11 @@
  *   appends and their syncs) releases only THIS instance's handle;
  *   `closeAll()` every held handle — a foreign close can never release another writer's
  *   lock. Release leaves the EMPTY released marker; the path is never
- *   deleted.
+ *   deleted;
+ * - ADR-0067: `releaseSession` lets go of a session's lock and fd while
+ *   it stays open for this store, and `claimSession` takes the lock back
+ *   only when the log ends where the caller thinks. Both run in the
+ *   session's append queue, so they are ordered with every append.
  *
  * Consistency contract (A group):
  * - every id is validated BEFORE any file side effect (append, close,
@@ -275,7 +279,52 @@ export function parseCommitted(raw: string): StoreRecord[] {
 	return records;
 }
 
+/** ADR-0067 rule 1: what a claim found. `claimed`: this store holds the session's lock and the log ends where the caller said.
+ *  `held`: a live process holds it (its pid, when it can be read). `behind`: the log does not end where the caller said; `seq` is
+ *  the seq the next event would have. Only `claimed` leaves a lock held, and no outcome writes an event. */
+export type ClaimResult =
+	| { readonly kind: "claimed" }
+	| { readonly kind: "held"; readonly pid: number | null }
+	| { readonly kind: "behind"; readonly seq: number };
+
+/** ADR-0067 rule 2: what a release did. `queued`: a write was queued behind it, so it let nothing go. */
+export type ReleaseResult = { readonly kind: "released" } | { readonly kind: "queued" };
+
+let claimOf: (store: SessionStore, sessionId: string, expectedSeq: number) => Promise<ClaimResult>;
+let releaseOf: (store: SessionStore, sessionId: string) => Promise<ReleaseResult>;
+let holdsOf: (store: SessionStore, sessionId: string) => boolean;
+
+/**
+ * First-party (`./internal`, never the root), ADR-0067 rule 1: take `sessionId`'s lock and confirm the log ends where the caller
+ * thinks, `expectedSeq` being the seq of the next event it would write (its event count). Ordered with this store's appends: it
+ * waits for the ones queued before it, and the ones queued after wait for it. On `held` or `behind` it lets go of whatever it took
+ * (a lock it already held is kept) and nothing was written.
+ */
+export function claimSession(store: SessionStore, sessionId: string, expectedSeq: number): Promise<ClaimResult> {
+	return claimOf(store, sessionId, expectedSeq);
+}
+
+/**
+ * First-party, ADR-0067 rule 2: let go of `sessionId`'s lock and log file without closing the session for this store. Ordered with
+ * the appends like a claim. Refused (`queued`) when a write was queued behind it. Unlike `close` the session is not closed: no close
+ * listener hears it, and the next append or claim takes the lock again.
+ */
+export function releaseSession(store: SessionStore, sessionId: string): Promise<ReleaseResult> {
+	return releaseOf(store, sessionId);
+}
+
+/** First-party, ADR-0067 rule 3: whether this store holds `sessionId`'s lock now (its handle, and the file still naming it). */
+export function holdsSession(store: SessionStore, sessionId: string): boolean {
+	return holdsOf(store, sessionId);
+}
+
 export class SessionStore {
+	static {
+		claimOf = (store, sessionId, expectedSeq) => store.#claim(sessionId, expectedSeq);
+		releaseOf = (store, sessionId) => store.#release(sessionId);
+		holdsOf = (store, sessionId) => store.#lockHandles.get(sessionId)?.verify() === true;
+	}
+
 	readonly root: string;
 	readonly #fds = new Map<string, number>();
 	/** sessionId → the lock handle THIS instance holds (ADR-0050). */
@@ -290,7 +339,7 @@ export class SessionStore {
 	 *  this instance — lock check → CAS → write → fsync. A rejected write
 	 *  propagates to every append queued behind it, so a concurrent write can
 	 *  never land after a stale failure (which would fork memory and disk). */
-	readonly #appendQueues = new Map<string, Promise<void>>();
+	readonly #appendQueues = new Map<string, Promise<unknown>>();
 	readonly #closed = new Set<string>();
 	/** The close barrier of each session being closed or closed (coalesced: a second `close` reuses the first). */
 	readonly #closing = new Map<string, Promise<void>>();
@@ -479,6 +528,86 @@ export class SessionStore {
 		// close() waits for it (the lock covers the durability boundary, not
 		// only the write).
 		if (!STREAMED_FRAGMENTS.has(event.type)) await fsyncAsync(fd);
+	}
+
+	/** A claim or a release in the queue every append of the session goes through (round 5 P1-1): `op` runs when everything queued
+	 *  before it has settled. With `always` it runs after a failure too (a release must not leak the lock); otherwise a failure ahead
+	 *  of it is its own. */
+	async #queued<T>(sessionId: string, op: (self: Promise<T>) => Promise<T>, always = false): Promise<T> {
+		const previous = this.#appendQueues.get(sessionId) ?? Promise.resolve();
+		let self!: Promise<T>;
+		const go = (): Promise<T> => op(self);
+		self = always ? previous.then(go, go) : previous.then(go);
+		this.#appendQueues.set(sessionId, self);
+		try {
+			return await self;
+		} finally {
+			if (this.#appendQueues.get(sessionId) === self) this.#appendQueues.delete(sessionId);
+		}
+	}
+
+	#claim(sessionId: string, expectedSeq: number): Promise<ClaimResult> {
+		if (this.#closed.has(sessionId)) return Promise.reject(closedError(sessionId));
+		this.pathFor(sessionId); // id validated before ANY file side effect
+		return this.#queued(sessionId, async () => {
+			if (this.#closed.has(sessionId)) throw closedError(sessionId);
+			const had = this.lockHeld(sessionId);
+			const held = (): ClaimResult => ({ kind: "held", pid: this.holder(sessionId)?.pid ?? null });
+			try {
+				await this.acquireLock(sessionId);
+			} catch (err) {
+				if (err instanceof LockedError) return held();
+				throw err;
+			}
+			// a close() that began while we waited cleans up itself (the barrier waits for this claim)
+			if (this.#closed.has(sessionId)) throw closedError(sessionId);
+			if (!(this.#lockHandles.get(sessionId)?.verify() ?? false)) {
+				this.#letGo(sessionId); // displaced: the handle is worthless, and its release leaves the rival's lock alone
+				return held();
+			}
+			let next: number;
+			try {
+				const fd = this.fd(sessionId);
+				repairTornTail(fd);
+				next = (lastCommittedSeq(fd) ?? -1) + 1;
+			} catch (err) {
+				if (!had) this.#letGo(sessionId);
+				throw err;
+			}
+			if (next !== expectedSeq) {
+				if (!had) this.#letGo(sessionId);
+				return { kind: "behind", seq: next };
+			}
+			return { kind: "claimed" };
+		});
+	}
+
+	#release(sessionId: string): Promise<ReleaseResult> {
+		this.pathFor(sessionId); // id validated before ANY file side effect
+		// a closed session's barrier owns its cleanup
+		if (this.#closed.has(sessionId)) return Promise.resolve({ kind: "released" });
+		return this.#queued<ReleaseResult>(
+			sessionId,
+			async (self) => {
+				if (this.#appendQueues.get(sessionId) !== self) return { kind: "queued" };
+				this.#letGo(sessionId);
+				return { kind: "released" };
+			},
+			true,
+		);
+	}
+
+	/** Close the fd and release OUR lock, leaving the session open for this store (a release, or a claim giving back what it took). */
+	#letGo(sessionId: string): void {
+		const fd = this.#fds.get(sessionId);
+		try {
+			if (fd !== undefined) {
+				this.#fds.delete(sessionId);
+				closeSync(fd);
+			}
+		} finally {
+			this.releaseLock(sessionId);
+		}
 	}
 
 	/**

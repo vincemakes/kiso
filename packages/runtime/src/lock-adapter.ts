@@ -32,7 +32,8 @@
  *   first waits, bounded, for the path to exist, then compares strictly
  *   (Amendment 3, see ABSENT_PATH_WAIT_MS).
  *
- * release — rename my file away, confirm it is mine, leave the EMPTY
+ * release — if the path no longer names me, touch nothing (ADR-0067);
+ *   else rename my file away, confirm it is mine, leave the EMPTY
  *   released marker (the path is never deleted — a contender must be able
  *   to read it), remove the tombstone. A moved rival's file is
  *   restored-or-kept, never clobbered.
@@ -62,7 +63,8 @@
  * gates (native-lock-race.test.ts) freeze a contender between the read and
  * the rename-away, and between the rename-away and the verify, via fixed
  * pauses plus SIGSTOP/SIGCONT, and locate the freeze points via
- * ready-marker files (ADR-0050 §test affordances).
+ * ready-marker files (ADR-0050 §test affordances). ADR-0067's kill -9 gate
+ * adds one more: a release stopped after moving its lock away.
  */
 
 import { execFileSync } from "node:child_process";
@@ -316,8 +318,19 @@ class NativeLockHandle implements LockHandle {
 		if (this.#released) return;
 		this.#released = true;
 		held.delete(this.token);
+		// ADR-0067 rule 6: a handle that lost possession touches nothing. Moving a new holder's file away, even to restore it a
+		// moment later, leaves the path absent in between, and a third contender could link in and displace the holder.
+		const now = readLockIdentity(this.#lockPath);
+		if (now === null || now.pid !== this.pid || now.token !== this.token) return;
 		try {
 			renameSync(this.#lockPath, this.#tombstone);
+			// Test-only (ADR-0067's kill -9 gate): stop between moving the lock away and leaving the released marker
+			const releasePause = Number(process.env.KISO_LOCK_TEST_PAUSE_RELEASE_MS ?? 0) || 0;
+			if (releasePause > 0) {
+				const readyDir = process.env.KISO_LOCK_TEST_READY_DIR;
+				if (readyDir !== undefined) writeFileSync(join(readyDir, `release-${this.pid}`), "");
+				Atomics.wait(pause, 0, 0, releasePause);
+			}
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException).code === "ENOENT") return; // nothing of ours at the path
 			// A fs-level failure: fall back to clearing in place (advisory
