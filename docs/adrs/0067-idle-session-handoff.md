@@ -118,8 +118,16 @@ file whole; it did not stop two processes from dropping each other's field.
 From this ADR on:
 
 - **Every write** reads, changes and writes under a short lock across processes
-  (`<id>.meta.json.lock`, the inbox's directory lock; a holder that died is
-  taken over after 10 s). One field's write never drops another's.
+  (`<id>.meta.json.lock`, the inbox's directory lock, here naming its holder's
+  pid). One field's write never drops another's. A live holder is waited for,
+  up to 3 s; a write takes milliseconds. A holder whose process is gone is taken
+  over at once; a lock whose pid was never written (the holder died between
+  making it and naming itself) after 1 s. `SidecarBusyError` is thrown only
+  when a live process has held the lock for 3 s, which takes a stopped or hung
+  process. Then a best-effort write (the summary, the tool mark) is skipped and
+  the run goes on; the profile a new session writes with its first event fails
+  that write, as an fs error does today; a person's rename is refused in words,
+  never dropped.
 - **Owner writes** (the profile, the summary, the host's tool mark, the Work
   cards) are made only while this process holds the session. In this PR: the
   profile a new session writes with its first event is written after a claim;
@@ -141,6 +149,12 @@ writes (PR 2).
 - `sidecar-concurrent-writers.test.ts`: two processes write different fields
   300 times each; before each write a process reads its own field back. Red on
   main (233 of 300 lost), green with the lock.
+- `sidecar-concurrent-writers.test.ts`, "what a busy sidecar lock does to a
+  write": a live holder for 300 ms is waited for; a holder killed inside the
+  lock is taken over in under a second (red on the first version of this rule:
+  3.6 s, then a throw); an unnamed lock after about a second; a holder stuck
+  3 s makes the write throw and change nothing; a run during 300 ms of
+  contention completes and writes its summary.
 - `owner-writes-held-elsewhere.test.ts`: a run refused because another live
   process holds the session leaves the sidecar byte-identical. Red on main
   (the run's end rewrote the summary).
@@ -150,7 +164,11 @@ writes (PR 2).
 ### Rule 6: a handle that lost the lock touches nothing
 
 A release first reads the lock path. When it no longer names this handle, the
-release does nothing. Moving a new holder's file away, even to restore it at
+release does nothing. An absent path names no one: it is a contender's
+rename-away in flight (ADR-0050 Amendment 3), and the file may come back naming
+this handle. So the release waits for it, bounded at 1 s, as `verify()` does;
+deciding at once would forget a lock that then names this live process, and
+every other process would be refused until it exits. Moving a new holder's file away, even to restore it at
 once, left the path absent for a moment, and a third contender could link in
 and displace the holder.
 
@@ -158,6 +176,10 @@ and displace the holder.
   taken over releases; the new holder's file keeps its inode and a link count
   of 1, no tombstone is left, and a third contender is refused naming the
   holder. Red on main (the file was moved and linked back: link count 2).
+- Same file, "a release that finds its path briefly absent waits for it": a
+  contender holds the file at a staging name and links it back 300 ms later;
+  the release leaves the released marker and another process claims. Red
+  without the wait (the file came back naming this live process).
 
 ### Rule 7: notices and subscriptions
 

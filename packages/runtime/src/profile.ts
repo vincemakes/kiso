@@ -24,7 +24,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { ToolRegistry } from "@vincemakes/kiso-core";
 import type { ReasoningSetting } from "./provider/metadata.js";
-import { withDirLockSync } from "./dir-lock.js";
+import { withOwnedDirLockSync } from "./dir-lock.js";
 
 export interface ProfileModelRef {
 	readonly providerId: string;
@@ -250,7 +250,8 @@ export function tenantsOf(root: string, sessionId: string): Record<string, unkno
 
 /** The sidecar's writers are read-modify-write: the atomic rename keeps the file whole, but two processes each reading, changing
  *  one tenant and writing back would drop each other's change. ADR-0067 rule 5: the read, the change and the write happen under a
- *  short lock across processes (`<id>.meta.json.lock`, the inbox's directory lock; a dead holder's is taken over after 10 s). */
+ *  short lock across processes (`<id>.meta.json.lock`, the inbox's directory lock naming its holder). A live holder is waited for,
+ *  up to 3 s (a write takes milliseconds); a dead one is taken over at once. Thrown only when a live process has held it 3 s. */
 export class SidecarBusyError extends Error {
 	constructor(sessionId: string) {
 		super(`session ${sessionId}'s metadata is being written by another process; try again in a moment`);
@@ -260,7 +261,7 @@ export class SidecarBusyError extends Error {
 
 function updateTenants(root: string, sessionId: string, change: (tenants: Record<string, unknown>) => Record<string, unknown>): void {
 	const path = profilePath(root, sessionId);
-	withDirLockSync(`${path}.lock`, () => writeTenants(root, sessionId, change(currentTenants(root, sessionId))), () => new SidecarBusyError(sessionId));
+	withOwnedDirLockSync(`${path}.lock`, () => writeTenants(root, sessionId, change(currentTenants(root, sessionId))), () => new SidecarBusyError(sessionId));
 }
 
 function writeTenants(root: string, sessionId: string, tenants: Record<string, unknown>): void {

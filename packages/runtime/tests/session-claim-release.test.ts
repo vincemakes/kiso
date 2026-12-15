@@ -231,6 +231,24 @@ describe("ADR-0067 rule 6: a handle that lost the lock releases nothing of the n
 	}, 30_000);
 });
 
+describe("ADR-0067 rule 6 with ADR-0050 Amendment 3: a release that finds its path briefly absent waits for it", () => {
+	it("a contender that moved the holder's file away and puts it back: the release still lets go, and another process can claim", async () => {
+		const { dir, lock } = fresh();
+		const a = new SessionStore(dir);
+		await a.append("s", "r", ev(0));
+		// a false-dead contender's rename-away, in flight: the holder's file is at a staging name, and comes back 300 ms later
+		const staging = `${lock}.staging-contender`;
+		renameSync(lock, staging);
+		const restorer = child(dir, `import { linkSync, unlinkSync } from "node:fs"; console.log("up"); setTimeout(() => { linkSync(${JSON.stringify(staging)}, ${JSON.stringify(lock)}); unlinkSync(${JSON.stringify(staging)}); console.log("restored"); }, 300);`);
+		await restorer.line(/^up$/);
+		expect(await releaseSession(a, "s")).toEqual({ kind: "released" });
+		await restorer.line(/^restored$/);
+		expect(bytes(lock)).toBe(""); // the released marker: the restored file was this handle's, and it was let go
+		const other = child(dir, `const s = new SessionStore(root); console.log((await claimSession(s, "s", 1)).kind);`);
+		expect(await other.line(/^\w+$/)).toBe("claimed");
+	}, 30_000);
+});
+
 describe("ADR-0067 rules 1 and 2: kill -9 at each step, then a third process takes over cleanly", () => {
 	// each step: the child stops there (a ready marker, then it waits); it is SIGKILLed; a third process claims and writes
 	const steps: Array<{ name: string; env: (ready: string) => Record<string, string>; body: string; marker: string }> = [

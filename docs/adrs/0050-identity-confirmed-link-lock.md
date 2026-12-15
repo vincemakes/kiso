@@ -280,9 +280,9 @@ only when the log ends where the caller thinks. Both run in the session's
 append queue. ADR-0025's "locks are released by `close()`" now reads "by
 `close()`, or by a release while idle".
 
-**A lost handle touches nothing.** A release first reads the path. When it no
-longer names this handle (another process took the lock over), the release
-does nothing. It used to move the new holder's file away and link it back,
+**A lost handle touches nothing.** A release first reads the path, waiting
+for an absent one as `verify()` does (Amendment 3). When it no longer names
+this handle (another process took the lock over), the release does nothing. It used to move the new holder's file away and link it back,
 which left the path absent for a moment: a third contender could link in and
 displace the holder. The restore-or-keep rule for a moved rival's file
 (§residual) stays for the case where the path changed between the read and the

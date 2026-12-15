@@ -1,4 +1,5 @@
-import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 
 /**
@@ -67,6 +68,85 @@ const pause = new Int32Array(new SharedArrayBuffer(4));
 /** The same, for a caller that cannot wait asynchronously: it blocks for at most `tries` × `waitMs`. */
 export function withDirLockSync<T>(lock: string, fn: () => T, busy: () => Error, tries = 300, waitMs = 10): T {
 	for (let i = 0; !tryLock(lock, LOCK_STALE_MS); i++) {
+		if (i >= tries) throw busy();
+		Atomics.wait(pause, 0, 0, waitMs);
+	}
+	try {
+		return fn();
+	} finally {
+		release(lock);
+	}
+}
+
+/**
+ * ADR-0067 rule 5: the same lock, naming its holder. The holder writes its pid into the directory right after making it, so a
+ * waiter that finds the holder's process gone takes the lock over at once instead of after `LOCK_STALE_MS`, and a lock whose pid
+ * was never written (the holder died between the two steps, microseconds apart) is taken over after `UNNAMED_STALE_MS`. A live
+ * holder is waited for, as before. The take-over moves the lock to a name of its own and checks that what it moved still names the
+ * dead pid; if not (another waiter took over first), it puts it back.
+ */
+const UNNAMED_STALE_MS = 1_000;
+
+function ownerOf(lock: string): number | null {
+	try {
+		const pid = Number.parseInt(readFileSync(join(lock, "owner"), "utf8"), 10);
+		return Number.isInteger(pid) && pid > 0 ? pid : null;
+	} catch {
+		return null;
+	}
+}
+
+function gone(pid: number): boolean {
+	if (pid === process.pid) return false;
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code === "ESRCH";
+	}
+}
+
+function takeOverDead(lock: string, dead: number): void {
+	const aside = `${lock}.dead.${process.pid}.${randomBytes(4).toString("hex")}`;
+	try {
+		renameSync(lock, aside);
+	} catch {
+		return; // another waiter moved it first
+	}
+	if (ownerOf(aside) === dead) {
+		rmSync(aside, { recursive: true, force: true });
+		return;
+	}
+	try {
+		renameSync(aside, lock); // a live holder's: put it back
+	} catch {
+		// the path was taken again meanwhile; the moved one is inert
+	}
+}
+
+function tryOwnedLock(lock: string): boolean {
+	try {
+		mkdirSync(lock);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+		const owner = ownerOf(lock);
+		if (owner !== null) {
+			if (gone(owner)) takeOverDead(lock, owner);
+			else takeOverStale(lock, LOCK_STALE_MS);
+		} else takeOverStale(lock, UNNAMED_STALE_MS);
+		return false;
+	}
+	try {
+		writeFileSync(join(lock, "owner"), String(process.pid));
+	} catch {
+		// unnamed: a waiter takes it over after UNNAMED_STALE_MS only if this process dies holding it
+	}
+	return true;
+}
+
+/** `withDirLockSync`, with the holder named in the lock so a dead holder is taken over at once. */
+export function withOwnedDirLockSync<T>(lock: string, fn: () => T, busy: () => Error, tries = 300, waitMs = 10): T {
+	for (let i = 0; !tryOwnedLock(lock); i++) {
 		if (i >= tries) throw busy();
 		Atomics.wait(pause, 0, 0, waitMs);
 	}

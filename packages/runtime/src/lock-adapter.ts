@@ -319,8 +319,10 @@ class NativeLockHandle implements LockHandle {
 		this.#released = true;
 		held.delete(this.token);
 		// ADR-0067 rule 6: a handle that lost possession touches nothing. Moving a new holder's file away, even to restore it a
-		// moment later, leaves the path absent in between, and a third contender could link in and displace the holder.
-		const now = readLockIdentity(this.#lockPath);
+		// moment later, leaves the path absent in between, and a third contender could link in and displace the holder. An ABSENT
+		// path names no one: it is a contender's rename-away in flight, and the file may come back naming this handle (Amendment 3).
+		// So the release waits for it as verify() does; deciding at once would forget a lock that then names this live process.
+		const now = readLockIdentity(waitForPath(this.#lockPath));
 		if (now === null || now.pid !== this.pid || now.token !== this.token) return;
 		try {
 			renameSync(this.#lockPath, this.#tombstone);
