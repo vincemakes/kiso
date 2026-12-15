@@ -61,13 +61,13 @@ export const uncertainOf = (s: State): NonNullable<State["snapshot"]>["uncertain
  * so the effect may or may not have happened. The person decides for each:
  * run it again, or skip it. The run resumes when the last verdict is in.
  */
-export function VerdictPanel({ state, onVerdict }: { readonly state: State; readonly onVerdict: (executionId: string, resolution: "rerun" | "abandoned") => void }): ReactNode {
+export function VerdictPanel({ state, onVerdict }: { readonly state: State; readonly onVerdict: (executionId: string, resolution: "rerun" | "abandoned") => Promise<void> }): ReactNode {
 	const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
 	const items = uncertainOf(state);
 	if (items.length === 0) return null;
 	const give = (id: string, resolution: "rerun" | "abandoned"): void => {
-		setSent(new Set([...sent, id]));
-		onVerdict(id, resolution);
+		setSent((s) => new Set([...s, id]));
+		void onVerdict(id, resolution).finally(() => setSent((s) => new Set([...s].filter((x) => x !== id)))); // refused: the reason is shown, and the buttons work again
 	};
 	return (
 		<div className="ask" data-kind="verdicts">
