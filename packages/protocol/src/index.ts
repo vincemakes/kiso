@@ -143,6 +143,9 @@ export interface ApproveReply {
 
 export interface ResolveUncertainReply {
 	readonly remaining: number;
+	/** The verdict on the log. An action takes one: when this is not the one sent, another client's stood and nothing was written
+	 *  for this one. Optional: a host from before it sends none. */
+	readonly resolution?: "rerun" | "abandoned";
 }
 
 export type AbortReply =
