@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { clock, fmt, t } from "../i18n/index.js";
 import { editDiff } from "../state/diff.js";
 import { delta, pretty } from "../state/groups.js";
@@ -11,6 +11,7 @@ import { artifactsOf, InPlace, Thumbs } from "./Artifacts.js";
 import { Chip } from "./links.js";
 import { useNow } from "./useNow.js";
 import { useRelative } from "./root.js";
+import { useResized } from "./useResized.js";
 
 const MAX_LINES = 8;
 
@@ -72,7 +73,7 @@ export function Step({ step, task, frozen = false, shown = false, onShow }: { re
 	// a line that runs past the edge: the edge fades
 	const box = useRef<HTMLDivElement>(null);
 	const [wide, setWide] = useState(false);
-	useLayoutEffect(() => setWide((box.current?.scrollWidth ?? 0) > (box.current?.clientWidth ?? 0) + 1), [lines.length, step.status]);
+	useResized(box, (el) => setWide(el.scrollWidth > el.clientWidth + 1), true, [lines.length, step.status]);
 	const images = artifactsOf(step).some((a) => a.kind === "image");
 	const object = rel(objectOf(step));
 	const chip = step.status === "done" && (step.name === "write_file" || step.name === "edit_file") && !object.startsWith("/") && !object.startsWith("..");

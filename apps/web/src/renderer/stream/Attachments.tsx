@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { fmt, t } from "../i18n/index.js";
 import type { Attached } from "../state/line.js";
 import { CopyButton } from "./Answer.js";
@@ -34,7 +35,7 @@ export function MeAttachments({ pictures, files }: { readonly pictures: readonly
 					</span>
 				</button>
 			))}
-			{open !== null ? <FileViewer file={open} onClose={() => setOpen(null)} /> : null}
+			{open !== null ? createPortal(<FileViewer file={open} onClose={() => setOpen(null)} />, document.querySelector(".win")!) : null}
 		</div>
 	);
 }

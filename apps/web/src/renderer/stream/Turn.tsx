@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { TaskRow } from "../../shared/frames.js";
 import { ago, fmt, span, t, tokens } from "../i18n/index.js";
 import { split, type Ask, type Turn as TurnModel } from "../state/model.js";
@@ -11,6 +11,7 @@ import { Process } from "./Process.js";
 import { artifactsOf, focusOf, nameOf, Picture } from "./Artifacts.js";
 import { artifactIcon, Check, Copy, Fork, I } from "./Icons.js";
 import { useOpenArtifact } from "./Lightbox.js";
+import { useResized } from "./useResized.js";
 import type { ArtifactRef } from "../../shared/frames.js";
 
 interface Props {
@@ -89,10 +90,7 @@ function MeText({ text }: { readonly text: string }): ReactNode {
 	const box = useRef<HTMLDivElement>(null);
 	const [long, setLong] = useState(false);
 	const [open, setOpen] = useState(false);
-	useLayoutEffect(() => {
-		const el = box.current;
-		if (el !== null && !open) setLong(el.scrollHeight > el.clientHeight + 1);
-	}, [text, open]);
+	useResized(box, (el) => setLong(el.scrollHeight > el.clientHeight + 1), !open, [text]);
 	return (
 		<>
 			<div ref={box} className={`me${long && !open ? " folded" : ""}${open ? "" : " clamp"}`} data-kind="me">
@@ -131,7 +129,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 	const [drawn, setDrawn] = useState(true);
 	return (
 		<RunContext.Provider value={turn.id}>
-			<div className={fresh.current ? "turn fresh" : "turn"} data-turn={turn.id}>
+			<div className={fresh.current ? "turn fresh" : "turn"} data-turn={turn.id} data-open={turn.phase === "running" ? "1" : undefined}>
 			<MeAttachments pictures={turn.pictures} files={turn.files} />
 			{turn.woke !== true && (turn.user !== "" || (turn.pictures.length === 0 && turn.files.length === 0)) ? <MeText text={turn.user} /> : null}
 			{turn.user !== "" ? (

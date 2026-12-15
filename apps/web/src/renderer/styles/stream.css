@@ -150,7 +150,11 @@
 /* a message's actions: on hover of its run, copy and fork and when it finished (the person's line: copy only) */
 .racts { display: flex; align-items: center; gap: 2px; margin: 2px 0 10px -6px; color: var(--mute); font-size: 12px; opacity: 0; transition: opacity 0.15s; }
 .racts.me-acts { justify-content: flex-end; margin: -2px 0 0; }
-.turn { display: contents; }
+/* a turn out of sight is not laid out or painted (finding #57); never drawn, it stands 600 px tall. The running turn is always drawn: its
+   approval card must be where it says. What hangs out of a turn (a link's address) may, by 80 px, over the turn after it. */
+.turn { display: flex; flex-direction: column; gap: 14px; content-visibility: auto; contain-intrinsic-height: auto 600px; overflow-clip-margin: 80px; }
+.turn[data-open] { content-visibility: visible; }
+.turn:hover { z-index: 1; }
 .turn:hover > .racts:not(.me-acts), .me:hover ~ .me-acts, .me-more:hover ~ .me-acts, .racts:hover, .racts:focus-within { opacity: 1; }
 .racts .ab { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--mute); }
 .racts .ab:hover { background: rgba(0, 0, 0, 0.05); color: var(--ink); }
