@@ -192,6 +192,7 @@
   "packages/server/tests/idle-release.test.ts",
   "packages/runtime/tests/lock-stale-same-pid.test.ts",
   "packages/runtime/tests/lifecycle-barrier.test.ts",
+  "packages/runtime/tests/load-in-pieces.test.ts",
   "packages/runtime/tests/message-crash-kill9.test.ts",
   "packages/runtime/tests/native-lock-race.test.ts",
   "packages/runtime/tests/owner-writes-held-elsewhere.test.ts",

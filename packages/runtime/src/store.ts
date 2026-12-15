@@ -60,7 +60,6 @@ import {
 	ftruncateSync,
 	mkdirSync,
 	openSync,
-	readFileSync,
 	readdirSync,
 	readSync,
 	writeSync,
@@ -238,45 +237,108 @@ export function sessionTitle(records: readonly StoreRecord[]): string {
 }
 
 /**
- * The strict replay of a log's text: the committed records, a partial final line dropped, anything else refused
- * (StoreCorruptionError, UnsupportedLogVersionError). `load` reads through it.
+ * One string for each id a log repeats: a run's id is on every one of its records, a call's on every fragment of its input, and
+ * JSON.parse makes a new string each time. `ids` belongs to one load and goes with it. The ids only: any other field is content.
+ */
+function shareIds(record: StoreRecord, ids: Map<string, string>): void {
+	const share = (holder: Record<string, unknown>, field: string): void => {
+		const id = holder[field];
+		if (typeof id !== "string") return;
+		const first = ids.get(id);
+		if (first === undefined) ids.set(id, id);
+		else holder[field] = first;
+	};
+	share(record as unknown as Record<string, unknown>, "runId");
+	const event = record.event as unknown as Record<string, unknown>;
+	share(event, "callId");
+	share(event, "executionId");
+	share(event, "decisionId");
+}
+
+/**
+ * The strict replay of a log's lines, fed whole lines at a time: anything that is not a contiguous kiso trajectory is refused
+ * (StoreCorruptionError, UnsupportedLogVersionError). Nothing is handed over before `end`.
+ */
+function committedLines(): { readonly add: (lines: string) => void; readonly end: () => StoreRecord[] } {
+	const records: StoreRecord[] = [];
+	const ids = new Map<string, string>();
+	let line = 0;
+	// a line that does not parse is named before any gap, wherever the two are: a gap waits for the end
+	let gap: StoreCorruptionError | null = null;
+	return {
+		add: (lines) => {
+			for (const text of lines.split("\n")) {
+				line += 1;
+				if (text === "") continue;
+				let parsed: unknown;
+				try {
+					parsed = JSON.parse(text);
+				} catch {
+					throw new StoreCorruptionError(`line ${line} is not JSON`);
+				}
+				if (!isRecord(parsed)) {
+					const unknown = unknownEventType(parsed);
+					if (unknown !== null) throw new UnsupportedLogVersionError(unknown, line);
+					throw new StoreCorruptionError(`line ${line} is not a session record`);
+				}
+				if (gap === null && parsed.event.seq !== records.length) gap = new StoreCorruptionError(`seq discontinuity: expected ${records.length}, got ${parsed.event.seq}`);
+				shareIds(parsed, ids);
+				records.push(parsed);
+			}
+		},
+		end: () => {
+			if (gap !== null) throw gap;
+			return records;
+		},
+	};
+}
+
+/**
+ * The strict replay of a log's text: the committed records. A line WITHOUT a trailing newline is not committed, whether or not
+ * it happens to parse, and is dropped. load and append must agree: append's torn-tail repair truncates exactly what load
+ * refuses to return.
  */
 export function parseCommitted(raw: string): StoreRecord[] {
-	const lines = raw.split("\n");
-	const nonEmpty: number[] = [];
-	for (let i = 0; i < lines.length; i++) {
-		if (lines[i] !== "") nonEmpty.push(i);
-	}
-	// round 2: a line WITHOUT a trailing newline is NOT committed — whether
-	// or not it happens to parse. load and append must agree: append's
-	// torn-tail repair truncates exactly what load refuses to return.
-	const tolerantTail = !raw.endsWith("\n");
-	const records: StoreRecord[] = [];
-	for (let k = 0; k < nonEmpty.length; k++) {
-		const line = lines[nonEmpty[k]!]!;
-		const isLast = k === nonEmpty.length - 1;
-		if (isLast && tolerantTail) break; // uncommitted — drop it
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(line);
-		} catch {
-			throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not JSON`);
-		}
-		if (!isRecord(parsed)) {
-			const unknown = unknownEventType(parsed);
-			if (unknown !== null) throw new UnsupportedLogVersionError(unknown, nonEmpty[k]! + 1);
-			throw new StoreCorruptionError(`line ${nonEmpty[k]! + 1} is not a session record`);
-		}
-		records.push(parsed);
-	}
+	const log = committedLines();
+	const end = raw.lastIndexOf("\n");
+	if (end >= 0) log.add(raw.slice(0, end));
+	return log.end();
+}
 
-	for (let i = 0; i < records.length; i++) {
-		const seq = records[i]!.event.seq;
-		if (seq !== i) {
-			throw new StoreCorruptionError(`seq discontinuity: expected ${i}, got ${seq}`);
+/** How much of a log is read at a time: the peak memory of a load is its records and one piece, not several copies of the log. */
+const PIECE_BYTES = 1024 * 1024;
+
+/**
+ * The same replay of a log's first `end` bytes, read in pieces. `read` fills a buffer from a position and says how many bytes it
+ * put there. Text is decoded only between newlines, which no character contains, so no character is cut. `committed` is the byte
+ * after the last newline read: `end`, unless the file was cut short meanwhile.
+ */
+export function readCommitted(read: (into: Buffer, at: number) => number, end: number, pieceBytes = PIECE_BYTES): { readonly records: StoreRecord[]; readonly committed: number } {
+	const log = committedLines();
+	const piece = Buffer.allocUnsafe(Math.min(pieceBytes, end));
+	let started: Buffer[] = []; // a line begun in earlier pieces: copies, joined once when its newline comes
+	let at = 0;
+	let committed = 0;
+	while (at < end) {
+		const n = read(piece, at);
+		if (n === 0) break;
+		const got = piece.subarray(0, n);
+		const last = got.lastIndexOf(0x0a);
+		if (last >= 0) {
+			let from = 0;
+			if (started.length > 0) {
+				const first = got.indexOf(0x0a);
+				log.add(Buffer.concat([...started, got.subarray(0, first)]).toString("utf8"));
+				started = [];
+				from = first + 1;
+			}
+			if (from <= last) log.add(got.toString("utf8", from, last));
+			committed = at + last + 1;
 		}
+		if (last + 1 < n) started.push(Buffer.from(got.subarray(last + 1)));
+		at += n;
 	}
-	return records;
+	return { records: log.end(), committed };
 }
 
 /** ADR-0067 rule 1: what a claim found. `claimed`: this store holds the session's lock and the log ends where the caller said.
@@ -649,12 +711,18 @@ export class SessionStore {
 		}
 		const fresh = this.#loadTail(sessionId, path);
 		if (fresh !== null) return fresh;
-		const st = statSync(path);
-		const raw = readFileSync(path);
-		const records = this.#loadWhole(raw.toString("utf8"));
-		const end = raw.lastIndexOf(0x0a);
-		this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed: end + 1, records });
-		return records.slice();
+		const fd = openSync(path, "r");
+		try {
+			const st = fstatSync(fd);
+			// where the log ends is fixed here, at its last newline: the bytes before it never change, while a torn tail after it can
+			// be cut and written over by another process between two pieces
+			const end = lastNewlineOffset(fd, st.size) + 1;
+			const { records, committed } = readCommitted((into, at) => readSync(fd, into, 0, Math.min(into.length, end - at), at), end);
+			this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed, records });
+			return records.slice();
+		} finally {
+			closeSync(fd);
+		}
 	}
 
 	/**
@@ -710,10 +778,6 @@ export class SessionStore {
 		}
 		this.#loaded.set(sessionId, { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, committed: held.committed + (end >= 0 ? end + 1 : 0), records });
 		return records.slice();
-	}
-
-	#loadWhole(raw: string): StoreRecord[] {
-		return parseCommitted(raw);
 	}
 
 	has(sessionId: string): boolean {
