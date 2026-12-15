@@ -237,11 +237,31 @@ export function sessionTitle(records: readonly StoreRecord[]): string {
 }
 
 /**
+ * One string for each id a log repeats: a run's id is on every one of its records, a call's on every fragment of its input, and
+ * JSON.parse makes a new string each time. `ids` belongs to one load and goes with it. The ids only: any other field is content.
+ */
+function shareIds(record: StoreRecord, ids: Map<string, string>): void {
+	const share = (holder: Record<string, unknown>, field: string): void => {
+		const id = holder[field];
+		if (typeof id !== "string") return;
+		const first = ids.get(id);
+		if (first === undefined) ids.set(id, id);
+		else holder[field] = first;
+	};
+	share(record as unknown as Record<string, unknown>, "runId");
+	const event = record.event as unknown as Record<string, unknown>;
+	share(event, "callId");
+	share(event, "executionId");
+	share(event, "decisionId");
+}
+
+/**
  * The strict replay of a log's lines, fed whole lines at a time: anything that is not a contiguous kiso trajectory is refused
  * (StoreCorruptionError, UnsupportedLogVersionError). Nothing is handed over before `end`.
  */
 function committedLines(): { readonly add: (lines: string) => void; readonly end: () => StoreRecord[] } {
 	const records: StoreRecord[] = [];
+	const ids = new Map<string, string>();
 	let line = 0;
 	// a line that does not parse is named before any gap, wherever the two are: a gap waits for the end
 	let gap: StoreCorruptionError | null = null;
@@ -262,6 +282,7 @@ function committedLines(): { readonly add: (lines: string) => void; readonly end
 					throw new StoreCorruptionError(`line ${line} is not a session record`);
 				}
 				if (gap === null && parsed.event.seq !== records.length) gap = new StoreCorruptionError(`seq discontinuity: expected ${records.length}, got ${parsed.event.seq}`);
+				shareIds(parsed, ids);
 				records.push(parsed);
 			}
 		},
