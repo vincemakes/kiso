@@ -776,7 +776,9 @@ record never tells the model anything by itself.
      ready.
    - **Detach releases the wait** (Amendment 6's seam): ctrl+b, a steer or
      Esc ends the wait. The work is already a task, so nothing is promoted
-     and no second task is made. In general, a detach releases the current
+     and no second task is made. *(Since ADR-0057 Amendment 2, 2026-12-15,
+     a steer no longer ends this wait: it is read after the ready line, or
+     at the wait's limit. ctrl+b and Esc are unchanged.)* In general, a detach releases the current
      invocation from waiting on work that can continue on its own; for a
      foreground command that means a promotion first.
 4. **A promotion's ready is claimed too.** The foreground `readyWhen`
@@ -1050,7 +1052,9 @@ foreground is a bounded join, not an execution mode.
      Amendment 10); the CLI passes the same limit to both.
 2. **Ending the wait.** The budget, the person's key (a detach through
    `TaskManager.detach`, the shell's mechanism), a steer, and Esc all end
-   the WAIT and never a child.
+   the WAIT and never a child. *(Since ADR-0057 Amendment 2, 2026-12-15,
+   a steer no longer ends the join: it is read once the join has ended.
+   The budget, the person's key and Esc are unchanged.)*
    - Children still running continue as the group. The call's result
      names them and why it stopped waiting: `still running after N ms`,
      `moved to the background by the person`, `… so the person's message

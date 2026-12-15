@@ -369,9 +369,18 @@ what you are doing". Detaching on every steer cost the model the
 command's result (tests, builds, installs), turned a remark into an
 interruption, and filled the timeline with tasks nobody asked for.
 
+- **One rule, three kinds.** A line added with Enter waits for the step
+  in progress. It covers every execution that registers as detachable
+  with the TaskManager: a foreground shell command, a delegation's join
+  (the wait on its children, ADR-0058 Amendment 13), and a background
+  command's wait for its ready line (ADR-0058 Amendment 7). Waiting
+  loses nothing: a command's result is what the model needs next; a
+  join is bounded at `joinMs` (60 s by default) and its children were
+  background tasks from the start; a ready wait is bounded by the
+  foreground wait and its command keeps running as a task either way.
 - **The default.** A steer detaches nothing. The run stays
-  non-quiescent while a foreground command runs, as it does for an open
-  approval; the steer is admitted once the command's result is in.
+  non-quiescent while one of these runs, as it does for an open
+  approval; the steer is admitted once its result is in.
 - **The option stays.** `Session.useTasks(manager, {
   autoDetachMinAgeMs })` keeps its name and type. Left out, it now means
   "never" (it meant 2 s); a host that passes a number keeps the earlier
@@ -394,4 +403,7 @@ interruption, and filled the timeline with tasks nobody asked for.
   command's result reaches the model whole, no task is made, and the
   steer's `user_input` comes after that result
   (`packages/runtime/tests/tasks-detach.test.ts`, the terminal's
-  `tasks-cli-3e-pty`, the web's `steer-waits` proof).
+  `tasks-cli-3e-pty`, the web's `steer-waits` proof). The same for a
+  join (`delegate-join-pty`: the result is the summary with the
+  children's answers, then the steer) and for a ready wait
+  (`tasks-cli-3e-pty`: the result says ready, then the steer).

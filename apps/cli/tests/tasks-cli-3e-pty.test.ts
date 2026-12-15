@@ -101,6 +101,27 @@ describe("ADR-0058 (3e) — the person's side of tasks", () => {
 		expect(events.findIndex((e) => e.type === "user_input" && String(e.content) === "also check the logs")).toBeGreaterThan(result);
 	}, 120_000);
 
+	it("a steer during a wait for a ready line waits for it: the wait's result is whole, then the steer (ADR-0057 Amendment 2)", () => {
+		const { env, dirs } = isolatedEnv({ KISO_MODE: "bypass", KISO_FAUX_SCRIPT: fauxScript([shellCall({ command: "sleep 5; echo listening on 4000; sleep 60", background: true, readyWhen: "listening" }), text("heard you"), ...spares(3)]) });
+		ptyRun(["chat", "t3e-r"], env as NodeJS.ProcessEnv, {
+			feeds: [
+				[PROMPT, "go\r"],
+				// the steer, typed while the call waits for the ready line
+				["ctrl+b background", "also check the logs\r"],
+				["heard you", "exit\r"],
+				["1 task is running", "\r"],
+			],
+			timeout: 60,
+		});
+		const events = eventsOf(dirs.home, "t3e-r");
+		const at = events.findIndex((e) => e.type === "tool_result");
+		const result = String(events[at]?.content);
+		expect(result).toMatch(/^started background task t1; ready — the output contains "listening"/);
+		expect(result).not.toContain("could land");
+		expect(events.filter((e) => e.type === "user_input" && e.via === undefined).map((e) => String(e.content))).toEqual(["go", "also check the logs"]);
+		expect(events.findIndex((e) => e.type === "user_input" && String(e.content) === "also check the logs")).toBeGreaterThan(at);
+	}, 120_000);
+
 	it("a task kiso lost track of is said once, at once, by name — not again when the model is told; /tasks show says why (Amendment 8)", () => {
 		// the command kills its own runner: the runner never records the end,
 		// and the command's shell outlives it — kiso cannot know how it ends

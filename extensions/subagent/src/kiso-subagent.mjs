@@ -408,8 +408,9 @@ async function startTasks({ tasks, ctx, background, sessionsDir, parentId, bin, 
  *  shell's foreground wait (ADR-0058 Amendment 10), reused. What ended
  *  while it waited is CLAIMED by this call (its result reports it, I2);
  *  what is still running continues as the group, whose notice wakes the
- *  parent. Nothing is killed: the budget, the person's key (detach), a
- *  steer and Esc all end the WAIT, never a child. */
+ *  parent. Nothing is killed: the budget, the person's key (detach) and
+ *  Esc end the WAIT, never a child. A steer waits for the join (ADR-0057
+ *  Amendment 2) unless the host passes autoDetachMinAgeMs. */
 async function joinTasks({ tasks, ctx, background, joinMs, sessionsDir, parentId, bin, delegationId, manifestDir, cfg, binding }) {
 	const r = await startTasks({ tasks, ctx, background, sessionsDir, parentId, bin, delegationId, manifestDir, cfg, binding });
 	if (r.refusal !== undefined) return r.refusal;
