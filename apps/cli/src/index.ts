@@ -962,6 +962,10 @@ async function reloadAgent(
 	// it true: a failed reload is atomic, which is what load-then-swap
 	// promises. (Lead's review of 5bee644, observation 1.)
 	const oldCfg = {
+		// ADR-0067: the chat claims its session through this store. Left at the failed attempt's, this process would hold the
+		// session against its own agent
+		store: sessionStoreRef,
+		storeDir: activeStoreDir,
 		// RL-F6: createCodingAgent publishes this BEFORE createAgent, and createAgent
 		// throws on a tool-name collision — a user extension exposing
 		// `read_file` is enough — so a failure CAN land after it. Left
@@ -1000,6 +1004,8 @@ async function reloadAgent(
 		mergedTempPaths.push(...oldTemps);
 		setExtensionLists(oldBuiltIn, oldUser, oldProject, oldLoaded);
 		setCurrentAgentExtensions(oldCfg.agentExtensions);
+		if (oldCfg.store !== null) setSessionStore(oldCfg.store);
+		setActiveStoreDir(oldCfg.storeDir);
 		setMergedConfig(oldCfg.merged);
 		setConfigModels(oldCfg.models);
 		setConfiguredWindow(oldCfg.window);
@@ -1057,14 +1063,11 @@ async function chatLoop(
 		// project's. A failed rebuild switches nothing.
 		const folder = sessionFolderOf(id);
 		if (folder !== activeStoreDir) {
-			const was = { dir: activeStoreDir, store: sessionStoreRef };
+			const was = activeStoreDir;
 			setOpenSessionFolder(folder === ownSessionsDir() ? null : folder);
 			const next = await reloadAgent(agent, id, input, false);
 			if (next === agent) {
-				// createCodingAgent may have built the new store before it failed
-				setActiveStoreDir(was.dir);
-				if (was.store !== null) setSessionStore(was.store);
-				setOpenSessionFolder(was.dir === ownSessionsDir() ? null : was.dir);
+				setOpenSessionFolder(was === ownSessionsDir() ? null : was);
 				if (prev === null) return;
 				id = prev;
 				rebuilt = true;
