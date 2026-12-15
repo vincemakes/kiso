@@ -3,9 +3,8 @@
 // instant: one line lands, the other is refused (409 locked) with nothing written. And opening a Work nobody holds writes
 // nothing, even with a message in its inbox, a question a crash cut off, and a changed model.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeMessage } from "@vincemakes/kiso-runtime/internal";
 import { checker, clientFor, launch, scratch, sleep, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("handoff");
@@ -57,7 +56,8 @@ await new Promise((r) => c.child.once("exit", r));
 const meta = join(dir(), "w2.meta.json");
 const sidecar = JSON.parse(readFileSync(meta, "utf8"));
 writeFileSync(meta, JSON.stringify({ ...sidecar, profile: { ...sidecar.profile, modelId: "another-model" } }));
-await writeMessage(dir(), "w2", { messageId: "m1", from: "k/other", fromTitle: "Other", text: "news", files: [], rootId: "k/other#0", at: Date.now() });
+mkdirSync(join(dir(), "w2.inbox"), { mode: 0o700 }); // a message from another Work, as the inbox keeps it (no host is running)
+writeFileSync(join(dir(), "w2.inbox", "m1.json"), JSON.stringify({ messageId: "m1", from: "k/other", fromTitle: "Other", text: "news", files: [], rootId: "k/other#0", at: Date.now() }));
 const digestOf = (id) =>
 	readdirSync(dir(), { recursive: true })
 		.filter((n) => n.startsWith(id) && statSync(join(dir(), n)).isFile())
