@@ -1,7 +1,7 @@
 // Finding #54: "Send now" takes the waiting lines back, stops the run and sends them, in three requests. Whatever happens between two
 // of them, every line it took back ends in a run or in the box. The page's real store runs here twice (two pages, no browser) against a
 // real host; what another page or the host does in between is put exactly there, before the request it must come before.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
@@ -35,7 +35,8 @@ const shell = (input) => ({ events: [{ type: "tool_call_end", callId: "c", name:
 /** Two pages on one Work, both past the model's first words of the run "more". */
 async function pages(fauxScript, env = {}, first = "Going.") {
 	const data = scratch("sn-data");
-	const host = await launch({ data, workspace: scratch("sn-ws"), fauxScript, env: { KISO_WEB_MODE: "full-access", ...env } });
+	const workspace = scratch("sn-ws");
+	const host = await launch({ data, workspace, fauxScript, env: { KISO_WEB_MODE: "full-access", ...env } });
 	token = host.token;
 	origin = host.origin;
 	const open = () => openSession({ baseUrl: `${host.origin}/v1/sessions`, sessionId: "sn", key: null });
@@ -57,7 +58,7 @@ async function pages(fauxScript, env = {}, first = "Going.") {
 		const key = (await real(`${host.origin}/desk/history`, { headers: { authorization: `Bearer ${host.token}` } }).then((r) => r.json())).current.key;
 		return String(readFileSync(join(data, "projects", key, "sn.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event).find((e) => e.type === "tool_result")?.content ?? "");
 	};
-	return { a, b, api, inputs, result, close };
+	return { a, b, api, inputs, result, workspace, close };
 }
 const boxed = (p) => p.view.back?.text ?? null;
 const now = (p) => p.sendNow().then(() => "done", (e) => `rejected: ${e.code ?? e}`);
@@ -151,12 +152,14 @@ for (const what of ["another page's run", "a task's end"]) {
 // Send now while something can be moved to the background: it is, and the lines are read in that same run; nothing is stopped
 const stops = async (api) => (await api.replay()).events.filter((e) => e.type === "terminal" && e.outcome.kind === "aborted").length;
 const going = (input) => ({ events: [{ type: "text_delta", text: "Going." }, ...shell(input).events] });
+// the gate: the command wrote "begun", so its execution is registered as one that can be moved (a step shows running before that)
+const begun = (workspace) => waitUntil(() => existsSync(join(workspace, "begun")), 15_000, 50);
 for (const [what, input, said] of [
-	["a running command", { command: "sleep 20" }, "moved to the background by the person"],
-	["a wait for a ready line", { command: "sleep 20; echo listening", background: true, readyWhen: "listening" }, "moved on by the person"],
+	["a running command", { command: "touch begun; sleep 20" }, "moved to the background by the person"],
+	["a wait for a ready line", { command: "touch begun; sleep 20; echo listening", background: true, readyWhen: "listening" }, "moved on by the person"],
 ]) {
-	const { a, api, inputs, result: said_, close } = await pages([going(input), says(0, "Read it.")]);
-	await waitUntil(() => a.state.turns.at(-1).items.some((i) => i.kind === "step" && i.status === "running"), 5_000, 20);
+	const { a, api, inputs, result: said_, workspace, close } = await pages([going(input), says(0, "Read it.")]);
+	check(await begun(workspace), `${what}: it has started and can be moved`);
 	await a.steer("one");
 	await now(a);
 	await waitUntil(async () => (await inputs()).includes("one"), 8_000, 50);
