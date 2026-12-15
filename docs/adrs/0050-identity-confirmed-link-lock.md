@@ -269,3 +269,30 @@ here.
 frozen inside its takeover pause holding H's moved file while H's first
 append runs. Red against the strict read (H refuses with the CI message),
 green with the bounded wait (H writes; X is refused naming H's pid).
+
+## Amendment 4 (2026-12-15): a holder may let go while idle (ADR-0067)
+
+**The change.** Until now a holder released its lock only at `close()` or
+`closeAll()`, which ended the session for that store: an idle session stayed
+held until its process exited. ADR-0067 adds a release that leaves the session
+open (`releaseSession`), and a claim (`claimSession`) that takes the lock again
+only when the log ends where the caller thinks. Both run in the session's
+append queue. ADR-0025's "locks are released by `close()`" now reads "by
+`close()`, or by a release while idle".
+
+**A lost handle touches nothing.** A release first reads the path, waiting
+for an absent one as `verify()` does (Amendment 3). When it no longer names
+this handle (another process took the lock over), the release does nothing. It used to move the new holder's file away and link it back,
+which left the path absent for a moment: a third contender could link in and
+displace the holder. The restore-or-keep rule for a moved rival's file
+(§residual) stays for the case where the path changed between the read and the
+move.
+
+**What does not move.** Possession is still re-checked at every append. A live
+foreign holder is still never taken over. The identity format, the
+fsync-before-link order, the released marker, the liveness probe and the
+takeover rules are unchanged.
+
+**The gate.** `session-claim-release.test.ts`: two processes racing claims, the
+lost-handle release (red before this amendment: the holder's file was moved
+and linked back), and kill -9 at each step of a claim and a release.

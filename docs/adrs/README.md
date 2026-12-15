@@ -72,7 +72,8 @@ not another recalibration)
   re-land as adjudicated in 0.1.48, D reverted
 - 0050 — The identity-confirmed link lock — a pure Node single-writer
   lock — Accepted, adjudicated by the review, 2026-08-11 (supersedes
-  0036)
+  0036). Amendment 4 (2026-12-15, ADR-0067): a holder may release while
+  idle; a lost handle's release touches nothing
 - 0051 — The Durable Execution Contract: the 1.0 freeze — Accepted,
   adjudicated by the review, 2026-08-12 (R1–R11). The forever-ABI in
   three classes, the generations + read-time normalization, the
@@ -209,6 +210,13 @@ not another recalibration)
   sign-in: each device is paired by a link that works once for two minutes and
   holds its own 30-day cookie. A request with a proxy's marks is never taken
   for one made on this computer. Off unless named — PROPOSED, 2026-12-14
+- 0067 — An idle session changes hands: one writer, no input lost, no
+  execution repeated. The store's `claimSession` (the lock, and the log ending
+  where the caller thinks) and `releaseSession` (not a close), both in the
+  append queue; claim before every write; release the moment the idle
+  predicate holds; owner writes to the sidecar only under the lock, and every
+  sidecar write under a short lock across processes; Observe never writes.
+  Built in four PRs, runtime first — PROPOSED, 2026-12-15
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's
