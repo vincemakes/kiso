@@ -167,6 +167,10 @@ export interface DispatchCtx {
 	readonly isRunning: () => boolean;
 	/** the /mode switch repaints the status bar at once. */
 	readonly paintIdle: () => void;
+	/** ADR-0067: before a command writes to the session. False: another process has it (said), and nothing may be written. True:
+	 *  it is held here until `wrote()`. */
+	readonly mayWrite: () => Promise<boolean>;
+	readonly wrote: () => void;
 	/** DF-0311-F1: a successful /model switch repaints the row with NO meter.
 	 *  The meter is the last TURN's figure, measured on the binding that is
 	 *  gone; a binding that has not run yet paints none — an unmeasured
@@ -1053,6 +1057,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 				}
 				bodyLog("switch with /model <profile-name|provider/model>");
 			} else {
+				let wrote: (() => void) | null = null;
 				try {
 					// XP-1: /model owns the model PLUS the reasoning selector —
 					// an optional second token is the effort, validated
@@ -1122,6 +1127,13 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 							};
 							// MP-1 (0.40.7): who pays BEFORE the switch, read while the
 							// session still names the outgoing profile
+							// ADR-0067: the switch is recorded in the session. Refused, nothing has moved: the old model stays
+							if (!(await ctx.mayWrite())) {
+								body.notice(`still on ${currentProfileName ?? agentModel}`);
+								ctx.input.prompt();
+								return;
+							}
+							wrote = ctx.wrote;
 							const prevProfile = currentProfileName !== null ? configModels[currentProfileName] : undefined;
 							const payeeBefore = prevProfile !== undefined ? payeeOf(prevProfile) : null;
 							// the notices round (owner, 2026-10-14): the MODEL row says what it
@@ -1173,6 +1185,8 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 					}
 				} catch (err) {
 					body.notice(`[/model] failed: ${err instanceof Error ? err.message : String(err)}`);
+				} finally {
+					wrote?.();
 				}
 			}
 			ctx.input.prompt();
@@ -1193,6 +1207,10 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 			return;
 		}
 		ctx.chainRef.current = ctx.chainRef.current.then(async () => {
+			if (!(await ctx.mayWrite())) {
+				ctx.input.prompt();
+				return;
+			}
 			// W18: the compaction indicator — the whole call runs under
 			// a live status row (the INDETERMINATE form: the summary is
 			// ONE adapter call, no fraction exists — kiso never invents
@@ -1332,6 +1350,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 				}
 			} finally {
 				offEscape?.();
+				ctx.wrote();
 				stopSpinner?.();
 				// ADR-0005 Amendment 2: a retry belongs to the call that
 				// announced it — none may outlive the compaction into the idle row.

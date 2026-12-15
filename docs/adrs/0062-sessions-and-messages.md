@@ -108,7 +108,7 @@ never picks it:
 |---|---|
 | running | admitted at its next ADR-0057 boundary (the turn head, before the next model request), batched with everything else waiting |
 | idle, host live | a wake: a run on the receiver's own log |
-| no live host (web down, or open in the terminal) | the durable inbox (§ 4); admitted when the Work next opens |
+| no live host (web down, or held by another process; ADR-0067: a terminal holds a Work only while it is not idle) | the durable inbox (§ 4); admitted when the Work next opens |
 
 A message never interrupts a tool execution. The sender's log records the
 send; the receiver's log records the admission; the message id dedupes

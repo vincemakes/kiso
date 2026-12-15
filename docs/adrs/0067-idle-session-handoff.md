@@ -123,8 +123,40 @@ another process holds the Work.
   and once the Work is let go writes nothing by looking. That part guards
   against a regression; it is green on main too, where the runner never lets
   go.
-- *Not yet built:* PR 3, web to terminal to web, and terminal to terminal, as
-  real processes.
+
+**In the terminal** (`apps/cli/src/hold.ts`, `chat.ts`). A turn, a wake,
+`/compact` (also the automatic one), a model or effort switch and the recovery
+of an unfinished run claim first. `/name` does not: anyone may name a session
+(rule 5). One function replaces the session object inside the running
+`chat()`: it disposes the old object's subscriptions, reads the session again
+and binds them to the new one, and everything in `chat()` reads the session
+through one variable.
+
+- A changed session is shown before it is continued. At the first key in an
+  empty box the terminal looks at the size of the log file, after the key is
+  drawn; if it grew and nobody holds the session, it draws the new turns. This
+  look only reads. Nothing is followed live while the session is let go.
+- A claim that finds new turns at Enter draws them and gives the waiting lines
+  back (rule 8). A wake, or a script's line, is not an answer to the screen:
+  it goes on.
+- The model a person chose in this terminal is kept over a replacement. If
+  they chose none, the session is bound as a fresh resume would bind it, and a
+  change is announced as there.
+- A refused model switch changes nothing: the terminal stays on the old model
+  and says so.
+- A terminal opened on a session that is busy elsewhere shows it, says which
+  process has it, and recovers nothing: the open run is that process's.
+
+- `terminal-idle-release-pty.test.ts`, each with a real second process: a turn
+  there and the next here; the model kept, or treated as by a fresh resume; a
+  line and a model switch refused while the other works; the other killed in
+  the middle of a run, which is shown and finished here; and after five
+  replacements a turn, an approval, `/name`, `/model`, `/compact` and a task's
+  wake all work on the new object. That last test fails when the commands or
+  the task delivery keep the old one.
+- `hold.test.ts`: the three states.
+- The `handoff-terminal` proof: a web host and a terminal take turns on one
+  Work, each refused while the other works; one log, in order.
 
 ### Rule 4: the idle predicate
 
@@ -155,7 +187,12 @@ that entry's run.
 - `session-quiet.test.ts`: not quiet while a task runs or its end is waking a
   run, or while a message a wake would carry waits; quiet with a held message
   and a spent chain's.
-- *Not yet built:* PR 3 (the terminal's).
+
+In the terminal `Hold.letGoIfIdle` asks the same of the session, and of the
+terminal itself: no run, no waiting line, no open question.
+
+- `hold.test.ts`: held while an entry or the terminal is busy, let go when the
+  last one ends.
 
 ### Rule 5: the sidecar
 
@@ -197,7 +234,7 @@ written on open; the session writes it with its first write (a newer revision
 written first, a model switch, supersedes it). Until then the drift notice is
 shown again on each open, which is the accepted cost. Under the server the
 first write, a legacy session's revision 1 and a web model switch (a reopen)
-all come after a claim; the terminal's turn claims in PR 3. The web host's Work
+all come after a claim, and so does the terminal's turn. The web host's Work
 cards and a new Work's `startedBy` and name are written through
 `service.write`, under the Work's claim.
 
@@ -287,7 +324,11 @@ and builds a new one from disk.
   again come back to the box (finding #54's path) when that send is refused as
   `locked`. The `handoff` proof checks the host's half: the refused line is
   written nowhere.
-- *Not yet built:* PR 3 (the terminal).
+- The terminal: a refused line goes back to the box. When the conversation
+  went on elsewhere, every waiting line the person typed goes back, in order,
+  with one line saying why; Enter sends them. A script has no box, so its line
+  is printed. A refused wake gives its notice back to the next run.
+  `terminal-idle-release-pty.test.ts`, "lines entered on an older screen".
 
 ### Rule 9: Observe and Activate
 

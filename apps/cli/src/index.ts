@@ -34,7 +34,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { Body, Editor, PROMPT, bannerLines, currentGround, currentGroundRgb, parseOscColor, resolveGround, setGround, escapeTerminal, extensionsBannerText, extensionsFact, idColumn, interactivePrompt, palette, renderSessionLine, sessionListFooter, sessionListHeader, sessionListRow, sessionListUnknownLine, slashCommandNames, type BannerExtension, type Rgb, type SessionCardView } from "@vincemakes/kiso-tui";
 import { disposeExtensions, SessionStore } from "@vincemakes/kiso-runtime";
-import { readEnvironment } from "@vincemakes/kiso-runtime";
+import { type AgentSession, readEnvironment } from "@vincemakes/kiso-runtime";
 import { listSessionSidecars, migrateSummaries, readProfile, readSessionName, summaryMigrationPending, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import { writeAutoTitle } from "./auto-title.js";
 import { skillMenuItems } from "./skill-invoke.js";
@@ -309,6 +309,9 @@ function editorInput(editor: Editor): LineInput {
 		// same-chunk pair, the precedence gate); chat decides what it MEANS.
 		onRedirect(cb) {
 			return editor.onRedirect(cb);
+		},
+		onFirstKey(cb) {
+			return editor.onFirstKey(cb);
 		},
 		onClipboardPaste(cb) {
 			editor.onClipboardPaste(cb);
@@ -863,13 +866,13 @@ function bindRestoredSession(session: {
 		readonly reasoningReset: { readonly thinking: string; readonly effort: string };
 	} | null;
 	setContextWindow(n: number): void;
-}): void {
+}, sayDrift = true): void {
 	// 0.40.1 (the owner's ruling of 2026-09-21): a changed binding is neither
 	// blocked nor "acknowledged" — it is recorded as the next revision under
 	// the CURRENT configuration, and this ONE line says which binding and why
 	// (the owner-ruled reasoning reset rides with it, silently until 0.40.0).
 	const ack = session.driftAcknowledgement ?? null;
-	if (ack !== null) {
+	if (ack !== null && sayDrift) {
 		const was = ack.reasoningReset;
 		const prior = [was.effort !== "default" ? `effort ${was.effort}` : "", was.thinking !== "default" ? `thinking ${was.thinking}` : ""].filter((s) => s !== "").join(", ");
 		bodyLog(`binding changed — now on ${session.model}: ${ack.reasons.join("; ")}; reasoning reset to defaults${prior === "" ? "" : ` (was ${prior})`}`);
@@ -1181,6 +1184,24 @@ async function chatLoop(
 		setTitleName(readSessionName(activeStoreDir, session.id));
 		paintWindowTitle();
 		const nav = {
+			// ADR-0067: another process wrote: the same session, read again. chat() replaces its object and says when it is in use
+			reopen: async (): Promise<AgentSession> => {
+				const next = await agent.session({ id });
+				if (currentFaux) next.setAdapter(createFauxProvider(readFauxScript().slice(fauxSkip(id))));
+				session = next;
+				return next;
+			},
+			reopened: (next: AgentSession, chosen: boolean): void => {
+				const was = agentModel;
+				bindRestoredSession(next, !chosen);
+				if (next.model !== was) {
+					setCurrentModelName(next.model);
+					setCurrentProfileName(next.profileName);
+				}
+				setTitleName(readSessionName(activeStoreDir, next.id));
+				paintWindowTitle();
+			},
+			...(session.log.all.length === 0 && inherited !== null && !currentFaux ? { inherited } : {}),
 			// 0.40.0 dogfood: the ids only — agent.sessions() read every log whole
 			// (seconds on the owner's 118 sessions) before /resume could open
 			sessions: () => agent.sessionIds(),

@@ -158,6 +158,26 @@ function replayTurn(body: ReplayBody, turn: readonly Ev[], tasks: readonly TaskI
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /**
+ * ADR-0067: what another process added after `since`, under one line that says so. Appended like any output: what is on the screen
+ * stays. A first part without an ask (the other process finished an answer begun here) is drawn as it is. Returns false, and draws
+ * nothing, when there is nothing to show.
+ */
+export function replaySince(body: ReplayBody, events: readonly Ev[], since: number, tasks: readonly TaskInfo[] = []): boolean {
+	const added = events.filter((e) => typeof e.seq === "number" && e.seq > since);
+	const turns = turnsOf(added);
+	const first = added.findIndex((e) => askOf(e) !== null);
+	const lead = first < 0 ? added : added.slice(0, first);
+	const answered = lead.some((e) => e.type === "text_delta" || e.type === "tool_result");
+	const compacted = added.some((e) => e.type === "summarized");
+	if (turns.length === 0 && !answered && !compacted) return false;
+	body.notice("Continued in another kiso process since your last turn:");
+	if (answered) replayTurn(body, lead, tasks);
+	for (const t of turns) replayTurn(body, t, tasks);
+	if (compacted) body.notice("The other process compacted this conversation.");
+	return true;
+}
+
+/**
  * Replay a session's durable events into the body. Returns the number of
  * turns it found (0: a fresh session — nothing is drawn).
  */
