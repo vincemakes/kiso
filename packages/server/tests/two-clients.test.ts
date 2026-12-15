@@ -287,7 +287,7 @@ describe("over HTTP", () => {
 		const before = h.service.highWater("s");
 		const late = await verdict("ex-1", "rerun");
 		expect([late.status, late.body["resolution"]]).toEqual([200, "abandoned"]);
-		const executing = h.service.events("s").findLast((e) => e.type === "tool_execution_started") as { executionId: string };
+		const executing = h.service.events("s").filter((e) => e.type === "tool_execution_started").at(-1) as unknown as { executionId: string };
 		expect((await verdict(executing.executionId, "rerun")).body, "the call the run is executing takes no verdict").toMatchObject({ code: "in_flight" });
 		expect(h.service.highWater("s")).toBe(before);
 		h.release();
