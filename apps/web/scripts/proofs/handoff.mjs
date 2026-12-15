@@ -12,7 +12,13 @@ const say = (text, ms = 0) => ({ events: [...(ms > 0 ? [{ type: "delay", ms }] :
 const [data, ws, faux] = [scratch("ho-data"), scratch("ho-ws"), scratch("ho-faux")];
 const start = (name, script, env = {}) => (writeFileSync(join(faux, name), JSON.stringify(script)), launch({ data, workspace: ws, env: { KISO_WEB_FAUX: join(faux, name), ...env } }));
 const dir = () => join(data, "projects", readdirSync(join(data, "projects"))[0]);
-const events = (id) => (existsSync(join(dir(), `${id}.jsonl`)) ? readFileSync(join(dir(), `${id}.jsonl`), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l).event) : []);
+// while hosts write, a log may not exist yet or end in a line still being written: a poll reads what is whole; `strict` (the end of
+// the proof) reads it all, so a torn or missing log there still fails
+const events = (id, strict = false) => {
+	if (!strict && !existsSync(join(dir(), `${id}.jsonl`))) return [];
+	const lines = readFileSync(join(dir(), `${id}.jsonl`), "utf8").split("\n").filter((l) => l !== "");
+	return lines.flatMap((l, i) => { try { return [JSON.parse(l).event]; } catch (e) { if (strict || i < lines.length - 1) throw e; return []; } });
+};
 // let go: the other host sees nobody holding the Work
 const free = (id, other) => waitUntil(async () => (await clientFor(other).session(id).state()).heldBy === undefined, 5000, 20);
 const turn = async (h, id, text) => {
@@ -115,6 +121,7 @@ await sleep(500);
 check(seen.some((x) => x.event?.type === "terminal") && (await clientFor(e).session("w3").state()).highWater === events("w3").at(-1).seq && seen.filter((x) => x.kind === "event").at(-1)?.event.seq === events("w3").at(-1).seq, "E's view caught up with D's turns");
 check(digestOf("w3") === settled, "E's looking, once D let w3 go, wrote nothing: its lock, log, sidecar and inbox as they were");
 await watch;
+check(["w1", "w2", "w3"].every((id) => { try { return events(id, true).every((x, i) => x.seq === i); } catch { return false; } }), "at the end every log is there and whole: no torn line, no gap");
 for (const h of [a, b, d, e]) h.child.kill("SIGTERM");
 verdict();
 process.exit(process.exitCode ?? 0);

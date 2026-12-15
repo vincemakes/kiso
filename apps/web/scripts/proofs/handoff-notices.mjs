@@ -15,7 +15,13 @@ writeFileSync(join(faux, "a.json"), JSON.stringify([ok, call("message", { to: "r
 writeFileSync(join(faux, "b.json"), JSON.stringify(Array(8).fill(ok)));
 const [a, b] = [await launch({ data, workspace: ws, env: env("a.json") }), await launch({ data, workspace: ws, env: env("b.json") })];
 const dir = () => join(data, "projects", readdirSync(join(data, "projects"))[0]);
-const events = (id) => (existsSync(join(dir(), `${id}.jsonl`)) ? readFileSync(join(dir(), `${id}.jsonl`), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l).event) : []);
+// while hosts write, a log may not exist yet or end in a line still being written: a poll reads what is whole; `strict` (the end of
+// the proof) reads it all, so a torn or missing log there still fails
+const events = (id, strict = false) => {
+	if (!strict && !existsSync(join(dir(), `${id}.jsonl`))) return [];
+	const lines = readFileSync(join(dir(), `${id}.jsonl`), "utf8").split("\n").filter((l) => l !== "");
+	return lines.flatMap((l, i) => { try { return [JSON.parse(l).event]; } catch (e) { if (strict || i < lines.length - 1) throw e; return []; } });
+};
 const idle = async (id) => {
 	for (const h of [a, b]) await waitUntil(async () => !(await clientFor(h).session(id).state()).running, 10_000);
 	await waitUntil(async () => (await clientFor(a).session(id).state()).heldBy === undefined && (await clientFor(b).session(id).state()).heldBy === undefined, 10_000, 20);
@@ -36,6 +42,7 @@ check(turns.every((t) => t === "ok"), `three hand-offs on each Work, every turn 
 check(via("rcv", "peer").length === 1, `the message reached its Work once (${via("rcv", "peer").length})`);
 check(via("tsk", "tasks").length === 1, `the task's end reached its Work once (${via("tsk", "tasks").length})`);
 check(["rcv", "tsk"].every((id) => events(id).every((e, i) => e.seq === i)), "both logs whole");
+check(["rcv", "snd", "tsk"].every((id) => { try { return events(id, true).every((x, i) => x.seq === i); } catch { return false; } }), "at the end every log is there and whole: no torn line, no gap");
 for (const h of [a, b]) h.child.kill("SIGTERM");
 verdict();
 process.exit(process.exitCode ?? 0);
