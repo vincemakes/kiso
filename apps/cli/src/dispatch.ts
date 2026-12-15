@@ -1205,7 +1205,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 				compactCancelled = true;
 				abort.abort();
 			};
-			ctx.input.onEscape(onEscape);
+			const offEscape = ctx.input.onEscape(onEscape);
 			let compactStart = 0;
 			let repaintCompacting: () => void = () => {};
 			// 0.40.0 (the owner's dogfood): the row walks the WORKING twinkle,
@@ -1331,6 +1331,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 					body.notice(`[/compact] failed: ${escapeTerminal(detail)}${again}`);
 				}
 			} finally {
+				offEscape?.();
 				stopSpinner?.();
 				// ADR-0005 Amendment 2: a retry belongs to the call that
 				// announced it — none may outlive the compaction into the idle row.
