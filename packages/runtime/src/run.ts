@@ -124,7 +124,7 @@ export class Run implements AsyncIterable<Event> {
 	steer(content: string | readonly ContentBlock[]): void {
 		if (this.#sealed) throw new RunClosedError(this.runId);
 		this.#ingress.push({ kind: "human", content });
-		// ADR-0057 §5: a long foreground command no longer holds the steer
+		// ADR-0057 §5: only where the host asked for it does a long foreground command stop holding the steer (the Amendment, finding #56)
 		this.#session.detachForSteer();
 	}
 

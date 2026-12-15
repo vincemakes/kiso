@@ -687,6 +687,9 @@ one — two steers, the key racing a pending auto-detach — is a no-op.
    old — at once if they already are; a command that ends first returns
    normally; a command started after the steer is never touched. The
    tool result says why it moved; nothing else reaches the model.
+   *(Since ADR-0057 Amendment 2, 2026-12-15: by default a steer detaches
+   nothing and waits for the command; this rule applies only where a
+   host passes `autoDetachMinAgeMs`.)*
 3. **Declared narrowing of §2:** only shell commands are detachable in
    0.46. A foreground delegate child is spawned by the extension, not by
    a runner; converting a running one is its own work. A steer during a

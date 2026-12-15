@@ -31,11 +31,11 @@ const APPROVAL: PanelState = {
 	cursor: 0,
 };
 
-function frame(opts: { steers: string[]; approval?: boolean; bar?: boolean }): string {
+function frame(opts: { steers: string[]; approval?: boolean; bar?: boolean; command?: boolean }): string {
 	const writes: string[] = [];
 	const body = new Body({ active: () => true, height: () => 30, width: () => 80, editCol: () => 1, write: (s) => writes.push(s) });
 	body.bindInput(() => ({ line: "", cursor: 0 }), "› ");
-	body.bindQueue(() => opts.steers);
+	body.bindQueue(() => opts.steers, () => opts.command === true);
 	if (opts.approval === true) body.bindApproval(() => APPROVAL);
 	if (opts.bar === true) body.setBar({ mode: "default", floorOff: false, model: "deepseek-flash", ctx: null, tokPerSec: null, branch: null, folder: null });
 	body.enter();
@@ -48,6 +48,11 @@ describe("steers", () => {
 		const out = frame({ steers: ["also fix the typo"], bar: true });
 		expect(out).toMatch(/◇ also fix the typo +next step · ↑ takes back/);
 		expect(out).not.toContain("queued");
+	});
+
+	it("while a foreground command runs, the row says the steer waits for it (ADR-0057 Amendment, finding #56)", () => {
+		const out = frame({ steers: ["also fix the typo"], bar: true, command: true });
+		expect(out).toMatch(/◇ also fix the typo +after the command · ↑ takes back/);
 	});
 
 	it("while an approval is open it lands after the approval — a steer never answers one", () => {

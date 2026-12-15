@@ -1,6 +1,6 @@
 # ADR-0057: Safe Admission — new input enters a running run only at a quiescent boundary
 
-- **Status:** **Accepted** (§8 "no autonomous runs" overturned in part by the chain budget, 2026-10-06 — see the amendment at the end) — ratified by the owner on 2026-09-28, in
+- **Status:** **Accepted** (§8 "no autonomous runs" overturned in part by the chain budget, 2026-10-06 — see the amendment at the end; §5's long-foreground-command clause reversed 2026-12-15 — Amendment 2) — ratified by the owner on 2026-09-28, in
   their own words, together with Appendix A (the estimator leaving core,
   approved explicitly). Rev 2: rev 1 went through one external review and
   its four findings are applied (ingress sealing, the `maxTurns`
@@ -210,7 +210,8 @@ seal in the terminal helper, the config field), paid for by Appendix A.
   continues as a Task, the tool call returns "continued as task t17",
   the run reaches quiescence, and the steer is admitted. Non-detachable
   executions (edits, approvals) are waited for. Esc remains the hard
-  stop.
+  stop. *(Reversed by Amendment 2: a steer now waits for the running
+  command.)*
 
 ### 6. The HTTP transport and the client
 
@@ -298,6 +299,8 @@ bench blocks.**
    durable.
 9. A steer during a detachable foreground shell: the shell becomes a
    Task, the call's result says so, then the steer is admitted.
+   *(Reversed by Amendment 2: the shell's result reaches the model
+   whole, no Task is made, then the steer is admitted.)*
 10. No `admit`, and an `admit` returning `[]`: request bytes identical to
     0.44.0.
 11. The five crash-matrix rows, by kill -9.
@@ -353,3 +356,42 @@ no durable inbox, no turn-end continuation hook. The crash rows above are
 unchanged. (As first written this amendment named ADR-0059's waits — a
 timer, a host-registered event — as wake sources; ADR-0059 is withdrawn,
 and a task's end is the only one.)
+
+## Amendment 2 (2026-12-15) — a steer waits for the running command
+
+**DECLARED REVERSAL** of §5's long-foreground-command clause ("the
+runtime asks it to detach … and the steer is admitted") and of gate 9 ("a
+steer during a detachable foreground shell: the shell becomes a Task").
+The owner's ruling, 2026-12-15, finding #56: a steer waits for the
+command that is running to end, then is read at the next safe point. The
+reason: a person's added line is more often "also mind this" than "drop
+what you are doing". Detaching on every steer cost the model the
+command's result (tests, builds, installs), turned a remark into an
+interruption, and filled the timeline with tasks nobody asked for.
+
+- **The default.** A steer detaches nothing. The run stays
+  non-quiescent while a foreground command runs, as it does for an open
+  approval; the steer is admitted once the command's result is in.
+- **The option stays.** `Session.useTasks(manager, {
+  autoDetachMinAgeMs })` keeps its name and type. Left out, it now means
+  "never" (it meant 2 s); a host that passes a number keeps the earlier
+  rule: a steer detaches a command once it is that old. The CLI's test
+  knob `KISO_AUTO_DETACH_MS` passes it when set.
+- **What does not change.** A command that outlasts its own wait is
+  still moved to the background by the shell's wait rule, and the steer
+  lands then. The person's own move to the background (ctrl+b) and Stop
+  are unchanged. "Send now" in kiso web remains the explicit interrupt:
+  it stops the run and sends the waiting lines as the next turn. A
+  pending approval still holds a steer. A steer while nothing runs lands
+  at the next step.
+- **What the model sees.** The tool result "moved to the background so
+  the person's message could land" is no longer produced by default. The
+  static request surface is unchanged.
+- **What the person sees.** The terminal's steer row reads "after the
+  command" while a foreground command runs; kiso web's waiting line reads
+  "Read when the running command ends".
+- **Gate 9, re-registered.** A steer during a 5 s foreground command: the
+  command's result reaches the model whole, no task is made, and the
+  steer's `user_input` comes after that result
+  (`packages/runtime/tests/tasks-detach.test.ts`, the terminal's
+  `tasks-cli-3e-pty`, the web's `steer-waits` proof).
