@@ -79,6 +79,8 @@ describe("0.40.0 — every declared field survives all three writers", () => {
 		// configuration is what gets recorded, and the change is named
 		const c = createAgent({ model: "faux-z", store: new SessionStore(dir), tools: [], adapter: DONE, workspace: "/somewhere/else", profileName: "local" });
 		const s3 = await c.session({ id: "s" });
+		expect(profileOf(dir, "s").revision, "ADR-0067 (9.6): opening writes nothing").toBe(2);
+		for await (const _ of s3.run("go")) void _; // the first write records it
 		const r3 = profileOf(dir, "s");
 		keysPresent(r3);
 		expect(r3.revision).toBe(3);

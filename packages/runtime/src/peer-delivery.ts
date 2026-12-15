@@ -55,6 +55,8 @@ export class PeerDelivery {
 	#waking = false;
 	#wakeNo = 0;
 	#closed = false;
+	/** a look is scheduled for after the settling run */
+	#soon = false;
 
 	constructor(options: PeerDeliveryOptions) {
 		this.#o = options;
@@ -106,7 +108,22 @@ export class PeerDelivery {
 		// the slot is free, so nothing is in flight: what the log holds is deleted at the next look, the rest waits again
 		this.#inFlight.clear();
 		this.#waking = false;
-		setTimeout(() => this.poke(), 0); // never start a run from inside the settling one
+		this.#soon = true;
+		setTimeout(() => {
+			this.#soon = false;
+			this.poke();
+		}, 0); // never start a run from inside the settling one
+	}
+
+	/** ADR-0067 (9.2): nothing here would start a run if the session were let go now: no wake starting or scheduled, and no message
+	 *  in the inbox that one would start. Read only: the inbox is not tidied here. A held message waits for the person, and a spent
+	 *  chain's for the next run: neither counts, the next process to claim reads the same inbox. */
+	quiet(): boolean {
+		if (this.#closed) return true;
+		if (this.#waking || this.#soon) return false;
+		if (this.#o.onWake === undefined) return true;
+		const admitted = admittedIds(this.#o.events());
+		return !readInbox(this.#o.root, this.#o.sessionId).some((m) => !admitted.has(m.messageId) && !this.#inFlight.has(m.messageId) && m.held !== true && (this.#o.mayWake?.(m.rootId) ?? true));
 	}
 
 	close(): void {

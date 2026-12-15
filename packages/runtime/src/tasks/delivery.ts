@@ -69,8 +69,9 @@ export interface TaskDeliveryOptions {
 	 *  one person's input before a terminal delivers as a notify instead.
 	 *  Replaces ADR-0058 §8 guard 3 (lineage depth 1). Default 20. */
 	readonly maxWakes?: number;
-	/** Start ONE continuation run whose first input is this notice. */
-	readonly onWake?: (input: { readonly content: string; readonly via: UserInputVia }) => void;
+	/** Start ONE continuation run whose first input is this notice. A promise that rejects says the run never started (ADR-0067: another
+	 *  process holds the session): the notice goes back, to ride the next run, and is reported. */
+	readonly onWake?: (input: { readonly content: string; readonly via: UserInputVia }) => void | Promise<void>;
 	/** Transitions within this window merge into one notice. Default 1 s. */
 	readonly windowMs?: number;
 	/** ADR-0058 Amendment 8: a loss the model has not been told of, at
@@ -116,6 +117,9 @@ export class TaskDelivery {
 	#pending: Pending[] = [];
 	/** a wake was asked for and its run has not begun: no second wake */
 	#waking = false;
+	#wakeNo = 0;
+	/** a look is scheduled for after the settling run */
+	#soon = false;
 	/** ended agent tasks waiting for their group (restart: heard at startup) */
 	readonly #ended = new Map<string, { readonly restart: boolean }>();
 	#recheck: ReturnType<typeof setTimeout> | null = null;
@@ -172,7 +176,20 @@ export class TaskDelivery {
 		// its turns have all ended: a group held open by one may close
 		if (this.#ended.size > 0) this.#groups();
 		// never start a run from inside the settling one
-		setTimeout(() => this.#pump(), 0);
+		this.#soon = true;
+		setTimeout(() => {
+			this.#soon = false;
+			this.#pump();
+		}, 0);
+	}
+
+	/** ADR-0067 (9.2): nothing here would start a run or deliver a notice if the session were let go now: no wake starting or
+	 *  scheduled, nothing handed to a run without its receipt in the log, nothing buffered or waiting for its group. A notice that
+	 *  waits for the person's next line (no wake for it) does not count: whoever claims the session next finds it in the journal. */
+	quiet(): boolean {
+		this.#scan();
+		const wakes = this.#o.wake !== false && this.#o.onWake !== undefined;
+		return !this.#waking && !this.#soon && this.#timer === null && this.#recheck === null && this.#buffer.length === 0 && this.#ended.size === 0 && this.#inFlight.size === 0 && !(wakes && this.#pending.some((p) => p.wake));
 	}
 
 	/** The conversation's view of its tasks for a summary: a task the model
@@ -237,7 +254,24 @@ export class TaskDelivery {
 		for (const i of items) this.#inFlight.add(key(i));
 		const content = [...all.flatMap((p) => p.notice.lines), FOOTER].join("\n");
 		this.#waking = true;
-		this.#o.onWake({ content, via: { kind: "tasks", items } });
+		const no = ++this.#wakeNo;
+		// ADR-0067 (9.4): a wake whose run never started gives its notices back, never leaves them in no list: into the run that
+		// started meanwhile, else pending for the next one; and it says so
+		const back = (err: unknown): void => {
+			if (no !== this.#wakeNo) return;
+			this.#waking = false;
+			const left = all.filter((p) => p.notice.items.some((i) => this.#inFlight.delete(key(i))));
+			const run = this.#o.liveRun();
+			for (const p of left) if (run !== undefined) this.#hand(run, p.notice, false); // a refused hand keeps it pending itself
+			else this.#pending.push({ notice: p.notice, wake: false });
+			process.stderr.write(`kiso: a task notice's wake did not start (${err instanceof Error ? err.message : String(err)}); it rides the session's next run\n`);
+		};
+		try {
+			const started = this.#o.onWake({ content, via: { kind: "tasks", items } });
+			if (started instanceof Promise) started.catch(back);
+		} catch (err) {
+			back(err);
+		}
 	}
 
 	#hand(run: Run, notice: TaskNotice, wake?: boolean): boolean {
