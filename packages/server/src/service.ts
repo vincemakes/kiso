@@ -54,6 +54,9 @@ export interface SessionServiceOptions {
 		 *  (a voided draft is not what "stop" means when someone is being
 		 *  asked) unless forced. */
 		readonly parkedBy?: (sessionId: string) => readonly string[];
+		/** ADR-0067 (9.6): an uncertain execution the product repairs itself when it claims the session (`activate`), e.g. a
+		 *  question cut off by a restart. Not the person's to judge, so a session only observed does not offer it for a verdict. */
+		readonly repairs?: (sessionId: string, execution: { readonly name: string; readonly executionId: string }) => boolean;
 		/** After `abort()` has aborted a run: the product's cleanup, e.g.
 		 *  finishing paid jobs the run left in flight. */
 		readonly onAbort?: (sessionId: string, runId: string) => Promise<void> | void;
@@ -618,7 +621,7 @@ export class SessionService {
 	 *  `pendingApprovals`. */
 	async uncertainExecutions(sessionId: string, holder: { readonly pid: number } | null = this.heldElsewhere(sessionId)): Promise<ReturnType<Session["uncertainExecutions"]>> {
 		if (holder !== null) return [];
-		return (await this.#hold(sessionId)).session.uncertainExecutions();
+		return (await this.#hold(sessionId)).session.uncertainExecutions().filter((u) => !(this.#hooks.repairs?.(sessionId, u) ?? false));
 	}
 
 	/** Record a verdict on an uncertain execution. `remaining` is how many

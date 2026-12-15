@@ -221,6 +221,8 @@ export function createSpace(options: SpaceOptions): Space {
 				titleLater(sessionId); // a Work claimed again after a restart, still unnamed
 				return stops;
 			},
+			// what activation repairs above is not offered to the person for a verdict while the Work is only looked at (ADR-0067 9.6)
+			repairs: (_id, u) => u.name === "ask_user" || (u.name === "message" && options.sessions !== undefined),
 		},
 		open: async (sessionId) => {
 			if (options.buried?.(sessionId) === true) throw new Error(`the Work ${sessionId} was deleted`); // whatever path asked

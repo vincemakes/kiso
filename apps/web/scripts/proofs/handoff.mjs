@@ -23,7 +23,7 @@ const turn = async (h, id, text) => {
 };
 const on = { KISO_WEB_SESSIONS: "on" };
 const a = await start("a.json", [say("A1"), say("A2"), say("A3")], on);
-const b = await start("b.json", [say("B1"), say("B2"), say("B3"), say("B4")], on);
+const b = await start("b.json", [say("B1"), say("B2"), say("B3"), say("B4"), say("B5")], on);
 
 // turns: A, B, A, B
 const turns = [];
@@ -75,8 +75,14 @@ try {
 	// the watch ends at its timeout
 }
 await sleep(500);
-check(state.uncertain?.length === 1 || state.openRun !== null, "the cut-off question is seen");
+check(state.openRun !== null && !state.running && state.uncertain.length === 0, "the cut-off run is offered to Resume; the question it cut off is not offered for a verdict (the claim repairs it)");
 check(digest() === before, "opening and watching it wrote nothing: the log, the sidecar, the inbox and the lock are as they were");
+// Resume: its claim asks the question again before the run goes on, so the model reads it was never answered, first
+const cut = events("w2").at(-1).seq;
+await w2.resume();
+await waitUntil(async () => !(await w2.state()).running && events("w2").at(-1).type === "terminal", 8000);
+const [first, second] = events("w2").filter((x) => x.seq > cut);
+check(first?.type === "tool_execution_resolved" && first.resolution === "rerun" && second?.type === "tool_result" && second.callId === "q1" && /Ask it again: call ask_user/.test(second.content), "Resume: the first thing written is that the question was never answered, before the run goes on");
 
 // reading never claims: host E watches w3 the way a page does (its state every 2 s while another holds it, the follow stream, the
 // history list) and a Work of E's sends w3 a message (E's poke) while host D runs a turn in it. E's view catches up; E never holds

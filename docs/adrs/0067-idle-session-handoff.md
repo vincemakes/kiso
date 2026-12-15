@@ -302,6 +302,12 @@ installs the task and peer deliveries, repairs an interrupted `message` or
 `ask_user` (awaited, so they land before the entry's own write) and asks for a
 title. So a Work left unnamed is asked for its title at its next write, not
 when it is opened (the `title-durable` proof, changed with this rule).
+What activation repairs is not the person's to judge, so while a Work is only
+observed the server leaves those executions out of the uncertain ones it
+reports (`hooks.repairs`): after a restart, a question or a send cut off by it
+offers Resume, not a verdict, as it did when the repair ran at open. Resume
+claims, the activation writes the repair, and the run goes on: the model reads
+first that the question was never answered (the `handoff` proof).
 
 - The `handoff` proof: a Work held by nobody, with a message in its inbox, an
   `ask_user` a crash cut off and a changed model, is opened, replayed and
