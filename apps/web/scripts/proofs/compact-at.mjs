@@ -1,0 +1,64 @@
+// Where the context is compacted (ADR-0055 Amendment 4), host side: the rail's numbers are the runtime's for the model in use, the
+// choice is one for all conversations, kept as typed in preferences.json (the terminal's file), and an open conversation takes it
+// before its next request without being rebuilt. A local endpoint bills every request at 150,000 tokens.
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { launch, clientFor, scratch, checker, waitUntil } from "./lib.mjs";
+
+const { check, verdict } = checker("compact-at");
+const asked = [];
+const chunk = (delta, finish = null, usage) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "mock-1", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
+const CHECKPOINT = ["Goal", "Constraints", "User requests", "Files and changes", "Errors and fixes", "Current work", "Next steps"].map((h) => `## ${h}\nnone`).join("\n");
+const endpoint = createServer((req, res) => {
+	let body = "";
+	req.on("data", (d) => (body += d));
+	req.on("end", () => {
+		const summary = /## Files and changes/.test(JSON.stringify(JSON.parse(body).messages.at(-1)));
+		asked.push(summary ? "summary" : "turn");
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		res.end(chunk({ role: "assistant", content: summary ? CHECKPOINT : "a line of the answer\n".repeat(8_000) }) + chunk({}, "stop", { prompt_tokens: summary ? 151_000 : 150_000, completion_tokens: 100 }) + "data: [DONE]\n\n");
+	});
+});
+await new Promise((r) => endpoint.listen(0, "127.0.0.1", r));
+const origin = `http://127.0.0.1:${endpoint.address().port}`;
+const home = scratch("compact-home");
+const model = (over) => ({ kind: "openai-compat", model: "mock-1", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", ...over });
+writeFileSync(join(home, "config.json"), JSON.stringify({ model: "mock", models: { mock: model({ contextWindow: 400_000 }), small: model({ contextWindow: 200_000 }), silent: model({}) } }));
+writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-compact-0000", savedAt: 1 } } }));
+const env = { ...process.env, KISO_HOME: home };
+delete env.MOCK_ENDPOINT_KEY;
+const host = await launch({ data: home, workspace: scratch("compact-ws"), env });
+const headers = { authorization: `Bearer ${host.token}` };
+const numbers = async (session) => (await (await fetch(`${host.origin}/desk/context?session=${session}`, { headers })).json()).compaction;
+const set = (body) => fetch(`${host.origin}/desk/settings`, { method: "POST", headers, body: JSON.stringify(body) });
+const run = async (id) => ((s) => s.run("Go on.").then(() => waitUntil(async () => !(await s.state()).running, 15_000)))(clientFor(host).session(id));
+const kept = () => JSON.parse(readFileSync(join(home, "preferences.json"), "utf8")).compactAt;
+
+let c = await numbers("w-one");
+// 400K less the 131,072 an endpoint may keep for an answer nobody stated, less the 5% margin
+check(c.at === "auto" && c.trigger === 200_000 && c.auto === 200_000 && c.max === 248_928 && c.min === 100_000 && c.window === 400_000 && !c.assumed, `Auto is half of a 400K window and Max what the endpoint leaves (${JSON.stringify(c)})`);
+for (let i = 0; i < 3; i += 1) await run("w-one");
+check(asked.join() === "turn,turn,turn", `150,000 used is under Auto: nothing is summarized (${asked.join()})`);
+await set({ session: "w-one", compactAt: 120_000 });
+c = await numbers("w-two");
+check(kept() === 120_000 && c.at === 120_000 && c.trigger === 120_000, "a number chosen in one conversation is every conversation's, kept in preferences.json");
+await run("w-one");
+check(asked.slice(3).join() === "summary,turn", `the open conversation compacts before its next request (${asked.slice(3).join()})`);
+await set({ session: "w-two", profile: "small" });
+await set({ session: "w-two", compactAt: 230_000 });
+c = await numbers("w-two");
+check(kept() === 230_000 && c.at === 230_000 && c.trigger === 100_000 && c.auto === c.max, "a smaller model lowers the number in force, never the one typed");
+await set({ session: "w-two", profile: "silent" });
+c = await numbers("w-two");
+check(c.assumed && c.window === 200_000, "a model that states no window: the numbers are the assumed 200K's, and say so");
+for (const bad of ["often", -5, 0.5, null]) await set({ compactAt: bad });
+check(kept() === 230_000, "anything that is not a choice changes nothing");
+writeFileSync(join(home, "preferences.json"), JSON.stringify({ compactAt: "max", later: 1 })); // the terminal chooses, the host running
+c = await numbers("w-one");
+check(c.at === "max" && c.trigger === 248_928, "what the terminal chooses while the host runs counts at once");
+await set({ compactAt: "auto" });
+check(kept() === "auto" && JSON.parse(readFileSync(join(home, "preferences.json"), "utf8")).later === 1, "a write keeps what this version does not know");
+host.child.kill("SIGKILL");
+endpoint.close();
+verdict();

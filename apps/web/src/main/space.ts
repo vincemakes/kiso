@@ -37,7 +37,6 @@ export interface SpaceOptions {
 	readonly model: (ctx?: { readonly sessionId: string; readonly sessionsDir: string }) => ModelChoice;
 	/** The permission tier of a Work. */
 	readonly tierOf: (sessionId: string) => PermissionMode;
-	readonly checkRunners: () => readonly string[];
 	readonly secretEnvNames?: readonly string[];
 	readonly exposeThinking: boolean;
 	readonly sanitizer: "default" | "web";
@@ -236,7 +235,6 @@ export function createSpace(options: SpaceOptions): Space {
 				model: options.model({ sessionId, sessionsDir: options.dir }),
 				tier: () => options.tierOf(sessionId),
 				sessionId,
-				checkRunners: options.checkRunners(),
 				tasks,
 				...(options.secretEnvNames !== undefined ? { secretEnvNames: options.secretEnvNames } : {}),
 				...(options.toolLimits !== undefined ? { toolLimits: options.toolLimits } : {}),

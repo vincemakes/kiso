@@ -52,6 +52,18 @@
 .r-meter b:first-of-type { border-radius: 999px 0 0 999px; }
 .r-meter b:last-of-type { border-radius: 0 999px 999px 0; }
 .r-meter b:only-of-type { border-radius: 999px; }
+/* where the context is compacted: a tick on the bar, and the row under it with its menu */
+.r-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: 0.55; }
+.r-at { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin: 4px 20px 6px; font-size: 13.5px; color: var(--ink); }
+.r-at > small { grid-column: 1 / -1; color: var(--mute); font-size: 12.5px; }
+.r-at .cpill { height: 26px; padding: 0 9px; border: 1px solid #d5d5da; border-radius: 7px; background: #fff; color: var(--ink); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.r-at .cmenu.down { top: calc(100% + 4px); bottom: auto; left: auto; right: -4px; width: 248px; min-width: 0; }
+.r-at .cm-i { align-items: center; }
+.r-at .cm-i em { margin-left: auto; font-style: normal; color: var(--mute); font-variant-numeric: tabular-nums; }
+.r-at .cm-nock { flex: none; width: 16px; color: var(--blue); }
+.r-atf { display: flex; align-items: center; gap: 4px; padding: 5px 10px; }
+.r-atf input { flex: 1; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid #dfdfe4; border-radius: 8px; font: inherit; font-size: 13px; }
+.r-atn { margin-top: 5px; padding: 7px 10px 5px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; color: var(--mute); font-size: 12px; }
 /* the Context breakdown's colours: the conversation blue, the fixed parts warm, the free room the track */
 .seg-conversation { background: var(--blue) !important; }
 .seg-system { background: #8b5cf6 !important; }

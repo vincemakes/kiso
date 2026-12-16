@@ -24,6 +24,7 @@ import type { PrRow } from "../shared/git.js";
 const PRS_SHOWN = 10;
 import type { History } from "./history.js";
 import type { Notice, Presence } from "./approvals.js";
+import type { ModelChoice } from "./agent.js";
 import type { Settings } from "./settings.js";
 import type { UpdateWatch } from "./update-check.js";
 import type { Space } from "./space.js";
@@ -105,14 +106,13 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 		if (path === "/desk/context") {
 			if (space === null) return json(404, {});
 			const session = url.searchParams.get("session") ?? undefined;
-			let window: number | null = null;
+			let model: ModelChoice | null = null;
 			try {
-				const m = ctx.settings.model(session === undefined ? undefined : { sessionId: session, sessionsDir: space.dir });
-				window = m.kind === "profile" ? (m.contextWindow ?? null) : null;
+				model = ctx.settings.model(session === undefined ? undefined : { sessionId: session, sessionsDir: space.dir });
 			} catch {
-				// no model: the parts are still known, the compaction sizes are not
+				// no model: the parts are still known, and the numbers are the default window's
 			}
-			return req.method === "GET" ? json(200, contextParts(space.workspace, ctx.settings.tierOf(session), window)) : json(405, {});
+			return req.method === "GET" ? json(200, contextParts(space.workspace, ctx.settings.tierOf(session), model)) : json(405, {});
 		}
 		if (path === "/desk/git") {
 			if (space === null) return json(404, {});

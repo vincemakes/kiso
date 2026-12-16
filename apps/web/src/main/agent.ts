@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Agent, createAgent, kisoHome, readEnvironment, runsACheck, type AgentDefinition, type SessionStore } from "@vincemakes/kiso-runtime";
-import { adapterOptionsFor, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
+import { Agent, createAgent, kisoHome, readEnvironment, type AgentDefinition, type SessionStore } from "@vincemakes/kiso-runtime";
+import { adapterOptionsFor, compactAt, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
 import type { Adapter, KisoExtension } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import {
@@ -52,7 +52,7 @@ export type ModelChoice =
 /** The adapter identity a model is routed by (what pricing is looked up on). */
 export const routeOf = (model: ModelChoice): string => (model.kind === "adapter" ? model.route : model.profile.kind);
 
-const DEFAULT_WINDOW = 200_000;
+export const DEFAULT_WINDOW = 200_000;
 
 /** The permission tiers the terminal offers; `default` asks before writes and commands. */
 export type PermissionMode = Parameters<typeof setMode>[0];
@@ -65,8 +65,6 @@ export interface WebAgentOptions {
 	readonly tier: () => PermissionMode;
 	/** The id of the session this agent serves (the endpoint's cache key and `{session}` headers are drawn from it). */
 	readonly sessionId: string;
-	/** The person's own test-runner commands, in front of the built-in ones, for the compaction phase rule. */
-	readonly checkRunners?: readonly string[];
 	readonly tasks: TaskHub;
 	/** Env var names that hold a secret and must not reach a shell child. */
 	readonly secretEnvNames?: readonly string[];
@@ -153,7 +151,7 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		contextPolicy: {
 			tiers: {
 				windowTokens: window ?? DEFAULT_WINDOW,
-				isCheck: (command: string) => runsACheck(command, options.checkRunners ?? []),
+				compactAt, // the person's choice, read before each request
 				statedWindow: () => window ?? null,
 			},
 		},

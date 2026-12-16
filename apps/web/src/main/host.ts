@@ -117,7 +117,6 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		model: (ctx) => options.settings.model(ctx),
 		buried: (sessionId) => options.settings.buried(key, sessionId),
 		tierOf: (sessionId) => options.settings.tierOf(sessionId),
-		checkRunners: () => options.settings.checks(),
 		secretEnvNames: options.settings.secretEnvNames(),
 		exposeThinking: options.exposeThinking ?? true,
 		sanitizer: options.sanitizer ?? "web",
