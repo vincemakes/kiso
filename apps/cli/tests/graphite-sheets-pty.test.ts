@@ -37,7 +37,7 @@ describe("the sheets round on a real pty", () => {
 				["/mode to switch", "go\r"],
 				["line 22 of the answer", "/help\r"],
 				["completes", "context\r"],
-				["compaction past", "/skills\r"],
+				["compacts at", "/skills\r"],
 				["a built-in wins its name", "exit\r"],
 			],
 		});
