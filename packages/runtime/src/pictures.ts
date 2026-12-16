@@ -33,8 +33,10 @@ const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
  *  request's prefix changes only at those points and the same history always gives the same choice. */
 const MAX_ATTACHED = { base64: 20 * 1024 * 1024, count: 20 };
 const KEPT_ATTACHED = { base64: 10 * 1024 * 1024, count: 10 };
+/** What an inline image block counts: the highest figure a provider charges for one picture. */
+export const IMAGE_BLOCK_TOKENS = 4784;
 /** A provider's figure for one picture: DeepSeek's highest, else Anthropic's highest. */
-const pictureTokens = (model: string): number => (/deepseek/i.test(model) ? 1024 : 4784);
+const pictureTokens = (model: string): number => (/deepseek/i.test(model) ? 1024 : IMAGE_BLOCK_TOKENS);
 
 const EXTENSION = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" } as const;
 
@@ -128,51 +130,73 @@ export function keepPictures(root: string, sessionId: string, tool: string, resu
 	return { ...rest, content, ...(rest.tags !== undefined || tags.length > 0 ? { tags } : {}) };
 }
 
-/** The pictures left out of a request, oldest first, as a pure function of the history (see MAX_ATTACHED). */
-function leftOut(all: readonly PictureTag[]): number {
-	const size = (p: PictureTag): number => Math.ceil(p.bytes / 3) * 4;
-	let from = 0;
-	let base64 = 0;
-	for (let i = 0; i < all.length; i++) {
-		base64 += size(all[i]!);
-		if (base64 <= MAX_ATTACHED.base64 && i + 1 - from <= MAX_ATTACHED.count) continue;
-		while (base64 > KEPT_ATTACHED.base64 || i + 1 - from > KEPT_ATTACHED.count) base64 -= size(all[from++]!);
-	}
-	return from;
+/** A request's pictures, in order: a tool's by its tag, a pasted one by its inline block in the person's line. */
+function picturesIn(m: Message): { readonly base64: number; readonly tokens: number }[] {
+	if (m.role === "tool") return picturesOf(m).map((p) => ({ base64: Math.ceil(p.bytes / 3) * 4, tokens: p.tokens }));
+	if (m.role !== "user" || typeof m.content === "string") return [];
+	return m.content.flatMap((b) => (b.type === "image" ? [{ base64: b.data?.length ?? 0, tokens: IMAGE_BLOCK_TOKENS }] : []));
 }
 
-/** The request's messages with each tagged result's pictures after its text. The same array when there is none. */
+/** The pictures left out of a request, oldest first, as a pure function of its history (see MAX_ATTACHED): how many, and what the
+ *  estimator had counted for them. */
+export function picturesLeftOut(messages: readonly Message[]): { readonly count: number; readonly tokens: number } {
+	const all = messages.flatMap(picturesIn);
+	let count = 0;
+	let tokens = 0;
+	let base64 = 0;
+	for (let i = 0; i < all.length; i++) {
+		base64 += all[i]!.base64;
+		if (base64 <= MAX_ATTACHED.base64 && i + 1 - count <= MAX_ATTACHED.count) continue;
+		while (base64 > KEPT_ATTACHED.base64 || i + 1 - count > KEPT_ATTACHED.count) {
+			base64 -= all[count]!.base64;
+			tokens += all[count++]!.tokens;
+		}
+	}
+	return { count, tokens };
+}
+
+/** The request's messages with each tagged result's pictures after its text, and every picture past the limit replaced by a
+ *  sentence, pasted ones included. The same array when nothing changes. */
 export function attachPictures(messages: readonly Message[], root: string, sessionId: string): readonly Message[] {
-	const found = messages.map((m) => (m.role === "tool" ? picturesOf(m) : []));
-	const all = found.flat();
-	if (all.length === 0) return messages;
-	let skip = leftOut(all);
-	return messages.map((m, i) => {
-		const tags = found[i]!;
-		if (m.role !== "tool" || tags.length === 0) return m;
-		const content: ContentBlock[] = [{ type: "text", text: m.content as string }];
+	let skip = picturesLeftOut(messages).count;
+	if (skip === 0 && !messages.some((m) => m.role === "tool" && picturesOf(m).length > 0)) return messages;
+	const sentence = (text: string): ContentBlock => ({ type: "text", text });
+	return messages.map((m) => {
+		if (m.role === "user" && skip > 0 && typeof m.content !== "string") {
+			const content = m.content.map((b) => {
+				if (b.type !== "image" || skip === 0) return b;
+				skip -= 1;
+				return sentence("[a pasted picture is left out of this request: too many pictures in this conversation]");
+			});
+			return { ...m, content };
+		}
+		if (m.role !== "tool") return m;
+		const tags = picturesOf(m);
+		if (tags.length === 0) return m;
+		const content: ContentBlock[] = [sentence(m.content as string)];
 		for (const p of tags) {
+			const name = `\n[picture ${p.sha.slice(0, 12)}`;
 			if (skip > 0) {
 				skip -= 1;
-				content.push({ type: "text", text: `\n[picture ${p.sha.slice(0, 12)} is left out: too many pictures in this conversation; read the file again if you need it]` });
+				content.push(sentence(`${name} is left out: too many pictures in this conversation; read the file again if you need it]`));
 				continue;
 			}
 			let bytes: Buffer;
 			try {
 				bytes = readFileSync(picturePath(root, sessionId, p));
 			} catch {
-				content.push({ type: "text", text: `\n[picture ${p.sha.slice(0, 12)} is missing from this session's folder]` });
+				content.push(sentence(`${name} is missing from this session's folder]`));
 				continue;
 			}
-			content.push(
-				hashOf(bytes) === p.sha
-					? { type: "image", sourceType: "base64", mediaType: p.mediaType, data: bytes.toString("base64") }
-					: { type: "text", text: `\n[picture ${p.sha.slice(0, 12)} is damaged]` },
-			);
+			content.push(hashOf(bytes) === p.sha ? { type: "image", sourceType: "base64", mediaType: p.mediaType, data: bytes.toString("base64") } : sentence(`${name} is damaged]`));
 		}
 		return { ...m, content };
 	});
 }
+
+/** A provider saying the model or the route takes no pictures: the only refusal that stops them. A size, format or rate error
+ *  about one picture, and any other bad request, is not that. */
+const NO_PICTURES = /(does not|doesn't|do not) support (image|vision|multimodal)|\b(images?|vision)( inputs?)?( is| are)? not (supported|allowed|accepted)|unknown variant [`'"]image_url|image urls? (is|are) only (allowed|supported)/i;
 
 /** The bindings whose provider refused a picture, for this process: a refused one stays in the history, so without this every
  *  later turn would fail the same way. */
@@ -186,15 +210,16 @@ export function withPictures(adapter: Adapter, root: string, sessionId: string, 
 			const key = `${endpoint ?? ""}\n${options.model}`;
 			const reads = lookupInputModalities(options.model, endpoint);
 			const messages = refusedPictures.has(key) || (reads !== null && !reads.includes("image")) ? options.messages : attachPictures(options.messages, root, sessionId);
-			if (messages === options.messages) {
-				yield* adapter.stream(options);
+			// only a request that carries a tool's picture can be refused for one
+			if (!messages.some((m, i) => m.role === "tool" && m !== options.messages[i])) {
+				yield* adapter.stream(messages === options.messages ? options : { ...options, messages });
 				return;
 			}
 			try {
 				yield* adapter.stream({ ...options, messages });
 			} catch (error) {
 				const e = error as { code?: unknown; message?: unknown } | null;
-				if (e?.code === "invalid_request" && typeof e.message === "string" && /image/i.test(e.message)) {
+				if (e?.code === "invalid_request" && typeof e.message === "string" && NO_PICTURES.test(e.message)) {
 					refusedPictures.add(key);
 					e.message += ` — kiso sends no more tool pictures to ${options.model} until it restarts; send your message again`;
 				}

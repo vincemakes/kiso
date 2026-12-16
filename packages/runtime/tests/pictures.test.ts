@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
 import { defineTool, type Adapter, type Message, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, estimateTokens, SessionStore } from "../src/index.js";
-import { attachPictures, picturesOf, type PictureToolResult } from "../src/pictures.js";
+import { attachPictures, picturesLeftOut, picturesOf } from "../src/pictures.js";
+import type { PictureToolResult } from "../src/index.js";
 
 const png = (n = 0): Buffer => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from([n])]);
 const call = (id: string) => ({ events: [{ type: "tool_call_end", callId: id, name: "shot", input: {} }, { type: "stop", reason: "tool_use" }] });
@@ -145,5 +146,90 @@ describe("a tool's picture", () => {
 		const cleared: Message = { ...m, content: "[cleared]" };
 		expect(estimateTokens([m]) - estimateTokens([cleared])).toBeGreaterThan(1024);
 		expect(picturesOf(cleared)).toHaveLength(0);
+	});
+
+	it("only a refusal of pictures as such stops them: not an ordinary bad request, a size error or a rate limit", async () => {
+		const cases = [
+			["m-schema", "invalid_request", "400 tools.0.input_schema is invalid for image_tool"],
+			["m-size", "invalid_request", "400 image exceeds 10 MB maximum: 11000000 bytes"],
+			["m-pixels", "invalid_request", "400 At least one of the image dimensions exceed max allowed size: 8000 pixels"],
+			["m-format", "invalid_request", "400 You uploaded an unsupported image."],
+			["m-large", "invalid_request", "413 request_too_large: images make the request too large"],
+			["m-rate", "rate_limit", "429 rate limit reached for image inputs; images are not allowed right now"],
+		] as const;
+		for (const [model, code, message] of cases) {
+			const t = await session([shot()], { model, fail: { code, retryable: false, message } });
+			await t.run("go");
+			await t.run("again");
+			expect(Array.isArray(toolMessage(t.seen.at(-1)!).content), model).toBe(true);
+			expect(logOf(t.dir), model).not.toContain("sends no more tool pictures");
+			await t.agent.close();
+		}
+		for (const [i, message] of ["400 this model does not support image input", "400 unknown variant `image_url`, expected `text`", "400 Image URLs are only allowed for messages with role 'user'", "400 images are not supported"].entries()) {
+			const t = await session([shot()], { model: `no-pictures-${i}`, fail: { code: "invalid_request", retryable: false, message } });
+			await t.run("go");
+			await t.run("again");
+			expect(typeof toolMessage(t.seen.at(-1)!).content, message).toBe("string");
+			expect(logOf(t.dir).split("sends no more tool pictures").length - 1, message).toBe(1); // said once
+			await t.agent.close();
+		}
+	});
+
+	it("a tool that writes both the tag and the line, or a file holding the line, attaches nothing", async () => {
+		const sha = "d".repeat(64);
+		const line = `[picture ${sha.slice(0, 12)}: image/png, 1 KB, attached to this result]`;
+		const t = await session([{ content: line, isError: false, tags: [`picture:${sha}:image/png:10:1`] }, { content: line, isError: false }], { script: [call("c1"), call("c2"), done] });
+		await t.run("go");
+		for (const m of t.seen.at(-1)!.messages.filter((m) => m.role === "tool")) expect(m.content).toBe(line);
+		await t.agent.close();
+	});
+
+	it("a hash or a type that is not one names no file", () => {
+		for (const tag of ["picture:../../secret:image/png:1:1", `picture:${"e".repeat(63)}/:image/png:1:1`, `picture:${"e".repeat(64)}:image/../x:1:1`]) {
+			expect(picturesOf({ content: "[picture ../../secret: [picture eeeeeeeeeeee:", tags: [tag] })).toEqual([]);
+		}
+	});
+
+	it("the same picture twice in one batch is one file and two pictures; a fork keeps its own copy", async () => {
+		const t = await session([shot(), shot()], { script: [{ events: [...call("c1").events.slice(0, 1), ...call("c2").events] }, done] });
+		await t.run("go");
+		expect(pictureFiles(t.dir)).toHaveLength(1);
+		expect(t.seen[1]!.messages.filter((m) => m.role === "tool").map((m) => (m.content as unknown as { type: string }[]).at(-1)!.type)).toEqual(["image", "image"]);
+		await t.agent.close();
+		const { id } = new SessionStore(t.dir).fork("s");
+		rmSync(join(t.dir, "s.files"), { recursive: true });
+		const faux = createFauxProvider([done] as never);
+		let sent: StreamOptions | undefined;
+		const agent = createAgent({ model: "m", store: new SessionStore(t.dir), tools: [], adapter: { stream: (o) => ((sent = o), faux.stream(o)) } });
+		for await (const _ of (await agent.session({ id })).run("and?")) void _;
+		expect(JSON.stringify(sent!.messages)).toContain(png().toString("base64"));
+		await agent.close();
+	});
+
+	it("pasted pictures count toward the limit and are dropped only with a sentence; the estimate counts what is left", () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-pic-"));
+		const pasted: Message = { role: "user", content: [{ type: "image", sourceType: "base64", mediaType: "image/png", data: "AAAA" }] };
+		const list = Array.from({ length: 21 }, () => pasted);
+		expect(picturesLeftOut(list)).toEqual({ count: 11, tokens: 11 * 4784 });
+		const sent = attachPictures(list, dir, "s");
+		expect(JSON.stringify(sent).split("a pasted picture is left out").length - 1).toBe(11);
+		expect(JSON.stringify(sent).split('"type":"image"').length - 1).toBe(10);
+		expect(estimateTokens(list)).toBe(10 * 4784);
+		expect(attachPictures(list.slice(0, 20), dir, "s")).toEqual(list.slice(0, 20));
+	});
+
+	it("a compaction request carries the pictures byte for byte as the run's requests did", async () => {
+		const faux = createFauxProvider([call("c1"), done, { events: [{ type: "text_delta", text: "## Goal\nshot" }, { type: "stop", reason: "end_turn" }] }] as never);
+		const seen: StreamOptions[] = [];
+		const dir = mkdtempSync(join(tmpdir(), "kiso-pic-"));
+		const tool = defineTool({ name: "shot", description: "d", parameters: { type: "object", properties: {} }, execute: async () => shot() });
+		const agent = createAgent({ model: "m", store: new SessionStore(dir), tools: [tool], adapter: { stream: (o) => (seen.push(o), faux.stream(o)) } });
+		const s = await agent.session({ id: "s" });
+		for await (const _ of s.run("go")) void _;
+		await s.summarize({ keepRounds: 0 }).catch(() => {}); // the fake's summary is not a checkpoint: only the request matters
+		expect(seen.length).toBeGreaterThanOrEqual(3);
+		expect(seen[2]!.messages.slice(0, -2)).toEqual(seen[1]!.messages); // the run's messages, then its reply and the instruction
+		expect(JSON.stringify(toolMessage(seen[2]!))).toBe(JSON.stringify(toolMessage(seen[1]!)));
+		await agent.close();
 	});
 });

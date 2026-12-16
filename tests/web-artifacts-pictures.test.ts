@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { artifactsOf, LogImages } from "../src/main/artifacts.js";
+import { artifactsOf, LogImages } from "../apps/web/src/main/artifacts.js";
 
 const sha = "c".repeat(64);
 const event = { type: "tool_result" as const, seq: 3, callId: "c1", isError: false, content: `[picture ${sha.slice(0, 12)}: image/png, 1 KB]`, tags: [`picture:${sha}:image/png:4:4784`] };

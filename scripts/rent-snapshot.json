@@ -12,7 +12,7 @@
 		},
 		{
 			"surface": "tool:read_file",
-			"chars": 661
+			"chars": 605
 		},
 		{
 			"surface": "tool:list_dir",
@@ -52,8 +52,8 @@
 		}
 	],
 	"total": {
-		"chars": 11577,
-		"estTokens": 2901
+		"chars": 11521,
+		"estTokens": 2887
 	},
 	"history": [
 		{
@@ -136,9 +136,9 @@
 		},
 		{
 			"date": "2026-12-16",
-			"chars": 11577,
-			"estTokens": 2901,
-			"why": "kiso-doc plan-browser-and-outputs-2026-12-16.md section 6, PR A (owner approved the start of PR A 2026-12-16): read_file returns a picture, said in one sentence of its description — tool:read_file +50 chars; the paired bench is pending"
+			"chars": 11521,
+			"estTokens": 2887,
+			"why": "kiso-doc plan-browser-and-outputs-2026-12-16.md section 6, PR A (owner approved the start of PR A 2026-12-16): read_file returns a picture, said in its description, the rest of which is tightened to stay under the 220-char cap; the paired bench is pending"
 		}
 	]
 }

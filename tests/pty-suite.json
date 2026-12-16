@@ -1,5 +1,6 @@
 {
  "pty": [
+  "apps/cli/tests/read-picture-child.test.ts",
   "apps/cli/tests/aci6-one-routing-policy.test.ts",
   "apps/cli/tests/apply-patch-0490.test.ts",
   "apps/cli/tests/astra-f1-endpoint-e2e.test.ts",

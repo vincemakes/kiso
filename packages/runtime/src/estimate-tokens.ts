@@ -13,14 +13,7 @@
  */
 
 import type { ContentBlock, Message } from "@vincemakes/kiso-core";
-import { picturesOf } from "./pictures.js";
-
-/**
- * What an image block contributes: there is no character count to proxy, so it is the highest figure a provider charges for one
- * picture (ADR-0025 Amendment 2; it was 8, and a threshold that counts pictures as nothing fires too late). A picture kept
- * beside the log is counted by the figure its tag carries.
- */
-const IMAGE_BLOCK_TOKENS = 4784;
+import { IMAGE_BLOCK_TOKENS, picturesLeftOut, picturesOf } from "./pictures.js";
 
 /**
  * chars/4 over a `string | ContentBlock[]` content field.
@@ -66,7 +59,8 @@ function textTokens(text: string): number {
  * kernel-loop cases it also pins).
  */
 export function estimateTokens(messages: readonly Message[]): number {
-	let total = 0;
+	// ADR-0025 Amendment 2: exactly the pictures a request carries, past-limit ones taken off again
+	let total = -picturesLeftOut(messages).tokens;
 	for (const msg of messages) {
 		if (msg.role === "user") {
 			total += contentTokens(msg.content);

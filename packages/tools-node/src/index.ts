@@ -663,7 +663,7 @@ export function readFileTool(opts: WorkspaceToolsOptions): Tool<{ path: string; 
 	return defineTool<{ path: string; offset?: number; limit?: number }>({
 		name: "read_file",
 		description:
-			"Read a workspace file or a range. Without `limit`: 200 lines or 16000 chars from `offset` (default 1), whichever binds, then a note naming the next offset and limit. The final [rev:X] line identifies the version read. A PNG, JPEG, GIF or WebP comes back as a picture.",
+			"Read a workspace file or a range; PNG, JPEG, GIF, WebP as pictures. Without `limit`: 200 lines or 16000 chars from `offset` (default 1), whichever binds, then the next offset. The [rev:X] line names the version.",
 		parameters: {
 			type: "object",
 			properties: {

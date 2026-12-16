@@ -87,6 +87,8 @@ export { canonicalizeUsage } from "./usage/canonical.js";
 // policy, not a kernel primitive — it moved here unchanged from the core
 // package, which never called it.
 export { estimateTokens } from "./estimate-tokens.js";
+// ADR-0025 Amendment 2: what a tool returns to hand the model a picture, so a host's or an extension's tool can type it.
+export type { PictureToolResult, ResultPicture } from "./pictures.js";
 // The context window a host needs for a model and route (a child session's window, a display): the same
 // resolution the runtime uses — the route's row, the upstream's, every row of the model, then the release snapshot.
 // Promoted from ./internal on the three products' request (2026-11-14): hosts import from the root only.

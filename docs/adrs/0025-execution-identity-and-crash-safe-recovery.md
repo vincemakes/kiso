@@ -184,30 +184,51 @@ Just before a request, a result with both the tag and its line gets the picture 
 needed: compaction clears the line and keeps the tags, and a line alone may be text from a file.
 A tool's own `picture:` tags are dropped.
 
-**An older kiso** (tested: 0.61.1) opens such a log and the model reads the line. A new event type
-would have been refused by name, but there a refused log makes its whole folder's list fail. This
-reverses the plan's "an older kiso must refuse by name". An older kiso that forks or moves such a
-session leaves the folder behind; the newer one then says the picture is missing.
+**An older kiso** reads the line. Five formats, each opened by the published 0.61.1:
+
+| Format | Open the session | `kiso sessions`, piped | Web list of the folder |
+|---|---|---|---|
+| **Text and tags (chosen)** | Opens; the model gets the line | Works | Works |
+| The receipt under a new event type | Refused by name: "written by a newer kiso" | Fails for every session in the folder | Fails for the whole folder |
+| A new kind of block | Refused as "corruption", which is false | Fails for every session | Not run |
+| Empty base64 and an extra key | Opens, and would send an empty picture | Works | Not run |
+| A private address in `url` | Opens, and would send it to the provider | Works | Not run |
+
+So a new event type would have refused by name, at the cost of the whole folder's list. This reverses the plan's "an older kiso
+must refuse by name". An older kiso that forks or moves such a session leaves the folder behind; the newer one then says the
+picture is missing. A tag's hash is 64 hex digits and its type one of four, so it can name no file outside the folder.
 
 **Failures.** A missing or damaged file is a sentence in the request. A crash after the receipt is
 repaired from the receipt without running the tool again. A crash before it leaves a file nothing
 names, which goes with the session.
 
-**Limits.** PNG, JPEG, GIF or WebP by their first bytes, 5 MB each. Past 20 MB of base64 or 20
-pictures in one request, the oldest are left out down to 10 MB and 10.
+**Limits.** PNG, JPEG, GIF or WebP by their first bytes, 5 MB each. Past 20 MB of base64 or 20 pictures in one request, the
+oldest are left out down to 10 MB and 10, so the request's prefix changes only at those points. Pasted pictures count, and one
+left out is replaced by a sentence saying so. Read on 2026-12-16 from the providers' own documents: Anthropic 10 MB of base64 a
+picture, 128 MB a request, and past 20 pictures no side over 3,000 px; OpenAI 512 MB and 1,500; DeepSeek 48 MiB a request, 32 MiB
+a picture, 600, and past 14 pictures no side over 4,096 px. Pixel sizes are not checked here.
 
 **Routes.** Anthropic and the Responses API take the picture in the result. The chat dialect takes
 it in the `tool` message on `api.deepseek.com` only; every other route gets one user message after
 the batch of results, naming the call. Where a picture goes depends on the route and the history
 alone, so past requests keep their bytes.
 
-**Sight.** A model known not to read pictures is sent none, and `read_file` refuses a picture for
-it. The refusal is made by the runtime, after the read, since only it knows the live model. Unknown
-is sent; when the provider refuses a request naming an image, no more tool pictures go to that
-model until the process restarts, and the error says so.
+**Sight.** A model known not to read pictures is sent none, and `read_file` refuses a picture for it. The refusal is made by the
+runtime, after the read, since only it knows the live model. Unknown is sent. When a provider answers that the model or route
+takes no pictures, no more tool pictures go to that model until the process restarts, and the error says so once. Any other
+refusal, a size or format error and a rate limit leave them on; a refusal in words the pattern does not know stays the
+provider's error.
 
-**Estimate.** A tool's picture counts what its tag says (1,024 for a DeepSeek model, else 4,784),
-an inline image block 4,784 (it was 8).
+**Compaction.** The in-band summary request passes the same adapter with the run's messages, so it carries the pictures, byte
+for byte. Sending only the line would change the prefix at the first picture, and everything after it would be read uncached;
+carrying them costs their tokens at the cached price. The serialized fallback is text and carries the line only.
+
+**Estimate.** A request's pictures count what their tags say (1,024 for a DeepSeek model, else 4,784), a pasted one 4,784 (it
+was 8), and those the limit leaves out count nothing. Estimating a part of a history counts that part alone.
+
+**For hosts.** A tool returns a picture by adding `pictures: [{ bytes }]` to its result; the types `PictureToolResult` and
+`ResultPicture` are exported by `@vincemakes/kiso-runtime`. `packages/core` is unchanged, so a host running the kernel without
+the runtime gets the text alone. A host that deletes or moves a session takes `<id>.files/` with it.
 
 **Not moved.** Pictures the person pasted stay inline in the log: an input has no tags, and moving
 them needs the format whose refusal breaks folder lists.
