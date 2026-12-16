@@ -16,21 +16,21 @@ const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "p
 const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modeRendered, source: t.modeSource, changes: t.modeChanges, page: t.modePage, image: "", pdf: "", video: "", audio: "" };
 
 /** The address of `path` on its own preview server (main/preview.ts), closed again with the view. */
-export function usePreview(wkey: string | null, path: string, on: boolean): { readonly url: string | null; readonly why: string | null } {
+export function usePreview(wkey: string | null, path: string, on: boolean, thumb = false): { readonly url: string | null; readonly why: string | null } {
 	const [got, setGot] = useState<{ readonly url: string | null; readonly why: string | null }>({ url: null, why: null });
 	useEffect(() => {
 		if (!on) return;
 		let url: string | null = null;
 		let gone = false;
 		const post = (door: string, body: unknown): Promise<Response> => fetch(`${door}${wkey === null ? "" : `?key=${encodeURIComponent(wkey)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-		void post("/desk/preview", { path })
+		void post("/desk/preview", { path, thumb })
 			.then(async (r) => ((await r.json()) as { url?: string; message?: string }))
 			.then((r) => (r.url === undefined ? setGot({ url: null, why: r.message ?? "refused" }) : gone ? void post("/desk/preview-close", { url: r.url }) : setGot({ url: (url = r.url), why: null })), () => setGot({ url: null, why: "unreachable" }));
 		return () => {
 			gone = true;
 			if (url !== null) void post("/desk/preview-close", { url });
 		};
-	}, [wkey, path, on]);
+	}, [wkey, path, on, thumb]);
 	return got;
 }
 

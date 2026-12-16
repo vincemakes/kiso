@@ -13,7 +13,7 @@ import { commit, gitOf, openPr, prDraft, tryRun } from "./git.js";
 import { prOfUrl, type PrStates } from "./prs.js";
 import { existing, Refusal, resolveInside } from "./files.js";
 import { artifactKind } from "./artifacts.js";
-import type { Previews } from "./preview.js";
+import { framable, type Previews } from "./preview.js";
 import { listDirs, validateFolder } from "./folders.js";
 import { pickFolder } from "./pick-folder.js";
 import { folderInfo } from "./folder-info.js";
@@ -257,11 +257,14 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 		}
 		// a page, a pdf or media of the folder on its own preview server (preview.ts); the address it answers
 		if (path === "/desk/preview" && post) {
+			const body = await readJson(req);
+			// the address a running task printed: may the page frame it? (a browser cannot tell a refused frame from a drawn one)
+			if (typeof body["served"] === "string") return json(200, { framable: await framable(body["served"]) });
 			if (space === null) return json(404, {});
-			const entry = resolveInside(realpathSync(space.workspace), String((await readJson(req))["path"] ?? ""));
+			const entry = resolveInside(realpathSync(space.workspace), String(body["path"] ?? ""));
 			if (!statSync(entry).isFile() || artifactKind(entry) === undefined) throw new Refusal(400, "not a page, a document or media");
 			const host = req.headers.host ?? "";
-			return json(200, { url: await ctx.previews.open(entry, host, `http://${host}`) });
+			return json(200, { url: await ctx.previews.open(entry, host, `http://${host}`, body["thumb"] === true) });
 		}
 		if (path === "/desk/preview-close" && post) {
 			ctx.previews.close(String((await readJson(req))["url"] ?? ""));

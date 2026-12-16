@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { fmt, span, t } from "../i18n/index.js";
 import { outputsOf } from "../rail/derive.js";
 import type { State } from "../state/model.js";
@@ -42,6 +42,14 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 	};
 	// only an address a still running task printed is loaded without a click
 	const served = state.tasks.filter(isRunning).flatMap((task) => discoverUrls(task.tail, location.port).slice(0, 1).map((url) => ({ task, url })))[0];
+	// a server that refuses framing would show the browser's broken frame: the host asks it first
+	const [framed, setFramed] = useState<string | null>(null);
+	useEffect(() => {
+		if (served === undefined || !here()) return;
+		void fetch("/desk/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ served: served.url }) })
+			.then(async (r) => (await r.json()) as { framable?: boolean })
+			.then((r) => r.framable === true && setFramed(served.url), () => {});
+	}, [served?.url]);
 	const found = here() ? foundUrls(state).filter((url) => url !== served?.url) : [];
 	const made = outputsOf(state).length;
 	const changes = changesOf(state, root);
@@ -85,7 +93,7 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 					{here() && frames > 0 ? (
 						<div className="thumb" aria-hidden="true" inert>
 							<I.globe />
-							<Shot key={served.url} url={served.url} sandbox="allow-scripts allow-same-origin allow-forms" />
+							{framed === served.url ? <Shot key={served.url} url={served.url} sandbox="allow-scripts allow-same-origin allow-forms" /> : null}
 						</div>
 					) : null}
 					<div className="info">

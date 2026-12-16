@@ -28,15 +28,15 @@ export function Shot({ url, sandbox }: { readonly url: string; readonly sandbox:
 	return <iframe className={`shot${ready ? " in" : ""}`} src={url} sandbox={sandbox} allow="autoplay 'none'" tabIndex={-1} title="" referrerPolicy="no-referrer" onLoad={() => setReady(true)} data-preview={url} />;
 }
 
-/** A page of the folder, on its own preview server, as the Page mode shows it. */
+/** A page of the folder, on the thumbnails' preview server: no script runs and nothing is loaded from elsewhere. */
 function FilePage({ wkey, path }: { readonly wkey: string | null; readonly path: string }): ReactNode {
-	const { url } = usePreview(wkey, path, true);
-	return url === null ? null : <Shot url={url} sandbox="allow-scripts" />;
+	const { url } = usePreview(wkey, path, true, true);
+	return url === null ? null : <Shot url={url} sandbox="" />;
 }
 
 /**
  * What an output looks like: the picture, the start of a document or of its text, or the page itself. The file's icon stays
- * underneath, so what cannot be drawn shows that. `frame`: a live page may be drawn here (the Workbench holds only so many);
+ * underneath, so what cannot be drawn shows that. `frame`: a framed page may be drawn here (the Workbench holds only so many);
  * `writes`: the file is read again when this grows.
  */
 export function Thumbnail({ path, wkey, writes, frame }: { readonly path: string; readonly wkey: string | null; readonly writes: number; readonly frame: boolean }): ReactNode {
