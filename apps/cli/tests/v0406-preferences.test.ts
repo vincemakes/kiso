@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { preferences, resetPreferences, setPreference, usePreferences } from "../src/preferences.js";
+import { compactAt, preferences, resetPreferences, setPreference, usePreferences } from "../src/preferences.js";
 
 /** Mode bits are POSIX: Windows guards these files with ACLs, and Node reports 0666 there. */
 const POSIX_MODES = process.platform !== "win32";
@@ -41,5 +41,24 @@ describe("preferences.json", () => {
 		writeFileSync(f, JSON.stringify({ thinking: "sometimes" }));
 		usePreferences(f);
 		expect(preferences()).toEqual({});
+	});
+
+	it("where the context is compacted is read from the file at each look: the other app's change counts", () => {
+		expect(compactAt()).toBe("auto");
+		const f = file();
+		usePreferences(f);
+		expect(compactAt()).toBe("auto");
+		writeFileSync(f, JSON.stringify({ compactAt: 300_000 })); // kiso web, while this process runs
+		expect(compactAt()).toBe(300_000);
+		writeFileSync(f, JSON.stringify({ compactAt: "often" }));
+		expect(compactAt()).toBe("auto");
+	});
+
+	it("a key this version does not know stays in the file", () => {
+		const f = file();
+		writeFileSync(f, JSON.stringify({ later: { a: 1 }, thinking: "shown" }));
+		usePreferences(f);
+		setPreference("compactAt", "max");
+		expect(JSON.parse(readFileSync(f, "utf8"))).toEqual({ later: { a: 1 }, thinking: "shown", compactAt: "max" });
 	});
 });

@@ -139,18 +139,18 @@ export function contextUnavailableRows(reason: string): string[] {
 /** §8.9 — the meter's cells, ONE rule for the status bar's ctx meter and
  *  the `/context` sheet (the sheets round, owner 2026-10-06: the two
  *  meters cannot disagree). Ten `▆` cells filled to the percentage SHOWN
- *  (`0%` is empty; from 1% at least one cell), `ink2` below the soft
- *  compaction tier, gold to the hard one, the failure colour past it; the
- *  empty cells `track`. "" off a known ground: the colours carry nothing
- *  there, and the percentage says it alone. `used`, `soft` and `hard`
- *  are shares of the window. */
+ *  (`0%` is empty; from 1% at least one cell), `ink2` below the point where
+ *  the context is compacted and gold from it (ADR-0055 Amendment 4: one
+ *  trigger, so one mark); the empty cells `track`. "" off a known ground:
+ *  the colours carry nothing there, and the percentage says it alone.
+ *  `used` and `at` are shares of the window. */
 export const METER_CELLS = 10;
-export function meterCells(used: number, soft: number, hard: number): string {
+export function meterCells(used: number, at: number): string {
 	const p = palette();
 	if (p.track === "") return "";
 	const shown = Math.round(Math.max(0, used) * 100);
 	const filled = shown <= 0 ? 0 : Math.min(METER_CELLS, Math.max(1, Math.round(shown / 10)));
-	const tone = used >= hard ? p.fail : used >= soft ? p.gold : p.ink2;
+	const tone = used >= at ? p.gold : p.ink2;
 	return `${tone}${"\u2586".repeat(filled)}${p.track}${"\u2586".repeat(METER_CELLS - filled)}${p.fgEnd}`;
 }
 
@@ -162,17 +162,17 @@ export function meterCells(used: number, soft: number, hard: number): string {
  * count right-aligned, the detail dim — the free remainder dim, and the
  * closing row. No blank rows: the printed form spent a cell per row and
  * came out double-spaced. On a pipe `/context` prints `contextRows`,
- * unchanged. `tiers` are the compaction thresholds as shares of the
- * window, or null when the window is not known.
+ * unchanged. `compaction` is where the context is compacted: as a share of
+ * the window, and in the host's words; null when that is not known.
  */
-export function contextSheetRows(ledger: ContextLedger, tiers: { readonly soft: number; readonly hard: number } | null, W: number): string[] {
+export function contextSheetRows(ledger: ContextLedger, compaction: { readonly at: number; readonly words: string } | null, W: number): string[] {
 	const p = palette();
 	const used = ledger.systemPrompt + ledger.toolTable + ledger.skillsIndex + ledger.envelope + ledger.messages;
 	const free = Math.max(0, ledger.window - used);
 	const ratio = ledger.window > 0 ? Math.min(1, used / ledger.window) : 1;
 	const rows = [bandHeader(`context \u00b7 ${k(used)} of ${k(ledger.window)} \u00b7 ${Math.round(ratio * 100)}%`, W)];
-	const cells = meterCells(ratio, tiers?.soft ?? Number.POSITIVE_INFINITY, tiers?.hard ?? Number.POSITIVE_INFINITY);
-	const when = tiers === null ? "" : `compaction past ${Math.round(tiers.soft * 100)}% at a phase end, past ${Math.round(tiers.hard * 100)}% at once`;
+	const cells = meterCells(ratio, compaction?.at ?? Number.POSITIVE_INFINITY);
+	const when = compaction === null ? "" : compaction.words;
 	if (cells !== "" || when !== "") rows.push(`  ${cells}${cells !== "" && when !== "" ? "  " : ""}${when === "" ? "" : `${p.dim}${when}${p.reset}`}`);
 	const row = (label: string, value: number, detail: string): string => `  ${label.padEnd(15)}${k(value).padStart(6)}${detail === "" ? "" : `   ${p.dim}${detail}${p.reset}`}`;
 	if (ledger.systemPrompt > 0) rows.push(row("system prompt", ledger.systemPrompt, `base ${k(ledger.systemBase)}${ledger.appends > 0 ? ` + ${ledger.appends} extension append${ledger.appends === 1 ? "" : "s"}` : ""}`));

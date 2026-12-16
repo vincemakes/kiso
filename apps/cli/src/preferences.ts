@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import type { ModelProfile } from "./config.js";
-import { kisoHome } from "@vincemakes/kiso-runtime";
+import { kisoHome, type CompactAt } from "@vincemakes/kiso-runtime";
 
 export interface Preferences {
 	/** ctrl+t: the thinking blocks as one italic line each. Absent = shown. */
@@ -24,6 +24,9 @@ export interface Preferences {
 	/** B1: the effort last picked for each profile (`/model <p> <e>`, or the
 	 *  panel with a level) — where a NEW session of that profile starts. */
 	readonly effort?: Readonly<Record<string, string>>;
+	/** ADR-0055 Amendment 4: where the context is compacted, for every session
+	 *  of both apps. A number is kept as typed. Absent = auto. */
+	readonly compactAt?: CompactAt;
 }
 
 let prefs: Preferences | null = null;
@@ -33,19 +36,27 @@ export function preferencesPath(home: string = kisoHome()): string {
 	return join(home, "preferences.json");
 }
 
-function read(path: string): Preferences {
+/** The file as it stands: a key this version does not know is kept when another is written. */
+function all(path: string): Record<string, unknown> {
 	try {
-		const raw = JSON.parse(readFileSync(path, "utf8")) as { thinking?: unknown; effort?: unknown };
-		const out: { thinking?: "shown" | "hidden"; effort?: Record<string, string> } = {};
-		if (raw.thinking === "shown" || raw.thinking === "hidden") out.thinking = raw.thinking;
-		if (raw.effort !== null && typeof raw.effort === "object" && !Array.isArray(raw.effort)) {
-			const effort = Object.fromEntries(Object.entries(raw.effort as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
-			if (Object.keys(effort).length > 0) out.effort = effort;
-		}
-		return out;
+		const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
+		return raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 	} catch {
 		return {};
 	}
+}
+
+function read(path: string): Preferences {
+	const raw = all(path);
+	const out: { thinking?: "shown" | "hidden"; effort?: Record<string, string>; compactAt?: CompactAt } = {};
+	const at = raw.compactAt;
+	if (at === "auto" || at === "max" || (typeof at === "number" && Number.isFinite(at) && at > 0)) out.compactAt = at;
+	if (raw.thinking === "shown" || raw.thinking === "hidden") out.thinking = raw.thinking;
+	if (raw.effort !== null && typeof raw.effort === "object" && !Array.isArray(raw.effort)) {
+		const effort = Object.fromEntries(Object.entries(raw.effort as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+		if (Object.keys(effort).length > 0) out.effort = effort;
+	}
+	return out;
 }
 
 /** Startup: read the file, and keep choices made from here on in it. */
@@ -69,12 +80,18 @@ export function setPreference<K extends keyof Preferences>(key: K, value: NonNul
 	try {
 		mkdirSync(dirname(path), { recursive: true });
 		const tmp = `${path}.${process.pid}.tmp`;
-		writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+		writeFileSync(tmp, `${JSON.stringify({ ...all(path), ...next }, null, 2)}\n`, { mode: 0o600 });
 		renameSync(tmp, path);
 	} catch {
 		// an unwritable home: the choice still holds for this process
 	}
 	return true;
+}
+
+/** Where the context is compacted, read from the file NOW: the other app, or
+ *  another terminal, may have changed it since this process started. */
+export function compactAt(): CompactAt {
+	return (prefsPath === null ? preferences() : read(prefsPath)).compactAt ?? "auto";
 }
 
 /** B1: remember an explicit effort pick for a profile. */

@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import { STATUS_GLYPHS, statusBar, workingRow, type BarInput } from "../src/status.js";
 
-const BAR: BarInput = { mode: "default", floorOff: false, model: "faux", ctx: { used: 0.25, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: null, folder: null };
+const BAR: BarInput = { mode: "default", floorOff: false, model: "faux", ctx: { used: 0.25, at: 0.5 }, tokPerSec: null, branch: null, folder: null };
 
 describe("KC2 §5: the idle row — the bar, off a painted ground", () => {
 	it("names the tier, the /mode hint, the model and the ctx estimate", () => {

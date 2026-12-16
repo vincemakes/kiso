@@ -23,6 +23,8 @@ const base: SettingsInput = {
 	ground: "dark",
 	floorOn: true,
 	window: "200K (faux)",
+	compaction: "compacts at 100k \u00b7 auto",
+	compactionChosen: false,
 	thinkingHidden: false,
 	thinkingRemembered: false,
 	version: "0.40.6",

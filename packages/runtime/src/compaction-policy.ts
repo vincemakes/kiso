@@ -4,25 +4,36 @@
  * append (LoopConfig.compact); this module answers the WHEN, and the
  * session supplies the summary itself (session.ts compactionPoint).
  *
- * Every number here is a stated position, not a measurement, and the ADR
- * says so: the tiers are the owner's ruling, the phase detector is a
- * heuristic over round shapes that is reported and never proven, and the
- * prune's break-even is arithmetic on one price table.
+ * Amendment 4: there is ONE trigger. It stands where the person put it
+ * (Auto, Max, or a number of their own) and fires at the next settled round.
+ * Auto's 400K is the owner's ruling, not a measurement, and the ADR says so;
+ * the prune's break-even is arithmetic on one price table.
  */
 import { DO_NOT_COMPACT, MICROCOMPACTABLE, type Event } from "@vincemakes/kiso-core";
 import { estimateEventTokens } from "./summarize.js";
 
-/** A1: soft makes compaction eligible (it waits for a phase end), hard
- *  fires at the next settled round, emergency before the next request.
- *  Emergency is `max(window − reserve, hard)` (the lead, 2026-09-18), so
- *  soft ≤ hard ≤ emergency always holds: a small window never goes
- *  negative, and DeepSeek's 384K max output on a 1M window puts emergency
- *  at hard (700K) — an output over 300K is left to the one overflow
- *  recovery. A5: the raw tail stays v1's `min(0.1·window, 100K)`. */
-export interface Tiers {
-	readonly soft: number;
-	readonly hard: number;
-	readonly emergency: number;
+/** Where the person wants compaction: kiso's own choice for the model, the
+ *  model's limit, or a number of tokens. The number is kept as typed; what is
+ *  in force for a model is `compactionFor(…).trigger`. */
+export type CompactAt = "auto" | "max" | number;
+
+/** Auto's ceiling, and the least a person can ask for (both, or half the
+ *  window when that is less). */
+export const AUTO_COMPACT_AT = 400_000;
+export const LEAST_COMPACT_AT = 100_000;
+
+/** What compaction works with for one window, in tokens. */
+export interface Compaction {
+	/** the number in force: past it, the next settled round compacts */
+	readonly trigger: number;
+	readonly auto: number;
+	/** the latest a request can still fit, and the line of the overflow belt */
+	readonly max: number;
+	/** the least a person can ask for */
+	readonly min: number;
+	/** the growth that has to come before compaction is tried again */
+	readonly step: number;
+	/** the raw tail a compaction keeps */
 	readonly tail: number;
 }
 
@@ -31,44 +42,41 @@ export interface Tiers {
  *  where it sends none today, so the endpoint's own default applies — and
  *  the one default observed is 131,072 (the op gateway's refusal on
  *  2026-09-22: "you requested 131072 output tokens" with no max_tokens
- *  sent). Reserving 32K there put the emergency tier 99K too high. */
+ *  sent). Reserving 32K there put Max 99K too high. */
 export const UNKNOWN_MAX_OUTPUT = 131_072;
 
-/** The emergency reserve: what the request asks for when kiso sends a
+/** The reserve under Max: what the request asks for when kiso sends a
  *  `max_tokens`, else the registry's max output for the served endpoint,
  *  else UNKNOWN_MAX_OUTPUT — never below the summary budget. */
 export function outputReserve(maxTokens: number | undefined, registryMaxOutput: number | null | undefined, floor: number): number {
 	return Math.max(maxTokens ?? registryMaxOutput ?? UNKNOWN_MAX_OUTPUT, floor);
 }
 
-export function tiersFor(windowTokens: number, reserve: number): Tiers {
-	return {
-		soft: Math.min(0.5 * windowTokens, 400_000),
-		hard: Math.min(0.8 * windowTokens, 700_000),
-		emergency: Math.max(windowTokens - reserve, Math.min(0.8 * windowTokens, 700_000)),
-		tail: Math.min(0.1 * windowTokens, 100_000),
-	};
-}
+/** The margin Max keeps under the endpoint's own arithmetic: the context is
+ *  partly an estimate, and it was once seen 13% low. */
+const MAX_MARGIN = 32_000;
 
 /**
- * A1 — which tier a measured context is past, the most urgent first; the
- * soft tier asks the phase detector. Null: no tier is crossed. Emergency
- * only where it stands STRICTLY above hard (the lead, A1B-M1): at the
- * clamp the two coincide, and that fire is hard — not prune-eligible.
+ * Amendment 4: the numbers for one window. Max is the window less what the
+ * endpoint reserves for the answer, less the margin, never below half the
+ * window (a small window with no output on record would go negative). Auto is
+ * the smallest of 400K, half the window and Max; Max is never below half, so
+ * it needs no third term.
  */
-export function tierReason(used: number, t: Tiers, why: "request" | "overflow", phase: () => string | null): string | null {
-	if (why === "overflow") return "overflow";
-	if (used > t.emergency && t.emergency > t.hard) return "emergency";
-	if (used > t.hard) return "hard";
-	if (used > t.soft) return phase();
-	return null;
+export function compactionFor(windowTokens: number, reserve: number, at: CompactAt = "auto"): Compaction {
+	const half = 0.5 * windowTokens;
+	const max = Math.max(half, windowTokens - reserve - Math.min(MAX_MARGIN, 0.05 * windowTokens));
+	const auto = Math.min(AUTO_COMPACT_AT, half);
+	const min = Math.min(LEAST_COMPACT_AT, half);
+	const trigger = at === "auto" ? auto : at === "max" ? max : Math.min(max, Math.max(min, at));
+	return { trigger, auto, max, min, step: 0.05 * windowTokens, tail: Math.min(0.1 * windowTokens, 100_000) };
 }
 
 /**
- * A3 rule 1's runners — the lead's table, matched on a command's first
- * words once leading `VAR=value` assignments and the plain wrappers are
- * stripped. A shell call not on it is not a test run. The CLI puts the
- * user's configured `checks` in front of it.
+ * The test runners, matched on a command's first words once leading
+ * `VAR=value` assignments and the plain wrappers are stripped. Amendment 4
+ * ended the phase detector that read them; the table stays for the published
+ * `runsACheck`.
  */
 export const TEST_RUNNERS: readonly string[] = [
 	"npm test", "npm run test", "pnpm test", "yarn test", "bun test", "npx vitest", "npx jest", "npx mocha", "node --test",
@@ -78,7 +86,9 @@ export const TEST_RUNNERS: readonly string[] = [
 const WRAPPERS = new Set(["env", "time", "nice", "nohup", "command", "exec", "sudo"]);
 
 /** Whether one shell command line runs a check: any `&&`/`;`/`|` segment
- *  whose leading words, past assignments and wrappers, start a runner. */
+ *  whose leading words, past assignments and wrappers, start a runner.
+ *  @deprecated Nothing in kiso asks this since ADR-0055 Amendment 4; it stays
+ *  exported for the hosts that import it. */
 export function runsACheck(command: string, extra: readonly string[] = []): boolean {
 	const runners = [...extra, ...TEST_RUNNERS];
 	return command.split(/&&|\|\||;|\|/).some((segment) => {
@@ -88,45 +98,6 @@ export function runsACheck(command: string, extra: readonly string[] = []): bool
 		const line = words.join(" ");
 		return runners.some((r) => line === r || line.startsWith(`${r} `));
 	});
-}
-
-const EDIT_TOOLS = new Set(["write_file", "edit_file"]);
-const READ_TOOLS = new Set(["read_file", "list_dir", "search_text", "read_skill"]);
-
-type Round = { readonly edits: boolean; readonly readsOnly: boolean; readonly check: boolean };
-
-/**
- * A3 — does the LAST settled round end a phase? The rounds are the model
- * turns since the last boundary, read off their tool calls. A new user
- * turn since the last round is a phase end of its own. Returns the rule
- * that fired, for the record, or null.
- */
-export function phaseEnd(events: readonly Event[], sinceSeq: number, isCheck: (command: string) => boolean): string | null {
-	const rounds: Round[] = [];
-	let calls: (Event & { type: "tool_call_end" })[] = [];
-	let userAfterLastRound = false;
-	for (const e of events) {
-		if (e.seq <= sinceSeq) continue;
-		if (e.type === "tool_call_end") calls.push(e);
-		else if (e.type === "user_input") userAfterLastRound = true;
-		else if (e.type === "stop" && calls.length > 0) {
-			rounds.push({
-				edits: calls.some((c) => EDIT_TOOLS.has(c.name)),
-				readsOnly: calls.every((c) => READ_TOOLS.has(c.name)),
-				check: calls.some((c) => (c.name === "shell" && typeof c.input?.command === "string" && isCheck(c.input.command)) || (c.name === "delegate" && c.input?.check !== undefined)),
-			});
-			calls = [];
-			userAfterLastRound = false;
-		}
-	}
-	if (userAfterLastRound) return "phase:turn";
-	const last = rounds.at(-1);
-	const prev = rounds.at(-2);
-	if (last === undefined) return null;
-	if (last.check) return "phase:check";
-	if (prev !== undefined && prev.edits && !last.edits) return "phase:edits-done";
-	if (prev !== undefined && prev.readsOnly && last.edits) return "phase:reads-done";
-	return null;
 }
 
 /** The default number of the newest compactable results a prune keeps. */
@@ -181,7 +152,7 @@ export function breakEvenFactor(missPerMillion: number | undefined, hitPerMillio
 }
 
 /**
- * A4(b) with its (c) guard — the emergency prune, only where it pays. D is
+ * A4(b) with its (c) guard — the prune at an overflow, only where it pays. D is
  * what the clear drops (the clearable results up to the boundary), S what
  * is re-sent cold (everything from the first cleared result on, minus D).
  * Undefined: nothing to clear, or too few requests left to earn it back.

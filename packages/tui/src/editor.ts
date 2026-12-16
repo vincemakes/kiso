@@ -130,6 +130,8 @@ export const MENU_ITEMS: readonly MenuItem[] = [
 	{ name: "/dont-ask", desc: "never stop for you: what would ask is refused (on/off)" },
 	{ name: "/model", desc: "list model profiles; switch with /model <name|provider/model>" },
 	{ name: "/compact", desc: "summarize the older conversation to free context" },
+	// ADR-0055 Amendment 4: where that happens by itself, for all sessions
+	{ name: "/autocompact", desc: "show or set where the context is compacted: auto, max, or 300k" },
 	// the /resume+/clear mini-spec: the session-navigation pair
 	{ name: "/clear", desc: "start a fresh conversation (the old session stays resumable)" },
 	{ name: "/resume", desc: "switch to another session; /resume <id> goes directly" },

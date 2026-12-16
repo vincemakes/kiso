@@ -1289,10 +1289,10 @@ default  /mode to switch  deepseek-v4-flash · max  ctx ▆▆▆▆▆▆▆▆
 - `/mode to switch` (§8.5).
 - The model and its effort, elided in the middle when short (DF-0330-F1).
 - The ctx meter: ten `▆` cells, the used share filled and the rest in
-  `track`, then the percentage used. Filled cells are `ink2` below the soft
-  compaction tier, `gold` from the soft tier to the hard one, `fail` past
-  the hard tier, read from the runtime's tiers (`tiersFor`) and never from
-  a fixed fraction. There is no marker inside the bar: the tier shows as
+  `track`, then the percentage used. Filled cells are `ink2` below the
+  point where the context is compacted and `gold` from it, read from the
+  session's own number (`compaction()`, ADR-0055 Amendment 4) and never
+  from a fixed fraction. There is no marker inside the bar: it shows as
   colour only (owner, 2026-09-28). The cells follow the percentage SHOWN:
   `ctx 0%` is an empty meter, and from 1% at least one cell is filled;
   otherwise cells round to the nearest (owner, 2026-09-29 — a lit cell

@@ -49,7 +49,7 @@ describe("TUI2-R1 T-V5 — the status line's $ and CH%", () => {
 	// and the $ stays retired (the 2026-08-23 directive) — the bar's input
 	// carries neither, so neither can render.
 	it("the bar carries no $ and no CH — the seal says the cache, and nothing says a price", () => {
-		const row = statusBar({ mode: "default", floorOff: false, model: "deepseek-v4-flash", ctx: { used: 0.26, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: null, folder: null }, 120, null);
+		const row = statusBar({ mode: "default", floorOff: false, model: "deepseek-v4-flash", ctx: { used: 0.26, at: 0.5 }, tokPerSec: null, branch: null, folder: null }, 120, null);
 		expect(row).toBe("▸ default · /mode to switch · deepseek-v4-flash · ctx 26%");
 		expect(row).not.toContain("$");
 		expect(row).not.toContain("CH");

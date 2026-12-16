@@ -22,7 +22,7 @@ beforeAll(() => {
 });
 afterEach(() => setGround("unknown"));
 
-const BAR: BarInput = { mode: "default", floorOff: false, model: "deepseek-flash", ctx: { used: 0.01, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: "main", folder: "~/work" };
+const BAR: BarInput = { mode: "default", floorOff: false, model: "deepseek-flash", ctx: { used: 0.01, at: 0.5 }, tokPerSec: null, branch: "main", folder: "~/work" };
 
 describe("the bar counts the session's tasks", () => {
 	it("right after the mode, before `/mode to switch`", () => {

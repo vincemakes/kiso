@@ -1,5 +1,5 @@
 import { kisoHome } from "@vincemakes/kiso-runtime";
-import { RECALL_SPEC, tiersFor } from "@vincemakes/kiso-runtime/internal";
+import { RECALL_SPEC, compactionFor } from "@vincemakes/kiso-runtime/internal";
 import { CODING_TOOL_RULES, readProjectInstructions } from "@vincemakes/kiso-code/policy";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import { promptOf, protectedFiles, type PermissionMode } from "./agent.js";
@@ -14,11 +14,11 @@ export function contextParts(workspace: string, tier: PermissionMode, window: nu
 	const instructions = bytes(readProjectInstructions(workspace, protectedFiles()));
 	// the Work's agent registers recall beside the coding tools (ADR-0063 M1)
 	const tools = [...createCodingTools({ workspaceRoot: workspace, excludeRoots: [kisoHome()], secretEnvNames: [], protectedFiles: protectedFiles() }), RECALL_SPEC];
-	const tiers = window === null ? null : tiersFor(window, 0);
+	const compaction = window === null ? null : compactionFor(window, 0);
 	return {
 		system: bytes(prompt) - instructions + CODING_TOOL_RULES.reduce((n, r) => n + bytes(r.line) + 1, 0),
 		instructions,
 		tools: { count: tools.length, bytes: tools.reduce((n, t) => n + bytes(JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters })), 0) },
-		compaction: tiers === null ? null : { starts: tiers.soft, must: tiers.hard },
+		compaction: compaction === null ? null : { starts: compaction.trigger, must: compaction.trigger },
 	};
 }

@@ -19,7 +19,7 @@ import { setGround } from "../src/lines.js";
  * the bar's (§8.9) — the live row carries none — and on a painted ground
  * an unknown window draws no meter at all, only the `?`.
  */
-const BAR: BarInput = { mode: "bypass", floorOff: false, model: "m", ctx: { used: 0.18, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: null, folder: null };
+const BAR: BarInput = { mode: "bypass", floorOff: false, model: "m", ctx: { used: 0.18, at: 0.5 }, tokPerSec: null, branch: null, folder: null };
 const plain = (r: string): string => r.replace(/\x1b\[[0-9;]*m/g, "");
 beforeAll(() => {
 	Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });

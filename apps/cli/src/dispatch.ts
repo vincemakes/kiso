@@ -7,7 +7,7 @@
 import type { SessionRoute } from "./projects.js";
 import { STATUS_GLYPHS, contextRows, contextSheetRows, contextUnavailableRows, contextUnavailableSheetRows, displayVerb, escapeTerminal, helpRows, toolTarget, infoSheetRows, kUnit, modePickView, modelPickView, namedPickView, settingsPickView, compactingStatus, liveRow, type CompactingProgress, palette, renderEvent, settledLabel, slashCommandNames, type PickOption, type PickResult } from "@vincemakes/kiso-tui";
 import { newSessionId } from "./session-id.js";
-import { buildAdapter, isForkNote, lookupModelMetadata, readSessionName, resolveContinuationScope, resolveReasoning, sessionTitle, tiersFor, writeSessionName, type StoreRecord } from "@vincemakes/kiso-runtime/internal";
+import { buildAdapter, isForkNote, lookupModelMetadata, readSessionName, resolveContinuationScope, resolveReasoning, sessionTitle, writeSessionName, type StoreRecord } from "@vincemakes/kiso-runtime/internal";
 import { isEnvironmentNote } from "@vincemakes/kiso-runtime";
 import { ForkRefusedError, SessionStore, type AgentSession } from "@vincemakes/kiso-runtime";
 import type { SessionCardView } from "@vincemakes/kiso-tui";
@@ -19,13 +19,14 @@ import { adapterOptionsFor } from "./auth/adapter-options.js";
 import { profileProviderLabel, providerLabel } from "./provider-label.js";
 import { installedVersion, versionStatusLine } from "./stale-version.js";
 import { preferences, rememberEffort, setPreference } from "./preferences.js";
+import { compactionChoices, compactionWords, parseCompactAt } from "./autocompact.js";
 import { settingRow, settingsFacts, settingsRows } from "./settings.js";
 import { floorOn, settingsLayers } from "./state.js";
 import { currentGround } from "@vincemakes/kiso-tui-cells/render";
 import { queuedSwitchLines, tasksFor } from "./state.js";
 import { lostReason, taskOutput, taskRow, taskStateLabel, taskOutputSheetRows } from "./task-notice.js";
 import type { TaskInfo } from "@vincemakes/kiso-runtime/internal";
-import { contextWindowTokens, startStatusSpinner, statedContextWindow, windowSourceNote } from "./chat.js";
+import { contextWindowTokens, knownContextWindow, startStatusSpinner, statedContextWindow, windowSourceNote } from "./chat.js";
 import { authForProfile, directWriteProfile, profileAvailable, resolveContextWindow, unavailableReason, type ModelProfile } from "./config.js";
 import { shellTool } from "@vincemakes/kiso-tools-node";
 import { dirname, join } from "node:path";
@@ -608,15 +609,15 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 		// derivation still does zero I/O and still ignores trace-shaped data.
 		ctx.chainRef.current = ctx.chainRef.current.then(async () => {
 			const ledger = readContextLedger(ctx.session.id, ctx.contextWindow());
+			const compaction = ctx.session.compaction();
+			const words = compaction === null ? null : compactionWords(compaction, knownContextWindow() === null);
 			const reason = "the ledger is written per request \u2014 run a turn, then ask again";
 			// the sheets round (owner, 2026-10-06): on a dock /context is a
 			// sheet over the input, read and then typed past (§8.16); off one
 			// (a pipe, -p) the lines below are what it always printed
 			if (dock.active && ctx.input.openSheet !== undefined) {
-				const win = ctx.contextWindow();
-				const t = win > 0 ? tiersFor(win, 0) : null;
-				const tiers = t === null ? null : { soft: t.soft / win, hard: t.hard / win };
-				ctx.input.openSheet((W) => (ledger === null ? contextUnavailableSheetRows(reason, W) : contextSheetRows(ledger, tiers, W)));
+				const at = compaction === null ? null : { at: compaction.trigger / compaction.window, words: words! };
+				ctx.input.openSheet((W) => (ledger === null ? contextUnavailableSheetRows(reason, W) : contextSheetRows(ledger, at, W)));
 				ctx.input.prompt();
 				return;
 			}
@@ -625,8 +626,36 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 				: contextRows(ledger)) {
 				bodyLog(row);
 			}
+			if (words !== null) bodyLog(`  ${words}`);
 			ctx.input.prompt();
 		});
+		return;
+	}
+	if (trimmed === "/autocompact" || trimmed.startsWith("/autocompact ")) {
+		// ADR-0055 Amendment 4: where the context is compacted, for all
+		// sessions of both apps (preferences.json). Allowed while a run is in
+		// flight: the choice is read before each request.
+		const asked = trimmed.slice("/autocompact".length).trim();
+		const answer = (): void => {
+			const c = ctx.session.compaction();
+			const assumed = knownContextWindow() === null;
+			if (c === null) body.notice("[/autocompact] this session does not compact by itself");
+			else if (asked === "") {
+				bodyLog(compactionWords(c, assumed));
+				bodyLog(`/autocompact ${compactionChoices(c)} · applies to all conversations`);
+			} else {
+				const at = parseCompactAt(asked);
+				if (at === null || (typeof at === "number" && at < c.min)) body.notice(`[/autocompact] ${at === null ? `not a choice: ${escapeTerminal(asked)}` : `${kUnit(at)} is too low`} — ${compactionChoices(c)}`);
+				else {
+					setPreference("compactAt", at);
+					const now = ctx.session.compaction()!;
+					body.notice(`[/autocompact] ${compactionWords(now, assumed)} · all conversations${ctx.session.contextUsed() > now.trigger ? ` · compacts ${ctx.isRunning() ? "before the next request" : "with your next message"}` : ""}`);
+				}
+			}
+		};
+		// during a run, at once: behind it, the choice would miss the requests it is for
+		if (ctx.isRunning()) answer();
+		else ctx.chainRef.current = ctx.chainRef.current.then(() => (answer(), ctx.input.prompt()));
 		return;
 	}
 	if (trimmed === "/settings") {
@@ -648,6 +677,8 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 				ground: currentGround(),
 				floorOn,
 				window: windowSourceNote(w).replace(/^window /, ""),
+				compaction: ((c) => (c === null ? null : compactionWords(c, w === null)))(ctx.session.compaction()),
+				compactionChosen: preferences().compactAt !== undefined,
 				thinkingHidden: body.thinkingHidden(),
 				thinkingRemembered: preferences().thinking !== undefined,
 				version: versionStatusLine(installedVersion(), VERSION).replace(/^version /, ""),
@@ -796,15 +827,14 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 			if (dock.active && ctx.input.openSheet !== undefined) {
 				const w = statedContextWindow();
 				const named = readSessionName(activeStoreDir, ctx.session.id);
-				const win = ctx.contextWindow();
-				const tiers = win > 0 ? tiersFor(win, 0) : null;
+				const compaction = ctx.session.compaction();
 				const pal = palette();
 				const profileOf = currentProfileName === null ? "" : ` · profile ${currentProfileName}`;
 				const facts = [
 					{ label: "session", value: `${ctx.session.id}${named === null ? "" : ` · ${named}`} · ${ctx.session.log.all.length} events` },
 					{ label: "model", value: `${agentModel}${providerLabel(agentBaseUrl, upstreamOf(agentBaseUrl))}${profileOf}` },
 					{ label: "context", value: `${ctxPct} used · ${windowSourceNote(w)}` },
-					...(tiers === null ? [] : [{ label: "compaction", value: `past ${Math.round((tiers.soft / win) * 100)}% at a phase end, past ${Math.round((tiers.hard / win) * 100)}% at once · /context for the split` }]),
+					...(compaction === null ? [] : [{ label: "compaction", value: `${compactionWords(compaction, w === null)} · /autocompact changes it` }]),
 					{ label: "colour", value: `${pal.tier === null ? "off" : pal.tier === "24bit" ? "24-bit" : "256"} · ground ${currentGround()}` },
 					{ label: "version", value: versionStatusLine(installedVersion(), VERSION).replace(/^version /, "") },
 				];

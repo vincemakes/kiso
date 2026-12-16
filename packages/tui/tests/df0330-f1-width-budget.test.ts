@@ -34,7 +34,7 @@ import { statusBar, workingRow, type BarInput } from "../src/status.js";
 
 /** The owner's own, and the reason this finding exists. */
 const REAL = "deepseek-v4.1-flash-expires-on-0910"; // 35
-const BAR: BarInput = { mode: "default", floorOff: false, model: REAL, ctx: { used: 0.01, soft: 0.5, hard: 0.8 }, tokPerSec: 178, branch: "main", folder: "~/code/kiso" };
+const BAR: BarInput = { mode: "default", floorOff: false, model: REAL, ctx: { used: 0.01, at: 0.5 }, tokPerSec: 178, branch: "main", folder: "~/code/kiso" };
 const FACTS = ["default", "ctx 1%", "178 tok/s"];
 
 describe("DF-0330-F1 — the bar at the widths people use, with the real id", () => {

@@ -303,9 +303,9 @@ export interface BarInput {
 	readonly dontAsk?: boolean;
 	readonly floorOff: boolean;
 	readonly model: string;
-	/** The share of the window USED (0..1), and the compaction tiers as
-	 *  shares of the same window; null when the window is not known. */
-	readonly ctx: { readonly used: number; readonly soft: number; readonly hard: number } | null;
+	/** The share of the window USED (0..1), and where the context is compacted
+	 *  as a share of the same window; null when the window is not known. */
+	readonly ctx: { readonly used: number; readonly at: number } | null;
 	readonly tokPerSec: number | null;
 	/** The main-sync round (ADR-0058 3e): the session's tasks — running, and
 	 *  unknown not yet looked at in `/tasks`. Absent or all zero, nothing. */
@@ -318,10 +318,9 @@ export interface BarInput {
 
 /**
  * §8.9 — the ctx meter: ten `▆` cells with the used share filled, then the
- * percentage used. Filled cells take `ink2` below the soft compaction tier,
- * gold from the soft tier to the hard one, the failure colour past the hard
- * tier; the empty cells are `track`. There is no marker inside the bar —
- * the tier shows as colour only (owner, 2026-09-28). Off a known ground
+ * percentage used. Filled cells take `ink2` below the point where the
+ * context is compacted and gold from it; the empty cells are `track`. There
+ * is no marker inside the bar — it shows as colour only (owner, 2026-09-28). Off a known ground
  * the colours carry nothing, so the meter is the percentage alone (§1.2:
  * the fact survives without the colour). `ctx ?` when the window is not
  * known.
@@ -335,7 +334,7 @@ export function ctxMeter(ctx: BarInput["ctx"]): string {
 	// the cells follow the percentage SHOWN: `ctx 0%` is an empty meter,
 	// and from 1% at least one cell is filled (owner, 2026-09-29 — a lit
 	// cell beside `0%` read as a contradiction); one rule with /context's
-	return `${p.dim}ctx${p.reset} ${meterCells(used, ctx.soft, ctx.hard)} ${p.dim}${pct}${p.reset}`;
+	return `${p.dim}ctx${p.reset} ${meterCells(used, ctx.at)} ${p.dim}${pct}${p.reset}`;
 }
 
 /**

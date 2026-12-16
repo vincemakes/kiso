@@ -11,7 +11,7 @@ import { statusBar, tasksSegment, workingRow, type BarInput } from "../src/statu
 // RE-DERIVED (the legacy rows retired, owner 2026-10-06): the idle row is
 // the bar (§8.9) and the running row the live row (§8.7); the count rides
 // the bar on both, and the live row teaches ctrl+b
-const BAR: BarInput = { mode: "default", floorOff: false, model: "m", ctx: { used: 0.1, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: null, folder: null };
+const BAR: BarInput = { mode: "default", floorOff: false, model: "m", ctx: { used: 0.1, at: 0.5 }, tokPerSec: null, branch: null, folder: null };
 
 describe("3e — the task counts on the status rows", () => {
 	it("the running count only — a lost task is never a second count on the row", () => {

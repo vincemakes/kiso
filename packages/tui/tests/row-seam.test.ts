@@ -106,7 +106,7 @@ describe("the drop order — decided once, for every row", () => {
 });
 
 describe("0.40.0 — the floor on the bar", () => {
-	const BAR: BarInput = { mode: "bypass", floorOff: false, model: "m", ctx: { used: 0.2, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: null, folder: null };
+	const BAR: BarInput = { mode: "bypass", floorOff: false, model: "m", ctx: { used: 0.2, at: 0.5 }, tokPerSec: null, branch: null, folder: null };
 
 	it("says nothing while the floor is on", () => {
 		expect(statusBar(BAR, 80, null)).not.toContain("floor");
