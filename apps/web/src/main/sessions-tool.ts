@@ -28,6 +28,8 @@ export interface SessionsHost {
 	readonly tierOf: (sessionId: string) => string;
 	/** spend one of a chain's wakes; false once they are spent */
 	readonly mayWake: (rootId: string) => boolean;
+	/** whether the chain has a wake left; spends nothing */
+	readonly wouldWake: (rootId: string) => boolean;
 	/** a Work's events, from its log */
 	readonly eventsOf: (key: string, sessionId: string) => readonly Event[];
 	/** ADR-0062 § 9: start a Work from this one (a fork waits for the parent's run to end) */

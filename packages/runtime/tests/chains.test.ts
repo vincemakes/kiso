@@ -63,8 +63,8 @@ describe("ChainBudget", () => {
 	it("allows 20 wakes per chain, then none, and a new instance (a restart) does not refill it", () => {
 		const dir = mkdtempSync(join(tmpdir(), "kiso-cb-"));
 		const b = new ChainBudget(dir);
-		for (let i = 0; i < 20; i++) expect(b.take("k/a#0")).toBe(true);
-		expect(b.take("k/a#0")).toBe(false);
+		for (let i = 0; i < 20; i++) expect([b.left("k/a#0"), b.take("k/a#0")]).toEqual([true, true]);
+		expect([b.left("k/a#0"), b.take("k/a#0")], "asking spends nothing; the 21st is refused").toEqual([false, false]);
 		expect(new ChainBudget(dir).take("k/a#0"), "after a restart").toBe(false);
 		expect(new ChainBudget(dir).take("k/a#9"), "another chain has its own").toBe(true);
 	});

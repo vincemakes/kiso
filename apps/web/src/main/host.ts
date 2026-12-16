@@ -153,6 +153,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		chainOf: (k, id) => ((space) => (space === null ? `${k}/${id}#0` : chainIn(space.store, k, id)))(spaceFor(k)),
 		tierOf: (id) => options.settings.tierOf(id),
 		mayWake: (rootId) => budget.take(rootId),
+		wouldWake: (rootId) => budget.left(rootId),
 		eventsOf: (k, id) => spaceFor(k)?.store.load(id).map((r) => r.event) ?? [],
 		// a fork is cut at the end of the parent's run, so it waits for that run to settle (onSettled below)
 		startWork: async (k, parent, start) => void (start.fork ? forksAfter.set(`${k}/${parent}`, [...(forksAfter.get(`${k}/${parent}`) ?? []), start]) : await beginWork(spaceFor(k)!, options.settings, k, parent, start)),

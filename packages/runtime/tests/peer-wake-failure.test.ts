@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeMessage, type PeerMessage } from "../src/inbox.js";
+import { ChainBudget } from "../src/chains.js";
 import { PeerDelivery } from "../src/peer-delivery.js";
 
 // finding G2: a wake that fails must not leave the delivery believing a wake is starting
@@ -45,5 +46,15 @@ describe("PeerDelivery when a wake fails (finding G2)", () => {
 		});
 		expect(d.poke()).toBe("woke");
 		expect(wakes).toEqual(["fresh"]);
+	});
+
+	it("looking past a spent chain spends only for the message it starts, and nothing for the ones behind it", async () => {
+		const root = mkdtempSync(join(tmpdir(), "kiso-pwf-"));
+		const budget = new ChainBudget(mkdtempSync(join(tmpdir(), "kiso-pwf-chains-")), 1);
+		budget.take("k/a#0"); // its only wake
+		for (const [i, chain] of ["k/a#0", "k/b#0", "k/c#0"].entries()) await writeMessage(root, "r", { ...msg(`m${i}`, chain), at: i });
+		const d = new PeerDelivery({ root, sessionId: "r", events: () => [], liveRun: () => undefined, onWake: () => undefined, mayWake: (r) => budget.take(r) });
+		expect(d.poke()).toBe("woke");
+		expect(["k/a#0", "k/b#0", "k/c#0"].map((c) => budget.spent(c))).toEqual([1, 1, 0]);
 	});
 });
