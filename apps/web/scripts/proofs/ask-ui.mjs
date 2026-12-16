@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { scratch, checker, launchApp, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("ask-ui");
-const ok = { events: [{ type: "text_delta", text: "Ok." }, { type: "stop", reason: "end_turn" }] };
+// the run stays live a while after the card has gone, as on a slow machine: a line sent then joins that run, and the next question is never asked
+const ok = { events: [{ type: "text_delta", text: "Ok." }, { type: "delay", ms: 1500 }, { type: "stop", reason: "end_turn" }] };
 const ask = (callId, questions) => ({ events: [{ type: "tool_call_start", callId, name: "ask_user" }, { type: "delay", ms: 600 }, { type: "tool_call_end", callId, name: "ask_user", input: { questions } }, { type: "stop", reason: "tool_use" }] }); // streamed as a real model streams it: the call first, its input later
 const range = { question: "Which year range should the import cover?", options: [{ label: "2024 only (recommended)", description: "The invoices the request names" }, { label: "2023 to 2024", description: "Two years, for the comparisons" }, { label: "Everything", description: "All invoices on record" }] };
 const parts = { question: "Which parts should it touch?", multiSelect: true, options: [{ label: "Importer" }, { label: "Schema" }, { label: "Docs" }] };
@@ -19,6 +20,8 @@ const key = (await fetch(`${host().origin}/desk/history`, { headers: { authoriza
 const result = (callId) => readFileSync(join(data, "projects", key, "w-ask.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event).find((e) => e.type === "tool_result" && e.callId === callId)?.content;
 // a card is drawn at the call's start; the question is answerable only once the host holds it (the sidebar then reads waiting)
 const answerable = () => waitUntil(async () => (await state()) === "waiting", 20_000);
+// a card goes at the answer's result, the run a little later: the next message is a new run only once it has ended
+const ended = () => waitUntil(async () => (await state()) === "idle", 20_000);
 const state = async () => (await fetch(`${host().origin}/desk/history`, { headers: { authorization: `Bearer ${host().token}` } }).then((r) => r.json())).works.find((w) => w.id === "w-ask")?.state;
 
 await q(`window.__kiso.send("Import the 2024 invoices.")`);
@@ -44,6 +47,7 @@ await app.click("[data-act=q-next]");
 await waitUntil(async () => result("a1") !== undefined, 15_000);
 check(result("a1") === JSON.stringify({ answers: [{ q: range.question, choice: "2023 to 2024 (recommended)".replace(" (recommended)", "") }, { q: parts.question, choices: ["Importer", "Docs", "Runtime"] }] }), "the model reads the answers in the terminal's shapes");
 check(await waitUntil(async () => (await app.count("[data-kind=question-card]")) === 0 && (await app.count("[data-kind=needs-input]")) === 0, 15_000), "answered, the card and the marker are gone");
+await ended();
 await q(`window.__kiso.send("And the 2023 ones?")`);
 await waitUntil(async () => (await app.count("[data-kind=question-card]")) === 1, 20_000);
 await answerable();
@@ -52,6 +56,7 @@ await q(`document.querySelector('[data-kind=composer] textarea').dispatchEvent(n
 await waitUntil(async () => result("a2") !== undefined, 15_000);
 check(result("a2") === JSON.stringify({ answers: [{ q: range.question, custom: "Only March 2023" }] }), "S2: a line typed in the box is the question's Other");
 await waitUntil(async () => (await app.count("[data-kind=question-card]")) === 0, 15_000);
+await ended();
 await q(`window.__kiso.send("Never mind the range.")`);
 await waitUntil(async () => (await app.count("[data-kind=question-card]")) === 1, 20_000);
 await answerable();
@@ -60,6 +65,7 @@ await waitUntil(async () => result("a3") !== undefined, 15_000);
 check(result("a3") === JSON.stringify({ declined: [range.question] }), "skipping every question declines, in the terminal's shape");
 // F8: the host is killed while a question waits: no card or marker left to answer; the model reads that it was never answered and
 // asks again (a restarted scripted host starts its script over, so the call it makes on Resume is a1's again)
+await ended();
 await q(`window.__kiso.send("Import them all.")`);
 await waitUntil(async () => (await app.count("[data-kind=question-card]")) === 1, 20_000).then(answerable).then(() => app.restart()); // killed once the host holds it, not while the call still streams
 check(await waitUntil(async () => (await app.count("[data-kind=resume]")) === 1 && (await app.count("[data-kind=question-card]")) === 0 && (await app.count("[data-kind=needs-input]")) === 0, 20_000), "killed while a question waits: Resume, and no card or Needs your input left to answer");
