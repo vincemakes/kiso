@@ -21,6 +21,7 @@ export * from "./compaction-policy.js";
 export * from "./summarize.js";
 export * from "./store.js";
 export * from "./lock-adapter.js";
+export { withOwnedDirLockSync } from "./dir-lock.js";
 export * from "./ledger.js";
 export * from "./extensions.js";
 export * from "./trust.js";
