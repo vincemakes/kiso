@@ -33,7 +33,8 @@ machinery the SDK deliberately does not expose (see §3).
 | `TaskManager`, `TaskInfo`, `TaskState`, `TaskListener`, `TaskTransition` | keep | ADR-0058: the per-session task manager and its types, for a host that wires background tasks (the shell's `ShellTasks` is satisfied by it) |
 | `executionLedger`, `executionForCallId`, `ExecutionRecord`, `ExecutionStatus` | keep | the durable execution ledger |
 | `kisoHome`, `projectArtifacts`, `recordTrust`, `trustFor`, `TrustRecord`, `TrustDecision`, `ProjectArtifact`, `ProjectArtifacts` | keep | trust decisions, durable |
-| `runsACheck` | keep | whether a shell command line runs a check (test runner); a host that sets `contextPolicy.tiers.isCheck` passes its configured runners as the second argument, as the terminal does |
+| `CompactAt` | keep | ADR-0055 Amendment 4: `"auto" \| "max" \| number`, what `contextPolicy.tiers.compactAt()` returns: where the context is compacted, read before each request |
+| `runsACheck` | **deprecate** | whether a shell command line runs a check (test runner). Nothing in kiso asks it since ADR-0055 Amendment 4: `contextPolicy.tiers.isCheck` is accepted and ignored |
 | `PermissionPolicy`, `PermissionRule` | keep | the permission gate config |
 | `estimateTokens` | keep | the chars/4 context estimate — runtime policy since ADR-0043 Amendment 13 (moved from `@vincemakes/kiso-core`) |
 | `canonicalizeUsage` | keep | the canonical usage derivation (E2/1.3.0): provider-raw in, canonical out — `input` is FRESH-ONLY, cost at the versioned pricing table (R4b-1: additive minor, signed 2026-08-13) |
@@ -81,7 +82,7 @@ createAgent({
   tail it keeps, the guard sentence, the identifiers rule, the "plain prose"
   rules, the budget and the retries. `focus` on the manual compact still adds a
   per-call instruction and never changes the sections.
-- **Absent, nothing changes:** the coding outline of 0.50.0, byte for byte.
+- **Absent, nothing changes:** the built-in coding outline, byte for byte.
   Passing `DEFAULT_CHECKPOINT_SECTIONS` explicitly takes the custom path (the
   one added rule and every-section validation). Extend the default with
   `[...DEFAULT_CHECKPOINT_SECTIONS, { heading, instruction }]`.

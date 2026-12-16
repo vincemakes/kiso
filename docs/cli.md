@@ -386,9 +386,10 @@ state kiso will resume into, in words:
 
 **Context relief is on by default, inside a run.** The context is measured by
 the provider's own count of the last request. Past half the model window (at
-most 400K), kiso compacts at the next round that ends a phase — the checks ran,
-the edits finished, the reading finished, or a new turn began; past 80% (at
-most 700K) it compacts at the next round regardless. The summary is requested
+most 400K), kiso compacts before the next request. `/autocompact` shows that
+number; `/autocompact max`, `/autocompact 300k` and `/autocompact auto` set it
+for every session, the web app's too, and it counts in a run already under
+way. The summary is requested
 on the run's own cached prefix and lands as one durable `summarized` event;
 the most recent tenth of the window (at most 100K) stays verbatim. If the
 provider still refuses the context, kiso compacts once and retries once.
