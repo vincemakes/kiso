@@ -1,0 +1,100 @@
+// The app as a person uses it: the first launch, a whole run with a background task, what the Dock shows, the menus, the folder dialog,
+// notifications with the window closed, what the page is refused, and a second launch.
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { below, checker, inDock, program, runs, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
+import { spawn } from "node:child_process";
+
+const { check, verdict } = checker("app");
+const home = scratch("app");
+// beside the kiso home, never in it: the host refuses to work there
+const place = scratch("app-folders");
+const [workspace, other] = [join(place, "work"), join(place, "other")];
+mkdirSync(workspace), mkdirSync(other);
+const script = [runs("sleep 25; echo done > bg.txt", true), says("The first answer."), runs("sleep 3"), says("The second answer."), says("The third answer.")];
+const app = await start({ home, workspace, script });
+
+// the window and the processes
+check(await waitUntil(app.visible), "the window shows");
+check((await app.count("[data-kind=signedout]")) === 0 && (await app.eval("location.href")) === `${app.origin}/`, "the page is signed in, and its address holds no code");
+const host = app.host();
+check(host !== undefined && host !== app.pid, "the host runs in a process of its own");
+check(await app.main(`(() => { const p = electron.webContents.getAllWebContents(); const w = p[0].getLastWebPreferences(); return p.length === 1 && w.sandbox && w.contextIsolation && !w.nodeIntegration && !w.preload && !w.webviewTag; })()`), "one page: sandboxed, isolated, no Node, no preload");
+check((await app.eval("typeof require + typeof process + typeof window.electron")) === "undefinedundefinedundefined", "the page sees nothing of Electron");
+check((await app.main("electron.ipcMain.eventNames().filter((name) => name !== 'error').length")) === 0, "main listens for no message from a page");
+check(await app.main("electron.app.commandLine.hasSwitch('use-mock-keychain')"), "the keychain is never asked");
+
+// a run, a background task and the Dock
+await app.send("hello");
+check(await waitUntil(async () => ((await app.text("[data-kind=answer]")) ?? "").includes("The first answer.")), "a whole run is drawn");
+const runner = () => below(host).concat(below(1)).find((p) => p.command.includes("task-runner.js") && p.command.includes(home.split("/").at(-1)));
+const task = runner();
+check(task !== undefined, "its background task runs in a process of its own");
+check(JSON.stringify(inDock(app.root)) === JSON.stringify([app.pid]), `the Dock shows one application: ${JSON.stringify(inDock(app.root))}, the app is ${app.pid}`);
+
+// menus press the page's keys
+await app.menu("Settings…");
+check(await waitUntil(async () => (await app.count("[data-act=notify]")) === 1), "the Settings menu opens Settings");
+check((await app.eval("document.querySelector('[data-field=notify]').dataset.state")) === "on", "notifications are on from the first launch");
+await app.eval("document.querySelector('[data-act=notify]').click()");
+await app.menu("New Conversation");
+check(await waitUntil(async () => (await app.count("[data-act=notify]")) === 0 && (await app.count("[data-kind=answer]")) === 0), "New Conversation opens an empty one");
+const side = () => app.eval("document.querySelector('.win').dataset.side");
+const before = await side();
+await app.menu("Show or Hide the Sidebar");
+check(await waitUntil(async () => (await side()) !== before), "the View menu turns the sidebar");
+await app.menu("Show or Hide the Sidebar");
+await app.menu("Reload");
+await sleep(1_500);
+await app.attach();
+check((await app.eval("localStorage.getItem('kiso.notify')")) === null, "notifications turned off stay off when the page is read again");
+await app.eval("localStorage.setItem('kiso.notify', '1')");
+check(JSON.parse(readFileSync(join(home, "web.json"), "utf8")).sessions.length === 1, "read again, the page is still the one signed-in device");
+check((await app.main("electron.webContents.getAllWebContents().length")) === 1, "still one page");
+
+// the folder dialog is the app's own
+await app.main(`(electron.dialog.showOpenDialog = async (w, o) => ((globalThis.opened = [w instanceof electron.BaseWindow, o.properties]), { canceled: false, filePaths: [${JSON.stringify(other)}] }), 0)`);
+await app.menu("Open Folder…");
+check(await waitUntil(async () => existsSync(join(home, "desktop.json")) && readFileSync(join(home, "desktop.json"), "utf8").includes(other)), "Open Folder opens the folder chosen in the dialog");
+check(await waitUntil(async () => ((await app.text(".startfield, main, .main")) ?? "").includes("other")), "and a new conversation there");
+check(JSON.stringify(await app.main("globalThis.opened")) === '[true,["openDirectory","createDirectory"]]', "a sheet on the window, for folders");
+
+// closed, the window hides, and a run that ends is announced by the page
+await app.eval("window.shown = []; const N = Notification; window.Notification = class { constructor(t, o) { shown.push([t, o.body]); this.n = new N(t, o); } static permission = N.permission; static requestPermission = N.requestPermission; }; 0");
+await app.send("again");
+await waitUntil(async () => (await app.eval("document.querySelector('.sendb, [data-act=stop]') !== null")) === true, 2_000);
+await app.main("(electron.BaseWindow.getAllWindows()[0].close(), 0)");
+check(await waitUntil(async () => !(await app.visible())), "closing the window hides it");
+check(await waitUntil(async () => ((await app.text("[data-kind=answer]")) ?? "").includes("The second answer."), 15_000), "the run goes on without it");
+check(await waitUntil(async () => (await app.eval("window.shown.length")) > 0, 10_000), `and its end is announced: ${JSON.stringify(await app.eval("window.shown"))}`);
+check((await app.eval("Notification.permission")) === "granted", "the page may show notifications");
+
+// what the page is refused
+await app.main("(electron.shell.openExternal = async (u) => void (globalThis.outside ??= []).push(u), 0)");
+await app.eval("location.href = 'https://example.com/'; 0").catch(() => undefined);
+await sleep(700);
+check((await app.eval("location.origin")) === app.origin, "another address does not load in its place");
+check((await app.eval("window.open('https://example.com/a') === null && window.open('file:///etc/hosts') === null && window.open('kiso://x') === null && window.open('/') === null")) === true, "no second window opens");
+check((await app.main("electron.webContents.getAllWebContents().length + electron.BaseWindow.getAllWindows().length")) === 2, "there is one page and one window");
+check(JSON.stringify(await app.main("globalThis.outside")) === '["https://example.com/a"]', `only a web address goes to the person's browser: ${JSON.stringify(await app.main("globalThis.outside"))}`);
+const asks = await app.eval(`Promise.all([
+	navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "given", () => "refused"),
+	new Promise((r) => navigator.geolocation.getCurrentPosition(() => r("given"), () => r("refused"), { timeout: 3000 })),
+	navigator.clipboard.readText().then(() => "given", () => "refused"),
+	...["camera", "midi"].map((name) => navigator.permissions.query({ name }).then((s) => (s.state === "granted" ? "given" : "refused"), () => "refused")),
+])`);
+check(asks.every((a) => a === "refused"), `microphone, place, reading the clipboard, camera and MIDI: ${asks.join(", ")}`);
+
+// a second launch
+const { file, args } = program();
+const second = spawn(file, [...args, `--user-data-dir=${join(home, "profile")}`], { stdio: "ignore", env: { ...process.env, KISO_HOME: home } });
+const code = await new Promise((r) => second.once("exit", r));
+check(code === 0 && (await waitUntil(app.visible)), "a second launch ends by itself and brings the first one's window back");
+check(inDock(app.root).length === 1 && app.host() === host, "one application, the same host");
+
+// the app ends; the task does not
+await app.quit(true);
+const ended = await app.exited;
+check(ended.code === 0 && (await waitUntil(() => runner() !== undefined && below(app.pid).length === 0, 3_000)), "the app has quit with nothing of it left but the background task");
+check(await waitUntil(() => existsSync(join(workspace, "bg.txt")), 40_000), "which then does its work to the end");
+verdict();

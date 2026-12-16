@@ -1,0 +1,39 @@
+// The app's own gates. Size: src is 2,000 lines and a file 400. Doors: src imports Electron, Node, its own files and the web app's host,
+// nothing else; nothing listens for a message from a page; nothing published to npm, and no CI job but the app's own, brings Electron in.
+// Names, paths and dependencies are checked by the web app's gates, run here (package.json).
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const BUDGET = 2000;
+const FILE_CAP = 400;
+const HOST = "@vincemakes/kiso-web/dist/main/env.js";
+const root = fileURLToPath(new URL("../../..", import.meta.url));
+const tracked = (where, ...paths) => execFileSync("git", ["ls-files", "--", ...paths], { cwd: where, encoding: "utf8" }).split("\n").filter((f) => f !== "");
+const problems = [];
+
+let total = 0;
+for (const file of tracked(".", "src")) {
+	const text = readFileSync(file, "utf8");
+	const lines = text.split("\n").length - 1;
+	total += lines;
+	if (lines > FILE_CAP) problems.push(`${file}: ${lines} lines, the cap is ${FILE_CAP}`);
+	for (const [, spec] of text.matchAll(/(?:from|import|declare module)\s*\(?\s*"([^"]+)"/g)) if (spec !== "electron" && spec !== HOST && !/^(node:|\.\/)/.test(spec)) problems.push(`${file}: imports ${spec}`);
+	if (/\bipcMain\b|\bpreload\s*:/.test(text)) problems.push(`${file}: a page has no way to speak to main (src/messages.ts)`);
+}
+if (total === 0) problems.push("src: no tracked file was read");
+if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);
+
+const lock = JSON.parse(readFileSync(`${root}/package-lock.json`, "utf8"));
+if (Object.keys(lock.packages).length < 100) problems.push("the root lockfile was not read");
+for (const path of Object.keys(lock.packages)) if (/(^|\/)electron(-builder)?$/.test(path)) problems.push(`the root lockfile installs ${path}`);
+for (const file of tracked(root, "*package.json")) {
+	const pkg = JSON.parse(readFileSync(`${root}/${file}`, "utf8"));
+	if (pkg.name !== "@vincemakes/kiso-desktop" && Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies }).some((d) => /^(electron|@vincemakes\/kiso-desktop)/.test(d))) problems.push(`${file}: depends on the app or on Electron`);
+}
+
+if (problems.length > 0) {
+	console.error(`[desktop] ${problems.length} problem(s):\n${problems.join("\n")}`);
+	process.exit(1);
+}
+console.log(`[desktop] OK: src ${total}/${BUDGET} lines; Electron only here`);
