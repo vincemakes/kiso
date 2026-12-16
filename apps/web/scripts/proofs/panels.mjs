@@ -1,7 +1,7 @@
 // The preview's address rule and the dev-server discovery, from the page's own module: only http on localhost or 127.0.0.1,
 // no credentials, never the app's own host; and what the changes panel derives from a run's edit and write calls.
 import { checker } from "./lib.mjs";
-import { changesOf, discoverUrls, previewUrl } from "../../dist/renderer/state/panels.js";
+import { changesOf, discoverUrls, previewUrl, writesOf } from "../../dist/renderer/state/panels.js";
 
 const { check, verdict } = checker("panels");
 const own = "47123";
@@ -22,4 +22,5 @@ const state = { turns: [{ items: [
 ] }] };
 const changes = changesOf(state, "/work");
 check(changes.map((c) => c.path).join() === "README.md,notes.txt,old.txt" && changes[0].added === 2 && changes[0].removed === 3 && changes[1].created && changes[1].exact && changes[1].added === 2 && !changes[2].created && !changes[2].exact, "the run's changes: each written file once with its added and removed lines; a write over a file is not counted as exact; a denied or a shell step is no change");
+check(writesOf(state, "/work", "README.md") === 2 && writesOf(state, "/work", "skipped.md") === 0, "a file's writes are counted by either way of naming it, a denied one not");
 verdict();

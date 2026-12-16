@@ -1,31 +1,39 @@
-import type { PanelKind, PanelMode } from "./panels.js";
-
 /**
- * Each Work's right side (finding #55): the rail open or closed, the big panel and what is chosen inside it. A Work
- * never seen has the rail open and no panel (on a phone the rail is a sheet and starts closed); what one Work shows
- * never changes another. Kept for the page's life, in memory: a reload starts every Work afresh.
+ * Each Work's right side (finding #55): the rail open or closed, and the Workbench with everything open in it as tabs. A Work
+ * never seen has the rail open and no tabs (on a phone the rail is a sheet and starts closed); what one Work shows never
+ * changes another. Kept for the page's life, in memory: a reload starts every Work afresh.
  */
-export interface WebTabs {
-	readonly tabs: readonly { readonly id: number; readonly url: string | null }[];
-	readonly on: number;
-}
-/** What is chosen inside the open panel, kept while it stays open: the browser's pages, the terminal's tab, the folder and file in Files; `seen` is the last request the panel took. */
-export interface Inside {
-	readonly web: WebTabs | null;
-	readonly term: string | null;
-	readonly dir: string;
-	readonly file: string | null;
-	readonly seen: number;
+export type Mode = "rendered" | "source" | "changes" | "image" | "page" | "pdf" | "video" | "audio";
+
+/** What one tab holds. A later kind (the model's page) is one more member here, a case in the body and a name on its tab. */
+export type What =
+	| { readonly kind: "start" }
+	| { readonly kind: "outputs" }
+	| { readonly kind: "changes" }
+	/** `task`: the task or the commands chosen in it; null: a running task, else the commands */
+	| { readonly kind: "term"; readonly task: string | null }
+	| { readonly kind: "files"; readonly dir: string }
+	/** a path of the folder, or `log:<work>/<seq>/<n>`; `mode` null: the file's own first mode */
+	| { readonly kind: "file"; readonly path: string; readonly mode: Mode | null }
+	/** http on localhost or 127.0.0.1 only (state/panels.ts) */
+	| { readonly kind: "page"; readonly url: string };
+
+export interface Tab {
+	readonly id: number;
+	readonly what: What;
 }
 export interface Side {
-	/** `asked` counts the requests to open, so a panel drawn again does not take an old one a second time */
-	readonly panel: { readonly kind: PanelKind; readonly mode: PanelMode; readonly focus: string | null; readonly asked: number } | null;
+	readonly tabs: readonly Tab[];
+	/** the id of the tab in front; null with no tabs */
+	readonly front: number | null;
+	/** the Workbench is in view; closing it keeps its tabs */
+	readonly open: boolean;
+	readonly width: "half" | "full";
 	readonly rail: boolean;
-	readonly inside: Inside | null;
 }
 export type Sides = ReadonlyMap<string, Side>;
 
-export const freshSide = (narrow: boolean): Side => ({ panel: null, rail: !narrow, inside: null });
+export const freshSide = (narrow: boolean): Side => ({ tabs: [], front: null, open: false, width: "half", rail: !narrow });
 export const sideOf = (sides: Sides, slot: string, narrow: boolean): Side => sides.get(slot) ?? freshSide(narrow);
 export function withSide(sides: Sides, slot: string, narrow: boolean, change: (s: Side) => Side): Sides {
 	const next = new Map(sides);
@@ -40,11 +48,47 @@ export function dropSides(sides: Sides, slots: readonly string[]): Sides {
 	return next;
 }
 
-/** A panel asked for (from the menu, or a click in the rail at one task or page): its width and what was chosen inside it stay if one is open. */
-export const openedIn = (kind: PanelKind, focus: string | null) => (s: Side): Side => ({ ...s, panel: { kind, mode: s.panel?.mode ?? "half", focus, asked: (s.panel?.asked ?? 0) + 1 } });
-export const closedPanel = (s: Side): Side => ({ ...s, panel: null, inside: null });
-export const widened = (s: Side): Side => (s.panel === null ? s : { ...s, panel: { ...s.panel, mode: s.panel.mode === "full" ? "half" : "full" } });
-/** The overview key: with a panel open it closes the panel and gives the rail back; else it opens or closes the rail. */
-export const railKey = (s: Side): Side => (s.panel !== null ? { ...closedPanel(s), rail: true } : { ...s, rail: !s.rail });
+/** One tab for each file and each address; one for every other kind. */
+const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url);
+/** What an open tab takes from being asked for again: the task or the folder asked for. A file keeps the mode it was left in. */
+const again = (was: What, now: What): What => (now.kind === "term" && now.task !== null ? now : was);
+const nextId = (tabs: readonly Tab[]): number => Math.max(0, ...tabs.map((x) => x.id)) + 1;
+
+/** Open `what`: its tab comes to the front; else a start page in front turns into it; else it is a new tab. */
+export const opened = (what: What) => (s: Side): Side => {
+	const has = s.tabs.find((x) => same(x.what, what));
+	if (has !== undefined) return { ...s, open: true, front: has.id, tabs: s.tabs.map((x) => (x.id === has.id ? { ...x, what: again(x.what, what) } : x)) };
+	const front = s.tabs.find((x) => x.id === s.front);
+	if (front?.what.kind === "start") return { ...s, open: true, tabs: s.tabs.map((x) => (x.id === front.id ? { ...x, what } : x)) };
+	const id = nextId(s.tabs);
+	return { ...s, open: true, front: id, tabs: [...s.tabs, { id, what }] };
+};
+/** A tab's own choice: its mode, folder, task or address. */
+export const changed = (id: number, what: What) => (s: Side): Side => ({ ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, what } : x)) });
+export const fronted = (id: number) => (s: Side): Side => ({ ...s, front: id });
+/** The tab to the right comes to the front, else the one to the left; with the last tab gone the Workbench closes. */
+export const closedTab = (id: number) => (s: Side): Side => {
+	const at = s.tabs.findIndex((x) => x.id === id);
+	if (at < 0) return s;
+	const tabs = s.tabs.filter((x) => x.id !== id);
+	const front = s.front !== id ? s.front : (tabs[at] ?? tabs[at - 1])?.id ?? null;
+	return { ...s, tabs, front, open: s.open && tabs.length > 0 };
+};
+export const hidden = (s: Side): Side => ({ ...s, open: false });
+/** The header's key: hides the Workbench, or shows it, with a start page when it holds nothing. */
+export const toggled = (s: Side): Side => (s.open ? hidden(s) : s.tabs.length > 0 ? { ...s, open: true } : opened({ kind: "start" })(s));
+export const widened = (s: Side): Side => ({ ...s, width: s.width === "full" ? "half" : "full" });
+/** The overview key: with the Workbench in view it closes it and gives the rail back; else it opens or closes the rail. */
+export const railKey = (s: Side): Side => (s.open ? { ...hidden(s), rail: true } : { ...s, rail: !s.rail });
 export const railShut = (s: Side): Side => (s.rail ? { ...s, rail: false } : s);
-export const keptInside = (inside: Inside) => (s: Side): Side => (s.panel === null ? s : { ...s, inside });
+
+/** A tab whose live frame is kept while another tab is in front: a local page, or a page or pdf of the folder. */
+export const holdsFrame = (what: What): boolean => what.kind === "page" || (what.kind === "file" && /\.(html?|pdf)$/i.test(what.path) && (what.mode === null || what.mode === "page" || what.mode === "pdf"));
+
+/** The tabs that are drawn: the one in front and, of those with a live page, the FRAMES last used (`used`: ids, the latest last).
+ *  An older one loads its page again when it comes to the front, so many tabs never pile up live pages. */
+export const FRAMES = 6;
+export function drawn(tabs: readonly Tab[], used: readonly number[], front: number | null): readonly Tab[] {
+	const live = new Set([...used].reverse().filter((id) => tabs.some((x) => x.id === id && holdsFrame(x.what))).slice(0, FRAMES));
+	return tabs.filter((x) => x.id === front || live.has(x.id));
+}

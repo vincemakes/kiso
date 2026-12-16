@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { Sidebar, subtree } from "./sidebar/Sidebar.js";
 import { Mark, Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
-import { PanelContext } from "./panels/context.js";
-import { Panels } from "./panels/Panels.js";
-import { PanelMenu } from "./panels/Menu.js";
-import type { PanelKind } from "./state/panels.js";
-import { closedPanel, dropSides, keptInside, openedIn, railKey, railShut, sideOf, widened, withSide, type Side, type Sides } from "./state/sides.js";
+import { OpenContext } from "./panels/context.js";
+import { Workbench } from "./panels/Workbench.js";
+import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, toggled, widened, withSide, type Side, type Sides, type What } from "./state/sides.js";
 import { isLive } from "./state/live.js";
 import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
@@ -86,10 +84,10 @@ export function App(): ReactNode {
 	const session = opened !== null && opened.target === target ? opened.session : null;
 	const [history, setHistory] = useState<HistoryReply | null>(null);
 	const [env, setEnv] = useState<EnvReply | null>(null);
-	// each Work's own right side (finding #55, see state/sides.ts): its big panel and its rail; no window width closes the rail
+	// each Work's own right side (finding #55, see state/sides.ts): its Workbench and its rail; no window width closes the rail
 	const slot = slotOf(target.key, target.sessionId);
 	const [sides, setSides] = useState<Sides>(new Map());
-	const { panel, rail: railChoice, inside } = sideOf(sides, slot, narrow);
+	const side = sideOf(sides, slot, narrow);
 	const setSide = useCallback((change: (s: Side) => Side) => setSides((m) => withSide(m, slot, isNarrow(), change)), [slot]);
 	const [settings, setSettings] = useState<SettingsReply | null>(null);
 	const [settingsBump, setSettingsBump] = useState(0);
@@ -156,8 +154,8 @@ export function App(): ReactNode {
 		if (view === "work" && signedIn === true) void fetchEnv(target.key, target.sessionId).then(setEnv, () => undefined);
 	}, [target, view, settingsBump, signedIn, lastPhase]);
 	const railOn = started && view === "work";
-	// an open panel takes the rail's place; closing it gives the rail back
-	const railOpen = railOn && railChoice && panel === null;
+	// an open Workbench takes the rail's place; closing it gives the rail back
+	const railOpen = railOn && side.rail && !side.open;
 	const [lightbox, setLightbox] = useState<string | null>(null);
 	const closeLightbox = useCallback(() => setLightbox(null), []);
 	// the composer's pills: this Work's tier, model and effort, changed for this Work only (its folder's key, so its own space rebuilds it)
@@ -172,7 +170,7 @@ export function App(): ReactNode {
 		}),
 		[settings, target, settingsBump],
 	);
-	const openPanel = useCallback((kind: PanelKind, focus?: string): void => setSide(openedIn(kind, focus ?? null)), [setSide]);
+	const openTab = useCallback((what: What): void => setSide(openedTab(what)), [setSide]);
 	useEffect(() => {
 		if (view === "work" && signedIn === true) void fetchSettings(target.sessionId).then(setSettings, () => undefined);
 	}, [target, view, settingsBump, signedIn]);
@@ -251,7 +249,9 @@ export function App(): ReactNode {
 				<button className={`railtoggle${railOpen ? " on" : ""}`} onClick={() => (narrow && setOpen(false), setSide(railKey))} aria-label={t.overview} aria-pressed={railOpen} data-act="rail">
 					<Overview />
 				</button>
-				<PanelMenu onPick={openPanel} />
+				<button className={`morebtn${side.open ? " on" : ""}`} onClick={() => setSide(toggled)} aria-label={t.workbench} title={t.workbench} aria-pressed={side.open} data-act="workbench">
+					<SidebarIcon />
+				</button>
 			</Header>
 		) : null;
 	// fork: the new Work opens at once; a refusal is said in the Work it was asked in
@@ -289,10 +289,10 @@ export function App(): ReactNode {
 	};
 	if (signedIn === false) return <div className="signedout" data-kind="signedout">{/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? t.signedOut : t.signedOutAway}</div>;
 	return (
-		<PanelContext.Provider value={openPanel}>
+		<OpenContext.Provider value={openTab}>
 		<LightboxContext.Provider value={setLightbox}>
 		<ControlsContext.Provider value={controls}>
-		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && panel !== null ? panel.mode : "closed"}>
+		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && side.open ? side.width : "closed"}>
 			{browsing !== null ? <Folders add={browsing.add} onChoose={browsing.done} onClose={() => browsing.done(null)} /> : null}
 			{/* the brand: the mark and the word at the top of the open sidebar, nothing beside the toggle with it closed; a click does nothing (New Conversation is the button below it) */}
 			{open ? (
@@ -337,7 +337,7 @@ export function App(): ReactNode {
 				{view === "settings" ? (
 					<Settings />
 				) : (
-					<div className={`work${railOn && panel !== null ? " paneled" : ""}`}>
+					<div className={`work${railOn && side.open ? " paneled" : ""}`}>
 						<div className="chat">{header}{row?.unreadable !== undefined ? <Unreadable log={row.unreadable} /> : session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView
 								key={`${target.key ?? ""}/${target.sessionId}`}
 								session={session}
@@ -356,18 +356,18 @@ export function App(): ReactNode {
 								onFocused={() => setFocusDecision(null)}
 								lead={lead}
 							/></CardsContext.Provider></ForkContext.Provider></WorkContext.Provider></KeyContext.Provider></RootContext.Provider>}</div>
-						{railOn && panel !== null && session !== null ? (
-							<Panels key={slot}
-								kind={panel.kind}
-								mode={panel.mode}
+						{railOn && side.open && session !== null ? (
+							<Workbench
+								key={slot}
+								side={side}
 								state={session.state}
 								wkey={target.key}
 								sessionId={target.sessionId}
-								focus={panel.focus}
-								asked={panel.asked} inside={inside} onInside={(i) => setSide(keptInside(i))}
 								sidebarOpen={open}
+								onSide={setSide}
+								onShown={() => (narrow ? setSide(hidden) : side.width === "full" && setSide(widened))}
 								onFull={() => setSide(widened)}
-								onClose={() => setSide(closedPanel)}
+								onClose={() => setSide(hidden)}
 							/>
 						) : null}
 					</div>
@@ -394,6 +394,6 @@ export function App(): ReactNode {
 		</div>
 		</ControlsContext.Provider>
 		</LightboxContext.Provider>
-		</PanelContext.Provider>
+		</OpenContext.Provider>
 	);
 }

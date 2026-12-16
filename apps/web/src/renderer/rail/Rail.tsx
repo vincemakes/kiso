@@ -5,7 +5,7 @@ import type { TaskRow } from "../../shared/frames.js";
 import type { PrRow } from "../../shared/git.js";
 import { clock, fmt, t, tokens, windowLabel } from "../i18n/index.js";
 import type { State } from "../state/model.js";
-import { useOpenPanel } from "../panels/context.js";
+import { useOpenTab } from "../panels/context.js";
 import { artifactIcon, I } from "../stream/Icons.js";
 import { nameOf } from "../stream/Artifacts.js";
 import { useOpenArtifact } from "../stream/Lightbox.js";
@@ -77,7 +77,7 @@ const pctOf = (n: number, of: number | null): string => (of === null || of === 0
  */
 export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git, prs, parts, onCompactAt, onCommit, onPr }: Props): ReactNode {
 	const rail = railOf(state);
-	const openPanel = useOpenPanel();
+	const openTab = useOpenTab();
 	const openArtifact = useOpenArtifact();
 	const [hover, setHover] = useState<{ readonly id: string; readonly at: number } | null>(null);
 	const [folded, setFolded] = useState<Readonly<Record<string, boolean>>>({ context: true });
@@ -146,7 +146,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 		const on = isRunning(x);
 		return (
 			<Fragment key={x.id}>
-			<div className={`r-row${on ? "" : " dim"}`} data-field="task" data-status={n.status} onClick={() => openPanel("term", x.id)} {...over(x.id)}>
+			<div className={`r-row${on ? "" : " dim"}`} data-field="task" data-status={n.status} onClick={() => openTab({ kind: "term", task: x.id })} {...over(x.id)}>
 				<span className="r-ic"><I.term /></span>
 				<span className="r-nm">{n.title}</span>
 				<span className="r-mt">{on || x.endedAt !== null ? `${n.status} · ${clock(x.elapsedMs)}` : n.status}</span>
@@ -278,7 +278,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 								</a>
 							))}
 							{(fileOpen ? fileRows : []).slice(0, allChanges ? CHANGES_MAX : CHANGES_SHOWN).map((c) => (
-								<div className="r-row" key={c.path} data-field="change" title={c.path} onClick={() => openPanel("diff")}>
+								<div className="r-row" key={c.path} data-field="change" title={c.path} onClick={() => openTab({ kind: "changes" })}>
 									<span className="r-ic">{artifactIcon("file", c.path)}</span>
 									<span className="r-nm">{c.path.split("/").pop()}</span>
 									<span className="r-mt">{c.deleted ? t.gitState.deleted : c.created ? t.railNew : c.exact ? <><span className="add">+{c.added}</span> <span className="del">−{c.removed}</span></> : t.deltaModified}</span>

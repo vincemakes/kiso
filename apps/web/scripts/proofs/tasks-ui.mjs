@@ -34,13 +34,13 @@ await app.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: longRow[0], y
 check(await waitUntil(() => q(`(() => { const t = document.querySelector("[data-kind=tip]")?.getBoundingClientRect(); return !!t && t.top >= 0 && t.bottom <= innerHeight && t.height <= 480; })()`)), "a long command's hover card is capped and inside the window");
 // the Terminal panel: running tasks, Commands and the focused one are tabs; the other three are in one Finished list
 await q(`document.querySelector("[data-field=task]").click()`);
-check(await waitUntil(async () => (await app.count(".ptab")) > 0), "the Terminal panel opens");
-const tabs = JSON.parse(await q(`JSON.stringify([...document.querySelectorAll(".ptabs .ptab")].map((t) => [t.textContent, t.getBoundingClientRect().width]))`));
+check(await waitUntil(async () => (await app.count(".ttabs .ptab")) > 0), "the Terminal tab opens");
+const tabs = JSON.parse(await q(`JSON.stringify([...document.querySelectorAll(".ttabs .ptab")].map((t) => [t.textContent, t.getBoundingClientRect().width]))`));
 check(tabs.length === 3 && tabs.some((t) => t[0] === "Commands") && tabs.every((t) => t[1] >= 90), "tabs: the focused running task, the other running one and Commands, none squeezed");
 check((await app.text("[data-act=finished-tab]")) === "Finished (5)", "five tasks (four finished, one lost) are one Finished list");
 await app.click("[data-act=finished-tab]");
 await app.click("[data-finished]");
-check(await waitUntil(async () => (await app.count(".ptabs .ptab")) === 4 && (await app.text("[data-act=finished-tab]")) === "Finished (4)"), "a task opened from the list becomes the tab in focus");
+check(await waitUntil(async () => (await app.count(".ttabs .ptab")) === 4 && (await app.text("[data-act=finished-tab]")) === "Finished (4)"), "a task opened from the list becomes the tab in focus");
 // the Finished menu closes on Esc and on a press outside it
 const menu = () => app.count("[data-kind=finished-list]");
 await app.click("[data-act=finished-tab]");
@@ -48,7 +48,7 @@ check((await menu()) === 1, "the Finished menu opens");
 await q(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
 check(await waitUntil(async () => (await menu()) === 0), "Esc closes the Finished menu");
 await app.click("[data-act=finished-tab]");
-await q(`document.querySelector(".ptabs").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+await q(`document.querySelector(".ttabs").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
 check(await waitUntil(async () => (await menu()) === 0), "a press outside closes the Finished menu");
 await app.click("[data-act=finished-tab]");
 check((await menu()) === 1 && (await q(`document.querySelector("[data-kind=finished-list]").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), 1`)) === 1 && (await menu()) === 1, "a press inside it keeps it open");

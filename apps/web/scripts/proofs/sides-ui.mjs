@@ -11,7 +11,7 @@ for (const id of ["alpha", "beta"]) {
 	await waitUntil(async () => !(await h.session(id).state()).running);
 }
 const q = (js) => app.evaluate(js);
-const side = () => q(`JSON.stringify({ title: document.querySelector('header')?.textContent ?? '', rail: document.querySelector('.win').dataset.rail, mode: document.querySelector('.win').dataset.panel, kind: document.querySelector('[data-kind=panel]')?.dataset.panel ?? null, tab: document.querySelector('.ptab.on')?.dataset.tab ?? null })`).then(JSON.parse);
+const side = () => q(`JSON.stringify({ title: document.querySelector('header')?.textContent ?? '', rail: document.querySelector('.win').dataset.rail, mode: document.querySelector('.win').dataset.panel, kind: document.querySelector('[data-kind=panel]')?.dataset.panel ?? null, tab: document.querySelector('.ttabs .ptab.on')?.dataset.task ?? null })`).then(JSON.parse);
 const settled = async (want) => {
 	let s = await side();
 	await waitUntil(async () => ((s = await side()), Object.entries(want).every(([k, v]) => (k === "title" ? s.title.includes(v) : s[k] === v))), 10_000);
@@ -20,10 +20,11 @@ const settled = async (want) => {
 const open = async (id) => {
 	await waitUntil(() => q(`[...document.querySelectorAll('aside button')].some((b) => b.textContent.includes('question for ${id}'))`), 10_000);
 	await q(`[...document.querySelectorAll('aside button')].find((b) => b.textContent.includes('question for ${id}')).click()`);
-	await waitUntil(async () => (await side()).title.includes(id) && (await app.count("[data-act=panel-menu]")) === 1, 10_000);
+	await waitUntil(async () => (await side()).title.includes(id) && (await app.count("[data-act=workbench]")) === 1, 10_000);
 };
 const panel = async (kind) => {
-	await app.click("[data-act=panel-menu]");
+	if ((await app.count("[data-kind=panel]")) === 0) await app.click("[data-act=workbench]");
+	if ((await app.count(`[data-open=${kind}]`)) === 0) await app.click("[data-act=tab-new]");
 	await waitUntil(async () => (await app.count(`[data-open=${kind}]`)) === 1);
 	await app.click(`[data-open=${kind}]`);
 };
@@ -32,16 +33,16 @@ let s = await settled({ title: "alpha", rail: "1", mode: "closed" });
 check(s.kind === null, "a Work never seen: the rail open, no panel");
 await panel("term");
 await settled({ kind: "term" });
-await app.click("[data-tab=commands]");
+await app.click("[data-task=commands]");
 await app.click("[data-act=panel-full]");
 s = await settled({ kind: "term", mode: "full", tab: "commands" });
 check(s.rail === "0", "in A: the terminal, full width, its Commands tab chosen");
 await open("beta");
 s = await settled({ title: "beta", rail: "1", mode: "closed" });
 check(s.kind === null && s.rail === "1", `switched to B: no panel, the rail open (${JSON.stringify(s)})`);
-await panel("diff");
-s = await settled({ title: "beta", kind: "diff", mode: "half" });
-check(s.kind === "diff" && s.mode === "half", "B opens its own panel, at its own width");
+await panel("changes");
+s = await settled({ title: "beta", kind: "changes", mode: "half" });
+check(s.kind === "changes" && s.mode === "half", "B opens its own panel, at its own width");
 await open("alpha");
 s = await settled({ title: "alpha", kind: "term", mode: "full", tab: "commands" });
 check(s.kind === "term" && s.mode === "full" && s.tab === "commands", `back to A: A's panel, same width, same tab (${JSON.stringify(s)})`);
@@ -51,10 +52,14 @@ await app.click("[data-act=rail]");
 s = await settled({ title: "alpha", rail: "0", mode: "closed" });
 check(s.rail === "0" && s.kind === null, "in A the overview key gives the rail back, then closes it");
 await open("beta");
-s = await settled({ title: "beta", kind: "diff" });
+s = await settled({ title: "beta", kind: "changes" });
 await app.click("[data-act=panel-close]");
 s = await settled({ title: "beta", rail: "1", mode: "closed" });
 check(s.rail === "1", "B's panel was still there, and closing it shows B's rail: A's closed rail is A's alone");
-await app.shot("sides-b-rail");
+await open("alpha");
+await app.click("[data-act=workbench]");
+s = await settled({ title: "alpha", kind: "term", mode: "full", tab: "commands" });
+check(s.kind === "term" && s.tab === "commands", "A's closed Workbench kept its tab: the header's key brings it back as it was");
+await app.shot("sides-a-back");
 await app.close();
 verdict();

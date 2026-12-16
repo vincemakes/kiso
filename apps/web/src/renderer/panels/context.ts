@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
-import type { PanelKind } from "../state/panels.js";
+import type { What } from "../state/sides.js";
 
-/** Opening a panel from anywhere: the menu, a chip or a link in the stream, a row in the rail. */
-export const PanelContext = createContext<(kind: PanelKind, focus?: string) => void>(() => undefined);
-export const useOpenPanel = (): ((kind: PanelKind, focus?: string) => void) => useContext(PanelContext);
+/** Opening a tab of the Workbench from anywhere: a chip or a link in the stream, a row in the rail. */
+export const OpenContext = createContext<(what: What) => void>(() => undefined);
+export const useOpenTab = (): ((what: What) => void) => useContext(OpenContext);

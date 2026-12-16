@@ -10,8 +10,8 @@ const app = await launchApp({ data: scratch("lay-data"), workspace: scratch("lay
 const q = (js) => app.evaluate(js);
 await q(`window.__kiso.send("hi")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) > 0 && (await app.count("[data-kind=rail]")) === 1, 30_000);
-await app.click("[data-act=panel-menu]");
-await app.click("[data-open=diff]");
+await app.click("[data-act=workbench]");
+await app.click("[data-open=changes]");
 await waitUntil(async () => (await app.count("[data-kind=panel]")) === 1);
 const COLUMNS = { side: ".side", chat: ".chat", panel: ".panel", rail: ".rail" };
 const measure = () => q(`(() => { const out = {}; for (const [k, s] of Object.entries(${JSON.stringify(COLUMNS)})) { const el = document.querySelector(s); if (!el) continue; const r = el.getBoundingClientRect(), c = getComputedStyle(el); out[k] = { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, pos: c.position, z: c.zIndex }; } const m = document.querySelector('.main').getBoundingClientRect(); out.main = { l: m.left, r: m.right, w: m.width }; return JSON.stringify(out); })()`).then(JSON.parse);
@@ -70,8 +70,7 @@ check((await q(`getComputedStyle(document.querySelector(".side-in")).borderRight
 // Chrome cannot emulate display-mode, so the rule under (display-mode: standalone) is read from the stylesheet and applied on its own
 const top = await q(`(() => { const rule = [...document.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.media?.mediaText === "(display-mode: standalone)")?.cssRules[0]; if (!rule) return "no rule"; const none = getComputedStyle(document.querySelector(".win"), "::before").content; const st = document.createElement("style"); st.textContent = rule.cssText; document.head.append(st); const h = getComputedStyle(document.querySelector(".win"), "::before").height; st.remove(); return none + "," + h; })()`);
 check(top === "none,1px", "in the installed app's window (display-mode: standalone) the page has a 1 px line along its top; in a browser tab it has none");
-await app.click("[data-act=panel-menu]");
-await app.click("[data-open=diff]");
+await app.click("[data-act=workbench]"); // it kept its Changes tab
 await sleep(800);
 m = await measure();
 check(m.rail.w <= 1 && (await app.count("[data-kind=panel]")) === 1, "opening a panel again takes the rail's place again");

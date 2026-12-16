@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { t } from "../i18n/index.js";
-import { useOpenPanel } from "../panels/context.js";
+import { useOpenTab } from "../panels/context.js";
 import { previewUrl } from "../state/panels.js";
 
 /**
  * Links and file chips in narration and the answer. An outside http(s) link opens in a new browser tab; a link to
- * localhost or 127.0.0.1 opens the Browser preview; a path inside the Work's folder becomes a chip that opens it in
- * the Open panel. A bare path becomes a chip only in prose and inline code (never in a code block), and only once the
+ * localhost or 127.0.0.1 opens a page tab; a path inside the Work's folder becomes a chip that opens it in
+ * its own tab. A bare path becomes a chip only in prose and inline code (never in a code block), and only once the
  * host has said the file exists: one batched POST /desk/exists per finished block, remembered for the run.
  */
 
@@ -106,11 +106,11 @@ function SiteIcon({ host }: { readonly host: string }): ReactNode {
 	);
 }
 
-/** A file in the folder: its type and its path; a click opens it in the Open panel. A span, not a button: an inline box wraps and keeps the text baseline. */
+/** A file in the folder: its type and its path; a click opens it in its tab. A span, not a button: an inline box wraps and keeps the text baseline. */
 export function Chip({ path, label }: { readonly path: string; readonly label?: ReactNode }): ReactNode {
-	const open = useOpenPanel();
+	const open = useOpenTab();
 	return (
-		<span role="button" tabIndex={0} className="fchip" data-chip={path} title={path} onClick={() => open("open", path)} onKeyDown={(e) => e.key === "Enter" && open("open", path)}>
+		<span role="button" tabIndex={0} className="fchip" data-chip={path} title={path} onClick={() => open({ kind: "file", path, mode: null })} onKeyDown={(e) => e.key === "Enter" && open({ kind: "file", path, mode: null })}>
 			<FileIcon path={path} />
 			{label ?? path}
 		</span>
@@ -119,13 +119,13 @@ export function Chip({ path, label }: { readonly path: string; readonly label?: 
 
 /** A markdown link: out to a new tab, local to the preview, a file of the folder to its chip, anything else as its text. */
 export function Link({ text, href, found, root }: { readonly text: ReactNode; readonly href: string; readonly found: ReadonlySet<string>; readonly root: string }): ReactNode {
-	const open = useOpenPanel();
+	const open = useOpenTab();
 	if (/^(https?:\/\/)?(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(href)) {
 		// a page on this computer, never this app's own host
 		const local = previewUrl(href, location.port);
 		if (local === null) return <span className="lk plain">{text}</span>;
 		return (
-			<span role="button" tabIndex={0} className="lk" data-link="local" onClick={() => open("web", local)} onKeyDown={(e) => e.key === "Enter" && open("web", local)}>
+			<span role="button" tabIndex={0} className="lk" data-link="local" onClick={() => open({ kind: "page", url: local })} onKeyDown={(e) => e.key === "Enter" && open({ kind: "page", url: local })}>
 				<SiteIcon host="" />
 				{text}
 				<span className="hov">

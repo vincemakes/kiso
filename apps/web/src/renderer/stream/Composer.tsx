@@ -33,7 +33,7 @@ const IMAGE_CAP = 5 * 1024 * 1024;
 const TEXT_CAP = 256 * 1024;
 
 /** Read a dropped, pasted or chosen file: a picture as base64, a text file as UTF-8 text; anything else is refused in words. */
-async function attach(file: File): Promise<Attachment | string> {
+export async function attach(file: File): Promise<Attachment | string> {
 	if (IMAGE_TYPES.has(file.type)) {
 		if (file.size > IMAGE_CAP) return fmt(t.attachTooBig, { name: file.name, cap: "5 MB" });
 		const bytes = new Uint8Array(await file.arrayBuffer());
@@ -87,9 +87,12 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	useEffect(() => {
 		const back = (e: Event): void => {
 			// a waiting steer taken back (its text), or a rewound line (its text and its attachments, ADR-0062 § 10b)
-			const d = (e as CustomEvent<string | { text: string; attached: readonly Attachment[] }>).detail;
+			// and what the Workbench shows the model, with why when a picture could not be taken
+			const d = (e as CustomEvent<string | { text: string; attached: readonly Attachment[]; note?: string }>).detail;
 			setText((now) => [now, typeof d === "string" ? d : d.text].filter((x) => x !== "").join("\n"));
-			if (typeof d !== "string") setAttached((now) => [...now, ...d.attached]);
+			if (typeof d === "string") return;
+			setAttached((now) => [...now, ...d.attached]);
+			if (d.note !== undefined) setNote(d.note);
 		};
 		addEventListener("kiso:restore", back);
 		return () => removeEventListener("kiso:restore", back);

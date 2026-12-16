@@ -1,7 +1,8 @@
-// Finding #55, from the page's own module: each Work has its own right side. A Work never seen has the rail open and no panel (a phone's
-// rail starts closed); a panel, its width, the rail's choice and what was chosen inside the panel belong to one Work; a deleted Work goes.
+// Finding #55 and the Workbench's tabs, from the page's own module: each Work has its own right side. A Work never seen has the rail
+// open and no tabs (a phone's rail starts closed); tabs, the one in front, the width and the rail's choice belong to one Work; the same
+// file or address is one tab, a start page in front turns into what is opened, closing keeps the tabs, and a deleted Work goes.
 import { checker } from "./lib.mjs";
-import { closedPanel, dropSides, keptInside, openedIn, railKey, railShut, sideOf, widened, withSide } from "../../dist/renderer/state/sides.js";
+import { changed, closedTab, drawn, dropSides, hidden, holdsFrame, opened, railKey, railShut, sideOf, toggled, widened, withSide } from "../../dist/renderer/state/sides.js";
 import { slotOf } from "../../dist/renderer/state/workcache.js";
 
 const { check, verdict } = checker("sides");
@@ -9,23 +10,47 @@ const A = slotOf(null, "a"), B = slotOf(null, "b"), C = slotOf("other", "a");
 let m = new Map();
 const at = (slot) => sideOf(m, slot, false);
 const go = (slot, f) => (m = withSide(m, slot, false, f));
-check(at(A).panel === null && at(A).rail && !sideOf(m, A, true).rail, "a Work never seen: the rail open, no panel; on a phone the rail starts closed");
-go(A, openedIn("term", null));
-check(at(A).panel?.kind === "term" && at(B).panel === null && at(B).rail, "a panel opened in A: B still shows only the rail");
-go(B, openedIn("files", null));
+const kinds = (slot) => at(slot).tabs.map((x) => x.what.kind).join();
+const front = (slot) => at(slot).tabs.find((x) => x.id === at(slot).front)?.what;
+const file = (path) => ({ kind: "file", path, mode: null });
+check(!at(A).open && at(A).tabs.length === 0 && at(A).rail && !sideOf(m, A, true).rail, "a Work never seen: the rail open, nothing in the Workbench; on a phone the rail starts closed");
+go(A, toggled);
+check(at(A).open && kinds(A) === "start" && !at(B).open && at(B).rail, "the header's key opens a start page in A: B still shows only the rail");
+go(A, opened({ kind: "term", task: null }));
+check(kinds(A) === "term", "a start page in front turns into what is opened from it");
+go(A, opened(file("a.ts")));
+go(A, opened(file("b.ts")));
+go(A, opened(file("a.ts")));
+check(kinds(A) === "term,file,file" && front(A).path === "a.ts", "each file its own tab; the same file comes to the front");
+go(A, changed(at(A).front, { ...file("a.ts"), mode: "source" }));
+go(A, opened(file("a.ts")));
+check(front(A).mode === "source", "a file opened again keeps the mode it was left in");
+go(A, opened({ kind: "term", task: "task-1" }));
+go(A, opened({ kind: "page", url: "http://localhost:1/" }));
+go(A, opened({ kind: "page", url: "http://localhost:2/" }));
+check(kinds(A) === "term,file,file,page,page" && at(A).tabs[0].what.task === "task-1", "one terminal tab, which takes the task asked for; a tab for each address");
 go(A, widened);
-check(at(A).panel?.mode === "full" && at(B).panel?.kind === "files" && at(B).panel?.mode === "half", "B's own panel; A's full width is A's");
-go(A, keptInside({ web: null, term: "task-1", dir: "src", file: "src/a.ts", seen: 1 }));
-check(at(A).inside?.term === "task-1" && at(B).inside === null, "the tab and the file chosen inside A's panel are A's");
-go(A, openedIn("web", "http://localhost:5173/"));
-check(at(A).panel?.mode === "full" && at(A).panel?.asked === 2 && at(A).inside?.term === "task-1", "another panel asked for in A keeps A's width and choices; each request is counted once");
+go(B, opened({ kind: "files", dir: "src" }));
+check(at(A).width === "full" && at(B).width === "half" && kinds(B) === "files", "B's own tabs; A's full width is A's");
+const fourth = at(A).tabs[3].id;
+go(A, closedTab(at(A).front));
+check(at(A).front === fourth && at(A).open, "closing the tab in front: the one to the left when none is to the right");
+go(A, closedTab(at(A).tabs[0].id));
+check(at(A).front === fourth && kinds(A) === "file,file,page", "closing another tab leaves the one in front");
 go(A, railKey);
-check(at(A).panel === null && at(A).inside === null && at(A).rail && at(B).panel?.kind === "files", "the overview key closes A's panel and gives A the rail; B's panel stays");
+check(!at(A).open && at(A).rail && kinds(A) === "file,file,page" && at(B).open, "the overview key closes A's Workbench, keeps its tabs and gives A the rail; B's stays");
+go(A, toggled);
+check(at(A).open && at(A).front === fourth && at(A).width === "full", "opened again, it is as it was left");
+go(A, hidden);
 go(A, railKey);
 check(!at(A).rail && at(B).rail, "the rail closed in A stays open in B");
-go(B, closedPanel);
-check(at(B).panel === null && at(B).rail, "closing B's panel gives B its rail");
-check(at(C).panel === null && at(C).rail, "a Work of the same id in another folder is another Work");
+go(B, closedTab(at(B).front));
+check(!at(B).open && at(B).tabs.length === 0, "the last tab gone, the Workbench closes");
+check(holdsFrame({ kind: "page", url: "u" }) && holdsFrame(file("x/a.html")) && !holdsFrame({ ...file("a.html"), mode: "source" }) && !holdsFrame(file("a.ts")) && !holdsFrame({ kind: "changes" }), "only a tab with a live page is kept drawn behind another");
+const pages = Array.from({ length: 9 }, (_, i) => ({ id: i + 1, what: { kind: "page", url: `u${i}` } }));
+const ids = (used, at_) => drawn(pages, used, at_).map((x) => x.id).join();
+check(ids([1, 2, 3, 4, 5, 6, 7, 8, 9], 9) === "4,5,6,7,8,9" && ids([2, 3, 4, 5, 6, 7, 8, 9, 1], 1) === "1,5,6,7,8,9" && ids([1], 1) === "1", "six live frames at most, the last used, in the strip's order; one never in front has none");
+check(!at(C).open && at(C).rail, "a Work of the same id in another folder is another Work");
 go(B, railShut);
 const before = m;
 m = dropSides(m, [B, slotOf(null, "never")]);

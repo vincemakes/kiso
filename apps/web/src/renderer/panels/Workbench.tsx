@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { t } from "../i18n/index.js";
+import { fetchTree } from "../state/api.js";
+import type { State } from "../state/model.js";
+import { changed, closedTab, drawn, fronted, opened, type Side, type Tab, type What } from "../state/sides.js";
+import { nameOf } from "../stream/Artifacts.js";
+import { I } from "../stream/Icons.js";
+import { FileIcon } from "../stream/links.js";
+import { Changes } from "./Changes.js";
+import { Files } from "./Files.js";
+import { Open } from "./Open.js";
+import { Outputs } from "./Outputs.js";
+import { Preview } from "./Preview.js";
+import { showModel } from "./show.js";
+import { Start } from "./Start.js";
+import { Term } from "./Term.js";
+
+interface Props {
+	readonly side: Side;
+	readonly state: State;
+	readonly wkey: string | null;
+	readonly sessionId: string;
+	readonly sidebarOpen: boolean;
+	readonly onSide: (change: (s: Side) => Side) => void;
+	/** the composer is about to take something: make room for it */
+	readonly onShown: () => void;
+	readonly onFull: () => void;
+	readonly onClose: () => void;
+}
+
+/** A tab's name and mark. */
+function labelOf(what: What): readonly [string, ReactNode] {
+	switch (what.kind) {
+		case "start":
+			return [t.newTab, <I.plus key="i" />];
+		case "outputs":
+			return [t.railOutputs, <I.file key="i" />];
+		case "changes":
+			return [t.panelDiff, <I.code key="i" />];
+		case "term":
+			return [t.panelTerm, <I.term key="i" />];
+		case "files":
+			return [t.panelFiles, <I.folder key="i" />];
+		case "file":
+			return [nameOf(what.path), <FileIcon key="i" path={what.path.startsWith("log:") ? "image.png" : what.path} />];
+		case "page":
+			return [what.url.replace(/^https?:\/\//, ""), <I.globe key="i" />];
+	}
+}
+
+/**
+ * The right side: one strip of tabs holding everything the Work has open, of any kind. It keeps no tabs of its own: they are
+ * the Work's `Side` (state/sides.ts). The tab in front is drawn; one with a live frame stays drawn behind the others, so its
+ * page keeps where it was.
+ */
+export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, onShown, onFull, onClose }: Props): ReactNode {
+	const { tabs, front, width } = side;
+	const [root, setRoot] = useState<string | null>(null);
+	// the folder's real path, to match the paths the run wrote against the tree
+	useEffect(() => {
+		void fetchTree(wkey, "").then((r) => setRoot(r.root), () => undefined);
+	}, [wkey]);
+	// the tab in front stays in view when the strip scrolls
+	useEffect(() => {
+		document.querySelector(".ptabs .ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+	}, [front, tabs.length, width]);
+	// the order the tabs were last in front, the latest last: it says which frames are kept
+	const used = useRef<readonly number[]>([]);
+	if (front !== null) used.current = [...used.current.filter((id) => id !== front), front];
+	const kind = tabs.find((x) => x.id === front)?.what.kind ?? "start";
+	const show = (what: { readonly path: string } | { readonly url: string }): void => {
+		onShown();
+		void showModel(what, wkey);
+	};
+	const key = (e: KeyboardEvent, id: number): void => {
+		if (e.target !== e.currentTarget) return;
+		const at = tabs.findIndex((x) => x.id === id);
+		const next = e.key === "ArrowRight" ? tabs[(at + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(at + tabs.length - 1) % tabs.length] : e.key === "Enter" || e.key === " " ? tabs[at] : undefined;
+		if (e.key === "Delete") return onSide(closedTab(id));
+		if (next === undefined) return;
+		e.preventDefault();
+		onSide(fronted(next.id));
+		document.querySelector<HTMLElement>(`.ptabs [data-tab="${next.id}"]`)?.focus();
+	};
+	const body = (x: Tab): ReactNode => {
+		const what = x.what;
+		const set = (w: What) => onSide(changed(x.id, w));
+		switch (what.kind) {
+			case "start":
+				return <Start state={state} />;
+			case "outputs":
+				return <Outputs state={state} />;
+			case "changes":
+				return <Changes state={state} root={root} />;
+			case "term":
+				return <Term state={state} wkey={wkey} sessionId={sessionId} chosen={what.task} onChoose={(task) => set({ kind: "term", task })} />;
+			case "files":
+				return <Files state={state} wkey={wkey} root={root} dir={what.dir} onDir={(dir) => set({ kind: "files", dir })} onFile={(path) => onSide(opened({ kind: "file", path, mode: null }))} />;
+			case "file":
+				return <Open state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => set({ ...what, mode })} onShow={() => show({ path: what.path })} />;
+			case "page":
+				return <Preview url={what.url} onNav={(url) => set({ kind: "page", url })} onShow={() => show({ url: what.url })} />;
+		}
+	};
+	return (
+		<aside className={`panel ${width}${width === "full" && !sidebarOpen ? " clear" : ""}`} data-kind="panel" data-panel={kind}>
+			<div className="pv-h">
+				<div className="ptabs" role="tablist">
+					{tabs.map((x) => {
+						const [label, icon] = labelOf(x.what);
+						return (
+							<span key={x.id} className={`ptab${x.id === front ? " on" : ""}`} role="tab" tabIndex={x.id === front ? 0 : -1} aria-selected={x.id === front} data-tab={x.id} data-what={x.what.kind} title={x.what.kind === "file" && !x.what.path.startsWith("log:") ? x.what.path : label} onClick={() => onSide(fronted(x.id))} onKeyDown={(e) => key(e, x.id)}>
+								{icon}
+								<span>{label}</span>
+								<button className="ptab-x" aria-label={t.closeTab} data-act="tab-close" onClick={(e) => (e.stopPropagation(), onSide(closedTab(x.id)))}>
+									<I.close />
+								</button>
+							</span>
+						);
+					})}
+				</div>
+				<button className="sbtn" aria-label={t.newTab} title={t.newTab} onClick={() => onSide(opened({ kind: "start" }))} data-act="tab-new">
+					<I.plus />
+				</button>
+				<button className="sbtn" onClick={onFull} aria-label={t.panelFull} data-act="panel-full">
+					<svg className="ico" viewBox="0 0 24 24">
+						<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+					</svg>
+				</button>
+				<button className="sbtn" onClick={onClose} aria-label={t.panelClose} data-act="panel-close">
+					<svg className="ico" viewBox="0 0 24 24">
+						<path d="M6 6l12 12M18 6 6 18" />
+					</svg>
+				</button>
+			</div>
+			<div className="pv-b">
+				{drawn(tabs, used.current, front).map((x) => (
+						<div key={x.id} className={`tabpane ${x.what.kind}`} style={{ display: x.id === front ? "flex" : "none" }} data-pane={x.id}>
+							{body(x)}
+						</div>
+				))}
+			</div>
+		</aside>
+	);
+}

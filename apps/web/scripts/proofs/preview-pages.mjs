@@ -36,15 +36,17 @@ const said = async (page) => {
 	await waitUntil(async () => (await q(`window.__msgs.some((m) => m.page === "${page}")`)), 15_000);
 	return JSON.parse(await q(`JSON.stringify(window.__msgs.find((m) => m.page === "${page}") ?? null)`));
 };
+// a page opened before stays drawn behind: what is read is the tab in front
+const FRONT = '.tabpane:not([style*="none"])';
 const open = async (path) => {
 	await app.click(`[data-chip='${path}']`);
-	await waitUntil(async () => (await q(`document.querySelector('[data-panel-body=open]')?.dataset.path`)) === path && (await app.count("iframe.pageview")) === 1);
-	return q("document.querySelector('iframe.pageview').dataset.frame");
+	await waitUntil(async () => (await q(`document.querySelector('${FRONT} [data-panel-body=open]')?.dataset.path`)) === path && (await app.count(`${FRONT} iframe.pageview`)) === 1);
+	return q(`document.querySelector('${FRONT} iframe.pageview').dataset.frame`);
 };
 const url = await open("plain.html");
 const plain = await said("plain");
 check(/^http:\/\/localhost:\d+\/plain\.html$/.test(url) && plain?.color === "rgb(36, 87, 197)" && plain.origin === "null", `a plain page renders with its inline style and script, from ${url}, in an opaque origin`);
-check((await q("(({ sandbox, referrerPolicy }) => sandbox.value + '|' + referrerPolicy)(document.querySelector('iframe.pageview'))")) === "allow-scripts|no-referrer", "the frame: sandbox allow-scripts only, no referrer");
+check((await q("(({ sandbox, referrerPolicy }) => sandbox.value + '|' + referrerPolicy)(document.querySelector('.tabpane iframe.pageview'))")) === "allow-scripts|no-referrer", "the frame: sandbox allow-scripts only, no referrer");
 await open("rel/index.html");
 const rel = await said("rel");
 check(rel?.color === "rgb(31, 157, 85)" && rel.img === 30, "a page with relative css, js and an image renders all three");
@@ -54,7 +56,7 @@ check(react?.text === "A React page" && react.color === "rgb(183, 121, 31)", "a 
 await sleep(400);
 check(!(await chips()).includes("split"), `with the panel open the answer wraps, and each chip moves to the next line whole: icon and text on one line (${await chips()})`);
 await app.shot("preview-pages-react");
-await app.click("[data-mode=source]");
-check(await waitUntil(async () => (await q("document.querySelector('[data-panel-body=open] pre')?.textContent ?? ''")).includes('type="module"')), "Source shows the page's text");
+await app.click(`${FRONT} [data-mode=source]`);
+check(await waitUntil(async () => (await q(`document.querySelector('${FRONT} pre')?.textContent ?? ''`)).includes('type="module"')), "Source shows the page's text");
 await app.close();
 verdict();

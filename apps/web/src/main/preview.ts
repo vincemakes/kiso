@@ -10,7 +10,7 @@ import { basename, dirname, extname, join, sep } from "node:path";
  * another origin. Its root is the entry file's own directory. It refuses anything outside it, every dot-file and dot-directory,
  * key-like names and node_modules; GET and HEAD only, no listings. Every response carries a CSP sandbox (an opaque origin that
  * may run scripts) that lets the page load https and its own files and reach no http address. It closes ten minutes after its
- * last request, or when the panel closes it. The panel frames it with sandbox="allow-scripts" only.
+ * last request, or when its last view closes. The panel frames it with sandbox="allow-scripts" only.
  */
 
 const IDLE_MS = 10 * 60_000;
@@ -29,6 +29,8 @@ interface Preview {
 	readonly server: Server;
 	port: number;
 	timer: NodeJS.Timeout | null;
+	/** the views open on it: two tabs may show files of one folder */
+	users: number;
 }
 
 /** Why a path inside the root is refused, or null. */
@@ -56,12 +58,13 @@ export class Previews {
 		const key = `${name} ${ancestor} ${root}`;
 		const preview = this.#open.get(key) ?? (await this.#start(key, root, name, ancestor));
 		this.#touch(key, preview);
+		preview.users += 1;
 		return `http://${name}:${preview.port}/${encodeURIComponent(basename(entry))}`;
 	}
 
-	/** Close the preview that serves `url` (its panel closed). */
+	/** A view of `url` closed; the last one closes its preview. */
 	close(url: string): void {
-		for (const [key, p] of this.#open) if (url.startsWith(`http://${p.name}:${p.port}/`)) this.#stop(key, p);
+		for (const [key, p] of this.#open) if (url.startsWith(`http://${p.name}:${p.port}/`) && --p.users <= 0) this.#stop(key, p);
 	}
 
 	closeAll(): void {
@@ -129,7 +132,7 @@ export class Previews {
 			if (req.method === "HEAD" || last < first) return void res.end();
 			createReadStream(real, { start: first, end: last }).pipe(res);
 		});
-		const preview: Preview = { root, name, server, port: 0, timer: null };
+		const preview: Preview = { root, name, server, port: 0, timer: null, users: 0 };
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);
 			server.listen(0, name, resolve);
