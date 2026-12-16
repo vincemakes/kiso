@@ -1440,3 +1440,12 @@ The design is kiso-doc `plan-31-global-read-2026-11-27.md`, rev 1. The owner's d
 5. **The shell is unchanged.** Its read-only auto-allow stays workspace-only. Under Full access a shell `cat .env` still runs; closing that is the shell's own round.
 
 Gated by the request-byte gate (a workspace-only session is byte-identical), the framing line's byte pin, and the mode × path matrix (`read-anywhere-31`, `outside-write-31`).
+
+## Amendment 22 — a checkpoint's task list is bounded by what is alive (2026-12-16, owner-ordered for 0.62.0)
+
+Section 7 gives a checkpoint a footer with the tasks the model was told of. It held one row for every task of the session, ended ones too, each with its whole command, and nothing ever left it. In one real session the footer of the last checkpoint was three quarters of the checkpoint, and every request carried it.
+
+1. **A task last told running, ready or unknown keeps its row** (kiso lost track of an unknown one, and it may still be running, Amendment 8): id, state, and its command on one line of at most 160 characters, `… [cut]` at the end of a cut one. There is no limit on these rows: a live task never leaves the list.
+2. **An ended task is its id and how it ended.** The 20 the model was told of last are listed; the others are a count.
+3. **Where to look.** When a task ended, the footer names the place of an ended task's output. Its command and its notice are in the session's log, which `recall` reads where a host has it.
+4. **Unchanged**: the state is the last one the model was told, never the journal's; the footer is written once, with the checkpoint, and never recomputed. A checkpoint already on disk keeps its long list until the next one replaces it.
