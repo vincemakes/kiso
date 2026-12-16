@@ -97,7 +97,7 @@ export function runRate(events: readonly Event[], terminalSeq: number, output: n
 	let [ms, first, last] = [0, -1, -1];
 	for (let i = start + 1; i < events.length; i++) {
 		const ev = events[i]!;
-		if (ev.seq <= start || ev.seq > terminalSeq) continue;
+		if (ev.seq > terminalSeq) break; // its run only, not the rest of the log (finding #60)
 		if (CALL_OUTPUT.has(ev.type) && first < 0) first = ev.seq;
 		else if (ev.type === "usage" && first >= 0) last = ev.seq;
 		if (ev.type === "stop" || ev.seq === terminalSeq) [ms, first, last] = [ms + (first >= 0 && last >= 0 ? Math.max(0, at(last) - at(first)) : 0), -1, -1];
