@@ -1056,11 +1056,16 @@ choice. `AgentSession.compaction()` gives the choice and the numbers, and
 every surface prints those.
 
 **D3. A rest, not a switch.** After three failures in a row compaction
-rests until the context has grown by 5% of the window, then tries again,
-and tries once more at Max. A change of model starts the count afresh.
+rests until the context has grown by 5% of the window, then tries again. A
+change of model starts the count afresh.
 
 **D4. No compaction twice without progress.** After one, not again until
 the context has grown by 5% of the window, however low the number.
+
+**Past Max, neither wait holds back one try.** It is spent by the last
+compaction or failure if that one was itself made past Max. When it frees
+too little it is discarded and the host is told the sizes; only growth, or
+a refusal by the provider, brings another.
 
 **D5. An error near the limit is retried first.** With the anchored
 context past Max of a stated window, a server error is retried like any
@@ -1072,7 +1077,11 @@ another cause, and an error after output began are never an overflow.
 the room for the answer pass the stated window, the covered range is
 summarised in the serialised form, in parts when one request cannot hold
 it; the same when the provider refuses the in-band request for its size.
-Each call has its own usage line in the trace.
+Each part folds in the one before, and only the last is a checkpoint: a
+failure or an abort half-way leaves the log as it was. The model in use does
+the work; the one the conversation left is never asked. Each call has its
+own usage line in the trace, those of an unfinished compaction too
+(`unfinished: "failed" | "aborted"`).
 
 **D7. The summary keeps two more things,** in the sections it has: what the
 person forbade or rejected, in their own words (Constraints), and what was

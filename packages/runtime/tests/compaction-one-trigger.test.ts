@@ -52,6 +52,7 @@ interface Options {
 	readonly rounds?: number;
 	readonly compactAt?: () => "auto" | "max" | number;
 	readonly text?: string;
+	readonly onDiscard?: () => void;
 }
 
 function recording(script: FauxScript): { adapter: Adapter; requests: StreamOptions[] } {
@@ -65,7 +66,7 @@ async function open(script: FauxScript, o: Options = {}) {
 	const store = new SessionStore(dir);
 	await seed(store, o.rounds ?? 6, o.text);
 	const { adapter, requests } = recording(script);
-	const tiers = { windowTokens: o.windowTokens ?? 200_000, ...(o.compactAt !== undefined ? { compactAt: o.compactAt } : {}) };
+	const tiers = { windowTokens: o.windowTokens ?? 200_000, ...(o.compactAt !== undefined ? { compactAt: o.compactAt } : {}), ...(o.onDiscard !== undefined ? { onDiscard: o.onDiscard } : {}) };
 	const agent = createAgent({ model: "faux", store, tools: [readFile], adapter, systemPrompt: "you are a test agent", contextPolicy: { tiers } });
 	const session = await agent.session({ id: "s" });
 	const run = async (prompt = "continue") => {
@@ -154,6 +155,45 @@ describe("no second compaction without progress", () => {
 	});
 });
 
+describe("past Max the one try wins over the wait for growth", () => {
+	// a 1M window: Max is 836,928, one step is 50,000
+	const wide = { windowTokens: 1_000_000, rounds: 30, compactAt: () => 780_000 };
+
+	it("one compaction below Max, then past Max with less than a step of growth: it compacts once more, and only once", async () => {
+		const s = await open(
+			[
+				turn("a", 780_000), // 790k: past the trigger, under Max
+				say(VALID),
+				turn("b", 800_000), // the first bill after it, 810k
+				turn("c", 830_000), // 840k: past Max, 30k of growth
+				say(VALID),
+				turn("d", 831_000), // 841k: past Max still, no growth
+				turn("e", 832_000),
+				say("done"),
+			],
+			wide,
+		);
+		await s.run();
+		expect(s.requests.map((r) => (inBand(r) ? "summary" : "turn"))).toEqual(["turn", "summary", "turn", "turn", "summary", "turn", "turn", "turn"]);
+	});
+
+	it("when that one frees too little the person is told, and it is not tried again", async () => {
+		let told = 0;
+		const s = await open([turn("a", 780_000), say(VALID), turn("b", 800_000), turn("c", 830_000), say(BLOATED), turn("d", 831_000), turn("e", 832_000), say("done")], { ...wide, onDiscard: () => (told += 1) });
+		await s.run();
+		expect(s.requests.filter(inBand)).toHaveLength(2);
+		expect(told).toBe(1);
+		expect(s.events().filter((e) => e.type === "summarized")).toHaveLength(1);
+	});
+
+	it("a refusal is still answered after that", async () => {
+		const s = await open([turn("a", 780_000), say(VALID), turn("b", 800_000), turn("c", 830_000), say(BLOATED), REFUSED, say(VALID), say("done")], wide);
+		await s.run();
+		expect(s.ledger().map((l) => l.reason)).toEqual(["trigger", "trigger", "overflow"]);
+		expect(outcome(s.events())?.kind).toBe("completed");
+	});
+});
+
 describe("three failed summaries rest compaction, they do not end it", () => {
 	const failing = (from: number, step: number, n: number): FauxScript => Array.from({ length: n }, (_, i) => [turn(`f${i}`, from + i * step), say(BLOATED)]).flat();
 
@@ -221,6 +261,58 @@ describe("a conversation longer than the model it moved to", () => {
 		const lines = big.ledger();
 		expect(lines).toHaveLength(parts.length);
 		expect(lines.map((l) => l.part)).toEqual([...parts.slice(1).map((_, i) => i + 1), undefined]);
+	});
+
+	/** The long conversation, moved to a 32K model that answers by `answerTo` (the n-th text request). */
+	const moved = async (answerTo: (n: number) => FauxScript[number]) => {
+		const big = await open([answer(900_000)], { windowTokens: 1_000_000, rounds: 60, text: "a line of plain source text here\n".repeat(400), compactAt: () => "max" });
+		await big.run();
+		const requests: StreamOptions[] = [];
+		const adapter = {
+			stream: (opts: StreamOptions) => {
+				requests.push(opts);
+				return createFauxProvider([asText(opts) ? answerTo(requests.filter(asText).length) : say("done")]).stream(opts);
+			},
+		} as Adapter;
+		big.session.setModelBinding({ adapter, model: "small", contextWindow: 32_000 });
+		return { ...big, old: big.requests, requests };
+	};
+	const paid = { events: [{ type: "text_delta" as const, text: VALID }, usage(20_000), { type: "stop" as const, reason: "end_turn" as const }] };
+	const broken = { events: [{ type: "text_delta" as const, text: "no headings" }, { type: "stop" as const, reason: "end_turn" as const }] };
+
+	it("a part that fails leaves the log as it was, and the parts already paid for are in the ledger", async () => {
+		const s = await moved((n) => (n === 2 ? broken : paid));
+		await s.run("go on");
+		expect(s.events().filter((e) => e.type === "summarized")).toEqual([]);
+		expect(s.ledger()[0]).toMatchObject({ part: 1, unfinished: "failed", path: "serialized" });
+		expect(s.ledger()[0]!.canonical).not.toBeNull();
+	});
+
+	it("an abort between two parts asks for no more of them, writes no checkpoint, and keeps the bill", async () => {
+		const s = await moved(() => paid);
+		const run = s.session.run("go on");
+		const push = s.requests.push.bind(s.requests);
+		s.requests.push = (...r) => {
+			run.abort(); // while the first part is out; this adapter does not look at the signal
+			return push(...r);
+		};
+		for await (const _ of run) {
+			// the run lands in the log
+		}
+		expect(s.requests.filter(asText)).toHaveLength(1);
+		expect(s.events().filter((e) => e.type === "summarized")).toEqual([]);
+		expect(s.ledger()).toEqual([expect.objectContaining({ part: 1, unfinished: "aborted" })]);
+		expect(outcome(s.events())?.kind).toBe("aborted");
+	});
+
+	it("the model it left is never asked again", async () => {
+		const s = await moved(() => paid);
+		const before = s.old.length;
+		await s.run("go on");
+		expect(s.old).toHaveLength(before);
+		expect(s.requests.filter(asText).length).toBeGreaterThan(1);
+		expect(s.requests.every((r) => r.model === "small")).toBe(true);
+		expect(s.events().filter((e) => e.type === "summarized")).toHaveLength(1);
 	});
 
 	it("an endpoint that refuses the in-band summary as too long is asked again on text", async () => {

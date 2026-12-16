@@ -763,14 +763,21 @@ export class AgentSession {
 	 * - Not until the context has grown by one step since the last one, however
 	 *   low the trigger: it would free next to nothing.
 	 * - After MAX_SUMMARY_FAILURES in a row it rests for one step of growth and
-	 *   then tries again; past Max it always gets one last try.
+	 *   then tries again.
+	 * - Past Max neither wait holds back ONE try: it is spent by the last
+	 *   compaction or failure when that one was already past Max. After it, only
+	 *   growth or a refusal brings another.
 	 */
 	#worthTrying(events: readonly Event[], used: number, c: Compaction): boolean {
 		let last = events.length - 1;
 		while (last >= 0 && events[last]!.type !== "summarized") last -= 1;
-		if (last !== -1 && this.#grownSince(events, last, used) < c.step) return false;
-		if (this.#summaryFailures < (this.#config.contextPolicy?.tiers?.maxFailures ?? MAX_SUMMARY_FAILURES)) return true;
-		return used - this.#failedAt.used >= c.step || (used >= c.max && !this.#failedAt.pastMax);
+		const grown = last === -1 || this.#grownSince(events, last, used) >= c.step;
+		const rested = this.#summaryFailures < (this.#config.contextPolicy?.tiers?.maxFailures ?? MAX_SUMMARY_FAILURES) || used - this.#failedAt.used >= c.step;
+		if (grown && rested) return true;
+		if (used < c.max || this.#failedAt.pastMax) return false;
+		// what the last one was made at is in the log; one made before a switch of model was measured by another Max
+		const before = events.slice(0, last);
+		return grown || events[last]!.seq <= this.#anchorFloorSeq || this.#carried(before, projectMessages(before)) < c.max;
 	}
 
 	/** The growth since the event at `index`, bill against bill (the first one
@@ -799,7 +806,10 @@ export class AgentSession {
 	 * Amendment 4: a context that the window cannot take together with the
 	 * summary's own output is not sent in-band at all (a long conversation
 	 * moved to a smaller model), and the text goes in parts when one request
-	 * cannot hold it: each part folds in the checkpoint of the one before.
+	 * cannot hold it: each part folds in the checkpoint of the one before. Only
+	 * the last one is a checkpoint of the session: when a part fails or the
+	 * caller stops between two, nothing is kept and `unfinished` is told what
+	 * the parts before it cost. The model is the one in use, always.
 	 */
 	async #checkpointCall(args: {
 		readonly messages: readonly Message[];
@@ -812,6 +822,7 @@ export class AgentSession {
 		readonly used: number;
 		readonly signal?: AbortSignalLike;
 		readonly onProgress?: (progress: import("./summarize.js").SummaryProgress) => void;
+		readonly unfinished: (paid: readonly (RawUsage | null)[]) => void;
 	}): Promise<SummaryMade> {
 		const learned = this.#learning(this.#adapter);
 		const common = {
@@ -848,17 +859,23 @@ export class AgentSession {
 		const focus = args.inBand.focus === undefined ? "" : `Focus the summary on: ${args.inBand.focus}\n\n`;
 		let previous = previousCheckpoint(args.covered);
 		let rest: readonly string[] = coveredLines(args.covered);
-		for (;;) {
-			const [part, later] = window === undefined ? [rest, []] : splitLines(rest, partTokens(window, previous));
-			const result = await summarizeConversation({
-				...common,
-				messages: [{ role: "user", content: focus + wrapCovered(part, previous) }],
-				...(args.serializedReasoning ? summaryReasoning(this.#model, this.#baseUrl) : {}),
-			});
-			usages.push(result.usage);
-			if (later.length === 0) return { text: result.text, usages, path: "serialized" };
-			previous = result.text;
-			rest = later;
+		try {
+			for (;;) {
+				const [part, later] = window === undefined ? [rest, []] : splitLines(rest, partTokens(window, previous));
+				const result = await summarizeConversation({
+					...common,
+					messages: [{ role: "user", content: focus + wrapCovered(part, previous) }],
+					...(args.serializedReasoning ? summaryReasoning(this.#model, this.#baseUrl) : {}),
+				});
+				usages.push(result.usage);
+				if (later.length === 0) return { text: result.text, usages, path: "serialized" };
+				if (args.signal?.aborted === true) throw new Error("the compaction was cancelled");
+				previous = result.text;
+				rest = later;
+			}
+		} catch (err) {
+			if (usages.length > 0) args.unfinished(usages);
+			throw err;
 		}
 	}
 
@@ -909,11 +926,18 @@ export class AgentSession {
 				serializedReasoning: true,
 				budget: MANUAL_SUMMARY_BUDGET,
 				used,
+				unfinished: (usages) => this.#recordSummaryUsage({ usages, path: "serialized" }, by, { reason, unfinished: run.signal?.aborted === true ? "aborted" : "failed" }),
 				...(run.signal !== undefined ? { signal: run.signal } : {}),
 				...(onSummary !== undefined ? { onProgress: (progress: import("./summarize.js").SummaryProgress) => tell({ phase: "progress", progress }) } : {}),
 			});
 		} catch {
 			if (run.signal?.aborted !== true) this.#summaryFailed(used, c);
+			tell({ phase: "end", outcome: "failed", pre, post: pre });
+			return null;
+		}
+		if (run.signal?.aborted === true) {
+			// the person stopped it while the last reply came in: no checkpoint, the bill stays
+			this.#recordSummaryUsage(made, by, { reason, unfinished: "aborted" });
 			tell({ phase: "end", outcome: "failed", pre, post: pre });
 			return null;
 		}
@@ -944,19 +968,21 @@ export class AgentSession {
 			return null;
 		}
 		this.#summaryFailures = 0;
+		this.#failedAt = { used: 0, pastMax: false };
 		tell({ phase: "end", outcome: "kept", pre, post });
 		return fire;
 	}
 
 	/** E6, the honest accounting: each call of one summary as a `kind: "summary"`
 	 *  line of the trace ledger (observation only), priced by the binding that
-	 *  made it. The parts before the last carry their number. */
-	#recordSummaryUsage(made: SummaryMade, by: { readonly model: string; readonly baseUrl: string | undefined; readonly provider: string | undefined }, facts: Readonly<Record<string, string>>): void {
+	 *  made it. The parts before the last carry their number, and all of them do
+	 *  when the compaction stopped half-way (`unfinished`). */
+	#recordSummaryUsage(made: Omit<SummaryMade, "text">, by: { readonly model: string; readonly baseUrl: string | undefined; readonly provider: string | undefined }, facts: Readonly<Record<string, string>>): void {
 		try {
 			const lines = made.usages.map((usage, i) => {
 				const canonical = usage === null ? null : canonicalizeUsageForModel(by.model, by.baseUrl, by.provider ?? "adapter", usage);
 				const { discarded, ...first } = facts;
-				return `${JSON.stringify({ kind: "summary", canonical, ...first, path: made.path, ...(i < made.usages.length - 1 ? { part: i + 1 } : discarded !== undefined ? { discarded } : {}) })}\n`;
+				return `${JSON.stringify({ kind: "summary", canonical, ...first, path: made.path, ...(i < made.usages.length - 1 || (facts.unfinished !== undefined && made.path === "serialized") ? { part: i + 1 } : discarded !== undefined ? { discarded } : {}) })}\n`;
 			});
 			mkdirSync(join(this.#store.root, "traces"), { recursive: true, mode: 0o700 }); // DF-0322-F1
 			appendFileSync(join(this.#store.root, "traces", `${this.id}.jsonl`), lines.join(""), { mode: 0o600 });
@@ -1026,6 +1052,7 @@ export class AgentSession {
 		if (binding.model !== this.#model || binding.provider !== this.#provider || binding.baseUrl !== this.#baseUrl) {
 			this.#anchorFloorSeq = this.log.all.at(-1)?.seq ?? -1;
 			this.#summaryFailures = 0; // the failures were the other model's
+			this.#failedAt = { used: 0, pastMax: false };
 		}
 		this.#adapter = binding.adapter;
 		this.#sideAdapter = binding.sideAdapter;
@@ -1540,13 +1567,17 @@ export class AgentSession {
 			covered: { events, prevPoint, boundary },
 			serializedReasoning: options.manualBudget === true,
 			budget: options.manualBudget === true ? MANUAL_SUMMARY_BUDGET : SUMMARY_MAX_OUTPUT,
+			unfinished: (usages) => this.#recordSummaryUsage({ usages, path: "serialized" }, binding, { unfinished: options.signal?.aborted === true ? "aborted" : "failed" }),
 			...(options.signal !== undefined ? { signal: options.signal } : {}),
 			...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {}),
 		});
 		const summary = made.text;
 		// The post-call boundary check: an abort that landed while the
-		// adapter returned must NOT persist — "nothing happened".
-		if (options.signal !== undefined && options.signal.aborted) throw cancelled();
+		// adapter returned must NOT persist — "nothing happened" but the bill.
+		if (options.signal !== undefined && options.signal.aborted) {
+			this.#recordSummaryUsage(made, binding, { unfinished: "aborted" });
+			throw cancelled();
+		}
 		const full = this.log.append({ type: "summarized", coversToSeq: boundary, summary: this.#withTasks(summary) });
 		// The record rides the LAST recorded run's id — a summarized fact
 		// must never open a run of its own: the open-run gate keys on
