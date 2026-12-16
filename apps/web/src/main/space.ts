@@ -8,7 +8,7 @@ import { sessionsFor, type SessionsHost } from "./sessions-tool.js";
 import type { WireFrame } from "@vincemakes/kiso-protocol";
 import { createWebAgent, routeOf, type ModelChoice, type PermissionMode } from "./agent.js";
 import { createTaskHub, rowsOf, type TaskHub } from "./tasks.js";
-import { runRate, runTotals, usageFrameAt } from "./usage.js";
+import { runRate, UsageIndex } from "./usage.js";
 import { webSanitize } from "./sanitize.js";
 import { StampCache, TimeIndex } from "./times.js";
 import { artifactsOf, LogImages, type CallInfo } from "./artifacts.js";
@@ -259,6 +259,7 @@ export function createSpace(options: SpaceOptions): Space {
 	};
 	const times = new TimeIndex(store);
 	const stamps = new StampCache(store);
+	const usages = new UsageIndex();
 	const augment: NonNullable<HttpHandlerOptions["augment"]> = (event: Event, sessionId: string): readonly WireFrame[] => {
 		const frames: WireFrame[] = [];
 		// when it happened: for every wire event but the two delta types, which are too many
@@ -297,12 +298,12 @@ export function createSpace(options: SpaceOptions): Space {
 	};
 	const derived = (event: Event, sessionId: string): readonly WireFrame[] => {
 		if (event.type === "usage") {
-			const frame = usageFrameAt(service.events(sessionId), event.seq, route(sessionId));
+			const frame = usages.frameAt(sessionId, service.events(sessionId), event.seq, route(sessionId));
 			return frame === null ? [] : [{ event: "usage", data: { ...frame, window: windowOf(sessionId) } }];
 		}
 		if (event.type === "terminal") {
 			const events = service.events(sessionId);
-			const totals = runTotals(events, event.seq, route(sessionId));
+			const totals = usages.totalsAt(sessionId, events, event.seq, route(sessionId));
 			// the rate reads the durable stamps, not the arrival clock: `usage` and the deltas are sent with no time, and one first asked for here would read as now
 			const stamp = stamps.upTo(sessionId, event.seq);
 			return totals === null ? [] : [{ event: "run_usage", data: { seq: event.seq, ...totals, tokPerSec: runRate(events, event.seq, totals.output, (seq) => stamp.get(seq) ?? times.at(sessionId, seq)) } }];
@@ -350,7 +351,8 @@ export function createSpace(options: SpaceOptions): Space {
 		tick();
 		const timer = setInterval(tick, 1_000);
 		timer.unref();
-		return () => clearInterval(timer);
+		const unwatched = usages.watch(sessionId);
+		return () => (clearInterval(timer), unwatched());
 	};
 
 	const handler = createHttpHandler(service, {
