@@ -70,7 +70,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 	useEffect(() => {
 		const strip = document.querySelector(".ptabs");
 		const seen = new IntersectionObserver((all) => all.forEach((e) => e.target.toggleAttribute("data-cut", e.intersectionRatio < 0.99)), { root: strip, threshold: 0.99 });
-		for (const tab of strip?.children ?? []) seen.observe(tab);
+		Array.from(strip?.children ?? [], (tab) => seen.observe(tab));
 		return () => seen.disconnect();
 	}, [ids]);
 	// the order the tabs were last in front, the latest last: it says which frames are kept
