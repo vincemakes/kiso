@@ -76,6 +76,22 @@ const [n] = await notice();
 check(await waitUntil(() => q("window.__notes.length === 1"), 10_000) && (await q("JSON.stringify([window.__notes[0].title, window.__notes[0].body])")) === JSON.stringify(["Kiso is waiting for you", `write_file in ${name(wsA)}`]), "the page shows it as a browser notification: the tool and the folder, never the content");
 await q("window.__notes[0].onclick()");
 check(await waitUntil(() => q(`document.activeElement?.dataset?.act === 'allow' && document.activeElement.closest('[data-decision]')?.dataset.decision === ${JSON.stringify(n.decisionId)}`), 10_000), "a click on the notification opens that Work and focuses that approval's Allow key");
+// ADR-0067: shown again from kept state the button is disabled until the host has been read: the focus waits for it, unless
+// the person has typed or moved the focus by then
+await q(`window.__fetch = window.fetch; window.fetch = (u, o) => (/\\/state(\\?|$)/.test(String(u.url ?? u)) ? new Promise((r) => setTimeout(r, 1500)).then(() => window.__fetch(u, o)) : window.__fetch(u, o)); true`);
+const late = () => waitUntil(() => q("document.querySelector('[data-act=allow]')?.disabled === true"), 10_000, 25);
+const usable = () => waitUntil(() => q("document.querySelector('[data-act=allow]')?.disabled === false"), 10_000, 25);
+const back = async () => (await q("document.querySelector('[data-act=new]').click()"), await waitUntil(async () => (await app.count("[data-kind=home]")) === 1), await q("window.__notes[0].onclick()"));
+await back();
+check((await late()) && (await usable()) && (await waitUntil(() => q("document.activeElement?.dataset?.act === 'allow'"), 2_000)), "a notification that finds Allow still disabled focuses it once it can be used");
+await back();
+await late();
+await sleep(300);
+await q("document.querySelector('textarea').focus()");
+await usable();
+await sleep(500);
+check(await q("document.activeElement === document.querySelector('textarea')"), "but not once the person has moved the focus: it stays where they put it");
+await q("window.fetch = window.__fetch; true");
 await app.click("[data-act=allow]");
 await app.close();
 

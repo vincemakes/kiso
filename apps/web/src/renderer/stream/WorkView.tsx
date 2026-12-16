@@ -212,16 +212,32 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	useEffect(() => {
 		if (focusDecision === null || focusDecision === undefined) return;
 		let tries = 0;
+		// what had the focus when the card was first shown (undefined: not shown yet): after a key, a press or a move of the focus
+		// since then, the focus is the person's and is not taken from them
+		let was: Element | null | undefined;
+		let typed = false;
+		const touch = (): void => void (typed = true);
+		const signs = ["keydown", "input", "pointerdown"] as const;
+		const done = (): void => {
+			clearInterval(timer);
+			for (const type of signs) removeEventListener(type, touch, true);
+		};
 		const timer = setInterval(() => {
 			const card = document.querySelector(`[data-decision="${CSS.escape(focusDecision)}"]`);
-			if (card !== null) {
+			if (card !== null && was === undefined) {
+				was = document.activeElement;
 				jumpTo(card, "center");
-				(card.querySelector("[data-act=allow]") as HTMLElement | null)?.focus({ preventScroll: true });
-				clearInterval(timer);
-				onFocused?.();
-			} else if ((tries += 1) > 40) clearInterval(timer);
+				for (const type of signs) addEventListener(type, touch, true);
+			}
+			// ADR-0067: the button is disabled until the host has been read again (a Work shown again from kept state)
+			const allow = card?.querySelector<HTMLButtonElement>("[data-act=allow]");
+			const theirs = typed || (was !== undefined && document.activeElement !== was);
+			if (!theirs && allow !== null && allow !== undefined && !allow.disabled) allow.focus({ preventScroll: true });
+			else if (!theirs && (tries += 1) <= 40) return;
+			done();
+			onFocused?.();
 		}, 200);
-		return () => clearInterval(timer);
+		return done;
 	}, [focusDecision, onFocused]);
 	useEffect(() => {
 		if (auto !== null && !autoSent) {
