@@ -4,20 +4,24 @@
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { launch, clientFor, scratch, checker, waitUntil } from "./lib.mjs";
+import { launch, clientFor, scratch, checker, sleep, waitUntil } from "./lib.mjs";
+import { initialState, reduce } from "../../dist/renderer/state/model.js";
 
 const { check, verdict } = checker("compact-at");
 const asked = [];
+let answer = "good"; // how the endpoint answers a summary: "good", "bloated", "broken" or "never"
 const chunk = (delta, finish = null, usage) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "mock-1", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
 const CHECKPOINT = ["Goal", "Constraints", "User requests", "Files and changes", "Errors and fixes", "Current work", "Next steps"].map((h) => `## ${h}\nnone`).join("\n");
 const endpoint = createServer((req, res) => {
 	let body = "";
 	req.on("data", (d) => (body += d));
-	req.on("end", () => {
+	req.on("end", async () => {
 		const summary = /## Files and changes/.test(JSON.stringify(JSON.parse(body).messages.at(-1)));
 		asked.push(summary ? "summary" : "turn");
+		if (summary && answer === "never") return void (await sleep(60_000));
+		const checkpoint = answer === "broken" ? "no headings" : answer === "bloated" ? `${CHECKPOINT}\n${"restated detail ".repeat(60_000)}` : CHECKPOINT;
 		res.writeHead(200, { "content-type": "text/event-stream" });
-		res.end(chunk({ role: "assistant", content: summary ? CHECKPOINT : "a line of the answer\n".repeat(8_000) }) + chunk({}, "stop", { prompt_tokens: summary ? 151_000 : 150_000, completion_tokens: 100 }) + "data: [DONE]\n\n");
+		res.end(chunk({ role: "assistant", content: summary ? checkpoint : "a line of the answer\n".repeat(8_000) }) + chunk({}, "stop", { prompt_tokens: summary ? 151_000 : 150_000, completion_tokens: 100 }) + "data: [DONE]\n\n");
 	});
 });
 await new Promise((r) => endpoint.listen(0, "127.0.0.1", r));
@@ -59,6 +63,34 @@ c = await numbers("w-one");
 check(c.at === "max" && c.trigger === 248_928, "what the terminal chooses while the host runs counts at once");
 await set({ compactAt: "auto" });
 check(kept() === "auto" && JSON.parse(readFileSync(join(home, "preferences.json"), "utf8")).later === 1, "a write keeps what this version does not know");
+
+// a compaction that frees too little, or fails, is said in the conversation as one quiet line; one the person stopped is not
+for (const [how, words] of [["bloated", /^Compaction discarded — the checkpoint did not shrink the context \(~[\d.]+k → ~[\d.]+k; it wrote ~[\d.]+k\)$/], ["broken", /^Compaction failed — the context is unchanged$/], ["never", null]]) {
+	const id = `w-${how}`;
+	answer = "good";
+	await set({ compactAt: "auto" });
+	for (let i = 0; i < 3; i += 1) await run(id);
+	const view = initialState();
+	const stop = new AbortController();
+	const s = clientFor(host).session(id);
+	const reading = (async () => {
+		for await (const ev of s.events({ signal: stop.signal })) reduce(view, ev.kind === "event" ? { kind: "event", event: ev.event } : { kind: "frame", name: ev.event, data: ev.data });
+	})().catch(() => undefined);
+	await waitUntil(async () => view.turns.length === 3, 15_000);
+	answer = how;
+	await set({ compactAt: 120_000 });
+	const before = asked.filter((a) => a === "summary").length;
+	await s.run("Go on.");
+	if (how === "never") {
+		await waitUntil(async () => asked.filter((a) => a === "summary").length > before, 15_000);
+		await s.abort();
+	}
+	await waitUntil(async () => view.turns.length === 4 && view.turns[3].phase === "ended", 15_000);
+	const lines = view.turns.flatMap((t) => t.items).filter((i) => i.kind === "notice").map((i) => i.text);
+	check(words === null ? lines.length === 0 : lines.length === 1 && words.test(lines[0]), `${how}: ${words === null ? "a stopped compaction says nothing" : "one line says why nothing was kept"} (${lines.join(" | ")})`);
+	stop.abort();
+	await reading;
+}
 host.child.kill("SIGKILL");
 endpoint.close();
 verdict();

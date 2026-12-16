@@ -241,6 +241,7 @@ export function createSpace(options: SpaceOptions): Space {
 				...(sessionsExt !== undefined ? { sessions: sessionsExt } : {}),
 				...(options.ask !== undefined ? { ask: await options.ask.extension() } : {}),
 				// ADR-0067 (9.6): opening a Work only observes it; `activate` installs the rest once it is claimed
+				onCompaction: (data) => watching.get(sessionId)?.forEach((push) => push({ event: "compaction", data })),
 				onSession: (sessionId, session) => void sessions.set(sessionId, session),
 			});
 		},
@@ -258,6 +259,7 @@ export function createSpace(options: SpaceOptions): Space {
 	const times = new TimeIndex(store);
 	const stamps = new StampCache(store);
 	const usages = new UsageIndex();
+	const watching = new Map<string, Set<(frame: WireFrame) => void>>(); // the open streams of each Work, for a frame no event brings
 	const augment: NonNullable<HttpHandlerOptions["augment"]> = (event: Event, sessionId: string): readonly WireFrame[] => {
 		const frames: WireFrame[] = [];
 		// when it happened: for every wire event but the two delta types, which are too many
@@ -347,10 +349,10 @@ export function createSpace(options: SpaceOptions): Space {
 			}
 		};
 		tick();
-		const timer = setInterval(tick, 1_000);
-		timer.unref();
+		const timer = setInterval(tick, 1_000).unref();
+		watching.set(sessionId, (watching.get(sessionId) ?? new Set()).add(push));
 		const unwatched = usages.watch(sessionId);
-		return () => (clearInterval(timer), unwatched());
+		return () => (clearInterval(timer), watching.get(sessionId)?.delete(push), unwatched());
 	};
 
 	const handler = createHttpHandler(service, {

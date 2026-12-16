@@ -931,14 +931,15 @@ export class AgentSession {
 				...(onSummary !== undefined ? { onProgress: (progress: import("./summarize.js").SummaryProgress) => tell({ phase: "progress", progress }) } : {}),
 			});
 		} catch {
-			if (run.signal?.aborted !== true) this.#summaryFailed(used, c);
-			tell({ phase: "end", outcome: "failed", pre, post: pre });
+			const aborted = run.signal?.aborted === true;
+			if (!aborted) this.#summaryFailed(used, c);
+			tell({ phase: "end", outcome: "failed", pre, post: pre, ...(aborted ? { aborted } : {}) });
 			return null;
 		}
 		if (run.signal?.aborted === true) {
 			// the person stopped it while the last reply came in: no checkpoint, the bill stays
 			this.#recordSummaryUsage(made, by, { reason, unfinished: "aborted" });
-			tell({ phase: "end", outcome: "failed", pre, post: pre });
+			tell({ phase: "end", outcome: "failed", pre, post: pre, aborted: true });
 			return null;
 		}
 		// ADR-0055 Amendment 2 (the shrink invariant): a fire is kept only if
@@ -1918,7 +1919,7 @@ export interface ContextPolicy {
 		 *  budget (`onProgress`'s reports), and how it ended: `kept` (a
 		 *  `summarized` event follows), `discarded` (it did not shrink the
 		 *  context; `onDiscard` is told too) or `failed` (both paths refused,
-		 *  or the run was aborted). `pre` and `post` are the context's
+		 *  or the run was aborted: then `aborted` is true). `pre` and `post` are the context's
 		 *  chars/4 estimates before and after (equal when nothing was kept).
 		 *  Display only: nothing here reaches a request, and a callback that
 		 *  throws changes nothing. */
@@ -1926,7 +1927,7 @@ export interface ContextPolicy {
 			event:
 				| { readonly phase: "start"; readonly reason: string; readonly info: CompactInfo }
 				| { readonly phase: "progress"; readonly progress: import("./summarize.js").SummaryProgress }
-				| { readonly phase: "end"; readonly outcome: "kept" | "discarded" | "failed"; readonly pre: number; readonly post: number },
+				| { readonly phase: "end"; readonly outcome: "kept" | "discarded" | "failed"; readonly pre: number; readonly post: number; readonly aborted?: true },
 		) => void;
 	};
 }

@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Agent, createAgent, kisoHome, readEnvironment, type AgentDefinition, type SessionStore } from "@vincemakes/kiso-runtime";
+import type { CompactionFrame } from "../shared/frames.js";
 import { adapterOptionsFor, compactAt, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
 import type { Adapter, KisoExtension } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
@@ -72,6 +73,8 @@ export interface WebAgentOptions {
 	readonly toolLimits?: { readonly minForegroundMs?: number; readonly maxForegroundMs?: number };
 	/** Called on each new session (the task delivery is wired here). */
 	readonly onSession?: (sessionId: string, session: Awaited<ReturnType<Agent["session"]>>) => void;
+	/** told when an in-run compaction kept nothing */
+	readonly onCompaction?: (frame: CompactionFrame) => void;
 	/** ADR-0062: the sessions extension, for a Work created with it */
 	readonly sessions?: KisoExtension;
 	/** ADR-0062 § 10c: ask_user, given the web's ui.ask */
@@ -153,6 +156,8 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 				windowTokens: window ?? DEFAULT_WINDOW,
 				compactAt, // the person's choice, read before each request
 				statedWindow: () => window ?? null,
+				onDiscard: (d) => options.onCompaction?.({ outcome: "discarded", pre: d.pre, post: d.post, wrote: d.summary }),
+				onSummary: (e) => (e.phase === "end" && e.outcome === "failed" && e.aborted !== true ? options.onCompaction?.({ outcome: "failed" }) : undefined),
 			},
 		},
 		...(model.kind === "adapter"
