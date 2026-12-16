@@ -159,7 +159,7 @@ describe("0460-S1 — the snapshot learns a claimed transition only from the cla
 	it("a claim plus the stop call's durable successful result: the model was told it stopped", async () => {
 		const { manager, delivery } = await stoppedAndClaimed();
 		const stopResult = ev({ seq: 8, type: "tool_result", callId: "b", content: "stopped task t1", isError: false, executionId: "ex-stop" });
-		expect(delivery.snapshot([started, startResult, stopResult])).toBe("Background tasks, as you were last told: t1 stopped — node server.js.");
+		expect(delivery.snapshot([started, startResult, stopResult])).toContain("Background tasks, as you were last told: t1 stopped. ");
 		delivery.close();
 		manager.close();
 	});
@@ -189,7 +189,7 @@ describe("0460-S1 — the snapshot learns a claimed transition only from the cla
 		const pResult = ev({ seq: 4, type: "tool_result", callId: "a", content: 'ready — the output contains "Local:"; continued as background task t1', isError: false, executionId: "ex-p" });
 		expect(delivery.snapshot([pStarted, pResult])).toBe("Background tasks, as you were last told: t1 ready — npm run dev.");
 		const later = ev({ seq: 9, type: "user_input", content: "n", source: "system", via: { kind: "tasks", items: [{ taskId: "t1", transition: "failed" }] } });
-		expect(delivery.snapshot([pStarted, pResult, later])).toBe("Background tasks, as you were last told: t1 failed — npm run dev.");
+		expect(delivery.snapshot([pStarted, pResult, later])).toContain("Background tasks, as you were last told: t1 failed. ");
 		delivery.close();
 		manager.close();
 	});

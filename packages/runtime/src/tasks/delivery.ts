@@ -101,6 +101,18 @@ interface Pending {
 const key = (i: TaskDeliveryItem): string => `${i.taskId}:${i.transition}`;
 export const DEFAULT_MAX_WAKES = 20;
 
+/** A checkpoint's task list (ADR-0058 Amendment 22): the ended tasks it names, and the length of a live one's command. */
+const ENDED_LISTED = 20;
+const COMMAND_CHARS = 160;
+const CUT = "… [cut]";
+
+/** A command on one line, its blanks collapsed; a long one cut, and marked. */
+function oneLine(command: string): string {
+	const line = command.trim().replace(/\s+/g, " ");
+	if (line.length <= COMMAND_CHARS) return line;
+	return `${line.slice(0, COMMAND_CHARS - CUT.length).replace(/[\uD800-\uDBFF]$/, "")}${CUT}`;
+}
+
 /** The model's sentence for a spent budget (the text 0.48.0 shipped). */
 const spentSentence = (wakes: number): string => `chain budget spent: ${wakes} autonomous wakes since the person's last message — continue when they speak`;
 
@@ -227,7 +239,11 @@ export class TaskDelivery {
 	 *  with no result (the crash window), or one resolved as not applied,
 	 *  never told the model a task exists. Told a transition = a notice
 	 *  naming it, or (Amendment 7) a durable, successful tool_result of the
-	 *  execution that claimed it — in log order, the last one wins. */
+	 *  execution that claimed it — in log order, the last one wins.
+	 *  ADR-0058 Amendment 22: bounded by what is alive. A task last told running,
+	 *  ready or unknown (it may still be running) always has its row, the
+	 *  command on one short line; an ended one is its id and its end, the
+	 *  latest few told, the others a count. */
 	snapshot(events: readonly Event[]): string {
 		const isTold = (e: Event): e is Event & { type: "tool_result" } => e.type === "tool_result" && !e.isError && e.executionId !== undefined;
 		const started = new Set(events.filter(isTold).map((e) => e.executionId));
@@ -235,17 +251,26 @@ export class TaskDelivery {
 		const claimedBy = new Map<string, { readonly taskId: string; readonly transition: string }[]>();
 		for (const task of tasks) for (const c of task.claims ?? []) claimedBy.set(c.executionId, [...(claimedBy.get(c.executionId) ?? []), { taskId: task.id, transition: c.transition }]);
 		const told = new Map<string, string>();
+		const tell = (id: string, transition: string): void => {
+			told.delete(id); // the map keeps the order of the LAST telling
+			told.set(id, transition);
+		};
 		for (const e of events) {
-			if (isTold(e)) for (const c of claimedBy.get(e.executionId!) ?? []) told.set(c.taskId, c.transition);
+			if (isTold(e)) for (const c of claimedBy.get(e.executionId!) ?? []) tell(c.taskId, c.transition);
 			if (e.type !== "user_input" || e.via?.kind !== "tasks") continue;
-			for (const i of e.via.items) told.set(i.taskId, i.transition);
+			for (const i of e.via.items) tell(i.taskId, i.transition);
 		}
-		const rows: string[] = [];
-		for (const task of tasks) {
-			if (task.executionId === undefined || !started.has(task.executionId)) continue;
-			rows.push(`${task.id} ${told.get(task.id) ?? "running"} — ${task.command}`);
-		}
-		return rows.length === 0 ? "" : `Background tasks, as you were last told: ${rows.join("; ")}.`;
+		const known = tasks.filter((task) => task.executionId !== undefined && started.has(task.executionId));
+		const alive = (id: string): boolean => [undefined, "ready", "unknown"].includes(told.get(id));
+		const rows = known.filter((task) => alive(task.id)).map((task) => `${task.id} ${told.get(task.id) ?? "running"} — ${oneLine(task.command)}`);
+		const ids = new Set(known.map((task) => task.id));
+		const ended = [...told.keys()].filter((id) => ids.has(id) && !alive(id));
+		const listed = ended.slice(-ENDED_LISTED);
+		rows.push(...listed.map((id) => `${id} ${told.get(id)}`));
+		if (ended.length > listed.length) rows.push(`${ended.length - listed.length} more ended before these`);
+		if (rows.length === 0) return "";
+		const where = ended.length === 0 ? "" : ` What an ended task printed: ${join(this.#o.manager.root, "<task id>", "output.log")}.`;
+		return `Background tasks, as you were last told: ${rows.join("; ")}.${where}`;
 	}
 
 	#hear(task: TaskInfo, transition: TaskTransition): void {

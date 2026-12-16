@@ -161,6 +161,98 @@ describe("ADR-0058 §6/§8 — a restart delivers what ended meanwhile as a noti
 	});
 });
 
+describe("the task list a checkpoint carries is bounded (finding: 81K of one real checkpoint was this list)", () => {
+	const ev = (e: Record<string, unknown>) => e as unknown as Event;
+
+	/** One task per command, its start told; the ids in `ends` were told of their end, in that order. */
+	async function list(commands: readonly string[], ends: readonly number[] = []) {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-tasklist-"));
+		const manager = new TaskManager({ root: join(dir, "s.tasks"), backend: fakeBackend() });
+		const events: Event[] = [];
+		const ids: string[] = [];
+		for (const [i, command] of commands.entries()) {
+			ids.push((await manager.start({ command, cwd: "/", executionId: `ex-${i}` })).id);
+			events.push(ev({ seq: events.length, type: "tool_result", callId: `c${i}`, content: "started", isError: false, executionId: `ex-${i}` }));
+		}
+		for (const i of ends) {
+			end(manager, ids[i]!);
+			events.push(ev({ seq: events.length, type: "user_input", content: "n", source: "system", via: { kind: "tasks", items: [{ taskId: ids[i], transition: "exited" }] } }));
+		}
+		const delivery = new TaskDelivery({ manager, events: () => [], liveRun: () => undefined });
+		const text = delivery.snapshot(events);
+		delivery.close();
+		manager.close();
+		return { text, ids, root: manager.root };
+	}
+	const all = (n: number) => Array.from({ length: n }, (_, i) => i);
+	const SCRIPT = `python3 - <<'PY'\n${"print('a long script line')\n".repeat(150)}PY`;
+
+	it("80 ended tasks with long commands: the latest 20 by id, the rest a count, no command, under 1,200 characters and the path", async () => {
+		const { text, ids, root } = await list(all(80).map(() => SCRIPT), all(80));
+		expect(text.length - root.length).toBeLessThan(1_200);
+		expect(text).not.toContain("python3");
+		for (const id of ids.slice(60)) expect(text).toContain(`${id} exited`);
+		for (const id of ids.slice(0, 60)) expect(text).not.toContain(`${id} exited`);
+		expect(text).toContain("60 more ended before these");
+		expect(text).toContain(join(root, "<task id>", "output.log"));
+	});
+
+	it("the latest are the ones the model was told of last, not the ones started last", async () => {
+		const { text, ids } = await list(all(22).map(() => "make"), [...all(22).slice(1), 0]);
+		expect(text).toContain(`${ids[0]} exited`);
+		expect(text).not.toContain(`${ids[1]} exited`);
+		expect(text).toContain("2 more ended before these");
+	});
+
+	it("30 running tasks all keep their row, however many ended beside them", async () => {
+		const { text, ids } = await list([...all(50).map(() => "make"), ...all(30).map((i) => `serve --port ${i} ${"x".repeat(500)}`)], all(50));
+		for (const [i, id] of ids.slice(50).entries()) expect(text).toContain(`${id} running — serve --port ${i} `);
+	});
+
+	it("a command is one line of at most 160 characters, marked when cut; a short one is whole", async () => {
+		const { text } = await list([SCRIPT, "npm run dev \\\n\t--  --port 3000"]);
+		expect(text).not.toMatch(/[\n\t]/);
+		const [first, second] = text.slice("Background tasks, as you were last told: ".length).split("; t2 running — ");
+		expect(first).toMatch(/^t1 running — python3 - <<'PY' print.*… \[cut\]$/);
+		expect(first!.length - "t1 running — ".length).toBeLessThanOrEqual(160);
+		expect(second).toBe("npm run dev \\ -- --port 3000.");
+	});
+
+	it("a task kiso lost track of may still be running: it keeps its row, whatever ended after it", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-tasklist-"));
+		const manager = new TaskManager({ root: join(dir, "s.tasks"), backend: fakeBackend() });
+		const events: Event[] = [];
+		for (let i = 0; i < 25; i++) {
+			const { id } = await manager.start({ command: "npm run dev", cwd: "/", executionId: `ex-${i}` });
+			events.push(ev({ seq: 2 * i, type: "tool_result", callId: "c", content: "started", isError: false, executionId: `ex-${i}` }));
+			events.push(ev({ seq: 2 * i + 1, type: "user_input", content: "n", source: "system", via: { kind: "tasks", items: [{ taskId: id, transition: i === 0 ? "unknown" : "failed" }] } }));
+		}
+		const delivery = new TaskDelivery({ manager, events: () => [], liveRun: () => undefined });
+		expect(delivery.snapshot(events)).toMatch(/told: t1 unknown — npm run dev; t6 failed; .*; 4 more ended before these\./);
+		delivery.close();
+		manager.close();
+	});
+
+	it("a cut never leaves half a character", async () => {
+		// one of the two starts puts the cut inside a pair
+		const { text } = await list(["", "x"].map((start) => start + "\u{1F600}".repeat(200)));
+		expect(Buffer.from(text).toString()).toBe(text);
+	});
+
+	it("a task that ended but was not told of keeps its running row, command and all", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-tasklist-"));
+		const manager = new TaskManager({ root: join(dir, "s.tasks"), backend: fakeBackend() });
+		const { id } = await manager.start({ command: SCRIPT, cwd: "/", executionId: "ex" });
+		end(manager, id);
+		const delivery = new TaskDelivery({ manager, events: () => [], liveRun: () => undefined });
+		const text = delivery.snapshot([ev({ seq: 1, type: "tool_result", callId: "c", content: "started", isError: false, executionId: "ex" })]);
+		expect(text).toMatch(/told: t1 running — python3 .*… \[cut\]\.$/);
+		expect(text).not.toContain("output.log"); // no ended task is listed, so nothing says one ended
+		delivery.close();
+		manager.close();
+	});
+});
+
 describe("ADR-0058 §7 — a summary tells only what the model was told", () => {
 	it("a task that ended but was never delivered is still 'running' in the snapshot", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "kiso-snapshot-"));
@@ -172,7 +264,7 @@ describe("ADR-0058 §7 — a summary tells only what the model was told", () => 
 		const result = { seq: 4, type: "tool_result", callId: "c", content: "started background task t1.", isError: false, executionId: "ex-7" } as unknown as Event;
 		expect(delivery.snapshot([started, result])).toBe("Background tasks, as you were last told: t1 running — npm test.");
 		const told = { seq: 9, type: "user_input", content: "n", source: "system", via: { kind: "tasks", items: [{ taskId: "t1", transition: "exited" }] } } as unknown as Event;
-		expect(delivery.snapshot([started, result, told])).toBe("Background tasks, as you were last told: t1 exited — npm test.");
+		expect(delivery.snapshot([started, result, told])).toBe(`Background tasks, as you were last told: t1 exited. What an ended task printed: ${join(manager.root, "<task id>", "output.log")}.`);
 		expect(delivery.snapshot([])).toBe(""); // the model never saw it start
 		delivery.close();
 		manager.close();
