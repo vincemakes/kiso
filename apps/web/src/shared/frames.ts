@@ -74,12 +74,16 @@ export interface TaskRow {
 	readonly elapsedMs: number;
 	/** the last lines of its output, for the rail's hover */
 	readonly tail: readonly string[];
+	/** it ended and Kiso has not been told: the notice goes with the person's next message */
+	readonly waiting?: true;
 }
 
 /** `event: tasks` — pushed when the set or a state changes (not durable). */
 export interface TasksFrame {
 	readonly at: number;
 	readonly tasks: readonly TaskRow[];
+	/** a command still runs in the background, in whichever process has the Work */
+	readonly busy: boolean;
 }
 
 /** `event: compaction` — an in-run compaction that kept nothing (not durable): it did not shrink the context (the estimated sizes

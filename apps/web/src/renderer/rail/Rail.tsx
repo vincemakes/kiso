@@ -152,6 +152,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 				<span className="r-mt">{on || x.endedAt !== null ? `${n.status} · ${clock(x.elapsedMs)}` : n.status}</span>
 				{on ? <button className="r-stop" aria-label={t.stopTask} title={t.stopTask} data-act="task-stop" onClick={(e) => (e.stopPropagation(), void onStopTask(x.id).then((r) => r.stopped || (setNoStop(x.id), setTimeout(() => setNoStop((c) => (c === x.id ? null : c)), 5_000)), () => undefined))}><i /></button> : null}
 			</div>
+			{x.waiting === true ? <div className="r-row dim" data-field="task-waiting"><span className="r-ic" /><span className="r-nm wrap">{t.taskWaiting}</span></div> : null}
 			{noStop === x.id ? <div className="r-row dim" data-field="stop-note"><span className="r-ic" /><span className="r-nm">{t.stopNone}</span></div> : null}
 			</Fragment>
 		);

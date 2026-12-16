@@ -45,7 +45,7 @@ import { browserCommand, launchCommand } from "./launch.js";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
 import { isProtectedPath, protectedIdentity, PROTECTED_REFUSAL } from "@vincemakes/kiso-tools-node";
 import { OFFERED_MODES, applyModeState, envModeLayer, getDontAsk, modeDisplay, parseMode, resolveModeLayers, type ModeLayer } from "./mode.js";
-import { activeStoreDir, setActiveStoreDir, agentModel, atFiles, body, bodyLog, kisoHome, workspaceRoot, projectRoot, ownSessionsDir, setOpenSessionFolder, builtInExtensions, currentFaux, dock, loadedExtensions, mergedConfig, mergedTempPaths, modelChoice, projectExtensions, configModels, configuredWindow, agentBaseUrl, currentModelName, currentAgentExtensions, sessionStoreRef, sessionsDir, setAgentModel, setBody, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setLiveSession, protectedFiles, setMergedConfig, setModelChoice, setSessionStore, userExtensions, VERSION, type LineInput, lastBinding, acceptDrift, setAcceptDrift, loadedSkillsCatalog, queuedSwitchLines } from "./state.js";
+import { activeStoreDir, setActiveStoreDir, agentModel, atFiles, body, bodyLog, kisoHome, workspaceRoot, projectRoot, ownSessionsDir, setOpenSessionFolder, builtInExtensions, currentFaux, dock, loadedExtensions, mergedConfig, mergedTempPaths, modelChoice, projectExtensions, configModels, configuredWindow, agentBaseUrl, currentModelName, currentAgentExtensions, sessionStoreRef, sessionsDir, setAgentModel, setBody, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setLiveSession, protectedFiles, setMergedConfig, setModelChoice, setSessionStore, userExtensions, VERSION, type LineInput, lastBinding, acceptDrift, setAcceptDrift, loadedSkillsCatalog, queuedSwitchLines, runInFlight } from "./state.js";
 import { fauxSkip, readFauxScript } from "./faux-glue.js";
 import { barFor, chat, contextWindowTokens, displayCtxRatio, statusModelLabel } from "./chat.js";
 import { preferences, usePreferences } from "./preferences.js";
@@ -574,7 +574,8 @@ const updateDeps = () => ({ kisoHome: kisoHome(), version: VERSION, isTTY: proce
  *  rule, a bold title, the version with the command that installs it, the
  *  changelog, a rule — the shape the reference shows at every start. The
  *  RAW channel (not `notice`, which strips SGR through escapeTerminal); a
- *  raw cell lands at the transcript's end, never spliced mid-frame. A
+ *  raw cell lands at the transcript's end, never spliced mid-frame (and
+ *  `announceUpdate` holds it while a run is in flight). A
  *  declared exception to R2 law 1.1 (a notice wears no edge): a card is
  *  not a notice, and the owner asked for the edges. */
 function paintUpdateCard(latest: string): void {
@@ -591,6 +592,8 @@ async function announceUpdate(): Promise<void> {
 	try {
 		const latest = await checkForUpdate(updateDeps());
 		if (latest === null) return;
+		// the answer can come mid-turn, and the card is no part of a turn: it waits for the run to end
+		while (runInFlight()) await new Promise((r) => setTimeout(r, 200).unref());
 		paintUpdateCard(latest);
 	} catch {
 		// belt and braces: checkForUpdate does not throw, and if it ever
@@ -1658,7 +1661,7 @@ async function main(): Promise<void> {
 			const session = await agent.session({ id, ...(acceptDrift() ? { acceptDrift: true } : {}) });
 			bindRestoredSession(session); // CTX-1 (F34-1): the -p door, too
 			faux = currentFaux;
-			await resume(session, printPrompt, faux, input);
+			if (!(await resume(session, printPrompt, faux, input))) return; // busy elsewhere: said, and the exit code is set
 			const last = [...session.log.all].reverse().find((e) => e.type === "terminal");
 			process.exitCode = last !== undefined && (last as { outcome: { kind: string } }).outcome.kind === "completed" ? 0 : 1;
 			return;

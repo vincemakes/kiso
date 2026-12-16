@@ -39,11 +39,11 @@ export interface RegistryStub {
  *  here dies before the server ever listens. */
 const SOURCE = `
 import { createServer } from "node:http";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 // via the ENVIRONMENT, not argv: with \`node -e\` there is no script path,
 // so argv has no stable offset to slice from and the first real argument
 // is silently eaten.
-const { STUB_PORT_FILE: portFile, STUB_HIT_FILE: hitFile, STUB_MODE: mode, STUB_LATEST: latest } = process.env;
+const { STUB_PORT_FILE: portFile, STUB_HIT_FILE: hitFile, STUB_MODE: mode, STUB_LATEST: latest, STUB_AFTER: after, STUB_ANSWERED: answered } = process.env;
 let hits = 0;
 const server = createServer((req, res) => {
   hits += 1;
@@ -51,21 +51,24 @@ const server = createServer((req, res) => {
   if (mode === "silent") return;                       // never answers
   const send = () => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ latest }));
+    res.end(JSON.stringify({ latest }), () => { if (answered) writeFileSync(answered, ""); });
   };
-  if (mode === "slow") setTimeout(send, 10000); else send();
+  // a gate: nothing is answered until the caller's marker file exists
+  const gated = () => (existsSync(after) ? send() : setTimeout(gated, 20));
+  if (mode === "slow") setTimeout(send, 10000); else if (after) gated(); else send();
 });
 server.listen(0, "127.0.0.1", () => writeFileSync(portFile, String(server.address().port)));
 `;
 
-/** Start the stub and block until it is listening. */
-export function startRegistryStub(mode: StubMode = "ok", latest = "99.0.0"): RegistryStub {
+/** Start the stub and block until it is listening. With `gate`, an `ok` stub answers only once `gate.after` exists, and writes
+ *  `gate.answered` when the answer has gone out: an order a test can rely on, where a clock is a race. */
+export function startRegistryStub(mode: StubMode = "ok", latest = "99.0.0", gate?: { readonly after: string; readonly answered: string }): RegistryStub {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-stub-"));
 	const portFile = join(dir, "port");
 	const hitFile = join(dir, "hits");
 	const child: ChildProcess = spawn(process.execPath, ["--input-type=module", "-e", SOURCE], {
 		stdio: "ignore",
-		env: { ...process.env, STUB_PORT_FILE: portFile, STUB_HIT_FILE: hitFile, STUB_MODE: mode, STUB_LATEST: latest },
+		env: { ...process.env, STUB_PORT_FILE: portFile, STUB_HIT_FILE: hitFile, STUB_MODE: mode, STUB_LATEST: latest, STUB_AFTER: gate?.after ?? "", STUB_ANSWERED: gate?.answered ?? "" },
 	});
 	// synchronous wait: the caller is about to block on spawnSync anyway,
 	// and an await here would be a promise nobody can settle later.

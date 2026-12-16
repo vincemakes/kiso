@@ -120,6 +120,8 @@ export interface Turn {
 export interface State {
 	readonly turns: Turn[];
 	readonly tasks: readonly TaskRow[];
+	/** a command runs in the background here or in the process that has the Work */
+	readonly taskBusy?: boolean;
 	/** the latest request's size as the log reports it (fresh + cached input), and the window the profile states */
 	context: { readonly tokens: number | null; readonly window: number | null };
 	/** the time of the latest `at` frame: where a thinking block starts */
@@ -352,7 +354,7 @@ function frame(s: State, name: string, data: unknown): void {
 			return;
 		}
 		case "tasks":
-			(s as { tasks: readonly TaskRow[] }).tasks = (data as TasksFrame).tasks;
+			Object.assign(s, { tasks: (data as TasksFrame).tasks, taskBusy: (data as TasksFrame).busy });
 			return;
 		default:
 	}

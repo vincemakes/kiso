@@ -12,16 +12,17 @@
  * test could tell, because no test looked at the screen.
  *
  * So this looks at the screen, twice: once with the composer idle, and
- * once with a turn already running when the answer arrives. The stub
- * answers immediately — the timing cases are the first-frame gate's job,
- * next door.
+ * once with a turn already running when the answer arrives. Idle, the
+ * stub answers immediately — the timing cases are the first-frame gate's
+ * job, next door. Busy, its answer is gated on the turn itself: a command
+ * of the turn opens the gate, and ends only once the answer has gone out.
  *
  * The stub runs OUT OF PROCESS. `ptyRun` is `spawnSync`, so a server in
  * this process could not accept a connection while the CLI was up — see
  * helpers/registry-stub.ts, which is where that cost a green gate.
  */
 
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -39,12 +40,17 @@ afterEach(() => {
 const ROWS = 24;
 const COLS = 90;
 
-function run(opts: { busy: boolean }): string {
-	stub = startRegistryStub("ok");
+/** The busy turn's command: it opens the stub's gate, waits for the answer to have gone out, then keeps the turn running a
+ *  second more, so the CLI has the answer while the turn is still under way. Bounded: a stub that never answers ends it too. */
+const HOLD = "touch turn-running; for i in $(seq 200); do [ -f answered ] && break; sleep 0.05; done; [ -f answered ] && sleep 1 && touch answered-mid-turn";
+
+function run(opts: { busy: boolean }): { raw: string; ws: string } {
 	const ws = mkdtempSync(join(tmpdir(), "kiso-uline-"));
 	writeFileSync(join(ws, "note.txt"), "x\n", "utf8");
+	stub = startRegistryStub("ok", "99.0.0", opts.busy ? { after: join(ws, "turn-running"), answered: join(ws, "answered") } : undefined);
 	const { env } = isolatedEnv({
 		KISO_FAUX_SCRIPT: fauxScript([
+			...(opts.busy ? [{ events: [{ type: "tool_call_end", callId: "hold", name: "shell", input: { command: HOLD } }, { type: "stop", reason: "tool_use" }] }] : []),
 			{ events: [{ type: "text_delta", text: "looked." }, { type: "stop", reason: "end_turn" }] },
 			...spares(4),
 		]),
@@ -57,15 +63,15 @@ function run(opts: { busy: boolean }): string {
 	// composer appears is gone before any answer can arrive — which is
 	// the feature working, and would have made this gate unable to see
 	// the thing it exists for.
-	return ptyRun(["--mode", "bypass", "update-line"], env as NodeJS.ProcessEnv, {
-		// busy: a turn is sent at once, so the answer lands mid-turn
-		...(opts.busy ? { feeds: [["▌ ", "go\r"]] as [string, string][] } : {}),
-		delays: [[opts.busy ? 8 : 5, "exit\r"]],
+	const raw = ptyRun(["--mode", "bypass", "update-line"], env as NodeJS.ProcessEnv, {
+		// busy: a turn is sent at once, and the session is left once the card is out
+		...(opts.busy ? { feeds: [["▌ ", "go\r"], [TITLE, "exit\r"]] as [string, string][] } : { delays: [[5, "exit\r"]] as [number, string][] }),
 		timeout: 40,
 		rows: ROWS,
 		cols: COLS,
 		cwd: ws,
 	});
+	return { raw, ws };
 }
 
 const screen = (raw: string): string[] => {
@@ -81,7 +87,7 @@ const TITLE = "Update available";
 
 describe("the update card reaches the screen", () => {
 	it("idle: the card sits under the opening's facts and above the composer", async () => {
-		const raw = run({ busy: false });
+		const { raw } = run({ busy: false });
 		const rows = screen(raw).map((r) => r.replace(/\s+$/, ""));
 		const at = rows.findIndex((r) => r.includes(LINE));
 		expect(at, "the card never reached the screen").toBeGreaterThanOrEqual(0);
@@ -116,7 +122,8 @@ describe("the update card reaches the screen", () => {
 	}, 120_000);
 
 	it("busy: an answer arriving mid-turn lands at the transcript's end, not inside the turn", async () => {
-		const raw = run({ busy: true });
+		const { raw, ws } = run({ busy: true });
+		expect(existsSync(join(ws, "answered-mid-turn")), "the registry did not answer while the turn was running").toBe(true);
 		const rows = screen(raw).map((r) => r.replace(/\s+$/, ""));
 		const at = rows.findIndex((r) => r.includes(LINE));
 		expect(at, "the line never reached the screen").toBeGreaterThanOrEqual(0);

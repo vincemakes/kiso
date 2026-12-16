@@ -1878,17 +1878,24 @@ export function shellTool(opts: WorkspaceToolsOptions): Tool<ShellInput> {
 			const env = opts.shellEnv === "inherit" ? process.env : { ...strippedShellEnv(process.env, opts.secretEnvNames), ...(opts.shellEnv ?? {}) };
 			if (background === true) {
 				if (tasks === undefined) return { content: "background tasks are not available here — run the command in the foreground", isError: true, errorKind: "precondition" };
-				const task = await tasks.start({
-					command,
-					cwd: opts.workspaceRoot,
-					env,
-					...(ctx.executionId !== undefined ? { executionId: ctx.executionId } : {}),
-					...(readyWhen !== undefined ? { readyWhen } : {}),
-					profile: readyWhen !== undefined ? "service" : "oneshot",
-				});
 				const settle = tasks.awaitSettled?.bind(tasks);
-				if (readyWhen === undefined || settle === undefined) return { content: `started background task ${task.id}. ${taskNote(task.outputPath)}`, isError: false };
-				return waitForReady(tasks, settle, task, readyWhen, timeout, ctx);
+				// the wait can be released from here on, not only once the task exists: the command runs, and may show on screen, before
+				// `start` returns
+				const release = readyWhen !== undefined && settle !== undefined ? releasableWait(tasks, ctx) : undefined;
+				try {
+					const task = await tasks.start({
+						command,
+						cwd: opts.workspaceRoot,
+						env,
+						...(ctx.executionId !== undefined ? { executionId: ctx.executionId } : {}),
+						...(readyWhen !== undefined ? { readyWhen } : {}),
+						profile: readyWhen !== undefined ? "service" : "oneshot",
+					});
+					if (readyWhen === undefined || settle === undefined || release === undefined) return { content: `started background task ${task.id}. ${taskNote(task.outputPath)}`, isError: false };
+					return await waitForReady(settle, task, readyWhen, timeout, ctx, release);
+				} finally {
+					release?.end();
+				}
 			}
 			return new Promise((resolvePromise) => {
 				// detached: the command gets its OWN process group, so a
@@ -2216,20 +2223,11 @@ export function shellTool(opts: WorkspaceToolsOptions): Tool<ShellInput> {
 	});
 }
 
-/** ADR-0058 Amendment 7: `background` with `readyWhen` — the task is the
- *  runner's from the start; this call waits for its ready line (up to the
- *  foreground wait) and reports what it saw. The ready (or an end before
- *  it) is claimed for this call, so no notice repeats it. The person
- *  (ctrl+b), a steer or Esc RELEASES the wait: the work is already a task,
- *  so nothing is promoted and no second task is made. */
-async function waitForReady(
+/** The release of a ready wait: the person (ctrl+b), a steer or Esc. `end` unregisters it. */
+function releasableWait(
 	tasks: ShellTasks,
-	settle: NonNullable<ShellTasks["awaitSettled"]>,
-	task: { readonly id: string; readonly outputPath: string },
-	readyWhen: string,
-	timeout: number,
 	ctx: { readonly executionId?: string | undefined; readonly signal: AbortSignalLike },
-): Promise<ToolResult> {
+): { readonly signal: AbortSignalLike; why(): "person" | "steer" | "interrupted" | null; end(): void } {
 	const release = new AbortController();
 	let reason: "person" | "steer" | "interrupted" | null = null;
 	const onEsc = (): void => {
@@ -2248,21 +2246,41 @@ async function waitForReady(
 					},
 				})
 			: (): void => {};
-	try {
-		const w = await settle(task.id, "ready", timeout, { ...(ctx.executionId !== undefined ? { executionId: ctx.executionId } : {}), signal: release.signal });
-		const where = `Output: ${task.outputPath} (read it with read_file); task_stop stops it.`;
-		if (w.settled && w.info.state.kind === "running") return { content: `started background task ${task.id}; ready — the output contains "${readyWhen}". ${taskNote(task.outputPath)}`, isError: false };
-		if (w.settled) {
-			const tail = outputTail(task.outputPath);
-			return { content: `background task ${task.id} ended before it was ready (${howEnded(w.info)})${tail !== "" ? `\n${tail}` : ""}`, isError: true, errorKind: "fatal" };
-		}
-		if (reason === null) return { content: `not ready after ${timeout} ms — no "${readyWhen}" in the output yet; it keeps running as background task ${task.id}, and you will be notified when it is ready. ${where}`, isError: false };
-		const why = reason === "person" ? "moved on by the person" : reason === "steer" ? "so the person's message could land" : "interrupted";
-		return { content: `started background task ${task.id}; stopped waiting for "${readyWhen}" (${why}) — not ready yet; you will be notified when it is ready. ${where}`, isError: false };
-	} finally {
-		undetach();
-		ctx.signal.removeEventListener("abort", onEsc);
+	return {
+		signal: release.signal,
+		why: () => reason,
+		end: () => {
+			undetach();
+			ctx.signal.removeEventListener("abort", onEsc);
+		},
+	};
+}
+
+/** ADR-0058 Amendment 7: `background` with `readyWhen` — the task is the
+ *  runner's from the start; this call waits for its ready line (up to the
+ *  foreground wait) and reports what it saw. The ready (or an end before
+ *  it) is claimed for this call, so no notice repeats it. A release
+ *  (`releasableWait`) ends the WAIT only: the work is already a task, so
+ *  nothing is promoted and no second task is made. */
+async function waitForReady(
+	settle: NonNullable<ShellTasks["awaitSettled"]>,
+	task: { readonly id: string; readonly outputPath: string },
+	readyWhen: string,
+	timeout: number,
+	ctx: { readonly executionId?: string | undefined },
+	release: ReturnType<typeof releasableWait>,
+): Promise<ToolResult> {
+	const w = await settle(task.id, "ready", timeout, { ...(ctx.executionId !== undefined ? { executionId: ctx.executionId } : {}), signal: release.signal });
+	const where = `Output: ${task.outputPath} (read it with read_file); task_stop stops it.`;
+	if (w.settled && w.info.state.kind === "running") return { content: `started background task ${task.id}; ready — the output contains "${readyWhen}". ${taskNote(task.outputPath)}`, isError: false };
+	if (w.settled) {
+		const tail = outputTail(task.outputPath);
+		return { content: `background task ${task.id} ended before it was ready (${howEnded(w.info)})${tail !== "" ? `\n${tail}` : ""}`, isError: true, errorKind: "fatal" };
 	}
+	const reason = release.why();
+	if (reason === null) return { content: `not ready after ${timeout} ms — no "${readyWhen}" in the output yet; it keeps running as background task ${task.id}, and you will be notified when it is ready. ${where}`, isError: false };
+	const why = reason === "person" ? "moved on by the person" : reason === "steer" ? "so the person's message could land" : "interrupted";
+	return { content: `started background task ${task.id}; stopped waiting for "${readyWhen}" (${why}) — not ready yet; you will be notified when it is ready. ${where}`, isError: false };
 }
 
 /** Where a task's output is, and what happens next — one wording for the

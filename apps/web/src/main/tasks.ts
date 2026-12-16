@@ -6,11 +6,14 @@
  * today. scripts/check-imports.mjs allows exactly this file to do so, and
  * the spike report proposes the root export that removes the exception.
  */
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { TaskManager, type TaskInfo } from "@vincemakes/kiso-runtime/internal";
+import type { Event } from "@vincemakes/kiso-core";
+import type { AgentSession } from "@vincemakes/kiso-runtime";
+import { deliveringTasks, TaskManager, untoldTasks, type TaskInfo } from "@vincemakes/kiso-runtime/internal";
+import type { HttpHandlerOptions } from "@vincemakes/kiso-server/http";
 import { processTaskBackend, type ShellTasks } from "@vincemakes/kiso-tools-node";
-import type { TaskRow } from "../shared/frames.js";
+import type { TaskRow, TasksFrame } from "../shared/frames.js";
 
 export type { TaskInfo };
 export { TaskManager };
@@ -20,6 +23,8 @@ export interface TaskHub {
 	readonly shellTasks: (sessionId: string | undefined) => ShellTasks | undefined;
 	/** The manager itself, for `session.useTasks` and the frames. */
 	readonly managerFor: (sessionId: string) => TaskManager;
+	/** The tasks of a Work this host only watches: the journals read, nothing observed, announced or written (finding #42). */
+	readonly look: (sessionId: string) => readonly TaskInfo[];
 	/** Release a deleted Work's manager (its pollers and its place in the map). */
 	readonly forget: (sessionId: string) => void;
 	/** Stop every task the process owns and release the pollers. */
@@ -30,6 +35,7 @@ export function createTaskHub(storeRoot: string): TaskHub {
 	// the runner is started with process.execPath: the host is plain node, so the runner is too
 	const backend = processTaskBackend();
 	const managers = new Map<string, TaskManager>();
+	const readers = new Map<string, TaskManager>();
 	const managerFor = (sessionId: string): TaskManager => {
 		let manager = managers.get(sessionId);
 		if (manager === undefined) {
@@ -43,9 +49,15 @@ export function createTaskHub(storeRoot: string): TaskHub {
 		// the manager satisfies ShellTasks structurally (tools-node takes no runtime dependency)
 		shellTasks: (sessionId) => (sessionId === undefined ? undefined : (managerFor(sessionId) as unknown as ShellTasks)),
 		managerFor,
+		look: (sessionId) => {
+			let reader = readers.get(sessionId);
+			if (reader === undefined) readers.set(sessionId, (reader = new TaskManager({ root: join(storeRoot, `${sessionId}.tasks`), backend })));
+			return reader.list();
+		},
 		forget: (sessionId) => {
 			managers.get(sessionId)?.close();
 			managers.delete(sessionId);
+			readers.delete(sessionId);
 		},
 		close: async () => {
 			for (const manager of managers.values()) {
@@ -93,8 +105,8 @@ function tailOf(path: string, lines = 4): string[] {
 	}
 }
 
-export function rowsOf(manager: TaskManager, now = Date.now()): TaskRow[] {
-	return manager.list().map((t) => ({
+export function rowsOf(list: readonly TaskInfo[], waiting: readonly string[] = [], now = Date.now()): TaskRow[] {
+	return list.map((t) => ({
 		id: t.id,
 		label: stateLabel(t),
 		command: t.command.split("\n")[0]!,
@@ -102,5 +114,57 @@ export function rowsOf(manager: TaskManager, now = Date.now()): TaskRow[] {
 		endedAt: t.endedAt ?? null,
 		elapsedMs: (t.endedAt ?? now) - t.startedAt,
 		tail: tailOf(t.outputPath),
+		...(waiting.includes(t.id) ? { waiting: true as const } : {}),
 	}));
+}
+
+interface FrameSource {
+	readonly hub: TaskHub;
+	/** the folder the session logs are in */
+	readonly dir: string;
+	readonly opened: (sessionId: string) => boolean;
+	readonly events: (sessionId: string) => readonly Event[];
+	/** another process holds the Work */
+	readonly held: (sessionId: string) => boolean;
+	readonly session: (sessionId: string) => AgentSession | undefined;
+}
+
+/** The tasks frame: not tied to any event (a command can end while nothing else happens), so it is the host's own source, polled
+ *  while a stream is open. A Work this host only watches says one thing: whether a command still runs in it. */
+export function taskFrames({ hub, dir, opened, events, held, session }: FrameSource): NonNullable<HttpHandlerOptions["frames"]> {
+	return (sessionId, push) => {
+		let last = "";
+		let read = { at: "", waiting: [] as readonly string[] };
+		/** Read again only when the log or a task moved: a Work not held in memory is read from the disk. */
+		const waitingOf = (list: readonly TaskInfo[]): readonly string[] => {
+			if (!list.some((t) => t.endedAt !== undefined || t.state.kind === "unknown") || held(sessionId)) return [];
+			const s = session(sessionId);
+			if (s !== undefined && deliveringTasks(s)) return [];
+			const size = statSync(join(dir, `${sessionId}.jsonl`), { throwIfNoEntry: false })?.size ?? 0;
+			const at = `${size} ${list.map((t) => `${t.id}${stateLabel(t)}`).join()}`;
+			if (at !== read.at) read = { at, waiting: untoldTasks(list, events(sessionId)) };
+			return read.waiting;
+		};
+		const tick = (): void => {
+			try {
+				const mine = opened(sessionId);
+				const list = mine ? hub.managerFor(sessionId).list() : hub.look(sessionId);
+				const rows = mine ? rowsOf(list, waitingOf(list)) : [];
+				const busy = list.some((t) => t.endedAt === undefined && t.state.kind !== "unknown");
+				// elapsed time of a running task changes every tick; the state does not
+				const key = JSON.stringify([busy, rows.map((r) => [r.id, r.label, r.waiting])]);
+				if (key === last && !rows.some((r) => r.endedAt === null)) return;
+				if (last === "" && !mine && !busy) return; // nothing to say of a Work only watched
+				last = key;
+				const frame: TasksFrame = { at: Date.now(), tasks: rows, busy };
+				push({ event: "tasks", data: frame });
+			} catch {
+				// a corrupt journal is the terminal's to report; the stream goes on
+			}
+		};
+		tick();
+		const timer = setInterval(tick, 1_000);
+		timer.unref();
+		return () => clearInterval(timer);
+	};
 }

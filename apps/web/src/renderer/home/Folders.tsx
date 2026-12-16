@@ -4,6 +4,8 @@ import { t } from "../i18n/index.js";
 import { fetchDirs } from "../state/desk.js";
 
 interface Props {
+	/** the folder is added to a Work, not opened */
+	readonly add: boolean;
 	/** the chosen folder's full path; the host judges it again */
 	readonly onChoose: (path: string) => void;
 	readonly onClose: () => void;
@@ -13,7 +15,7 @@ interface Props {
  * The folder browser: folders only, one level at a time, from the home folder or from a full path the person types (an external disk,
  * a folder outside home). The host lists the names and keeps the browsing inside the root it started from; this draws them.
  */
-export function Folders({ onChoose, onClose }: Props): ReactNode {
+export function Folders({ add, onChoose, onClose }: Props): ReactNode {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [root, setRoot] = useState<string | null>(null);
 	const [path, setPath] = useState("");
@@ -51,7 +53,7 @@ export function Folders({ onChoose, onClose }: Props): ReactNode {
 				<button type="button" className={`chip${root === null ? " on" : ""}`} onClick={() => go(null, "")} data-act="home">
 					{t.foldersHome}
 				</button>
-				<input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t.foldersType} data-field="root" spellCheck={false} />
+				<input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t.foldersType} data-field="root" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
 				<button type="submit" className="chip" data-act="root">
 					{t.foldersAdd}
 				</button>
@@ -87,7 +89,7 @@ export function Folders({ onChoose, onClose }: Props): ReactNode {
 					{t.foldersCancel}
 				</button>
 				<button className="chip primary" disabled={reply === null || error !== null} onClick={() => reply !== null && (onChoose(reply.full), dialog.current?.close())} data-act="choose">
-					{t.foldersOpen}
+					{add ? t.foldersAddThis : t.foldersOpen}
 				</button>
 			</div>
 		</dialog>

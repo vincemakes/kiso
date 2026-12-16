@@ -105,6 +105,8 @@ kiso help                      this help
 - Sessions are append-only JSONL, one folder per project under
   `$KISO_HOME/projects` — exit, restart,
   `kiso resume <id>`, and the conversation continues with a contiguous seq.
+  While another kiso process is working in the session, `kiso resume <id>` and
+  `kiso -p "…" <id>` say which one (in a script, on stderr), write nothing and exit 1.
 - Keyless faux mode out of the box — a SCRIPTED four-round demo. When
   the script runs out (about two user turns) the session exits non-zero
   with a set-a-key message: that exit is the design, not a crash.

@@ -34,7 +34,7 @@ import { askView, coldResumeLine, coldResumeView, deletionRiskHint, editFileHunk
 import { canonicalTargetPath, isProtectedPath, protectedIdentity, shellProgressPath } from "@vincemakes/kiso-tools-node";
 import { heldLine, Hold } from "./hold.js";
 import { replaySince } from "./replay.js";
-import { deliveryLines, lastBinding, type LastBinding, liveTasks, sessionStoreRef, lostToldOf, mergedConfig, queuedSwitchLines, setExitTasks, tasksFor, taskWhatOf } from "./state.js";
+import { deliveryLines, lastBinding, type LastBinding, liveTasks, sessionStoreRef, lostToldOf, mergedConfig, queuedSwitchLines, setExitTasks, tasksFor, taskWhatOf, setRunInFlight } from "./state.js";
 import { budgetSpentLine, cappedWaitLine, taskCounts, taskNoticeLines, taskNoticeRows, tasksForDisplay } from "./task-notice.js";
 import { current as inRunCompaction, takeKept as takeKeptCompaction } from "./in-run-compaction.js";
 import { echoText } from "@vincemakes/kiso-tui-cells/render";
@@ -1433,6 +1433,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 		resolveEnd = r;
 	});
 	let currentRun: Run | null = null;
+	setRunInFlight(() => currentRun !== null);
 	let cancelled = false;
 	// E group (the graceful-exit gate ③, R-G 0.1.48): the terminal can
 	// close MID-run — the stream 'end' fires while currentRun is set, so
@@ -1822,8 +1823,10 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 				returnTyped();
 				if (slot.cancelled) return;
 				drop(slot); // not a person's line: a wake's notice is the delivery's to keep, a script's line is printed
-				if (refused !== undefined) refused(new Error("the session is in use in another kiso process"));
-				else body.notice(`not sent: ${escapeTerminal(line)}`);
+				if (refused !== undefined) {
+					refused(new Error("the session is in use in another kiso process"));
+					body.notice(`${escapeTerminal(slot.line)} — Kiso is told of this with your next message.`);
+				} else body.notice(`not sent: ${escapeTerminal(line)}`);
 				return;
 			}
 			try {

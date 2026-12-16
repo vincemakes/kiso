@@ -313,6 +313,12 @@ const changed = (session: AgentSession) => (): void => {
 export function sessionQuiet(session: AgentSession): boolean {
 	return quietOf(session);
 }
+let delivering: (session: AgentSession) => boolean;
+/** A run is live in the session or a task notice is on its way to one. When neither, a task in `untoldTasks` is one the model hears
+ *  of with the person's next message (a wake put back or switched off, an end nobody was here for). Read only. */
+export function deliveringTasks(session: AgentSession): boolean {
+	return delivering(session);
+}
 export function onSessionRunSettled(session: AgentSession, listener: () => void): () => void {
 	let listeners = runSettledListeners.get(session);
 	if (listeners === undefined) runSettledListeners.set(session, (listeners = new Set()));
@@ -600,6 +606,7 @@ export class AgentSession {
 	static {
 		// the first-party probe below reads the private run set; a static block keeps it off the public class
 		activeRunCount = (session) => session.#activeRuns.size;
+		delivering = (session) => session.#activeRuns.size > 0 || !(session.#delivery?.quiet() ?? true);
 		quietOf = (session) =>
 			session.#activeRuns.size === 0 &&
 			!(session.#tasks?.list().some((t) => t.endedAt === undefined) ?? false) &&

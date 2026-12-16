@@ -16,9 +16,12 @@ import { readFileSync, statSync } from "node:fs";
 // scripts/proofs 6,500 from 2026-12-15 (owner, for #617 and #618 landing with #614; about 90 lines of headroom); it was 6,300.
 // scripts/proofs 6,700 from 2026-12-15, the second raise that day (owner, relayed by the leader: #619 and #622 land together past 6,500 though each fits alone); it was 6,500.
 // scripts/proofs 7,200 from 2026-12-15, the third raise that day (owner, relayed by the leader: #623's hand-off proofs and #624 land together); it was 6,700.
+// src/renderer 9,200 from 2026-12-15 (owner, for the second stage of remote sessions; relayed by the leader); it was 8,900.
 // src/renderer 9,200 from 2026-12-15 (owner ruling 2026-12-15, relayed by the leader: the long-session work, finding #57); it was 8,900.
+// scripts/proofs 8,000 from 2026-12-15 (owner: whichever of the two remote-and-long-session changes first passes 7,200 sets it; relayed by the leader); it was 7,200.
 // scripts/proofs 8,000 from 2026-12-15 (owner ruling 2026-12-15, relayed by the leader; the first to need it is finding #60's equality proof); it was 7,200.
-const BUDGETS = { "src/main": 4800, "src/shared": 400, "src/renderer": 9200, "scripts/gates": 800, "scripts/proofs": 8000 };
+// src/main 5,200 from 2026-12-16 (owner ruling 2026-12-16, relayed by the leader: the host reads only the logs it needs, beside ADR-0067 stage 2); it was 4,800.
+const BUDGETS = { "src/main": 5200, "src/shared": 400, "src/renderer": 9200, "scripts/gates": 800, "scripts/proofs": 8000 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;

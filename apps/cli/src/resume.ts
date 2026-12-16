@@ -18,9 +18,9 @@ import { barFor, consumeRun, estimateCtxRatio, startStatusSpinner } from "./chat
  * the interrupted run is continued via session.resume() — never faked with
  * a new prompt. An optional prompt afterwards starts a genuinely new turn.
  * E group: SIGINT aborts the run being resumed; every exit path closes the
- * session store so no lock is left behind.
+ * session store so no lock is left behind. False: the session is busy in another kiso process, which was said, and nothing ran.
  */
-export async function resume(session: AgentSession, prompt: string | undefined, faux: boolean, input: LineInput): Promise<void> {
+export async function resume(session: AgentSession, prompt: string | undefined, faux: boolean, input: LineInput): Promise<boolean> {
 	let currentRun: { abort: () => void } | null = null;
 	let cancelled = false;
 	let turnNo = 0;
@@ -97,13 +97,17 @@ export async function resume(session: AgentSession, prompt: string | undefined, 
 		}
 	});
 	try {
-		// ADR-0067: held before it asks, so no other process can answer while the question is on screen
-		if (sessionStoreRef !== null && session.uncertainExecutions().length > 0) {
+		// ADR-0067: held before it asks or runs, so no other process can answer while the question is on screen, and a busy session
+		// is said in words. One nothing was ever written to is taken by its first write (DC-60)
+		if (sessionStoreRef !== null && session.log.lastSeq >= 0) {
 			const claim = await claimSession(sessionStoreRef, session.id, session.log.lastSeq + 1);
 			if (claim.kind !== "claimed") {
-				body.notice(claim.kind === "held" ? heldLine(claim.pid) : "This session was continued in another kiso process just now. Run the command again.");
+				const why = claim.kind === "held" ? heldLine(claim.pid) : "This session was continued in another kiso process just now. Run the command again.";
+				// -p and a pipe: stdout is a machine's input
+				if (dock.active) body.notice(why);
+				else console.error(why);
 				process.exitCode = 1;
-				return;
+				return false;
 			}
 		}
 		await resolveUncertains(session, input, () => cancelled);
@@ -113,6 +117,7 @@ export async function resume(session: AgentSession, prompt: string | undefined, 
 				await withRun(session.run(prompt));
 			}
 		}
+		return true;
 	} finally {
 		input.close();
 	}
