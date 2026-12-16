@@ -62,10 +62,12 @@ await build({
 		electronLanguages: ["en"],
 		directories: { output: release },
 		files: ["dist/**", "node_modules/**", "package.json", "!packs"],
-		mac: { icon: join(here, "../web/resources/icon.png"), category: "public.app-category.developer-tools", identity: "-", hardenedRuntime: false, gatekeeperAssess: false },
+		mac: { icon: join(here, "../web/resources/icon.png"), category: "public.app-category.developer-tools", identity: null, hardenedRuntime: false, gatekeeperAssess: false },
 	},
 });
 const app = join(release, "mac-arm64/Kiso.app");
+// signed here and not by the builder, which signs nothing in a pull request's build; "-" is no identity, so no secret is involved
+run("codesign", ["--force", "--deep", "--sign", "-", app]);
 run("codesign", ["--verify", "--deep", "--strict", app]);
 rmSync(staging, { recursive: true, force: true });
 step(`${app}: ${run("du", ["-sm", app]).split("\t")[0]} MB`);

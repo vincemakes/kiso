@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
@@ -8,7 +7,7 @@ import { createWindow, type AppWindow } from "./window.js";
 
 /**
  * kiso's desktop app: a window, menus and notifications around the web app's host (apps/web), which runs in a process of its own
- * (host.ts) over the same kiso home as the terminal and `kiso web`. `KISO_DESKTOP_PORT` names another port than 4318.
+ * (host.ts) over the same kiso home as the terminal and `kiso web`. `KISO_DESKTOP_PORT` names another port than 4377.
  */
 
 // every page is sandboxed, whatever its window asks for
@@ -55,7 +54,7 @@ const host = new HostProcess({
 
 async function hostFailed(why: string): Promise<void> {
 	firstShown();
-	const again = (await ask({ type: "error", message: "Kiso could not start", detail: `${why === "" ? "Its background process ended without saying why." : why}\n\nMore may be in Library/Logs/Kiso/host.log.`, buttons: ["Try Again", "Quit"] })) === 0;
+	const again = (await ask({ type: "error", message: "Kiso could not start", detail: `${why}\n\nMore may be in Library/Logs/Kiso/host.log.`, buttons: ["Try Again", "Quit"] })) === 0;
 	if (again) return void (await host.start());
 	unasked = true;
 	app.quit();
@@ -75,21 +74,15 @@ async function openPage(): Promise<void> {
 	await page.executeJavaScript(`localStorage.getItem("kiso.desktop") ?? (localStorage.setItem("kiso.desktop", "1"), localStorage.setItem("kiso.notify", "1")); 0`).catch(() => undefined);
 }
 
-/** A new conversation's id, in the page's own form (apps/web/src/renderer/state/works.ts). */
-const newId = (): string => `${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${randomBytes(2).toString("hex")}`;
-
-/** File, Open Folder: the system's dialog, then a new conversation there, by the page's own request and its own entry for a notification's click. */
-async function openFolder(): Promise<void> {
-	const path = await pickFolder();
-	if (path === null) return;
-	const open = `fetch("/desk/folder", { method: "POST", body: ${JSON.stringify(JSON.stringify({ path }))} }).then((r) => r.ok && r.json()).then((r) => r && window.__kisoOpenWork?.({ key: r.key, sessionId: ${JSON.stringify(newId())} })); 0`;
-	await shown?.view.webContents.executeJavaScript(open, true).catch(() => undefined);
-}
-
 /** A key of the page, pressed from a menu: the page says what it does. */
 function press(act: string): void {
 	shown?.show();
 	void shown?.view.webContents.executeJavaScript(`document.querySelector('[data-act="${act}"]')?.click(); 0`, true).catch(() => undefined);
+}
+
+/** File, Open Folder: the page's own key for it (Cmd-K), which asks the host, which asks for the dialog above. */
+function openFolder(): void {
+	void shown?.view.webContents.executeJavaScript(`dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true })); 0`, true).catch(() => undefined);
 }
 
 async function leave(): Promise<void> {
@@ -128,7 +121,7 @@ async function main(): Promise<void> {
 		newConversation: () => press("new"),
 		settings: () => press("settings"),
 		sidebar: () => press("sidebar"),
-		openFolder: () => void openFolder(),
+		openFolder,
 		reload: () => void openPage(),
 		zoom,
 	});

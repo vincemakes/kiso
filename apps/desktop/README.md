@@ -20,7 +20,7 @@ A copy that was downloaded or sent is stopped by macOS, since no Apple developer
 | Process | What it does |
 |---|---|
 | main (`src/main.ts`) | the window, the menus, the dialogs; starts, restarts and stops the host |
-| host (`src/host-process.ts`) | the web app's host, imported from `apps/web`, at `http://127.0.0.1:4318` (`kiso web` has 4317). `KISO_DESKTOP_PORT` names another port; when it is taken, any free one is used |
+| host (`src/host-process.ts`) | the web app's host, imported from `apps/web`, at `http://127.0.0.1:4377` (`kiso web` has 4317). `KISO_DESKTOP_PORT` names another port; when it is taken, any free one is used |
 | page | sandboxed, with no Node, no preload script and no way to speak to main: it talks to the host over HTTP, like any browser |
 | background tasks | plain processes of their own. They go on when the app quits or is killed |
 

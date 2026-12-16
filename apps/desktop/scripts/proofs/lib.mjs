@@ -76,7 +76,7 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 	const app = { child, pid: child.pid, port, home, root, origin: `http://127.0.0.1:${port}`, main, exited, said: () => said, host: () => hostOf(child.pid) };
 	app.visible = () => main("electron.BaseWindow.getAllWindows()[0]?.isVisible() ?? false");
 	/** main's dialogs answer by themselves from now on; what they asked is kept */
-	app.answer = async (choice, go = false) => (await main(`(globalThis.asked ??= [], electron.dialog.showMessageBox = async (...a) => (globalThis.asked.push(a.at(-1)), { response: ${choice} }), 0)`), go && inspector.close());
+	app.answer = async (choice, go = false) => (await main(`(globalThis.asked ??= [], electron.dialog.showMessageBox = async (...a) => (globalThis.asked.push(a.at(-1)), console.log("ASKED", JSON.stringify(a.at(-1))), { response: ${choice} }), 0)`), go && inspector.close());
 	app.asked = () => main("globalThis.asked ?? []");
 	app.menu = (label) => main(`(() => { const find = (items) => { for (const i of items) { if (i.label === ${JSON.stringify(label)} && i.visible) return i; const s = i.submenu && find(i.submenu.items); if (s) return s; } }; find(electron.Menu.getApplicationMenu().items).click(); return 0; })()`);
 	/** the page's debugger, again after a reload */
