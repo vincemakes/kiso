@@ -88,9 +88,11 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 							</button>
 						))
 					: null}
-				<button className="show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
-					{t.show.model}
-				</button>
+				{file.why === null ? (
+					<button className="show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
+						{t.show.model}
+					</button>
+				) : null}
 			</div>
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
 			{preview.why !== null ? <div className="empty">{fmt(t.previewFailed, { why: preview.why })}</div> : null}

@@ -60,10 +60,11 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 	useEffect(() => {
 		void fetchTree(wkey, "").then((r) => setRoot(r.root), () => undefined);
 	}, [wkey]);
-	// the tab in front stays in view when the strip scrolls
+	// the tab in front stays in view when the strip scrolls, also when a start page turns into a longer name
+	const inFront = tabs.find((x) => x.id === front)?.what;
 	useEffect(() => {
 		document.querySelector(".ptabs .ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
-	}, [front, tabs.length, width]);
+	}, [front, inFront, tabs.length, width]);
 	// the order the tabs were last in front, the latest last: it says which frames are kept
 	const used = useRef<readonly number[]>([]);
 	if (front !== null) used.current = [...used.current.filter((id) => id !== front), front];
@@ -112,7 +113,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 							<span key={x.id} className={`ptab${x.id === front ? " on" : ""}`} role="tab" tabIndex={x.id === front ? 0 : -1} aria-selected={x.id === front} data-tab={x.id} data-what={x.what.kind} title={x.what.kind === "file" && !x.what.path.startsWith("log:") ? x.what.path : label} onClick={() => onSide(fronted(x.id))} onKeyDown={(e) => key(e, x.id)}>
 								{icon}
 								<span>{label}</span>
-								<button className="ptab-x" aria-label={t.closeTab} data-act="tab-close" onClick={(e) => (e.stopPropagation(), onSide(closedTab(x.id)))}>
+								<button className="ptab-x" aria-label={t.closeTab} title={t.closeTab} data-act="tab-close" onClick={(e) => (e.stopPropagation(), onSide(closedTab(x.id)))}>
 									<I.close />
 								</button>
 							</span>
@@ -122,12 +123,12 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 				<button className="sbtn" aria-label={t.newTab} title={t.newTab} onClick={() => onSide(opened({ kind: "start" }))} data-act="tab-new">
 					<I.plus />
 				</button>
-				<button className="sbtn" onClick={onFull} aria-label={t.panelFull} data-act="panel-full">
+				<button className="sbtn" onClick={onFull} aria-label={t.panelFull} title={t.panelFull} data-act="panel-full">
 					<svg className="ico" viewBox="0 0 24 24">
 						<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
 					</svg>
 				</button>
-				<button className="sbtn" onClick={onClose} aria-label={t.panelClose} data-act="panel-close">
+				<button className="sbtn" onClick={onClose} aria-label={t.panelClose} title={t.panelClose} data-act="panel-close">
 					<svg className="ico" viewBox="0 0 24 24">
 						<path d="M6 6l12 12M18 6 6 18" />
 					</svg>

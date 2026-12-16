@@ -11,7 +11,7 @@
 }
 .panel.full.clear .pv-h { padding-left: 132px; }
 .pv-h { display: flex; align-items: center; gap: 2px; height: 54px; flex: none; padding: 0 12px; border-bottom: 1px solid var(--line); }
-.sbtn { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--mute); }
+.sbtn { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--mute); }
 .sbtn:hover { background: rgba(0, 0, 0, 0.06); color: var(--ink); }
 .pv-b { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pnote { color: var(--mute); font-size: 12px; padding: 6px 2px; }
@@ -42,7 +42,7 @@
 .crumbs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; font-size: 12.5px; color: var(--mute); }
 .crumbs button:hover { color: var(--ink); }
 .tree { font-size: 13.5px; }
-.tree button { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: left; }
+.tree button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: left; }
 .tree button:hover { background: #f4f4f2; }
 .tree button:disabled { opacity: 0.6; cursor: default; }
 .tree span { color: var(--mute); flex: none; }
@@ -101,8 +101,8 @@ input.hdr-title.edit:hover { background: transparent; }
 .ptabs, .ttabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .ptabs::-webkit-scrollbar, .ttabs::-webkit-scrollbar { display: none; }
 .ptabs + .sbtn { margin-right: auto; flex: none; }
-.trow { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
-.ttabs { flex: 1; padding: 1px; }
+.trow { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 10px; }
+.ttabs { flex: 1; flex-wrap: wrap; padding: 1px; }
 .ptab { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 200px; height: 32px; padding: 0 6px 0 10px; border-radius: 9px; color: #555; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .ptab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ptab:hover { background: var(--sunk); }
@@ -119,8 +119,11 @@ input.hdr-title.edit:hover { background: transparent; }
 .tiles button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 12px; font-size: 13px; text-align: left; box-shadow: 0 0 0 1px var(--line); }
 .tiles button:hover { background: var(--sunk); }
 .tiles .i16 { color: var(--mute); }
-[data-panel-body="start"] > .chips { padding: 0 0 8px; }
-.tree b { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+/* a file's mark keeps its size beside a long name */
+.ptab .fic { flex: none; margin: 0; }
+.tree .fic { margin: 0 7px 0 0; }
+[data-panel-body="start"] > .chips { padding: 8px 0 0; }
+.tree b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .show { font-size: 12.5px; white-space: nowrap; padding: 3px 10px; border-radius: 7px; box-shadow: 0 0 0 1px var(--line); }
 .modes .show { margin-left: auto; color: var(--ink); }
 .urlbar a, .urlbar button { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: #555; }
