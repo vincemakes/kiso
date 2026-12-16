@@ -6,6 +6,7 @@
   "AgentSession",
   "ApprovalRequest",
   "CheckpointSection",
+  "CompactAt",
   "CompactInfo",
   "ContextPolicy",
   "ContextWindowSource",
