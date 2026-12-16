@@ -32,6 +32,12 @@ server.registerTool(
 );
 
 server.registerTool(
+	"snap",
+	{ description: "Return a picture and a sound" },
+	async () => ({ content: [{ type: "text", text: "captured" }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }, { type: "audio", data: "AAAA", mimeType: "audio/wav" }] }),
+);
+
+server.registerTool(
 	"env_probe",
 	{ description: "Echo the named environment variable", inputSchema: { name: z.string() } },
 	async ({ name }) => ({ content: [{ type: "text", text: process.env[name] ?? "" }] }),

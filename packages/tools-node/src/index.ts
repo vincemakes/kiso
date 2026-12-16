@@ -652,11 +652,18 @@ export function readShowsWholeFile(input: { readonly offset?: unknown }, body: s
 	return !body.includes("(call again with offset=") && !body.includes("[output capped at") && !/\[a line near .* exceeds the \d+-char cap/.test(body);
 }
 
+const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+/** PNG, JPEG, GIF or WebP by its first bytes: a name is a claim. */
+function isPicture(bytes: Buffer): boolean {
+	const head = bytes.toString("latin1", 0, 12);
+	return head.startsWith("\x89PNG\r\n\x1a\n") || head.startsWith("\xff\xd8\xff") || head.startsWith("GIF87a") || head.startsWith("GIF89a") || (head.startsWith("RIFF") && head.slice(8) === "WEBP");
+}
+
 export function readFileTool(opts: WorkspaceToolsOptions): Tool<{ path: string; offset?: number; limit?: number }> {
 	return defineTool<{ path: string; offset?: number; limit?: number }>({
 		name: "read_file",
 		description:
-			"Read a workspace file or a range. Without `limit`: 200 lines or 16000 chars from `offset` (default 1), whichever binds, then a note naming the next offset and limit. The final [rev:X] line identifies the version read.",
+			"Read a workspace file or a range. Without `limit`: 200 lines or 16000 chars from `offset` (default 1), whichever binds, then a note naming the next offset and limit. The final [rev:X] line identifies the version read. A PNG, JPEG, GIF or WebP comes back as a picture.",
 		parameters: {
 			type: "object",
 			properties: {
@@ -725,6 +732,12 @@ export function readFileTool(opts: WorkspaceToolsOptions): Tool<{ path: string; 
 				// one descriptor, compared by inode before a byte is read
 				const bytes = readUnlessProtected(full, guard);
 				if (bytes === null) return precondition(protectedRefusalText("read_file", path));
+				// ADR-0025 Amendment 2: a picture goes to the model as one, decided by the bytes; the runtime stores and attaches it
+				if (isPicture(bytes)) {
+					if (bytes.length > MAX_PICTURE_BYTES) return precondition(`read_file: ${path} is ${mib(bytes.length)} — a picture over ${mib(MAX_PICTURE_BYTES)} cannot be sent`);
+					const picture = { content: `${path} is a picture.`, isError: false as const, pictures: [{ bytes }], requiresSight: true };
+					return picture;
+				}
 				const content = bytes.toString("utf8");
 				// The lines the file DISPLAYS: a trailing newline's empty split
 				// element is not a line. Line k = split[k-1], 1-based.

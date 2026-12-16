@@ -13,16 +13,14 @@
  */
 
 import type { ContentBlock, Message } from "@vincemakes/kiso-core";
+import { picturesOf } from "./pictures.js";
 
 /**
- * What a non-text block (an image) contributes. There is no character count
- * to proxy, and this module refuses to guess a provider's image
- * tokenization; the figure exists so a block is never worth ZERO, which is
- * what MONOTONE requires. Deliberately small: under-stating an image is a
- * threshold that fires slightly late, over-stating it is one that fires on
- * a conversation that was never large.
+ * What an image block contributes: there is no character count to proxy, so it is the highest figure a provider charges for one
+ * picture (ADR-0025 Amendment 2; it was 8, and a threshold that counts pictures as nothing fires too late). A picture kept
+ * beside the log is counted by the figure its tag carries.
  */
-const NON_TEXT_BLOCK_TOKENS = 8;
+const IMAGE_BLOCK_TOKENS = 4784;
 
 /**
  * chars/4 over a `string | ContentBlock[]` content field.
@@ -35,7 +33,7 @@ function contentTokens(content: string | readonly ContentBlock[]): number {
 	if (typeof content === "string") return textTokens(content);
 	let tokens = 0;
 	for (const block of content) {
-		tokens += block.type === "text" ? textTokens(block.text) : NON_TEXT_BLOCK_TOKENS;
+		tokens += block.type === "text" ? textTokens(block.text) : IMAGE_BLOCK_TOKENS;
 	}
 	return tokens;
 }
@@ -80,7 +78,7 @@ export function estimateTokens(messages: readonly Message[]): number {
 						: textTokens(JSON.stringify(block.input)) + 20;
 			}
 		} else {
-			total += contentTokens(msg.content) + 10;
+			total += contentTokens(msg.content) + 10 + picturesOf(msg).reduce((sum, p) => sum + p.tokens, 0);
 		}
 	}
 	return total;

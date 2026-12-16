@@ -170,3 +170,44 @@ What holds unchanged:
   that could accept such a tail needs a mechanism that proves where
   durability ends (a durable watermark, framing, checksums); it is not
   part of this amendment.
+
+## Amendment 2 (2026-12-16): a tool's picture lives beside the log and reaches the model
+
+Before this, no tool could return a picture: `ToolResult.content` is a string, and a result
+holding a picture block made a log that could not be opened again. The kernel does not change.
+
+**Format.** A tool returns `pictures` (bytes) with its result. A post-tool step, on the live and
+the recovery path alike, writes each into `<session>.files/<sha256>.<ext>`: temporary file, sync,
+rename, sync the folder, before the receipt. The receipt, the result and the message carry one line
+of text and one tag, `picture:<sha256>:<type>:<bytes>:<tokens>`, which the kernel already copies.
+Just before a request, a result with both the tag and its line gets the picture back. Both are
+needed: compaction clears the line and keeps the tags, and a line alone may be text from a file.
+A tool's own `picture:` tags are dropped.
+
+**An older kiso** (tested: 0.61.1) opens such a log and the model reads the line. A new event type
+would have been refused by name, but there a refused log makes its whole folder's list fail. This
+reverses the plan's "an older kiso must refuse by name". An older kiso that forks or moves such a
+session leaves the folder behind; the newer one then says the picture is missing.
+
+**Failures.** A missing or damaged file is a sentence in the request. A crash after the receipt is
+repaired from the receipt without running the tool again. A crash before it leaves a file nothing
+names, which goes with the session.
+
+**Limits.** PNG, JPEG, GIF or WebP by their first bytes, 5 MB each. Past 20 MB of base64 or 20
+pictures in one request, the oldest are left out down to 10 MB and 10.
+
+**Routes.** Anthropic and the Responses API take the picture in the result. The chat dialect takes
+it in the `tool` message on `api.deepseek.com` only; every other route gets one user message after
+the batch of results, naming the call. Where a picture goes depends on the route and the history
+alone, so past requests keep their bytes.
+
+**Sight.** A model known not to read pictures is sent none, and `read_file` refuses a picture for
+it. The refusal is made by the runtime, after the read, since only it knows the live model. Unknown
+is sent; when the provider refuses a request naming an image, no more tool pictures go to that
+model until the process restarts, and the error says so.
+
+**Estimate.** A tool's picture counts what its tag says (1,024 for a DeepSeek model, else 4,784),
+an inline image block 4,784 (it was 8).
+
+**Not moved.** Pictures the person pasted stay inline in the log: an input has no tags, and moving
+them needs the format whose refusal breaks folder lists.

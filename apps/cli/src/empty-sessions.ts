@@ -13,7 +13,7 @@
  * mistake is a drag back. A session whose lock names a live process is
  * skipped: something is using it right now.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -78,6 +78,7 @@ export function findEmptySessions(dirs: readonly string[], alive: (pid: number) 
 			const files = [name];
 			if (names.includes(lock)) files.push(lock);
 			if (names.includes(`${id}.environment.json`)) files.push(`${id}.environment.json`);
+			if (names.includes(`${id}.files`)) files.push(`${id}.files`); // pictures of a turn that never reached the log
 			if (existsSync(join(dir, "traces", `${id}.jsonl`))) files.push(join("traces", `${id}.jsonl`));
 			empty.push({ dir, id, files });
 		}
@@ -107,8 +108,8 @@ export function moveToTrash(sessions: readonly EmptySession[], trashRoot: string
 				renameSync(join(s.dir, file), to);
 			} catch (err) {
 				if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
-				copyFileSync(join(s.dir, file), to);
-				unlinkSync(join(s.dir, file));
+				cpSync(join(s.dir, file), to, { recursive: true });
+				rmSync(join(s.dir, file), { recursive: true });
 			}
 		}
 	}

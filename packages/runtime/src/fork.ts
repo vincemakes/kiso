@@ -9,8 +9,9 @@
  */
 
 import { copyEnvironment } from "./environment.js";
+import { picturePath, picturesOf } from "./pictures.js";
 import { truncateTitle } from "./title.js";
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { readSessionName, tenantsOf, writeForkSidecar, type ForkOrigin } from "./profile.js";
 
@@ -36,6 +37,19 @@ function durable(path: string, bytes: Buffer): void {
 		closeSync(fd);
 	}
 	renameSync(tmp, path);
+}
+
+/** ADR-0025 Amendment 2: the pictures the copied lines name. One that is gone is left to the request to say so. */
+function copyPictures(root: string, parent: string, id: string, events: readonly Record<string, unknown>[]): void {
+	for (const event of events) {
+		if (event["type"] !== "tool_result") continue;
+		for (const p of picturesOf(event as unknown as Parameters<typeof picturesOf>[0])) {
+			const from = picturePath(root, parent, p);
+			if (!existsSync(from)) continue;
+			mkdirSync(join(root, `${id}.files`), { recursive: true, mode: 0o700 });
+			durable(picturePath(root, id, p), readFileSync(from));
+		}
+	}
 }
 
 /** Fork `parent` in `root` after the run that ended at `afterSeq` (absent: the last finished run). */
@@ -72,6 +86,7 @@ export function forkSession(root: string, parent: string, afterSeq?: number): { 
 	const parentTenants = tenantsOf(root, parent);
 	writeForkSidecar(root, id, { profile: parentTenants["profile"], name: `${(title || "Session").slice(0, 110)} (fork)`, forkedFrom: origin, sessionsTools: parentTenants["sessionsTools"] });
 	copyEnvironment(root, parent, id); // before the log: a fork that is listed has its folders
+	copyPictures(root, parent, id, kept.map((l) => l.event)); // before the log, as its own appends order them
 	durable(join(root, `${id}.jsonl`), log.subarray(0, cut.end));
 	return { id, origin };
 }
