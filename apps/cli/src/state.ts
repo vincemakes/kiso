@@ -603,6 +603,11 @@ export const dock = new Dock();
  *  v2b/v2c line-mode bytes, byte-for-byte). Created in main; closed on
  *  every exit path. */
 export let body: Body;
+/** Whether a run is in flight in this terminal: chat says, and what must not land inside a turn waits on it (the update card). */
+export let runInFlight: () => boolean = () => false;
+export function setRunInFlight(probe: () => boolean): void {
+	runInFlight = probe;
+}
 export function setBody(value: Body): void {
 	body = value;
 }

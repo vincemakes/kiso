@@ -325,6 +325,49 @@ describe("ADR-0058 Amendment 7 — background with readyWhen waits for the ready
 	});
 });
 
+describe("ADR-0058 Amendment 7 — the ready wait can be moved while the task is still starting", () => {
+	/** `start` held back after the command is already running: what a Send now meets when the start is slow. */
+	function slowStart() {
+		const s = setup();
+		let let_go = (): void => {};
+		const gate = new Promise<void>((resolve) => (let_go = resolve));
+		const tasks = Object.create(s.manager) as TaskManager;
+		let started = false;
+		let fail: Error | null = null;
+		tasks.start = async (spec) => {
+			started = true;
+			await gate;
+			if (fail !== null) throw fail;
+			return s.manager.start(spec);
+		};
+		for (const name of ["awaitSettled", "registerDetachable"] as const) Object.assign(tasks, { [name]: s.manager[name].bind(s.manager) });
+		const shell = shellTool({ ...s.opts, tasks: () => tasks });
+		return { ...s, shell, release: (error: Error | null = null) => ((fail = error), let_go()), started: () => started };
+	}
+
+	it("a detach during the start is heard: the call returns once the task is started, with the same words", async () => {
+		const { manager, shell, stop, release, started } = slowStart();
+		const pending = shell.execute({ command: "sleep 30", background: true, readyWhen: "listening", foregroundMs: 30_000 }, ctx({ executionId: "ex-gap" } as Partial<ToolContext>));
+		await until(started, (v) => v);
+		expect(manager.detach("ex-gap", "person")).toBe(true);
+		const t0 = Date.now();
+		release();
+		expect((await pending).content).toMatch(/^started background task t1; stopped waiting for "listening" \(moved on by the person\) — not ready yet/);
+		expect(Date.now() - t0).toBeLessThan(10_000);
+		expect(manager.detachable()).toEqual([]);
+		await stop.execute({ id: "t1" }, ctx({ executionId: "ex-stop" } as Partial<ToolContext>));
+	});
+
+	it("a start that fails leaves nothing registered", async () => {
+		const { manager, shell, release, started } = slowStart();
+		const pending = shell.execute({ command: "sleep 30", background: true, readyWhen: "listening" }, ctx({ executionId: "ex-fail" } as Partial<ToolContext>));
+		await until(started, (v) => v);
+		release(new Error("no runner"));
+		await expect(pending).rejects.toThrow("no runner");
+		expect(manager.detachable()).toEqual([]);
+	});
+});
+
 describe("ADR-0058 Amendment 7 — the descriptions say when to background and what a stop does (0460-B1)", () => {
 	it("background, readyWhen and task_stop carry the measured wording", () => {
 		const { shell, stop } = setup();
