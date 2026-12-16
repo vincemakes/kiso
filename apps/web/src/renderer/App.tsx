@@ -27,7 +27,7 @@ import { signIn } from "./state/auth.js";
 import { watchNotices } from "./state/notify.js";
 import { launchParams, openSession, type Session } from "./state/store.js";
 import { slotOf, workCache } from "./state/workcache.js";
-import { addFolderTo } from "./state/folders.js";
+import { addFolderTo, useBrowser } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
 import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
@@ -79,7 +79,7 @@ export function App(): ReactNode {
 	useEffect(() => void signIn(launch.code).then(setSignedIn), []);
 	const [open, setOpen] = useState(() => !isNarrow() && sideSaved()); // open at first unless the person closed it; a narrow window starts closed
 	const narrow = useSyncExternalStore(onNarrow, isNarrow);
-	const [browsing, setBrowsing] = useState(false);
+	const [browsing, browse] = useBrowser();
 	const [view, setView] = useState<"work" | "settings">("work");
 	const [target, setTarget] = useState<Target>(() => ({ key: null, sessionId: launch.sessionId ?? newWorkId() }));
 	const [opened, setOpened] = useState<{ readonly target: Target; readonly session: Session } | null>(null);
@@ -191,7 +191,7 @@ export function App(): ReactNode {
 		},
 		[goTo],
 	);
-	const pick = useCallback((): void => setBrowsing(true), []);
+	const pick = useCallback((): void => void browse(false).then((path) => path !== null && openFolder(path)), [browse, openFolder]);
 	// ⌘K: another folder
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent): void => {
@@ -293,7 +293,7 @@ export function App(): ReactNode {
 		<LightboxContext.Provider value={setLightbox}>
 		<ControlsContext.Provider value={controls}>
 		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && panel !== null ? panel.mode : "closed"}>
-			{browsing ? <Folders onChoose={openFolder} onClose={() => setBrowsing(false)} /> : null}
+			{browsing !== null ? <Folders add={browsing.add} onChoose={browsing.done} onClose={() => browsing.done(null)} /> : null}
 			{/* the brand: the mark and the word at the top of the open sidebar, nothing beside the toggle with it closed; a click does nothing (New Conversation is the button below it) */}
 			{open ? (
 				<div className="brand" data-kind="brand">
@@ -346,7 +346,6 @@ export function App(): ReactNode {
 									tray: (
 										<Tray
 											env={env}
-											onPick={pick}
 											onOpen={openFolder}
 										/>
 									),

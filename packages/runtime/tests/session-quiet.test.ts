@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import type { Event } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore, type Run } from "../src/index.js";
-import { ChainBudget, sessionQuiet } from "../src/internal.js";
+import { ChainBudget, deliveringTasks, sessionQuiet, untoldTasks } from "../src/internal.js";
 import { writeMessage, type PeerMessage } from "../src/inbox.js";
 import { buildProfile, profilePath, writeProfile } from "../src/profile.js";
 import { ToolRegistry } from "@vincemakes/kiso-core";
@@ -64,10 +64,27 @@ describe("ADR-0067 (9.4): a task wake whose run never started", () => {
 		await sleep(20);
 		expect(tries, "the wake was tried once and refused").toBe(1);
 		expect(sessionQuiet(session), "the notice waits for the next run (no wake): it does not hold the session").toBe(true);
+		const untold = () => untoldTasks(manager.list(), session.log.all);
+		expect([deliveringTasks(session), untold()], "and a host can say so to the person").toEqual([false, [t.id]]);
 		const events = await drain(session.run("next"));
+		expect(untold(), "told").toEqual([]);
 		expect(tasksNotices(events), "the next run carries the notice").toHaveLength(1);
 		const later = await drain(session.run("again"));
 		expect(tasksNotices(later), "and only once").toHaveLength(0);
+		manager.close();
+	});
+});
+
+describe("untoldTasks: the journal minus the receipts, with no delivery attached", () => {
+	it("names an end nobody was here for; not a task still running, nor one a tool result reported", async () => {
+		const { session, manager } = await setup([END]);
+		await drain(session.run("first"));
+		const [gone, reported, running] = [await manager.start({ command: "a", cwd: "/" }), await manager.start({ command: "b", cwd: "/" }), await manager.start({ command: "c", cwd: "/" })];
+		end(manager, gone.id);
+		end(manager, reported.id);
+		appendRecord(join(manager.root, reported.id, "journal.jsonl"), { type: "result_claimed", ts: Date.now(), transition: "exited", executionId: "ex" });
+		expect(running.id).not.toBe(gone.id);
+		expect(untoldTasks(manager.list(), session.log.all)).toEqual([gone.id]);
 		manager.close();
 	});
 });
@@ -85,6 +102,7 @@ describe("ADR-0067 (9.2): sessionQuiet", () => {
 		for (let i = 0; i < 100 && woke.length === 0; i++) await sleep(10);
 		expect(woke, "the end woke a run").toHaveLength(1);
 		expect(sessionQuiet(session), "a wake asked for and its run not begun").toBe(false);
+		expect(deliveringTasks(session), "its notice is on its way, not waiting for the person").toBe(true);
 		manager.close();
 	});
 

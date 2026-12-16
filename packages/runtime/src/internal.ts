@@ -52,3 +52,4 @@ export { SUMMARY_MIGRATION_MARKER, listSessionSidecars, migrateSummaries, sessio
 // public shape is proven by the shell and delegate steps)
 export * from "./tasks/journal.js";
 export * from "./tasks/manager.js";
+export { untoldTasks } from "./tasks/delivery.js";

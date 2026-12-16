@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, scratch, checker } from "./lib.mjs";
 
@@ -64,5 +64,7 @@ const refused = await Promise.all([dirs({ path: "link-out" }), dirs({ path: "../
 check(refused.map((r) => r.status).join() === "403,400,400,400,400,400,400", `refused: a link out, .., an absolute path, the whole disk, a missing root, a relative root, the kiso home (${refused.map((r) => r.status)})`);
 const typed = await dirs({ root: join(home, "link-out") });
 check(typed.status === 200 && typed.root === other && typed.full === other, "a typed path is another root, by its real path");
+const tilde = await Promise.all([dirs({ root: "~/a" }), dirs({ root: "~" }), dirs({ root: "~/../" }), dirs({ root: "~other" }), dirs({ root: `~/${relative(home, data)}` })]);
+check(tilde[0].full === join(home, "a") && tilde[1].full === home && tilde.slice(3).every((r) => r.status === 400), `~ is the home folder, and no way to one a full path may not name (${tilde.map((r) => r.status)})`);
 host.child.kill("SIGTERM");
 verdict();

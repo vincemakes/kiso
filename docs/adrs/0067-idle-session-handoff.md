@@ -303,7 +303,12 @@ A held session that is dropped has its task and peer subscriptions, timers and
 caches disposed first.
 
 In the server a wake that never started (the task delivery's `onWake` promise
-rejects) puts its notices back to ride the next run and says so on stderr; a
+rejects) puts its notices back to ride the next run, and the host says so to the
+person, never on stderr: the terminal in its body, the web page on the task's
+row, "Kiso is told of this with your next message." The row says it for every
+ended task the model has not been told of while no notice of it is on its way
+(`untoldTasks`: put back, wake off, or ended while nobody was here). It is not
+said while another process holds the session: the notice is that one's. A
 dropped object's deliveries are disposed (`hooks.activate` returns their
 disposers). In the web host a message wakes a released Work only when the host
 claimed it for that wake (`poke`) or once a run of it settled there; a Work

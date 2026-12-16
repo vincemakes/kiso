@@ -72,7 +72,7 @@ export class HeldElsewhereError extends Error {
 		readonly sessionId: string,
 		readonly pid: number | null,
 	) {
-		super(`session ${sessionId} is held by another kiso process${pid === null ? "" : ` (pid ${pid})`}: nothing can be written to it from here until that process is done`);
+		super(`This session is running in another kiso process${pid === null ? "" : ` (pid ${pid})`}. You can continue here when that process is idle.`);
 		this.name = "HeldElsewhereError";
 	}
 }

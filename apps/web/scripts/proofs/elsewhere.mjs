@@ -53,6 +53,20 @@ check(lines.filter((e) => e.type === "user_input" && e.content === "a line from 
 writer.child.kill("SIGTERM");
 await gone(writer);
 
+// 1b. the other process has no run, but a command of its own in the background keeps the Work: the box says that
+writeFileSync(script, JSON.stringify([{ events: [{ type: "tool_call_end", callId: "c", name: "shell", input: { command: "sleep 6", background: true } }, { type: "stop", reason: "tool_use" }] }, say("started")]));
+writer = await other();
+await clientFor(writer).session("ext3").run("go");
+await waitUntil(async () => !(await clientFor(writer).session("ext3").state()).running);
+const third = await app.chrome.open(pageUrl(app.host(), { session: "ext3" }));
+check(await waitUntil(async () => (await third.text("[data-kind=held]"))?.trim() === `A background command is still running in another kiso process (pid ${writer.pid}). You can send here once it ends.`, 4_000), "held by a background command: the box names it as the reason");
+check((await third.count("[data-kind=elsewhere]")) === 0 && (await third.count("[data-field=task]")) === 0, "no run is claimed to be going, and its task is not listed as this host's");
+check(await waitUntil(async () => (await third.count("[data-kind=held]")) === 0, 15_000), "the command over, the box sends again");
+await third.close();
+writer.child.kill("SIGTERM");
+await gone(writer);
+writeFileSync(script, JSON.stringify(slow));
+
 // 2. the other process is killed mid-run
 writer = await other();
 await clientFor(writer).session("ext2").run("go");
@@ -63,7 +77,7 @@ await gone(writer);
 await tab.front();
 check(await waitUntil(async () => (await tab.count("[data-kind=resume]")) === 1 && (await tab.count("[data-kind=elsewhere]")) === 0), "killed: within a few seconds it reads as interrupted, with Resume");
 await tab.shot("42-3-killed-resume");
-await tab.evaluate(`window.__refuse = 1; const f = window.fetch; window.fetch = (u, o) => (o?.method === "POST" && /\\/resume(\\?|$)/.test(String(u)) && window.__refuse-- > 0 ? Promise.resolve(new Response(JSON.stringify({ code: "locked", message: "session ext2 is held by another kiso process (pid 4242)" }), { status: 409 })) : f(u, o)); true`);
+await tab.evaluate(`window.__refuse = 1; const f = window.fetch; window.fetch = (u, o) => (o?.method === "POST" && /\\/resume(\\?|$)/.test(String(u)) && window.__refuse-- > 0 ? Promise.resolve(new Response(JSON.stringify({ code: "locked", message: "This session is running in another kiso process (pid 4242). You can continue here when that process is idle." }), { status: 409 })) : f(u, o)); true`);
 await tab.click("[data-act=resume]");
 check(await waitUntil(async () => /pid 4242/.test((await tab.text("[data-kind=message]")) ?? "") && !(await tab.evaluate("document.querySelector('[data-act=resume]').disabled"))), "a refused Resume says who holds the Work, and the button works again");
 await tab.shot("42-4-resume-refused");
