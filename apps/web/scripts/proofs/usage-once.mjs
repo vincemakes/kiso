@@ -77,35 +77,42 @@ const same = (index, id, log, ev, route = R) => {
 const told = (label) => (check(tally.n > 0 && tally.differ === 0, `${label} (${tally.n} frames, ${tally.differ} differ, ${tally.none} with no usage)`), Object.assign(tally, { n: 0, differ: 0, none: 0 }));
 const shuffled = (a) => a.map((x) => [rnd(), x]).sort((x, y) => x[0] - y[0]).map(([, x]) => x);
 const index = new UsageIndex();
-LOGS.forEach((log, i) => asked(log).forEach((e) => same(index, `o${i}`, log, e)));
+const keep = (id) => index.watch(id); // what is asked below is kept from one question to the next, as in the host
+LOGS.forEach((log, i) => (keep(`o${i}`), asked(log).forEach((e) => same(index, `o${i}`, log, e))));
 check(tally.none > 0, `some of the logs' runs reported no usage at all (${tally.none})`);
 told("in the order of the log");
-LOGS.forEach((log, i) => shuffled(asked(log)).forEach((e) => same(index, `r${i}`, log, e)));
+LOGS.forEach((log, i) => (keep(`r${i}`), shuffled(asked(log)).forEach((e) => same(index, `r${i}`, log, e))));
 told("in any order, as two pages that open at once ask");
-for (const [i, log] of LOGS.entries()) { const live = []; for (const e of log) (live.push(e), (e.type === "usage" || e.type === "terminal") && same(index, `g${i}`, live, e)); }
+for (const [i, log] of LOGS.entries()) { keep(`g${i}`); const live = []; for (const e of log) (live.push(e), (e.type === "usage" || e.type === "terminal") && same(index, `g${i}`, live, e)); }
 told("while the log grows, an event at a time");
 // a Work rebuilt (another process wrote to it): the same events as new objects, and more of them; a log cut shorter; another log altogether
+keep("rebuilt");
 for (const [i, log] of LOGS.entries()) {
 	const more = number([...structuredClone(log), ...run(), ...run()]);
 	for (const l of [log, more, number(structuredClone(log).slice(0, log.length >> 1)), LOGS[(i + 1) % LOGS.length], log]) asked(l).forEach((e) => same(index, "rebuilt", l, e));
 }
 told("a Work rebuilt after another process wrote to it, a shorter log, another log");
 const changed = number([{ type: "user_input", content: "one" }, usage(), { type: "stop", reason: "end_turn" }, end, { type: "user_input", content: "taken back" }, { ...end, outcome: { kind: "aborted" } }, { type: "user_input_replaced", replaces: 4, content: null }, { type: "user_input", content: "two" }, usage(), { type: "compacted", cleared: [] }, { type: "microcompacted", beforeSeq: 2 }, { type: "summarized", coversToSeq: 3, summary: "what was said" }, usage(), { type: "stop", reason: "end_turn" }, end]);
+keep("changed");
 asked(changed).forEach((e) => same(index, "changed", changed, e));
 told("a Work with a line taken back and a compaction in it");
-const flips = LOGS.slice(0, 50).map((log, i) => ["anthropic", R, "anthropic"].every((route) => asked(log).every((e) => same(index, `f${i}`, log, e, route))));
+const flips = LOGS.slice(0, 50).map((log, i) => (keep(`f${i}`), ["anthropic", R, "anthropic"].every((route) => asked(log).every((e) => same(index, `f${i}`, log, e, route)))));
 check(flips.every(Boolean) && LOGS.some((log) => asked(log).some((e) => JSON.stringify(then(log, e.seq, "anthropic")) !== JSON.stringify(then(log, e.seq, R)))), "the two routes price the same history differently");
 told("a Work whose model is switched, and switched back");
 let touched = 0;
 const spy = new Proxy(long, { get: (t, k) => (Number.isInteger(Number(k)) && (touched += 1), t[k]) });
 const once = new UsageIndex();
+const [one, two] = [once.watch("w"), once.watch("w")];
 asked(long).forEach((e) => (e.type === "usage" ? once.frameAt("w", spy, e.seq, R) : once.totalsAt("w", spy, e.seq, R)));
 check(touched <= long.length + asked(long).length, `the log is read once for all of its ${asked(long).length} frames (${touched} reads of ${long.length} events)`);
-const [one, two] = [once.watch("w"), once.watch("w")];
 one();
 const during = once.size;
 two();
 check(during === 1 && once.size === 0, `kept while someone watches the Work, and no longer (${during}, then ${once.size})`);
+// asked with nobody watching: before the first watcher, after the last, for a Work never watched
+for (const id of ["w", "never"]) asked(LOGS[0]).forEach((e) => same(once, id, LOGS[0], e));
+check(once.size === 0, `asked with nobody watching, it answers and keeps nothing (${once.size} kept)`);
+told("with nobody watching");
 
 // the host: a Work opened, written to by another process while it is watched, then run here
 const data = scratch("usage-once");

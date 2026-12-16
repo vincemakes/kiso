@@ -59,8 +59,8 @@ const turnOf = (run: Run): UsageFrame["turn"] | null => {
 /**
  * The usage frames of the Works being watched, each log read once and then only where it has grown (finding #60: an open walked a run
  * again for every usage report in it). Read from the start again when the log is another one (shorter, or a session rebuilt because
- * another process wrote to it) and when the Work's route is (its history is priced on the route it has now). Kept while someone
- * watches the Work, no longer.
+ * another process wrote to it) and when the Work's route is (its history is priced on the route it has now). Kept only while someone
+ * watches the Work.
  */
 export class UsageIndex {
 	readonly #reads = new Map<string, Read>();
@@ -96,7 +96,7 @@ export class UsageIndex {
 		let read = this.#reads.get(sessionId);
 		if (read === undefined || read.route !== route || read.upTo > events.length || read.last !== events[read.upTo - 1]) {
 			read = { route, upTo: 0, last: undefined, frames: new Map(), totals: new Map(), ...newRun() };
-			this.#reads.set(sessionId, read);
+			if (this.#watchers.has(sessionId)) this.#reads.set(sessionId, read); // asked with nobody watching, it answers and is let go
 		}
 		for (; read.upTo < events.length; read.upTo++) {
 			const ev = (read.last = events[read.upTo]!);
