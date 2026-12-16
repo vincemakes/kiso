@@ -8,7 +8,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Adapter, ContentBlock, ImageContentBlock, Message, ToolResult } from "@vincemakes/kiso-core";
 import { lookupInputModalities } from "./provider/metadata.js";
@@ -29,7 +29,7 @@ export interface PictureTag {
 }
 
 const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
-/** The attached pictures of one request: past either bound the oldest are left out until both of the lower ones hold, so the
+/** The attached pictures of one request: past either bound some are left out until both of the lower ones hold, so the
  *  request's prefix changes only at those points and the same history always gives the same choice. */
 const MAX_ATTACHED = { base64: 20 * 1024 * 1024, count: 20 };
 const KEPT_ATTACHED = { base64: 10 * 1024 * 1024, count: 10 };
@@ -87,7 +87,7 @@ function keep(root: string, sessionId: string, sha: string, mediaType: PictureTa
 	const tmp = `${path}.tmp-${process.pid}`;
 	const fd = openSync(tmp, "w", 0o600);
 	try {
-		writeSync(fd, bytes);
+		writeFileSync(fd, bytes); // all of it: one write may stop short
 		fsyncSync(fd);
 	} finally {
 		closeSync(fd);
@@ -131,41 +131,52 @@ export function keepPictures(root: string, sessionId: string, tool: string, resu
 }
 
 /** A request's pictures, in order: a tool's by its tag, a pasted one by its inline block in the person's line. */
-function picturesIn(m: Message): { readonly base64: number; readonly tokens: number }[] {
-	if (m.role === "tool") return picturesOf(m).map((p) => ({ base64: Math.ceil(p.bytes / 3) * 4, tokens: p.tokens }));
+function picturesIn(m: Message): { readonly base64: number; readonly tokens: number; readonly pasted: boolean }[] {
+	if (m.role === "tool") return picturesOf(m).map((p) => ({ base64: Math.ceil(p.bytes / 3) * 4, tokens: p.tokens, pasted: false }));
 	if (m.role !== "user" || typeof m.content === "string") return [];
-	return m.content.flatMap((b) => (b.type === "image" ? [{ base64: b.data?.length ?? 0, tokens: IMAGE_BLOCK_TOKENS }] : []));
+	return m.content.flatMap((b) => (b.type === "image" ? [{ base64: b.data?.length ?? 0, tokens: IMAGE_BLOCK_TOKENS, pasted: true }] : []));
 }
 
-/** The pictures left out of a request, oldest first, as a pure function of its history (see MAX_ATTACHED): how many, and what the
- *  estimator had counted for them. */
-export function picturesLeftOut(messages: readonly Message[]): { readonly count: number; readonly tokens: number } {
+/** The pictures left out of a request, a pure function of its history (see MAX_ATTACHED): which, by their order, and what the
+ *  estimator had counted for them. A tool's go first, oldest first; a pasted one, often what the work is judged against, only when
+ *  no tool's is left. */
+export function picturesLeftOut(messages: readonly Message[]): { readonly out: ReadonlySet<number>; readonly tokens: number } {
 	const all = messages.flatMap(picturesIn);
-	let count = 0;
+	const out = new Set<number>();
 	let tokens = 0;
 	let base64 = 0;
+	let count = 0;
+	// where the search for the next one of each kind to leave out resumes
+	let tool = 0;
+	let pasted = 0;
 	for (let i = 0; i < all.length; i++) {
 		base64 += all[i]!.base64;
-		if (base64 <= MAX_ATTACHED.base64 && i + 1 - count <= MAX_ATTACHED.count) continue;
-		while (base64 > KEPT_ATTACHED.base64 || i + 1 - count > KEPT_ATTACHED.count) {
-			base64 -= all[count]!.base64;
-			tokens += all[count++]!.tokens;
+		count += 1;
+		if (base64 <= MAX_ATTACHED.base64 && count <= MAX_ATTACHED.count) continue;
+		while (base64 > KEPT_ATTACHED.base64 || count > KEPT_ATTACHED.count) {
+			while (tool <= i && all[tool]!.pasted) tool += 1;
+			if (tool > i) while (!all[pasted]!.pasted) pasted += 1;
+			const gone = tool <= i ? tool++ : pasted++;
+			out.add(gone);
+			base64 -= all[gone]!.base64;
+			count -= 1;
+			tokens += all[gone]!.tokens;
 		}
 	}
-	return { count, tokens };
+	return { out, tokens };
 }
 
 /** The request's messages with each tagged result's pictures after its text, and every picture past the limit replaced by a
  *  sentence, pasted ones included. The same array when nothing changes. */
 export function attachPictures(messages: readonly Message[], root: string, sessionId: string): readonly Message[] {
-	let skip = picturesLeftOut(messages).count;
-	if (skip === 0 && !messages.some((m) => m.role === "tool" && picturesOf(m).length > 0)) return messages;
+	const { out } = picturesLeftOut(messages);
+	if (out.size === 0 && !messages.some((m) => m.role === "tool" && picturesOf(m).length > 0)) return messages;
+	let at = 0; // this picture's place in the request's order
 	const sentence = (text: string): ContentBlock => ({ type: "text", text });
 	return messages.map((m) => {
-		if (m.role === "user" && skip > 0 && typeof m.content !== "string") {
+		if (m.role === "user" && typeof m.content !== "string") {
 			const content = m.content.map((b) => {
-				if (b.type !== "image" || skip === 0) return b;
-				skip -= 1;
+				if (b.type !== "image" || !out.has(at++)) return b;
 				return sentence("[a pasted picture is left out of this request: too many pictures in this conversation]");
 			});
 			return { ...m, content };
@@ -176,8 +187,7 @@ export function attachPictures(messages: readonly Message[], root: string, sessi
 		const content: ContentBlock[] = [sentence(m.content as string)];
 		for (const p of tags) {
 			const name = `\n[picture ${p.sha.slice(0, 12)}`;
-			if (skip > 0) {
-				skip -= 1;
+			if (out.has(at++)) {
 				content.push(sentence(`${name} is left out: too many pictures in this conversation; read the file again if you need it]`));
 				continue;
 			}

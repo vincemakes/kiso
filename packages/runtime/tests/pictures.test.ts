@@ -210,12 +210,28 @@ describe("a tool's picture", () => {
 		const dir = mkdtempSync(join(tmpdir(), "kiso-pic-"));
 		const pasted: Message = { role: "user", content: [{ type: "image", sourceType: "base64", mediaType: "image/png", data: "AAAA" }] };
 		const list = Array.from({ length: 21 }, () => pasted);
-		expect(picturesLeftOut(list)).toEqual({ count: 11, tokens: 11 * 4784 });
+		expect(picturesLeftOut(list)).toEqual({ out: new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), tokens: 11 * 4784 });
 		const sent = attachPictures(list, dir, "s");
 		expect(JSON.stringify(sent).split("a pasted picture is left out").length - 1).toBe(11);
 		expect(JSON.stringify(sent).split('"type":"image"').length - 1).toBe(10);
 		expect(estimateTokens(list)).toBe(10 * 4784);
 		expect(attachPictures(list.slice(0, 20), dir, "s")).toEqual(list.slice(0, 20));
+	});
+
+	it("leaves a tool's pictures out before a pasted one, however old the pasted one is", () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-pic-"));
+		const mockup: Message = { role: "user", content: [{ type: "image", sourceType: "base64", mediaType: "image/png", data: "TU9DSw==" }] };
+		const shots = Array.from({ length: 25 }, (_, i): Message => {
+			const sha = i.toString(16).padStart(64, "0");
+			return { role: "tool", callId: `c${i}`, isError: false, content: `[picture ${sha.slice(0, 12)}: image/png, 1 KB]`, tags: [`picture:${sha}:image/png:1024:1024`] };
+		});
+		const list = [mockup, ...shots];
+		const sent = attachPictures(list, dir, "s");
+		expect(sent[0]).toEqual(mockup);
+		// past 20 the tools' oldest go, down to 10 pictures in all; the five after that are attached
+		expect(sent.slice(1).map((m) => JSON.stringify(m).includes("is left out"))).toEqual(shots.map((_, i) => i < 11));
+		expect(picturesLeftOut(list).tokens).toBe(11 * 1024);
+		expect(estimateTokens(list)).toBe(estimateTokens([mockup, ...shots.map((m) => ({ ...m, tags: [] }))]) + 14 * 1024);
 	});
 
 	it("a compaction request carries the pictures byte for byte as the run's requests did", async () => {

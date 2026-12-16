@@ -11,7 +11,7 @@
 import { copyEnvironment } from "./environment.js";
 import { picturePath, picturesOf } from "./pictures.js";
 import { truncateTitle } from "./title.js";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readSessionName, tenantsOf, writeForkSidecar, type ForkOrigin } from "./profile.js";
 
@@ -31,7 +31,7 @@ function durable(path: string, bytes: Buffer): void {
 	const tmp = `${path}.fork-${process.pid}`;
 	const fd = openSync(tmp, "w", 0o600);
 	try {
-		writeSync(fd, bytes);
+		writeFileSync(fd, bytes); // all of it: one write may stop short
 		fsyncSync(fd);
 	} finally {
 		closeSync(fd);

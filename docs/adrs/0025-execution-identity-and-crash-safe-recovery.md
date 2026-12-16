@@ -202,9 +202,11 @@ picture is missing. A tag's hash is 64 hex digits and its type one of four, so i
 repaired from the receipt without running the tool again. A crash before it leaves a file nothing
 names, which goes with the session.
 
-**Limits.** PNG, JPEG, GIF or WebP by their first bytes, 5 MB each. Past 20 MB of base64 or 20 pictures in one request, the
-oldest are left out down to 10 MB and 10, so the request's prefix changes only at those points. Pasted pictures count, and one
-left out is replaced by a sentence saying so. Read on 2026-12-16 from the providers' own documents: Anthropic 10 MB of base64 a
+**Limits.** PNG, JPEG, GIF or WebP by their first bytes, 5 MB each. Past 20 MB of base64 or 20 pictures in one request, some are
+left out down to 10 MB and 10, so the request's bytes change only at those points. Tools' pictures go first, oldest first; a
+pasted one, often what the work is judged against, only when no tool's is left. Pasted pictures count toward the total, and one
+left out is replaced by a sentence saying so. When pasted pictures alone fill the lower bound, a cut can take the tool picture
+just made; reading it again brings it. Read on 2026-12-16 from the providers' own documents: Anthropic 10 MB of base64 a
 picture, 128 MB a request, and past 20 pictures no side over 3,000 px; OpenAI 512 MB and 1,500; DeepSeek 48 MiB a request, 32 MiB
 a picture, 600, and past 14 pictures no side over 4,096 px. Pixel sizes are not checked here.
 
@@ -224,7 +226,11 @@ for byte. Sending only the line would change the prefix at the first picture, an
 carrying them costs their tokens at the cached price. The serialized fallback is text and carries the line only.
 
 **Estimate.** A request's pictures count what their tags say (1,024 for a DeepSeek model, else 4,784), a pasted one 4,784 (it
-was 8), and those the limit leaves out count nothing. Estimating a part of a history counts that part alone.
+was 8), and those the limit leaves out count nothing. Estimating a part of a history counts that part alone. The estimator sees
+messages, not the model or a refusal, so for a model that is sent no tool pictures it still counts each one, about 48,000 tokens
+too many for ten. Once the provider has billed a request the context figure starts from the bill and only what was appended
+since is estimated; where there is no bill (a session before its first, a change of model) the whole history is, and compaction
+may then come early.
 
 **For hosts.** A tool returns a picture by adding `pictures: [{ bytes }]` to its result; the types `PictureToolResult` and
 `ResultPicture` are exported by `@vincemakes/kiso-runtime`. `packages/core` is unchanged, so a host running the kernel without
