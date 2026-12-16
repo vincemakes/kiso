@@ -143,7 +143,7 @@ check(await waitUntil(async () => (saw = await shown(), !JSON.parse(saw).lightbo
 const body = () => q(`${front("[data-panel-body=open]")}?.textContent ?? ''`);
 await openFile("note.txt");
 check(await waitUntil(async () => (await body()).includes("first words")), "a text file opens");
-check(await waitUntil(() => q("(() => { const t = document.querySelector('.ptabs .ptab.on'), a = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect(); return t.parentElement.scrollWidth > s.width && a.left >= s.left - 1 && a.right <= s.right + 1; })()")), "a strip that scrolls shows the whole tab in front, a start page that turned into a file included");
+check(await waitUntil(() => q("(() => { const t = document.querySelector('.ptabs .ptab.on'), a = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect(); const all = [...t.parentElement.children].map((e) => { const r = e.getBoundingClientRect(), cut = Math.max(s.left - r.left, r.right - s.right), key = getComputedStyle(e.querySelector('.ptab-x')).visibility === 'visible'; return { cut, key }; }); return t.parentElement.scrollWidth > s.width && a.left >= s.left - 1 && a.right <= s.right + 1 && all.some((x) => x.cut > 2) && all.every((x) => (x.cut > 2 ? !x.key : x.cut > 0 || x.key)); })()")), "a strip that scrolls shows the whole tab in front, a start page that turned into a file included; a tab cut at the edge has no close key to press");
 writeFileSync(join(workspace, "note.txt"), "second words\n");
 await app.click(".ptab[data-what=term]");
 await app.click(".ptab[title='note.txt']");

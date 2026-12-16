@@ -65,6 +65,14 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 	useEffect(() => {
 		document.querySelector(".ptabs .ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
 	}, [front, inFront, tabs.length, width]);
+	// a tab the strip's edge cuts hides its close key: it would close something whose name cannot be read
+	const ids = tabs.map((x) => x.id).join();
+	useEffect(() => {
+		const strip = document.querySelector(".ptabs");
+		const seen = new IntersectionObserver((all) => all.forEach((e) => e.target.toggleAttribute("data-cut", e.intersectionRatio < 0.99)), { root: strip, threshold: 0.99 });
+		for (const tab of strip?.children ?? []) seen.observe(tab);
+		return () => seen.disconnect();
+	}, [ids]);
 	// the order the tabs were last in front, the latest last: it says which frames are kept
 	const used = useRef<readonly number[]>([]);
 	if (front !== null) used.current = [...used.current.filter((id) => id !== front), front];

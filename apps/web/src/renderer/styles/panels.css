@@ -111,6 +111,7 @@ input.hdr-title.edit:hover { background: transparent; }
 .ptab-x { width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; color: var(--faint); }
 .ptab-x:hover { background: #e7e7ea; color: var(--ink); }
 .ptab-x .i16 { width: 12px; height: 12px; }
+.ptab[data-cut] .ptab-x { visibility: hidden; }
 .tabpane { flex: 1; min-height: 0; flex-direction: column; overflow: auto; padding: 12px; }
 .tabpane.page { padding: 0; }
 .startfield { width: 100%; font: inherit; font-size: 14px; padding: 9px 12px; border: 0; outline: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
