@@ -67,7 +67,9 @@ const GATES = [
 	// added, after session records and kiso-actor left. Report-only: it
 	// blocks nothing. It exists so every check run and release report
 	// states the number.
-	{ name: "runtime", limit: 9454, enforce: false, dir: join("packages", "runtime", "src") },
+	// 9700 from 2026-12-16 (owner ruling, for ADR-0025 Amendment 2: a tool's picture stored beside the log and attached to the
+	// request belongs with the store and the session); it was 9454.
+	{ name: "runtime", limit: 9700, enforce: false, dir: join("packages", "runtime", "src") },
 ];
 const ROOT = new URL("..", import.meta.url).pathname;
 
