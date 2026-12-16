@@ -16,6 +16,8 @@ const INTERNAL_ALLOWED = {
 	// the model table's input modalities (whether a profile's model reads pictures), as the terminal's own config door reads it;
 	// no root export carries the table (adding one is a public-surface change)
 	"src/main/settings.ts": ["@vincemakes/kiso-runtime/internal"],
+	// the runtime's directory lock, for the settings two hosts write
+	"src/main/locked-file.ts": ["@vincemakes/kiso-runtime/internal"],
 	// the runtime's compaction numbers and the model table, for the rail's Context: where the context is compacted (no root export carries them)
 	"src/main/context.ts": ["@vincemakes/kiso-runtime/internal"],
 	// a Work's name: the runtime's session-name store, the terminal's rename (no root export carries it)
