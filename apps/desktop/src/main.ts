@@ -122,7 +122,7 @@ async function main(): Promise<void> {
 	nativeTheme.themeSource = "light";
 	app.setAboutPanelOptions({ applicationName: "Kiso", applicationVersion: app.getVersion(), version: "", copyright: "MIT License" });
 	guardSession(session.defaultSession, () => origin);
-	const { window, view, show } = (shown = createWindow(() => quit === "done"));
+	const { window, view, show, zoom } = (shown = createWindow(() => quit === "done"));
 	const page = view.webContents;
 	setMenus({
 		newConversation: () => press("new"),
@@ -130,7 +130,7 @@ async function main(): Promise<void> {
 		sidebar: () => press("sidebar"),
 		openFolder: () => void openFolder(),
 		reload: () => void openPage(),
-		zoom: (step) => page.setZoomLevel(step === 0 ? 0 : Math.max(-3, Math.min(4, page.getZoomLevel() + step * 0.5))),
+		zoom,
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	page.on("render-process-gone", (_event, { reason }) => {

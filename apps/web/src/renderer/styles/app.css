@@ -1,0 +1,8 @@
+/* in the desktop app (apps/desktop) the page's top row is the window's title bar: the app says so on the root, with "1" while the traffic
+   lights are in it and "0" in full screen, where there are none. What stands at the left moves over for them; the row moves the window, its keys do not */
+:root[data-lights="1"] .brand { left: 94px; gap: 7px; }
+:root[data-lights="1"] .win[data-side="0"] .sidetoggle { left: 90px; }
+:root[data-lights="1"] .win[data-side="0"] .hdr { padding-left: 130px; }
+:root[data-lights="1"] .panel.full.clear .pv-h { padding-left: 134px; }
+:root[data-lights] .win::before { content: ""; position: absolute; inset: 0 0 auto; height: 54px; -webkit-app-region: drag; } /* first in the page: only what comes after it can take its place back */
+:root[data-lights] :is(.sidetoggle, .lightbox, .hdr :is(button, input), .pv-h :is(button, .ptab)) { -webkit-app-region: no-drag; }
