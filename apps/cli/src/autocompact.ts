@@ -19,20 +19,27 @@ export function parseCompactAt(text: string): CompactAt | null {
 	return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+/** A compaction number in whole thousands, as kiso web's row shows it: rounded down, or up where down would fall under the
+ *  least, so that what is shown can always be typed back and taken. */
+function whole(n: number, c: InForce): string {
+	const down = Math.floor(n / 1_000) * 1_000;
+	return kUnit(down < c.min && down + 1_000 <= c.max ? down + 1_000 : down);
+}
+
 /** `compacts at 400k · auto`, and what a person should know of the number. */
 export function compactionWords(c: InForce, assumed: boolean): string {
 	const why =
 		typeof c.at === "string"
 			? c.at
 			: c.at > c.max
-				? `your ${kUnit(c.at)} is past this model's max`
+				? `your ${whole(c.at, c)} is past this model's max`
 				: c.at < c.min
-					? `your ${kUnit(c.at)} is under the least`
+					? `your ${kUnit(Math.floor(c.at / 1_000) * 1_000)} is under the least`
 					: "your number";
-	return `compacts at ${kUnit(c.trigger)} · ${why}${assumed ? ` · assuming a ${kUnit(c.window)} window` : ""}`;
+	return `compacts at ${whole(c.trigger, c)} · ${why}${assumed ? ` · assuming a ${kUnit(c.window)} window` : ""}`;
 }
 
 /** What can be chosen for the model in use. */
 export function compactionChoices(c: InForce): string {
-	return `auto (${kUnit(c.auto)}), max (${kUnit(c.max)}), or a number from ${kUnit(c.min)} to ${kUnit(c.max)}`;
+	return `auto (${whole(c.auto, c)}), max (${whole(c.max, c)}), or a number from ${whole(c.min, c)} to ${whole(c.max, c)}`;
 }

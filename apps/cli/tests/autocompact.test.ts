@@ -30,6 +30,18 @@ describe("the words", () => {
 		expect(compactionWords(inForce(200_000, 64_000, 300_000), false)).toBe("compacts at 126k \u00b7 your 300k is past this model's max");
 		expect(compactionWords(inForce(200_000, 131_072, "auto"), true)).toBe("compacts at 100k \u00b7 auto \u00b7 assuming a 200k window");
 	});
+	it.each([
+		["a Max between two thousands", inForce(1_000_000, 131_072, "max"), "auto (400k), max (836k), or a number from 100k to 836k", "compacts at 836k \u00b7 max"],
+		["a least between two thousands", inForce(131_072, 16_000, "auto"), "auto (66k), max (108k), or a number from 66k to 108k", "compacts at 66k \u00b7 auto"],
+	] as const)("whole thousands, each taken when typed back: %s", (_name, c, choices, words) => {
+		expect(compactionChoices(c)).toBe(choices);
+		expect(compactionWords(c, false)).toBe(words);
+		for (const shown of choices.match(/\d+k/g)!) {
+			const at = parseCompactAt(shown) as number;
+			expect(at).toBeGreaterThanOrEqual(c.min);
+			expect(at).toBeLessThanOrEqual(c.max);
+		}
+	});
 	it("the choices name the model's own numbers", () => {
 		expect(compactionChoices(inForce(1_000_000, 128_000, "auto"))).toBe("auto (400k), max (840k), or a number from 100k to 840k");
 	});
