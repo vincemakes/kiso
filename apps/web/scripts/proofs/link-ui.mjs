@@ -13,9 +13,11 @@ const line = () => q("document.querySelector('[data-kind=link]')?.textContent ??
 const answers = () => q("[...document.querySelectorAll('[data-kind=answer]')].map((a) => a.textContent).join('|')");
 const down = async () => (process.kill(host.pid, "SIGKILL"), new Promise((r) => (host.child.exitCode !== null ? r() : host.child.once("exit", r))));
 const back = async () => (host = await launch({ data, workspace, fauxScript, env: { KISO_WEB_MODE: "full-access", KISO_WEB_PORT: String(host.port), KISO_WEB_TOKEN: host.token, KISO_WEB_FAUX_SKIP: "lk" } }));
+// the words are on the page before the run's end is: killed between the two, the host leaves a page that shows Stop and an open run
+const over = () => waitUntil(async () => !(await clientFor(host).session("lk").state()).running && (await app.count("[data-act=send]")) === 1, 8_000);
 await q(`window.__kiso.send("one")`);
 check(await waitUntil(async () => (await answers()) === "First."), "the first answer is on the page");
-check((await line()) === null, "connected: no line");
+check((await over()) && (await line()) === null, "the run is over, connected: no line");
 await down();
 await sleep(900);
 check((await line()) === null, "the host is gone for under 2 s: nothing is shown");
@@ -30,6 +32,7 @@ await app.click("[data-act=retry-now]");
 check(await waitUntil(async () => (await line()) === null, 5_000), "the host is back: Retry now connects at once and the line goes");
 await clientFor(host).session("lk").run("two");
 check(await waitUntil(async () => (await answers()) === "First.|Second.", 8_000), "the stream catches up: the second answer, the first not doubled");
+check(await over(), "the second run is over");
 // a hidden tab does not try
 await q(`Object.defineProperty(document, "hidden", { configurable: true, get: () => true })`);
 await down();
