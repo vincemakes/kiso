@@ -24,15 +24,25 @@ export async function showModel(what: { readonly path: string } | { readonly url
 /** The picture's bytes, or why there are none. */
 async function picture(path: string, wkey: string | null): Promise<Attachment | string> {
 	const failed = fmt(t.show.failed, { name: nameOf(path) });
-	const src = path.startsWith("log:") ? `/desk/image/${path.slice(4)}${wkey === null ? "" : `?key=${encodeURIComponent(wkey)}`}` : (await fetchFile(wkey, path)).dataUrl;
-	if (src === undefined) return failed;
-	let blob = await (await fetch(src)).blob();
+	let blob: Blob;
+	if (path.startsWith("log:")) blob = await (await fetch(`/desk/image/${path.slice(4)}${wkey === null ? "" : `?key=${encodeURIComponent(wkey)}`}`)).blob();
+	else {
+		const { dataUrl } = await fetchFile(wkey, path);
+		if (dataUrl === undefined) return failed;
+		blob = bytesOf(dataUrl);
+	}
 	if (blob.type === "image/svg+xml") {
 		const png = await still(blob);
 		if (png === null) return failed;
 		blob = png;
 	}
 	return attach(new File([blob], nameOf(path), { type: blob.type }));
+}
+
+/** A data URL's bytes, decoded here: the page's policy lets it connect to its own host only, so it cannot be fetched. */
+function bytesOf(dataUrl: string): Blob {
+	const [head = "", body = ""] = dataUrl.split(",", 2);
+	return new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: head.slice("data:".length, head.indexOf(";")) });
 }
 
 /** An SVG drawn to a PNG, at its own size, 2048 px on the long side at most. */

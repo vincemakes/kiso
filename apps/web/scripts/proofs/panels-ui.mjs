@@ -31,7 +31,7 @@ const app = await launchApp({ data: scratch("pn-data"), workspace, env: { KISO_W
 	{ events: [call("c1", "edit_file", { path: "README.md", edits: [{ oldText: "1. one\n2. two\n3. three", newText: "1. first\n2. second" }] }), stop] },
 	{ events: [call("c2", "shell", { command: `echo "  Local:   ${devUrl}"; sleep 20`, foregroundMs: 300 }), stop] },
 	{ events: [{ type: "text_delta", text: "Done." }, { type: "stop", reason: "end_turn" }] },
-	{ events: [call("c3", "write_file", { path: "b.html", content: "<!doctype html><h1>b again</h1>" }), stop] },
+	{ events: [call("c3", "write_file", { path: "a.html", content: "<!doctype html><h1>a again</h1>" }), stop] },
 	{ events: [{ type: "text_delta", text: "Changed." }, { type: "stop", reason: "end_turn" }] },
 ] });
 const q = (js) => app.evaluate(js);
@@ -112,7 +112,10 @@ for (const name of ["shot.png", "logo.svg"]) {
 	await openFile(name);
 	await q(`${front("[data-act=show-model]")}.click()`);
 }
-check(await waitUntil(async () => (await q(`[...document.querySelectorAll('[data-attachment=image] img')].map((i) => i.src.slice(0, 15)).join()`)) === "data:image/png;,data:image/png;"), "a picture is attached as a pasted one; an SVG is drawn to a PNG");
+// what the page shows, for a check that fails
+const shown = () => q(`JSON.stringify({ attached: [...document.querySelectorAll('[data-attachment=image] img')].map((i) => i.src.slice(0, 15)), note: document.querySelector('[data-kind=attach-note]')?.textContent ?? null, lightbox: !!document.querySelector('[data-kind=lightbox]'), sent: document.querySelectorAll('[data-picture]').length, front: document.querySelector('.ptab.on')?.title ?? null, footers: document.querySelectorAll('[data-kind=footer]').length, old: ${front("iframe.pageview")}?.dataset.old ?? null })`);
+let saw = "";
+check(await waitUntil(async () => JSON.parse((saw = await shown())).attached.join() === "data:image/png;,data:image/png;"), `a picture is attached as a pasted one; an SVG is drawn to a PNG (${saw})`);
 check((await turns()) === before, "nothing was sent");
 await app.shot("workbench-show");
 // two pages of one folder share a preview server: closing one tab leaves the other's running
@@ -127,13 +130,13 @@ const reached = (url) => fetch(url).then((r) => r.status, () => "closed");
 await app.click(".ptab.on [data-act=tab-close]");
 await sleep(500);
 check((await reached(served[0])) === 200, "closing one page of a folder leaves the other's preview running");
-// the model writes the file in view: its page is loaded again
+// the model writes the file in view (a.html: b.html's tab is closed): its page is loaded again
 await q(`${front("iframe.pageview")}.dataset.old = "1"`);
 await app.click("[data-act=send]"); // the two pictures shown above go with the line
-check(await waitUntil(async () => (await turns()) === before + 1 && (await q(`${front("iframe.pageview")} !== null && ${front("iframe.pageview")}.dataset.old === undefined`)), 20_000), "a file the model writes is read again in its tab, its page loaded anew");
+check(await waitUntil(async () => (await turns()) === before + 1 && (await q(`${front("iframe.pageview")} !== null && ${front("iframe.pageview")}.dataset.old === undefined`)), 20_000), `a file the model writes is read again in its tab, its page loaded anew (${(saw = await shown())})`);
 await app.click("[data-picture]");
 await app.click("[data-act=lb-show]");
-check(await waitUntil(async () => (await app.count("[data-kind=lightbox]")) === 0 && (await app.count("[data-attachment=image]")) === 1), "the large view shows the model its picture too, and closes");
+check(await waitUntil(async () => (saw = await shown(), !JSON.parse(saw).lightbox && JSON.parse(saw).attached.length === 1)), `the large view shows the model its picture too, and closes (${saw})`);
 // a file changed or deleted by something else: read again when its tab comes back to the front
 const body = () => q(`${front("[data-panel-body=open]")}?.textContent ?? ''`);
 await openFile("note.txt");
