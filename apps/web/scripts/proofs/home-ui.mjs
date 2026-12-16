@@ -86,7 +86,7 @@ await back();
 check((await late()) && (await usable()) && (await waitUntil(() => q("document.activeElement?.dataset?.act === 'allow'"), 2_000)), "a notification that finds Allow still disabled focuses it once it can be used");
 await back();
 await late();
-await sleep(300);
+await sleep(700); // past the look for the card: the move is one the person makes after it is shown
 await q("document.querySelector('textarea').focus()");
 await usable();
 await sleep(500);

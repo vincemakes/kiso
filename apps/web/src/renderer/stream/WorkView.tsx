@@ -209,35 +209,46 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		dock.observe(el);
 		return () => (follow.disconnect(), dock.disconnect());
 	}, []);
+	// ADR-0067: a notification's Allow is disabled until the host has been read again (a Work shown again from kept state), so the
+	// focus waits for it, apart from the jump: the next notification jumps at once, whether or not this one has had its focus
+	const endFocus = useRef<() => void>(() => undefined);
+	useEffect(() => () => endFocus.current(), []);
+	const focusWhenUsable = (decision: string): void => {
+		endFocus.current();
+		// after a key, a press or a move of the focus, the focus is the person's and is not taken from them
+		const was = document.activeElement;
+		let typed = false;
+		let tries = 0;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const touch = (): void => void (typed = true);
+		const signs = ["keydown", "input", "pointerdown"] as const;
+		const end = (endFocus.current = (): void => {
+			clearTimeout(timer);
+			for (const type of signs) removeEventListener(type, touch, true);
+		});
+		const look = (): void => {
+			if (typed || document.activeElement !== was) return end();
+			const allow = document.querySelector<HTMLButtonElement>(`[data-decision="${CSS.escape(decision)}"] [data-act=allow]`);
+			if (allow !== null && !allow.disabled) return (allow.focus({ preventScroll: true }), end());
+			if ((tries += 1) > 40) return end();
+			timer = setTimeout(look, 200);
+		};
+		for (const type of signs) addEventListener(type, touch, true);
+		look();
+	};
 	useEffect(() => {
 		if (focusDecision === null || focusDecision === undefined) return;
 		let tries = 0;
-		// what had the focus when the card was first shown (undefined: not shown yet): after a key, a press or a move of the focus
-		// since then, the focus is the person's and is not taken from them
-		let was: Element | null | undefined;
-		let typed = false;
-		const touch = (): void => void (typed = true);
-		const signs = ["keydown", "input", "pointerdown"] as const;
-		const done = (): void => {
-			clearInterval(timer);
-			for (const type of signs) removeEventListener(type, touch, true);
-		};
 		const timer = setInterval(() => {
 			const card = document.querySelector(`[data-decision="${CSS.escape(focusDecision)}"]`);
-			if (card !== null && was === undefined) {
-				was = document.activeElement;
+			if (card !== null) {
 				jumpTo(card, "center");
-				for (const type of signs) addEventListener(type, touch, true);
-			}
-			// ADR-0067: the button is disabled until the host has been read again (a Work shown again from kept state)
-			const allow = card?.querySelector<HTMLButtonElement>("[data-act=allow]");
-			const theirs = typed || (was !== undefined && document.activeElement !== was);
-			if (!theirs && allow !== null && allow !== undefined && !allow.disabled) allow.focus({ preventScroll: true });
-			else if (!theirs && (tries += 1) <= 40) return;
-			done();
-			onFocused?.();
+				focusWhenUsable(focusDecision);
+				clearInterval(timer);
+				onFocused?.();
+			} else if ((tries += 1) > 40) clearInterval(timer);
 		}, 200);
-		return done;
+		return () => clearInterval(timer);
 	}, [focusDecision, onFocused]);
 	useEffect(() => {
 		if (auto !== null && !autoSent) {
