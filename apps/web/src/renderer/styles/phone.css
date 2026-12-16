@@ -15,7 +15,7 @@
 	.btn { min-width: 88px; height: 44px; margin-right: 16px; }
 	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button:not(.show)) { width: 44px; height: 44px; }
 	.show { min-height: 44px; }
-	.startfield { font-size: 16px; min-height: 44px; }
+	.startfield { min-height: 44px; }
 	.cpill, .chip, .sline .chip, .newbtn, .made-c { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }

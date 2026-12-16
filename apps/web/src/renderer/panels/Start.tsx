@@ -1,25 +1,32 @@
 import { useContext, useState, type ReactNode } from "react";
-import { t } from "../i18n/index.js";
+import { fmt, span, t } from "../i18n/index.js";
+import { outputsOf } from "../rail/derive.js";
 import type { State } from "../state/model.js";
-import { previewUrl } from "../state/panels.js";
+import { changesOf, discoverUrls, previewUrl } from "../state/panels.js";
 import type { What } from "../state/sides.js";
+import { isRunning, taskNameOf } from "../state/taskname.js";
 import { atHits, ControlsContext } from "../stream/ComposerMenus.js";
-import { I } from "../stream/Icons.js";
+import { I, Mark } from "../stream/Icons.js";
 import { useOpenTab } from "./context.js";
 import { Outputs } from "./Outputs.js";
 import { foundUrls, here } from "./Preview.js";
+import { Shot } from "./Thumbnail.js";
 
-const TILES: readonly { readonly what: What; readonly label: string; readonly icon: ReactNode }[] = [
-	{ what: { kind: "outputs" }, label: t.railOutputs, icon: <I.file /> },
-	{ what: { kind: "changes" }, label: t.panelDiff, icon: <I.code /> },
-	{ what: { kind: "term", task: null }, label: t.panelTerm, icon: <I.term /> },
-	{ what: { kind: "files", dir: "" }, label: t.panelFiles, icon: <I.folder /> },
-];
 /** what is typed reads as an address, not as a file's name */
 const ADDRESS = /^([a-z][a-z0-9+.-]*:\/\/|localhost\b|127\.0\.0\.1\b|[\w.-]+:\d)/i;
+const MADE = 6;
 
-/** A new tab: one field for a file's name or a local address, the addresses commands printed, the four other kinds, and what was made last. */
-export function Start({ state }: { readonly state: State }): ReactNode {
+interface Props {
+	readonly state: State;
+	readonly wkey: string | null;
+	readonly root: string | null;
+	readonly frames: number;
+	/** how many entries the folder's top holds, when already known */
+	readonly inFolder: number | null;
+}
+
+/** A new tab: one field, the page a running task serves, what was made here, and the way to Changes, Terminal and Files. */
+export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode {
 	const open = useOpenTab();
 	const controls = useContext(ControlsContext);
 	const [text, setText] = useState("");
@@ -33,31 +40,63 @@ export function Start({ state }: { readonly state: State }): ReactNode {
 		setRefused(url === null);
 		if (url !== null) open({ kind: "page", url });
 	};
-	const found = here() ? foundUrls(state) : [];
+	// only an address a still running task printed is loaded without a click
+	const served = state.tasks.filter(isRunning).flatMap((task) => discoverUrls(task.tail, location.port).slice(0, 1).map((url) => ({ task, url })))[0];
+	const found = here() ? foundUrls(state).filter((url) => url !== served?.url) : [];
+	const made = outputsOf(state).length;
+	const changes = changesOf(state, root);
+	const running = state.tasks.filter(isRunning).length;
+	const sum = (of: "added" | "removed"): number => changes.reduce((n, c) => n + c[of], 0);
+	const row: readonly (readonly [What, string, ReactNode, ReactNode])[] = [
+		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <span className="plus">+{sum("added")}</span> <span className="minus">−{sum("removed")}</span></>],
+		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length === 0 ? t.start.nothingRun : fmt(t.start.tasks, { r: running, f: state.tasks.length - running })],
+		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder })],
+	];
 	return (
 		<div data-panel-body="start">
-			<input
-				className="startfield"
-				value={text}
-				placeholder={here() ? t.startField : t.startFieldAway}
-				aria-label={here() ? t.startField : t.startFieldAway}
-				data-field="start"
-				onChange={(e) => {
-					setText(e.target.value);
-					setRefused(false);
-					if (files === null) void controls?.atFiles().then(setFiles, () => setFiles([]));
-				}}
-				onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && enter()}
-			/>
+			<label className="card startfield">
+				<I.search />
+				<input
+					value={text}
+					placeholder={here() ? t.startField : t.startFieldAway}
+					aria-label={here() ? t.startField : t.startFieldAway}
+					data-field="start"
+					onChange={(e) => {
+						setText(e.target.value);
+						setRefused(false);
+						if (files === null) void controls?.atFiles().then(setFiles, () => setFiles([]));
+					}}
+					onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && enter()}
+				/>
+			</label>
 			{refused ? <div className="pnote warn">{here() ? t.previewRefused : t.previewAway}</div> : null}
 			{text !== "" && !ADDRESS.test(text) && files !== null ? (
-				<div className="tree">
+				<div className="card tree">
 					{hits.length === 0 ? <div className="pnote">{t.atNone}</div> : null}
 					{hits.map((p) => (
 						<button key={p} data-hit={p} onClick={() => file(p)}>
 							<b>{p}</b>
 						</button>
 					))}
+				</div>
+			) : null}
+			{served !== undefined ? (
+				<div className="card live">
+					{here() && frames > 0 ? (
+						<div className="thumb" aria-hidden="true" inert>
+							<I.globe />
+							<Shot key={served.url} url={served.url} sandbox="allow-scripts allow-same-origin allow-forms" />
+						</div>
+					) : null}
+					<div className="info">
+						<small><i className="dot" />{fmt(t.start.runningFor, { time: span(served.task.elapsedMs) })}</small>
+						<b>{taskNameOf(state, served.task).title}</b>
+						<code>{served.url.replace(/^https?:\/\/|\/$/g, "")}</code>
+						<div>
+							{here() ? <button className="pill" data-local={served.url} onClick={() => open({ kind: "page", url: served.url })}>{t.start.openPage}</button> : null}
+							<button className="pill plain" data-task-output={served.task.id} onClick={() => open({ kind: "term", task: served.task.id })}>{t.start.output}</button>
+						</div>
+					</div>
 				</div>
 			) : null}
 			{found.length > 0 ? (
@@ -69,16 +108,33 @@ export function Start({ state }: { readonly state: State }): ReactNode {
 					))}
 				</div>
 			) : null}
-			<div className="tiles">
-				{TILES.map((x) => (
-					<button key={x.what.kind} data-open={x.what.kind} onClick={() => open(x.what)}>
-						{x.icon}
-						{x.label}
+			{made > 0 ? (
+				<section>
+					<div className="mhead">
+						<b>{t.madeHere}</b>
+						<button data-open="outputs" onClick={() => open({ kind: "outputs" })}>{fmt(t.start.all, { n: made })}</button>
+					</div>
+					<Outputs state={state} wkey={wkey} root={root} frames={frames - (served !== undefined && here() ? 1 : 0)} max={MADE} />
+				</section>
+			) : served === undefined ? (
+				<div className="card nothing">
+					<div aria-hidden="true">
+						<span className="ghost bars"><i /><i /><i /><i /></span>
+						<span className="ghost front"><Mark size={30} /></span>
+						<span className="ghost lines"><i /><i /><i /><i /></span>
+					</div>
+					<b>{t.start.emptyTitle}</b>
+					<p>{t.start.emptyLine}</p>
+				</div>
+			) : null}
+			<div className="card trio">
+				{row.map(([what, label, icon, line]) => (
+					<button key={what.kind} data-open={what.kind} onClick={() => open(what)}>
+						<span>{icon}{label}</span>
+						<small>{line}</small>
 					</button>
 				))}
 			</div>
-			<div className="mlabel">{t.madeHere}</div>
-			<Outputs state={state} max={8} />
 		</div>
 	);
 }

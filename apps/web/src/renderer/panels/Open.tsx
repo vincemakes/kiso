@@ -6,6 +6,7 @@ import type { State } from "../state/model.js";
 import { changesOf, writesOf } from "../state/panels.js";
 import type { Mode } from "../state/sides.js";
 import { Markdown } from "../stream/Answer.js";
+import { I } from "../stream/Icons.js";
 import { useImageSrc } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
 
@@ -15,7 +16,7 @@ const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "p
 const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modeRendered, source: t.modeSource, changes: t.modeChanges, page: t.modePage, image: "", pdf: "", video: "", audio: "" };
 
 /** The address of `path` on its own preview server (main/preview.ts), closed again with the view. */
-function usePreview(wkey: string | null, path: string, on: boolean): { readonly url: string | null; readonly why: string | null } {
+export function usePreview(wkey: string | null, path: string, on: boolean): { readonly url: string | null; readonly why: string | null } {
 	const [got, setGot] = useState<{ readonly url: string | null; readonly why: string | null }>({ url: null, why: null });
 	useEffect(() => {
 		if (!on) return;
@@ -89,7 +90,8 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 						))
 					: null}
 				{file.why === null ? (
-					<button className="show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
+					<button className="pill show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
+						<I.eye />
 						{t.show.model}
 					</button>
 				) : null}

@@ -17,7 +17,7 @@ export const foundUrls = (state: State): readonly string[] =>
  * The frame is another origin, so its history cannot be read or walked from here: there is reload, but no back or forward, and
  * the address is the one opened. `onNav`: an address typed in the bar.
  */
-export function Preview({ url, onNav, onShow }: { readonly url: string; readonly onNav: (url: string) => void; readonly onShow: () => void }): ReactNode {
+export function Preview({ url, running, onNav, onShow }: { readonly url: string; readonly running: boolean; readonly onNav: (url: string) => void; readonly onShow: () => void }): ReactNode {
 	const [input, setInput] = useState(url);
 	const [bad, setBad] = useState(false);
 	const frame = useRef<HTMLIFrameElement>(null);
@@ -36,13 +36,17 @@ export function Preview({ url, onNav, onShow }: { readonly url: string; readonly
 				<button title={t.reload} aria-label={t.reload} onClick={() => frame.current !== null && (frame.current.src = url)} data-act="reload">
 					<I.refresh />
 				</button>
-				<input className="u" value={input} aria-label={t.address} title={t.addressNote} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
-				<button className="show" title={t.show.address} onClick={onShow} data-act="show-model">
-					{t.show.model}
-				</button>
+				<span className="u">
+					{running ? <i className="dot" /> : null}
+					<input value={input} aria-label={t.address} title={t.addressNote} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
+				</span>
 				<a href={url} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
 					<I.external />
 				</a>
+				<button className="pill show" title={t.show.address} onClick={onShow} data-act="show-model">
+					<I.eye />
+					{t.show.model}
+				</button>
 			</div>
 			{bad ? <div className="pnote warn">{t.previewRefused}</div> : null}
 			<iframe ref={frame} title="preview" src={url} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" data-frame={url} />

@@ -343,12 +343,13 @@ export const en = {
 	refused: "This file is not available: {why}.",
 	back: "Back",
 	workbench: "Workbench", address: "Address", addressNote: "The address that was opened. A link followed inside the page does not change it.",
-	startField: "File name or local address", startFieldAway: "File name", madeHere: "Made here, newest first", noOutputs: "Nothing made yet.",
+	startField: "Open a file or a local address", startFieldAway: "Open a file", madeHere: "Made here", noOutputs: "Nothing made yet.",
+	start: { runningFor: "Running for {time}", openPage: "Open page", output: "Output", all: "All {n}", noChanges: "No changes", file: "1 file", files: "{n} files", nothingRun: "Nothing run yet", tasks: "{r} running, {f} finished", folder: "This folder", inFolder: "{n} in this folder", emptyTitle: "Nothing made yet", emptyLine: "Pictures, documents and pages Kiso makes here appear as cards you can open." },
 	previewRefused: "Only a page on this computer (localhost or 127.0.0.1) can be previewed.",
 	previewAway: "A local page can be shown only on the computer Kiso runs on.",
 	/** "Show the model": what the key does, by what is in view */
 	show: {
-		model: "Show the model", failed: "{name} could not be taken as a picture, so nothing was added.",
+		model: "Show Kiso", failed: "{name} could not be taken as a picture, so nothing was added.",
 		picture: "Put this picture into your next message", path: "Put this file's path into your next message",
 		address: "Put this address into your next message. Only the address goes, not a picture of the page.",
 	},

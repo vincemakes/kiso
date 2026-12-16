@@ -53,12 +53,18 @@ export function Picture({ focus, className }: { readonly focus: string; readonly
 	return src === null ? <span className={className} /> : <img className={className} src={src} alt="" onError={() => setGone(true)} />;
 }
 
+/** A page's <title>, as text: read from the file, never run. */
+export const titleIn = (html: string | undefined): string => {
+	const found = /<title[^>]*>([^<]*)<\/title>/i.exec(html ?? "")?.[1] ?? "";
+	return new DOMParser().parseFromString(found, "text/html").body.textContent?.trim() ?? "";
+};
+
 /** A page's placeholder: its icon and its <title> (read as text, never run). */
 function PagePlaceholder({ path }: { readonly path: string }): ReactNode {
 	const key = useContext(KeyContext);
 	const [title, setTitle] = useState("");
 	useEffect(() => {
-		void fetchFile(key, path).then((r) => setTitle(/<title[^>]*>([^<]*)<\/title>/i.exec(r.text ?? "")?.[1]?.trim() ?? ""), () => undefined);
+		void fetchFile(key, path).then((r) => setTitle(titleIn(r.text)), () => undefined);
 	}, [path, key]);
 	return (
 		<span className="tpage">

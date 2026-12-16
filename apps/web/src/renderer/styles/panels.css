@@ -114,16 +114,6 @@ input.hdr-title.edit:hover { background: transparent; }
 .ptab[data-cut] .ptab-x { visibility: hidden; }
 .tabpane { flex: 1; min-height: 0; flex-direction: column; overflow: auto; padding: 12px; }
 .tabpane.page { padding: 0; }
-.startfield { width: 100%; font: inherit; font-size: 14px; padding: 9px 12px; border: 0; outline: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
-.startfield:focus { box-shadow: 0 0 0 2px var(--blue); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0; }
-.tiles button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 12px; font-size: 13px; text-align: left; box-shadow: 0 0 0 1px var(--line); }
-.tiles button:hover { background: var(--sunk); }
-.tiles .i16 { color: var(--mute); }
-/* a file's mark keeps its size beside a long name */
-.ptab .fic { flex: none; margin: 0; }
-.tree .fic { margin: 0 7px 0 0; }
-[data-panel-body="start"] > .chips { padding: 8px 0 0; }
 .tree b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .show { font-size: 12.5px; white-space: nowrap; padding: 3px 10px; border-radius: 7px; box-shadow: 0 0 0 1px var(--line); }
 .modes .show { margin-left: auto; color: var(--ink); }

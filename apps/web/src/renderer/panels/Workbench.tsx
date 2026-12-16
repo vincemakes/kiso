@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "../i18n/index.js";
-import { fetchTree } from "../state/api.js";
+import { fetchFile, fetchTree } from "../state/api.js";
 import type { State } from "../state/model.js";
-import { changed, closedTab, drawn, fronted, opened, type Side, type Tab, type What } from "../state/sides.js";
-import { nameOf } from "../stream/Artifacts.js";
+import { discoverUrls, writesOf } from "../state/panels.js";
+import { isRunning } from "../state/taskname.js";
+import { changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
+import { nameOf, titleIn } from "../stream/Artifacts.js";
 import { I } from "../stream/Icons.js";
 import { FileIcon } from "../stream/links.js";
 import { Changes } from "./Changes.js";
@@ -29,10 +31,10 @@ interface Props {
 }
 
 /** A tab's name and mark. */
-function labelOf(what: What): readonly [string, ReactNode] {
+function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly [string, ReactNode] {
 	switch (what.kind) {
 		case "start":
-			return [t.newTab, <I.plus key="i" />];
+			return [t.workbench, <I.grid key="i" />];
 		case "outputs":
 			return [t.railOutputs, <I.file key="i" />];
 		case "changes":
@@ -42,7 +44,7 @@ function labelOf(what: What): readonly [string, ReactNode] {
 		case "files":
 			return [t.panelFiles, <I.folder key="i" />];
 		case "file":
-			return [nameOf(what.path), <FileIcon key="i" path={what.path.startsWith("log:") ? "image.png" : what.path} />];
+			return [titles[what.path] || nameOf(what.path), <FileIcon key="i" path={what.path.startsWith("log:") ? "image.png" : what.path} />];
 		case "page":
 			return [what.url.replace(/^https?:\/\//, ""), <I.globe key="i" />];
 	}
@@ -56,15 +58,23 @@ function labelOf(what: What): readonly [string, ReactNode] {
 export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, onShown, onFull, onClose }: Props): ReactNode {
 	const { tabs, front, width } = side;
 	const [root, setRoot] = useState<string | null>(null);
+	const [inFolder, setInFolder] = useState<number | null>(null);
 	// the folder's real path, to match the paths the run wrote against the tree
 	useEffect(() => {
-		void fetchTree(wkey, "").then((r) => setRoot(r.root), () => undefined);
+		void fetchTree(wkey, "").then((r) => (setRoot(r.root), setInFolder(r.entries.length + r.more)), () => undefined);
 	}, [wkey]);
+	// a page of the folder is named by its <title>, read from its text
+	const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
+	const pages = tabs.flatMap((x) => (x.what.kind === "file" && /\.html?$/i.test(x.what.path) ? [x.what.path] : []));
+	const written = pages.map((p) => `${p}:${writesOf(state, root, p)}`).join();
+	useEffect(() => {
+		for (const path of pages) void fetchFile(wkey, path).then((r) => setTitles((all) => ({ ...all, [path]: titleIn(r.text) })), () => undefined);
+	}, [wkey, written]);
 	// the tab in front stays in view when the strip scrolls, also when a start page turns into a longer name
 	const inFront = tabs.find((x) => x.id === front)?.what;
 	useEffect(() => {
 		document.querySelector(".ptabs .ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
-	}, [front, inFront, tabs.length, width]);
+	}, [front, inFront, tabs.length, width, titles]);
 	// a tab the strip's edge cuts hides its close key: it would close something whose name cannot be read
 	const ids = tabs.map((x) => x.id).join();
 	useEffect(() => {
@@ -77,6 +87,9 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 	const used = useRef<readonly number[]>([]);
 	if (front !== null) used.current = [...used.current.filter((id) => id !== front), front];
 	const kind = tabs.find((x) => x.id === front)?.what.kind ?? "start";
+	const live = drawn(tabs, used.current, front);
+	const frames = FRAMES - live.filter((x) => holdsFrame(x.what)).length;
+	const served = state.tasks.filter(isRunning).flatMap((x) => discoverUrls(x.tail, location.port));
 	const show = (what: { readonly path: string } | { readonly url: string }): void => {
 		onShown();
 		void showModel(what, wkey);
@@ -96,9 +109,9 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 		const set = (w: What) => onSide(changed(x.id, w));
 		switch (what.kind) {
 			case "start":
-				return <Start state={state} />;
+				return <Start state={state} wkey={wkey} root={root} frames={frames} inFolder={inFolder} />;
 			case "outputs":
-				return <Outputs state={state} />;
+				return <Outputs state={state} wkey={wkey} root={root} frames={frames} />;
 			case "changes":
 				return <Changes state={state} root={root} />;
 			case "term":
@@ -108,7 +121,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 			case "file":
 				return <Open state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => set({ ...what, mode })} onShow={() => show({ path: what.path })} />;
 			case "page":
-				return <Preview url={what.url} onNav={(url) => set({ kind: "page", url })} onShow={() => show({ url: what.url })} />;
+				return <Preview url={what.url} running={served.includes(what.url)} onNav={(url) => set({ kind: "page", url })} onShow={() => show({ url: what.url })} />;
 		}
 	};
 	return (
@@ -116,7 +129,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 			<div className="pv-h">
 				<div className="ptabs" role="tablist">
 					{tabs.map((x) => {
-						const [label, icon] = labelOf(x.what);
+						const [label, icon] = labelOf(x.what, titles);
 						return (
 							<span key={x.id} className={`ptab${x.id === front ? " on" : ""}`} role="tab" tabIndex={x.id === front ? 0 : -1} aria-selected={x.id === front} data-tab={x.id} data-what={x.what.kind} title={x.what.kind === "file" && !x.what.path.startsWith("log:") ? x.what.path : label} onClick={() => onSide(fronted(x.id))} onKeyDown={(e) => key(e, x.id)}>
 								{icon}
@@ -143,7 +156,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 				</button>
 			</div>
 			<div className="pv-b">
-				{drawn(tabs, used.current, front).map((x) => (
+				{live.map((x) => (
 						<div key={x.id} className={`tabpane ${x.what.kind}`} style={{ display: x.id === front ? "flex" : "none" }} data-pane={x.id}>
 							{body(x)}
 						</div>
