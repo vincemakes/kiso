@@ -60,3 +60,4 @@ await chrome.close();
 proxy.closeAllConnections();
 proxy.close();
 verdict();
+process.exit(process.exitCode ?? 0); // the host this launched would keep the process alive
