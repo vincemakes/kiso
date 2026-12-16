@@ -1,10 +1,11 @@
 /**
  * ADR-0055 Amendment 2 — THE ROUND'S BLOCKER: the deterministic long-session
- * gate. The paired bench never crosses a compaction tier (the CTX-1
+ * gate. The paired bench never crosses the trigger (the CTX-1
  * finding), so it cannot see the 0.40.1 stacking or its cure. This can.
  *
  * One run, a faux provider, a 200K window (the op fallback — the fastest
- * wall), 32 settled rounds each billed past hard, so every round fires.
+ * wall), 32 settled rounds each billed past the trigger, each adding a
+ * little over one step of growth (Amendment 4), so every round fires.
  * Every checkpoint RESTATES the previous one — the in-band behaviour that
  * stacked: a faux checkpoint that did not restate would never reproduce it.
  * At EVERY model request after the first fire:
@@ -22,7 +23,7 @@ import { defineTool, SUMMARY_FRAMING, type Adapter, type Message, type StreamOpt
 import { estimateTokens } from "../src/estimate-tokens.js";
 import { createAgent, SessionStore } from "../src/index.js";
 import { MANUAL_SUMMARY_BUDGET, SUMMARY_IN_BAND } from "../src/summarize.js";
-import { tiersFor } from "../src/compaction-policy.js";
+import { compactionFor } from "../src/compaction-policy.js";
 
 const FIRES = 32;
 const WINDOW = 200_000;
@@ -80,9 +81,10 @@ describe("A2 — the long-session gate: thirty-two fires in one run, the context
 		const dir = mkdtempSync(join(tmpdir(), "kiso-a2-long-"));
 		const store = new SessionStore(dir);
 		await seed(store);
-		// every round billed past hard (160k on a 200k window): every settled round fires
+		// every round billed past the trigger, its result one step (10k) more: every settled round fires,
+		// and the in-band summary still fits the window
 		const turns: FauxScript[number][] = [];
-		for (let i = 0; i < FIRES; i++) turns.push(round(i, 170_000), say(checkpoint(i)));
+		for (let i = 0; i < FIRES; i++) turns.push(round(i, 150_000), say(checkpoint(i)));
 		turns.push(say("done"));
 		const script: FauxScript = turns;
 		const faux = createFauxProvider(script);
@@ -103,7 +105,7 @@ describe("A2 — the long-session gate: thirty-two fires in one run, the context
 		const model = requests.filter((r) => !isSummaryCall(r));
 		const afterFires = model.slice(1);
 		expect(afterFires.length).toBeGreaterThanOrEqual(FIRES - 1);
-		const tail = tiersFor(WINDOW, MANUAL_SUMMARY_BUDGET).tail;
+		const tail = compactionFor(WINDOW, MANUAL_SUMMARY_BUDGET).tail;
 		const fixed = 2_000; // the system prompt, the tool table's share, the user's line
 		const bound = MANUAL_SUMMARY_BUDGET + tail + fixed;
 		const sizes = afterFires.map((r) => estimateTokens(r.messages));

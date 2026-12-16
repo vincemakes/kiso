@@ -70,6 +70,7 @@ kiso                     new session (id = timestamp)
 /help                    commands; ? on an empty composer shows the keys
 /mode accept-edits       approval tier (manual|default|accept-edits|plan|bypass)
 /compact                 summarize the older conversation (durable, cancellable)
+/autocompact 300k        where that happens by itself (auto|max|a number), for all sessions
 /context                 where the context window went, per request
 exit  (or Ctrl+D)        leave — the session is durable either way
 ```

@@ -46,10 +46,10 @@ import { SessionStore } from "@vincemakes/kiso-runtime";
  * counts as evidence when presence is also shown.
  *
  * ADR-0055 Amendment 1 (A1b): the standing microcompact at half the window
- * is gone (A4). What travels with the model now is the WINDOW the in-run
- * tiers are drawn from, and the observable is the tiers' summary: at 200k
- * ~180k is over every tier, so the door fires whatever the phase; at 1M
- * the soft tier is 400k, and the same history stays whole.
+ * is gone (A4). What travels with the model now is the WINDOW the trigger
+ * is drawn from (Amendment 4), and the observable is the summary: at 200k
+ * ~180k is past the trigger (100k); at 1M the trigger is 400k, and the same
+ * history stays whole.
  *
  * (The 1M arm cannot run a TURN here: an isolated home has no credentials,
  * and a model that resolves to 1M comes with a provider that would 401. The
@@ -71,7 +71,7 @@ const SESSION = "s";
 function fauxScript(): string {
 	const f = join(mkdtempSync(join(tmpdir(), "kiso-ctx1-faux-")), "faux.json");
 	// Every response is a valid checkpoint, so a summary call gets one and an
-	// ordinary turn ends on harmless text (A1b: the tiers' summary is the
+	// ordinary turn ends on harmless text (A1b: the in-run summary is the
 	// observable, and it is only written when the checkpoint validates).
 	const checkpoint = "## Goal\ng\n## Constraints\nc\n## User requests\nu\n## Files and changes\nf\n## Errors and fixes\nnone\n## Current work\nw\n## Next steps\nn";
 	writeFileSync(f, JSON.stringify(Array.from({ length: 200 }, () => ({ events: [{ type: "text_delta", text: checkpoint }, { type: "stop", reason: "end_turn" }] }))));
@@ -92,10 +92,8 @@ function completedTerminals(home: string): number {
 	return n;
 }
 
-/** A history whose projected estimate lands between the two windows' tiers:
- *  over the 200k window's hard tier (160k — with no stated max output the
- *  emergency tier folds into hard, ADR-0055 Amendment 2), under the 1M
- *  window's soft (400k).
+/** A history whose projected estimate lands between the two windows' triggers:
+ *  past the 200k window's (100k), under the 1M window's (400k).
  *
  *  Written through the STORE, not by appending lines. A hand-written record
  *  is rejected — `line 4 is not a session record` — because the durable
@@ -108,9 +106,9 @@ async function seedHistory(home: string): Promise<void> {
 	const chunk = "line of a read file\n".repeat(600); // ~12,000 chars ≈ 3,000 tokens
 	// A1b: SETTLED rounds (call, stop, result), as a real log has them — a
 	// summary cuts only at a settled round, and a crash-shaped history of
-	// stop-less calls is one round still in flight, which no tier may cut.
-	// Sixty rounds ≈ 180k: over the 200k window's hard tier (160k), so every
-	// door fires whatever the phase; under the 1M window's soft 400k.
+	// stop-less calls is one round still in flight, which nothing may cut.
+	// Sixty rounds ≈ 180k: past the 200k window's trigger (100k), under the 1M
+	// window's 400k.
 	for (let i = 0; i < 60; i++) {
 		await store.append(SESSION, "seed", { seq: seq++, type: "tool_call_end", callId: `c${i}`, name: "read_file", input: { path: `f${i}.ts` } } as never);
 		await store.append(SESSION, "seed", { seq: seq++, type: "stop", reason: "tool_use" } as never);

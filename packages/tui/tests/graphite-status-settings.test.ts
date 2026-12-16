@@ -44,7 +44,7 @@ describe("R3e — the /status sheet", () => {
 	});
 
 	it("a long value folds by word under its own column; invariant ① W 20..200", () => {
-		const long = [{ label: "context", value: "~12% used · window 1M (stated by the registry for this endpoint) · compaction past 50% at a phase end" }];
+		const long = [{ label: "context", value: "~12% used · window 1M (stated by the registry for this endpoint) · compacts at 400k · auto" }];
 		const narrow = infoSheetRows("status", long, 40).map(plain);
 		expect(narrow[2]!.startsWith(" ".repeat(11))).toBe(true);
 		for (const g of ["light", "dark", "unknown"] as const) {

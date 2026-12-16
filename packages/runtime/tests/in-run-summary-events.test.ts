@@ -72,10 +72,10 @@ async function runWith(script: FauxScript, onSummary?: (e: Told) => void) {
 }
 
 describe("an in-run summary, told to the host", () => {
-	it("kept: start (the tier, the covered rounds and tokens), progress from zero, end kept with the sizes — then the summarized event", async () => {
+	it("kept: start (why, the covered rounds and tokens), progress from zero, end kept with the sizes — then the summarized event", async () => {
 		const told: Told[] = [];
 		const { events } = await runWith([call("c1", 155_000), say(VALID_SUMMARY), say("done")], (e) => told.push(e));
-		expect(told[0]).toMatchObject({ phase: "start", reason: "hard" });
+		expect(told[0]).toMatchObject({ phase: "start", reason: "trigger" });
 		const start = told[0] as Extract<Told, { phase: "start" }>;
 		expect(start.info.rounds).toBeGreaterThanOrEqual(1);
 		expect(start.info.tokens).toBeGreaterThan(10_000);

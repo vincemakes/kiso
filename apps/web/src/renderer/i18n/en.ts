@@ -1,3 +1,4 @@
+import { compaction } from "./compaction.js";
 import { updates } from "./updates.js";
 
 /** The interface's strings. English only in v1; a locale is another file of this shape. */
@@ -237,7 +238,6 @@ export const en = {
 	railUsed: "Used",
 	railWindow: "Window",
 	railUnstated: "(default: the profile states none)",
-	railCompactNote: "Long Works are summarized automatically, as in the terminal.",
 	railTasks: "Background tasks",
 	taskCommand: "Command",
 	taskFolder: "Folder",
@@ -253,7 +253,7 @@ export const en = {
 	ctxInstructions: "Project instructions",
 	ctxTools: "Tools ({n})",
 	ctxFree: "Free",
-	ctxCompaction: "Compaction can start at {starts} and happens by {must}.",
+	...compaction,
 	ctxEstimate: "≈ estimated from bytes; the total is the provider's count on the last request.",
 	commitOpen: "Commit…",
 	prOpen: "Create PR",

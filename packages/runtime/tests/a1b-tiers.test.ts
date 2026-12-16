@@ -1,9 +1,8 @@
 /**
- * ADR-0055 Amendment 1 (A1b) — the in-run tiers, the phase detector, the
- * in-band summary with its one fallback, the guarded prune, and overflow.
+ * ADR-0055 (A1b, Amendment 4) — the numbers for a window, the in-band
+ * summary with its one fallback, the guarded prune, and overflow.
  *
- * The session gates run on a 200k window: soft 100k, hard 160k, emergency
- * 200k − 32k = 168k, tail 20k. The context size is the §1a figure, so a
+ * The session gates run on a 200k window: one trigger at 100k, tail 20k. The context size is the §1a figure, so a
  * scripted usage event moves it; the seeded rounds give the boundary room
  * to keep a 20k tail.
  */
@@ -16,40 +15,39 @@ import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { defineTool, projectMessages, type Adapter, type Message, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
 import { SUMMARY_IN_BAND, SUMMARY_PROMPT } from "../src/summarize.js";
-import { breakEvenFactor, guardedPruneSeq, phaseEnd, pruneBreaksEven, runsACheck, tierReason, tiersFor } from "../src/compaction-policy.js";
+import { breakEvenFactor, compactionFor, guardedPruneSeq, outputReserve, pruneBreaksEven, runsACheck } from "../src/compaction-policy.js";
 
-describe("the tiers, as ruled", () => {
-	it("a 1M window: soft 400K, hard 700K, emergency window − reserve, tail 100K (v1)", () => {
-		expect(tiersFor(1_000_000, 32_000)).toEqual({ soft: 400_000, hard: 700_000, emergency: 968_000, tail: 100_000 });
+describe("Amendment 4 — the numbers for a window", () => {
+	const at = (window: number, output: number | null, choice?: "auto" | "max" | number) => compactionFor(window, outputReserve(undefined, { maxOutputTokens: output }, 32_000), choice);
+
+	it("Auto is the smaller of 400K and half the window", () => {
+		expect(at(1_000_000, 128_000)).toMatchObject({ trigger: 400_000, auto: 400_000 });
+		expect(at(200_000, 64_000)).toMatchObject({ trigger: 100_000, auto: 100_000 });
+		expect(at(128_000, null).trigger).toBe(64_000);
+		expect(at(32_000, null).trigger).toBe(16_000);
 	});
-	it("a 200k window: soft 100k, hard 160k, emergency 168k, tail 20k", () => {
-		expect(tiersFor(200_000, 32_000)).toEqual({ soft: 100_000, hard: 160_000, emergency: 168_000, tail: 20_000 });
+	it("Max is the window less the endpoint's reserve and the margin, never below half", () => {
+		expect(at(1_000_000, 128_000, "max").trigger).toBe(840_000);
+		expect(at(1_000_000, 384_000, "max").trigger).toBe(584_000);
+		expect(at(1_048_576, null, "max").trigger).toBe(885_504); // the gateway that refused at 917,504 keeps 32,000 under it
+		expect(at(200_000, 64_000, "max").trigger).toBe(126_000); // a small window's margin is 5%
+		expect(at(200_000, null, "max").trigger).toBe(100_000); // half: there Auto and Max are one number
+		expect(at(128_000, null, "max").trigger).toBe(64_000);
 	});
-	it("emergency never falls below hard: DeepSeek's 384K output on 1M, and a small window", () => {
-		expect(tiersFor(1_000_000, 384_000).emergency).toBe(700_000);
-		expect(tiersFor(600, 32_000)).toEqual({ soft: 300, hard: 480, emergency: 480, tail: 60 });
+	it("a number of one's own is held between the least and Max", () => {
+		expect(at(1_000_000, 128_000, 300_000).trigger).toBe(300_000);
+		expect(at(1_000_000, 128_000, 900_000).trigger).toBe(840_000);
+		expect(at(1_000_000, 128_000, 20_000).trigger).toBe(100_000);
+		expect(at(128_000, 16_000, 70_000).trigger).toBe(70_000);
+		expect(at(128_000, 16_000, 10_000).trigger).toBe(64_000); // the least is half the window when that is less
+	});
+	it("one step is 5% of the window, and the tail is what it was", () => {
+		expect(at(1_000_000, 128_000)).toMatchObject({ step: 50_000, tail: 100_000 });
+		expect(at(200_000, 64_000)).toMatchObject({ step: 10_000, tail: 20_000 });
 	});
 });
 
-describe("A1B-M1 (the lead's ruling) — at the clamp, the shared boundary is hard", () => {
-	it("emergency = hard on a small window: a fire there is `hard`, so it is not prune-eligible", () => {
-		const t = tiersFor(600, 32_000); // hard = emergency = 480
-		expect(tierReason(500, t, "request", () => null)).toBe("hard");
-	});
-	it("emergency strictly above hard: past it is `emergency`, between the two is `hard`", () => {
-		const t = tiersFor(200_000, 32_000); // hard 160k, emergency 168k
-		expect(tierReason(170_000, t, "request", () => null)).toBe("emergency");
-		expect(tierReason(165_000, t, "request", () => null)).toBe("hard");
-	});
-	it("soft asks the phase detector; an overflow outranks every tier", () => {
-		const t = tiersFor(200_000, 32_000);
-		expect(tierReason(120_000, t, "request", () => "phase:check")).toBe("phase:check");
-		expect(tierReason(120_000, t, "request", () => null)).toBeNull();
-		expect(tierReason(10, t, "overflow", () => null)).toBe("overflow");
-	});
-});
-
-describe("phase rule 1 — what counts as running the checks", () => {
+describe("runsACheck (published; nothing in kiso asks it since Amendment 4)", () => {
 	it.each(["npm test", "npm run test -- --watch=false", "NODE_ENV=test npx vitest run", "cd app && pytest -q", "timeout 60 go test ./...", "env CI=1 cargo test"])("%s is a check", (cmd) => {
 		expect(runsACheck(cmd)).toBe(true);
 	});
@@ -59,31 +57,6 @@ describe("phase rule 1 — what counts as running the checks", () => {
 	it("the user's configured checks come first", () => {
 		expect(runsACheck("npm run check", ["npm run check"])).toBe(true);
 		expect(runsACheck("npm run check")).toBe(false);
-	});
-});
-
-describe("A3 — the phase detector reads the last settled round", () => {
-	let seq = 0;
-	const round = (...calls: [string, Record<string, unknown>][]) => [
-		...calls.map(([name, input], i) => ({ seq: seq++, type: "tool_call_end" as const, callId: `k${seq}-${i}`, name, input })),
-		{ seq: seq++, type: "stop" as const, reason: "tool_use" as const },
-	];
-	const detect = (events: unknown[]) => phaseEnd(events as never, -1, (c) => runsACheck(c));
-
-	it("a check round ends a phase", () => {
-		expect(detect([...round(["read_file", { path: "a" }]), ...round(["shell", { command: "npm test" }])])).toBe("phase:check");
-	});
-	it("the first round without edits after edits ends one", () => {
-		expect(detect([...round(["edit_file", { path: "a" }]), ...round(["read_file", { path: "a" }])])).toBe("phase:edits-done");
-	});
-	it("the first edit round after reads ends one", () => {
-		expect(detect([...round(["read_file", { path: "a" }]), ...round(["write_file", { path: "b" }])])).toBe("phase:reads-done");
-	});
-	it("a new user turn is a phase end of its own", () => {
-		expect(detect([...round(["read_file", { path: "a" }]), { seq: seq++, type: "user_input", content: "next" }])).toBe("phase:turn");
-	});
-	it("reading on after reading is mid-phase — no end", () => {
-		expect(detect([...round(["read_file", { path: "a" }]), ...round(["search_text", { query: "x" }])])).toBeNull();
 	});
 });
 
@@ -175,11 +148,11 @@ async function runWith(script: FauxScript, prompt = "continue") {
 
 const summaries = (ledger: Record<string, unknown>[]) => ledger.filter((l) => l.kind === "summary");
 
-describe("A1b in a run — the hard tier, in-band", () => {
-	it("over hard at a settled round: ONE summary mid-run, in-band on the run's own prefix, then the run goes on", async () => {
+describe("A1b in a run — past the trigger, in-band", () => {
+	it("at a settled round: ONE summary mid-run, in-band on the run's own prefix, then the run goes on", async () => {
 		const { requests, ledger, events } = await runWith([call("c1", "read_file", { path: "x.ts" }, 155_000), say(VALID_SUMMARY), say("done")]);
 		expect(events.filter((e) => e.type === "summarized")).toHaveLength(1);
-		expect(summaries(ledger)).toEqual([expect.objectContaining({ reason: "hard", path: "in-band" })]);
+		expect(summaries(ledger)).toEqual([expect.objectContaining({ reason: "trigger", path: "in-band" })]);
 		// the summary call is request #2: the run's system prompt and tool
 		// table, request #1's messages as a PREFIX, and the instruction last
 		const [first, summary] = requests;
@@ -202,21 +175,6 @@ describe("A1b in a run — the hard tier, in-band", () => {
 	});
 });
 
-describe("A1b in a run — soft waits for a phase end", () => {
-	it("over soft mid-phase: nothing; the next round runs the checks: it fires, and says why", async () => {
-		const { events, ledger } = await runWith([
-			call("c1", "read_file", { path: "x.ts" }, 140_000), // reads after reads — mid-phase
-			call("c2", "shell", { command: "npm test" }, 141_000), // a check — the phase ends here
-			say(VALID_SUMMARY),
-			say("done"),
-		]);
-		expect(summaries(ledger)).toEqual([expect.objectContaining({ reason: "phase:check", path: "in-band" })]);
-		const shellResult = events.findIndex((e) => e.type === "tool_result" && e.callId === "c2");
-		const summarized = events.findIndex((e) => e.type === "summarized");
-		expect(summarized).toBeGreaterThan(shellResult);
-	});
-});
-
 describe("A1b in a run — the E6 guard and its one fallback", () => {
 	it("an in-band reply that calls a tool is rejected; the serialised form runs once and its checkpoint lands", async () => {
 		const { requests, ledger, events } = await runWith([
@@ -226,7 +184,7 @@ describe("A1b in a run — the E6 guard and its one fallback", () => {
 			say("done"),
 		]);
 		expect(events.filter((e) => e.type === "summarized")).toHaveLength(1);
-		expect(summaries(ledger)).toEqual([expect.objectContaining({ reason: "hard", path: "serialized" })]);
+		expect(summaries(ledger)).toEqual([expect.objectContaining({ reason: "trigger", path: "serialized" })]);
 		expect(requests[2]!.systemPrompt).toBe(SUMMARY_PROMPT);
 	});
 });

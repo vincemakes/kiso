@@ -2,8 +2,8 @@
  * 0.51.0 — host-defined checkpoint sections (plan-checkpoint-sections rev 2.1).
  *
  * The core gate is the DEFAULT PIN: with no `checkpointSections` the summary
- * requests are 0.50.0's, byte for byte (golden sha256 of both constants,
- * recorded from 0.50.0). The rest proves the custom path: the three entry
+ * requests are the built-in outline's, byte for byte (golden sha256 of both
+ * constants, recorded at ADR-0055 Amendment 4, which added two sentences). The rest proves the custom path: the three entry
  * points, the every-section validation, the construction errors, and that
  * the host's array is snapshotted at construction and never read again.
  */
@@ -29,9 +29,9 @@ import {
 
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 
-/** Recorded from the 0.50.0 build (SUMMARY_PROMPT 1,818 bytes, SUMMARY_IN_BAND 1,910 bytes). */
-const GOLDEN_PROMPT = "46a059a901ec8f5bc6e1c83b93942192866dbc3cf477e2f54635e2254e49009d";
-const GOLDEN_IN_BAND = "fffea614be6b9bd885f8573cf3c654ea9c302d16d20b3c965f54888583771e5f";
+/** Recorded at ADR-0055 Amendment 4 (SUMMARY_PROMPT 1,955 bytes, SUMMARY_IN_BAND 2,047 bytes); 1,818 and 1,910 before. */
+const GOLDEN_PROMPT = "412c8405e4d8fa31554d8a03696e4db228231c80dd7ca566ec92715154d2e4b0";
+const GOLDEN_IN_BAND = "22361de60f882860b0a29e8b37a9541db9dad648cbc4286f6da1508b9f7f36f8";
 
 const VIDEO: readonly CheckpointSection[] = [
 	{ heading: "Story", instruction: "The story so far, in two sentences." },
@@ -85,12 +85,12 @@ async function sessionWith(script: FauxScript, sections?: readonly CheckpointSec
 
 const last = (r: StreamOptions): string => (r.messages.at(-1) as { content: string }).content;
 
-describe("the default pin — absent sections, 0.50.0's bytes", () => {
-	it("the two constants are the 0.50.0 bytes", () => {
+describe("the default pin — absent sections, the built-in outline's bytes", () => {
+	it("the two constants are the recorded bytes", () => {
 		expect(sha(SUMMARY_PROMPT)).toBe(GOLDEN_PROMPT);
 		expect(sha(SUMMARY_IN_BAND)).toBe(GOLDEN_IN_BAND);
-		expect(Buffer.byteLength(SUMMARY_PROMPT)).toBe(1818);
-		expect(Buffer.byteLength(SUMMARY_IN_BAND)).toBe(1910);
+		expect(Buffer.byteLength(SUMMARY_PROMPT)).toBe(1955);
+		expect(Buffer.byteLength(SUMMARY_IN_BAND)).toBe(2047);
 	});
 
 	it("resolveCheckpoint(undefined) returns the existing constants, not a rebuild", () => {

@@ -1010,3 +1010,142 @@ code could not run, so no request, tool schema or projection can differ.
 **When to overturn this.** A host with a real need for compaction without
 a known window brings that need; the answer is designed then, from that
 host's evidence, not kept in advance.
+
+## Amendment 4 (2026-12-16, Accepted by the owner 2026-12-16): one trigger, and the person moves it
+
+The number was reserved on 2026-11-23 for "one trigger, `auto | percent |
+reserve`", so it stands after Amendment 5 in this file. The shape that was
+built is `auto | max | a number of tokens`: a person reads a size on the
+meter, and a percentage of a window they were not told is not one.
+
+### What was wrong
+
+- Three tiers could not be said to a person. The web's line read "can
+  start at 400k and happens by 700k", and nobody could move either.
+- The phase end (A3) was a heuristic about round shapes. Amendment 1 said
+  when to overturn it; its benefit was never measured, and it cost a
+  second number and a list of test runners.
+- Three failed summaries switched compaction off until the provider
+  refused the context.
+- Any provider error past the line read as an overflow at once, a passing
+  500 included. On a window smaller than the reserve the line was below
+  zero, so that was every error at any length.
+- After a switch to a smaller model the summary was asked of the new
+  model with the whole old context, which it could not take.
+
+### Decision
+
+**D1. One trigger.** Past it, the next request is preceded by a summary,
+whatever the round was doing. With `reserve` as in Amendment 2 (4) and
+`margin = min(32K, 5% of the window)`:
+
+| choice | value |
+|---|---|
+| Max | `max(window - reserve - margin, window / 2)` |
+| Auto (the default) | `min(400K, window / 2, Max)` |
+| a number | between `min(100K, window / 2)` and Max |
+
+The reserve is not capped: a 1M model with 128K of output has its Max at
+840K, one with 384K on record at 584K.
+
+**A reserve set from a measurement comes before the registered output.** An output limit
+says how much an endpoint can write, not how much it sets aside. On
+2026-12-16 DeepSeek's own endpoint was asked, with no `max_tokens`, as kiso
+asks: `deepseek-flash` took 990,640 and 1,042,288 input tokens and refused
+1,155,910, naming a limit of 1,048,576 and counting 1 token for the answer.
+So it reserves nothing, and the 384K on record put Max at 584K for no
+reason. The model table has a field for such an endpoint,
+`outputReserve`, with the date and the probe behind it; `maxOutputTokens` stays the
+vendor's figure. It is set for V4.1 Flash at that endpoint, under its
+retired name too, and for nothing else: Max there is 836K (836,928).
+
+It is 131,072 and not 0 because the answer still has to fit. What the
+context leaves free is all the model can write, so with no reserve a
+request close to the limit would be accepted and its answer cut. 131,072 is
+the one default seen at another endpoint (Amendment 2, 4), and what an
+endpoint with no output on record gets. A configured `maxTokens` still
+comes first.
+
+**D2. The choice is the person's, one for all sessions.**
+`contextPolicy.tiers.compactAt()` is asked before each request, so a change
+counts in a run under way. The two apps keep it in `preferences.json`, as
+it was typed: a smaller model lowers the number in force and not the
+choice. `AgentSession.compaction()` gives the choice and the numbers, and
+every surface prints those.
+
+**D3. A rest, not a switch.** After three failures in a row compaction
+rests until the context has grown by 5% of the window, then tries again. A
+change of model starts the count afresh.
+
+**D4. No compaction twice without progress.** After one, not again until
+the context has grown by 5% of the window, however low the number.
+
+**Past Max, neither wait holds back one try.** It is spent by the last
+compaction or failure if that one was itself made past Max. When it frees
+too little it is discarded and the host is told the sizes; only growth, or
+a refusal by the provider, brings another.
+
+**D5. An error near the limit is retried first.** With the anchored
+context past Max of a stated window, a server error is retried like any
+other, at most twice, and the one after that reads as `context_overflow`.
+The length alone decides nothing: a rate limit, a refusal that names
+another cause, and an error after output began are never an overflow.
+
+**D6. A summary request that cannot fit is not sent.** When the context and
+the room for the answer pass the stated window, the covered range is
+summarised in the serialised form, in parts when one request cannot hold
+it; the same when the provider refuses the in-band request for its size.
+Each part folds in the one before, and only the last is a checkpoint: a
+failure or an abort half-way leaves the log as it was. The model in use does
+the work; the one the conversation left is never asked. Each call has its
+own usage line in the trace, those of an unfinished compaction too
+(`unfinished: "failed" | "aborted"`).
+
+**D7. The summary keeps two more things,** in the sections it has: what the
+person forbade or rejected, in their own words (Constraints), and what was
+verified, apart from what was only done (Current work).
+
+### What it reverses
+
+- **Amendment 1, A1:** the three tiers. v1's one threshold returns, with a
+  ceiling the person may choose.
+- **Amendment 1, A3:** the phase end, whole. `isCheck` is accepted and
+  ignored; `runsACheck` stays exported, deprecated.
+- **Amendment 1, A4 (b):** the prune as the emergency tier's fallback. It
+  runs only when the provider refused the context and no summary could be
+  made, under the same break-even guard.
+- **Amendment 2 (2), "the failure counts toward the breaker":** it counts,
+  and the breaker now rests (D3) instead of staying open. "Stops compacting
+  after `MAX_SUMMARY_FAILURES`" under its Consequences goes with it.
+- **Amendment 2 (3), "any provider error is `context_overflow`":** D5.
+- **Amendment 2 (4), the emergency tier:** the reserve stands; what it
+  bounds is Max. Its order gains a step, the reserve set from a measurement, before the
+  registered output; "the first-party DeepSeek row (384K)" no longer sets
+  it for V4.1 Flash.
+- `summarized` events written from here on give `trigger` or `overflow` as
+  their reason. Older logs keep theirs and read the same.
+
+**Not changed.** The raw tail stays `min(0.1 x window, 100K)`: its size is
+to be measured first, and ADR-0063's line on it stands until then. The
+in-band request, the one checkpoint, the shrink rule, the one retry after
+an overflow, and `/compact` as a gesture stand. No kernel line and no
+change to the log's format.
+
+**For hosts.** Not breaking by type. `contextPolicy.tiers` without
+`compactAt` means Auto. What a host will see: compaction past the trigger
+without waiting for a phase end, the reasons `trigger` and `overflow` where
+the tiers' and the phases' names were, and more than one summary usage
+line for one compaction when it was made in parts. `isCheck` may be
+removed from the host's options.
+
+**Evidence.** Red first for the rest after failures, the server error, the
+smaller model, and the second compaction without growth
+(`packages/runtime/tests/compaction-one-trigger.test.ts`,
+`packages/runtime/tests/a2-compaction-fires.test.ts`). A session that does
+not compact sends the same request bytes.
+
+**When to overturn this.** If long sessions measure worse with summaries in
+the middle of a phase than at its end, the phase end returns as a delay
+under the one number, never as a second number. If an endpoint is shown to
+take more than its window less its stated output, the reserve is corrected
+for that endpoint, as D1 does for one.

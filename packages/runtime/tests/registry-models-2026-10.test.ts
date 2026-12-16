@@ -164,6 +164,12 @@ describe("the whole table keeps its contract", () => {
 				expect(c.reasoning.asOf, `${r.model} reasoning.asOf`).toBeTruthy();
 				expect(c.reasoning.source, `${r.model} reasoning.source`).toBeTruthy();
 			}
+			const measured = c.outputReserve;
+			if (measured !== undefined) {
+				expect(measured.asOf, `${r.model} outputReserve.asOf`).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+				expect(measured.source, `${r.model} outputReserve.source`).toContain("probe");
+				expect(measured.tokens, `${r.model} outputReserve`).toBeGreaterThan(0);
+			}
 			if (r.pricing !== null) {
 				expect(r.pricing.asOf, `${r.model} price asOf`).toBeTruthy();
 				expect(r.pricing.source, `${r.model} price source`).toBeTruthy();

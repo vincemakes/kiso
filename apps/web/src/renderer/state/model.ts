@@ -1,5 +1,6 @@
 import type { SessionState, WireEvent } from "@vincemakes/kiso-protocol";
-import type { AtFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
+import { fmt, t, tokens } from "../i18n/index.js";
+import type { AtFrame, CompactionFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
 import { noticeOf } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
@@ -344,6 +345,12 @@ function frame(s: State, name: string, data: unknown): void {
 			step.output = out;
 			const moved = BACKGROUND.exec(out.head.join(" "));
 			if (moved !== null) step.taskId = moved[1]!;
+			return;
+		}
+		case "compaction": {
+			const f = data as CompactionFrame;
+			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
+			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, tone: "stop", code: "" });
 			return;
 		}
 		case "tasks":

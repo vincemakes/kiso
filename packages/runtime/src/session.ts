@@ -61,7 +61,6 @@ import {
 	KEEP_TOKENS_DEFAULT,
 	lastSummaryPoint,
 	MAX_SUMMARY_FAILURES,
-	serializeCovered,
 	MANUAL_SUMMARY_BUDGET,
 	SUMMARY_MAX_OUTPUT,
 	resolveCheckpoint,
@@ -69,8 +68,15 @@ import {
 	summarizeConversation,
 	SummaryBudgetExhausted,
 	summaryBoundarySeq,
+	coveredLines,
+	partTokens,
+	previousCheckpoint,
+	splitLines,
+	summaryRoom,
+	wrapCovered,
 } from "./summarize.js";
-import type { CheckpointSection, ResolvedCheckpoint } from "./summarize.js";
+import type { CheckpointSection, ResolvedCheckpoint, SerializeCoveredOptions } from "./summarize.js";
+import type { RawUsage } from "./usage/canonical.js";
 import { canonicalizeUsageForModel } from "./usage/canonical.js";
 import { contextAnchor } from "./context-anchor.js";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -81,7 +87,7 @@ import { LockedError } from "./lock-adapter.js";
 import { composeHooks, composeSystemPrompt, runBasePrompt } from "./compose.js";
 import { checkpointBoundarySeq } from "./checkpoint.js";
 import { ABORTED_BEFORE_EXECUTION, unansweredAbortedCalls } from "./aborted-calls.js";
-import { breakEvenFactor, guardedPruneSeq, outputReserve, phaseEnd, runsACheck, tierReason, tiersFor } from "./compaction-policy.js";
+import { breakEvenFactor, type CompactAt, type Compaction, compactionFor, guardedPruneSeq, outputReserve } from "./compaction-policy.js";
 import { Run } from "./run.js";
 import { TaskDelivery, type TaskDeliveryOptions } from "./tasks/delivery.js";
 import { PeerDelivery, type PeerDeliveryOptions, type PeerOutcome } from "./peer-delivery.js";
@@ -154,6 +160,13 @@ export interface ApprovalRequest {
 	readonly callId: string;
 	readonly name: string;
 	readonly input: Readonly<Record<string, unknown>>;
+}
+
+/** One checkpoint as it was made: its text, and the usage of each call that was paid for, in order. */
+interface SummaryMade {
+	readonly text: string;
+	readonly usages: readonly (RawUsage | null)[];
+	readonly path: "in-band" | "serialized";
 }
 
 /** The /compact result — what the NoticeCell shows (ADR-0044). */
@@ -375,11 +388,14 @@ export class AgentSession {
 	readonly #pendingDurableApprovals = new Map<string, boolean>();
 	#poisoned: string | null = null;
 	/** E6 (h): the circuit-breaker counter — consecutive auto-policy
-	 *  summary failures this session (a success resets it). */
+	 *  summary failures this session (a success or another model resets it). */
 	#summaryFailures = 0;
+	/** Amendment 4: the context at the last failure, and whether that try was
+	 *  already past Max (the one last try an open breaker still gets there). */
+	#failedAt = { used: 0, pastMax: false };
 	/** 0.40.0: usage at or before this seq was billed under another model — never an anchor. */
 	#anchorFloorSeq = -1;
-	/** A1b: the window the tiers are drawn from — the live binding's, once a
+	/** A1b: the window the trigger is drawn from — the live binding's, once a
 	 *  switch states one (CTX-1: the threshold travels with the model). */
 	#tiersWindow: number | undefined;
 	#lastUsageAt: number | undefined;
@@ -684,14 +700,14 @@ export class AgentSession {
 	/** 0.40.0: the context as the last bill measured it, plus what the log
 	 *  appended since — or undefined when no bill describes it any more
 	 *  (context-anchor.ts). `events` defaults to the session's log. */
-	contextAnchor(events: readonly Event[] = this.log.all): number | undefined {
+	contextAnchor(events: readonly Event[] = this.log.all, floorSeq: number = this.#anchorFloorSeq): number | undefined {
 		return contextAnchor(
 			events,
 			(u) => {
 				const c = canonicalizeUsageForModel(this.#model, this.#baseUrl, this.#provider ?? "adapter", u);
 				return c.input + c.cacheRead + (c.cacheWrite ?? 0) + c.output;
 			},
-			this.#anchorFloorSeq,
+			floorSeq,
 		);
 	}
 
@@ -704,13 +720,13 @@ export class AgentSession {
 
 	/**
 	 * ADR-0055 Amendment 1 (A1b) — the kernel's compaction point for ONE run,
-	 * or undefined when no tiers are set (the kernel then never asks).
+	 * or undefined when no `tiers` are configured (the kernel then never asks).
 	 *
-	 * With `contextPolicy.tiers`: the §1a figure against the tiers — soft
-	 * waits for a phase end (A3), hard and emergency fire now, an overflow
-	 * fires once. The summary is in-band (A2) with ONE fallback to the
-	 * serialised form; if both fail, an emergency or an overflow may prune
-	 * once (A4b), and otherwise nothing happens and the run goes on.
+	 * With `contextPolicy.tiers` (Amendment 4): past the one trigger, the next
+	 * settled round compacts; an overflow compacts once. The summary is
+	 * in-band (A2), or the covered range as text where that request would not
+	 * fit or was rejected; if both fail, an overflow may prune once (A4b), and
+	 * otherwise nothing happens and the run goes on.
 	 */
 	compactionPoint(run: {
 		/** 0.42.0: a thunk — evaluated ONCE per in-band summary (the run's per-attempt snapshot). */
@@ -725,29 +741,64 @@ export class AgentSession {
 
 	/** The checkpoint logic of the compaction point (ADR-0055). */
 	#checkpointPoint(run: Parameters<AgentSession["compactionPoint"]>[0]): ((events: readonly Event[], messages: readonly Message[], why: "request" | "overflow") => Promise<readonly EventInput[]>) | undefined {
-		const tiersPolicy = this.#config.contextPolicy?.tiers;
-		if (tiersPolicy === undefined) return undefined;
+		const policy = this.#config.contextPolicy?.tiers;
+		if (policy === undefined) return undefined;
 		return async (events, messages, why) => {
-			const used = this.contextAnchor(events) ?? estimateTokens(messages);
-			const window = this.#tiersWindow ?? tiersPolicy.windowTokens;
-			const t = tiersFor(window, this.#outputReserve());
-			const isCheck = tiersPolicy.isCheck ?? ((command: string) => runsACheck(command));
-			const reason = tierReason(used, t, why, () => phaseEnd(events, lastSummaryPoint(events), isCheck));
-			if (reason === null) return [];
-			const urgent = reason === "overflow" || reason === "emergency";
-			// ADR-0055 Amendment 2: the breaker stands at every tier but
-			// overflow (once per request by construction). An urgent tier that
-			// meets it skips the summary call and keeps the prune fallback — a
-			// session whose checkpoints cannot shrink it stops paying for them.
-			const breakerOpen = reason !== "overflow" && this.#summaryFailures >= (tiersPolicy.maxFailures ?? MAX_SUMMARY_FAILURES);
-			if (breakerOpen && !urgent) return [];
-			const summarized = breakerOpen ? null : await this.#summarizeInRun(events, messages, t.tail, reason, run, tiersPolicy.onDiscard, tiersPolicy.onSummary);
+			// read at each request: the person may have moved the trigger since the last one
+			const c = this.compaction()!;
+			const used = this.#carried(events, messages);
+			if (why === "request" && (used <= c.trigger || !this.#worthTrying(events, used, c))) return [];
+			const summarized = await this.#summarizeInRun(events, messages, used, c, why === "overflow" ? "overflow" : "trigger", run);
 			if (summarized !== null) return [summarized];
-			if (!urgent) return [];
+			if (why === "request") return [];
 			const pricing = lookupModelMetadata(this.#model, this.#baseUrl)?.pricing ?? null;
 			const beforeSeq = guardedPruneSeq(events, breakEvenFactor(pricing?.inputPerM, pricing?.cacheReadPerM));
 			return beforeSeq === undefined ? [] : [{ type: "microcompacted", beforeSeq }];
 		};
+	}
+
+	/** What the next request carries: the bill, else the estimate. After a
+	 *  switch of model the old bill still counts when it is the larger: it is
+	 *  another tokenizer's, and nearer than chars/4 can be trusted to be when
+	 *  the question is whether a smaller model can take it at all. */
+	#carried(events: readonly Event[], messages: readonly Message[]): number {
+		return this.contextAnchor(events) ?? Math.max(estimateTokens(messages), this.contextAnchor(events, -1) ?? 0);
+	}
+
+	/**
+	 * Amendment 4: past the trigger, is a compaction worth its call?
+	 * - Not until the context has grown by one step since the last one, however
+	 *   low the trigger: it would free next to nothing.
+	 * - After MAX_SUMMARY_FAILURES in a row it rests for one step of growth and
+	 *   then tries again.
+	 * - Past Max neither wait holds back ONE try: it is spent by the last
+	 *   compaction or failure when that one was already past Max. After it, only
+	 *   growth or a refusal brings another.
+	 */
+	#worthTrying(events: readonly Event[], used: number, c: Compaction): boolean {
+		let last = events.length - 1;
+		while (last >= 0 && events[last]!.type !== "summarized") last -= 1;
+		const grown = last === -1 || this.#grownSince(events, last, used) >= c.step;
+		const rested = this.#summaryFailures < (this.#config.contextPolicy?.tiers?.maxFailures ?? MAX_SUMMARY_FAILURES) || used - this.#failedAt.used >= c.step;
+		if (grown && rested) return true;
+		if (used < c.max || this.#failedAt.pastMax) return false;
+		// what the last one was made at is in the log; one made before a switch of model was measured by another Max
+		const before = events.slice(0, last);
+		return grown || events[last]!.seq <= this.#anchorFloorSeq || this.#carried(before, projectMessages(before)) < c.max;
+	}
+
+	/** The growth since the event at `index`, bill against bill (the first one
+	 *  after it) or estimate against estimate, never one against the other. Read
+	 *  from the log, so a session opened again knows it too. */
+	#grownSince(events: readonly Event[], index: number, used: number): number {
+		const first = events.findIndex((e, i) => i > index && e.type === "usage" && e.known && e.seq > this.#anchorFloorSeq);
+		const billed = first === -1 || events[index]!.seq < this.#anchorFloorSeq || this.contextAnchor(events) === undefined ? undefined : this.contextAnchor(events.slice(0, first + 1));
+		return billed !== undefined ? used - billed : estimateTokens(projectMessages(events)) - estimateTokens(projectMessages(events.slice(0, index + 1)));
+	}
+
+	#summaryFailed(used: number, c: Compaction): void {
+		this.#summaryFailures += 1;
+		this.#failedAt = { used, pastMax: used >= c.max };
 	}
 
 	/**
@@ -755,19 +806,31 @@ export class AgentSession {
 	 * messages as a run sends them, under the run's system prompt and tool
 	 * table, the instruction appended — the prefix reads at the cache-hit
 	 * price), and ONCE the serialised covered range when that reply is
-	 * rejected (a tool call, markup, a missing section). An
-	 * abort is never answered with the second call. Throws when both fail.
+	 * rejected (a tool call, markup, a missing section) or the request does
+	 * not fit. An abort is never answered with the second call. Throws when
+	 * both fail.
+	 *
+	 * Amendment 4: a context that the window cannot take together with the
+	 * summary's own output is not sent in-band at all (a long conversation
+	 * moved to a smaller model), and the text goes in parts when one request
+	 * cannot hold it: each part folds in the checkpoint of the one before. Only
+	 * the last one is a checkpoint of the session: when a part fails or the
+	 * caller stops between two, nothing is kept and `unfinished` is told what
+	 * the parts before it cost. The model is the one in use, always.
 	 */
 	async #checkpointCall(args: {
 		readonly messages: readonly Message[];
 		readonly inBand: { readonly systemPrompt?: string; readonly tools: readonly ToolSpec[]; readonly focus?: string };
 		readonly reasoning?: { readonly thinking?: "adaptive" | "enabled" | "disabled"; readonly effort?: string };
-		readonly serialized: () => string;
+		readonly covered: SerializeCoveredOptions;
 		readonly serializedReasoning: boolean;
 		readonly budget: number;
+		/** what the in-band request would carry */
+		readonly used: number;
 		readonly signal?: AbortSignalLike;
 		readonly onProgress?: (progress: import("./summarize.js").SummaryProgress) => void;
-	}): Promise<{ readonly result: Awaited<ReturnType<typeof summarizeConversation>>; readonly path: "in-band" | "serialized" }> {
+		readonly unfinished: (paid: readonly (RawUsage | null)[]) => void;
+	}): Promise<SummaryMade> {
 		const learned = this.#learning(this.#adapter);
 		const common = {
 			adapter: learned,
@@ -781,24 +844,45 @@ export class AgentSession {
 			...(args.onProgress !== undefined ? { onProgress: args.onProgress } : {}),
 			...(this.#checkpoint !== undefined ? { checkpoint: this.#checkpoint } : {}),
 		};
+		const stated = this.#statedWindow();
+		if (stated === null || args.used + summaryRoom(stated) <= stated) {
+			try {
+				// The in-band call carries the run's whole context, so the overflow
+				// belt applies to it; the serialised form below is sized to fit, and
+				// its failures keep their own classification.
+				const inBandAdapter = overflowBelt(learned, () => this.overflowMeasure(), this.#config.maxRetries);
+				const result = await summarizeConversation({ ...common, adapter: inBandAdapter, messages: args.messages, inBand: args.inBand, ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}) });
+				return { text: result.text, usages: [result.usage], path: "in-band" };
+			} catch (err) {
+				// Only a REJECTED reply, or a request that did not fit, earns the
+				// second call: a transport failure already spent its retries, and an
+				// exhausted budget would exhaust the serialised call the same way.
+				const didNotFit = (err as { code?: unknown } | null)?.code === "context_overflow";
+				if (args.signal?.aborted === true || err instanceof SummaryBudgetExhausted || !(didNotFit || err instanceof Error)) throw err;
+			}
+		}
+		const window = this.#window();
+		const usages: (RawUsage | null)[] = [];
+		const focus = args.inBand.focus === undefined ? "" : `Focus the summary on: ${args.inBand.focus}\n\n`;
+		let previous = previousCheckpoint(args.covered);
+		let rest: readonly string[] = coveredLines(args.covered);
 		try {
-			// The in-band call carries the run's whole context, so the overflow
-			// belt applies to it; the serialised fallback below is small, and
-			// its failures keep their own classification.
-			const inBandAdapter = overflowBelt(learned, () => this.overflowMeasure());
-			const result = await summarizeConversation({ ...common, adapter: inBandAdapter, messages: args.messages, inBand: args.inBand, ...(args.reasoning !== undefined ? { reasoning: args.reasoning } : {}) });
-			return { result, path: "in-band" };
+			for (;;) {
+				const [part, later] = window === undefined ? [rest, []] : splitLines(rest, partTokens(window, previous));
+				const result = await summarizeConversation({
+					...common,
+					messages: [{ role: "user", content: focus + wrapCovered(part, previous) }],
+					...(args.serializedReasoning ? summaryReasoning(this.#model, this.#baseUrl) : {}),
+				});
+				usages.push(result.usage);
+				if (later.length === 0) return { text: result.text, usages, path: "serialized" };
+				if (args.signal?.aborted === true) throw new Error("the compaction was cancelled");
+				previous = result.text;
+				rest = later;
+			}
 		} catch (err) {
-			// Only a REJECTED reply earns the second call: a transport failure
-			// already spent its retries, and an exhausted budget would exhaust
-			// the serialised call the same way.
-			if (args.signal?.aborted === true || !(err instanceof Error) || err instanceof SummaryBudgetExhausted) throw err;
-			const result = await summarizeConversation({
-				...common,
-				messages: [{ role: "user", content: args.serialized() }],
-				...(args.serializedReasoning ? summaryReasoning(this.#model, this.#baseUrl) : {}),
-			});
-			return { result, path: "serialized" };
+			if (usages.length > 0) args.unfinished(usages);
+			throw err;
 		}
 	}
 
@@ -808,13 +892,13 @@ export class AgentSession {
 	async #summarizeInRun(
 		events: readonly Event[],
 		messages: readonly Message[],
-		tail: number,
-		reason: string,
+		used: number,
+		c: Compaction,
+		reason: "trigger" | "overflow",
 		run: Parameters<AgentSession["compactionPoint"]>[0],
-		onDiscard?: (info: { readonly reason: string; readonly pre: number; readonly post: number; readonly summary: number }) => void,
-		onSummary?: NonNullable<NonNullable<SessionConfig["contextPolicy"]>["tiers"]>["onSummary"],
 	): Promise<EventInput | null> {
-		const boundary = checkpointBoundarySeq(events, { keepTokens: tail });
+		const { onDiscard, onSummary } = this.#config.contextPolicy!.tiers!;
+		const boundary = checkpointBoundarySeq(events, { keepTokens: c.tail });
 		if (boundary === undefined) return null;
 		// the compaction round (owner, 2026-10-06): what /compact's onStart
 		// and onProgress tell its caller, told here too — display only, and
@@ -838,22 +922,31 @@ export class AgentSession {
 			},
 		});
 		const summaryPrompt = typeof run.systemPrompt === "function" ? run.systemPrompt() : run.systemPrompt;
-		let path: "in-band" | "serialized";
-		let result: Awaited<ReturnType<typeof summarizeConversation>>;
+		const by = { model: this.#model, baseUrl: this.#baseUrl, provider: this.#provider };
+		let made: SummaryMade;
 		try {
-			({ result, path } = await this.#checkpointCall({
+			made = await this.#checkpointCall({
 				messages,
 				inBand: { ...(summaryPrompt !== undefined ? { systemPrompt: summaryPrompt } : {}), tools: run.tools() },
 				...(run.reasoning !== undefined ? { reasoning: run.reasoning } : {}),
-				serialized: () => serializeCovered({ events, prevPoint, boundary }),
+				covered: { events, prevPoint, boundary },
 				serializedReasoning: true,
 				budget: MANUAL_SUMMARY_BUDGET,
+				used,
+				unfinished: (usages) => this.#recordSummaryUsage({ usages, path: "serialized" }, by, { reason, unfinished: run.signal?.aborted === true ? "aborted" : "failed" }),
 				...(run.signal !== undefined ? { signal: run.signal } : {}),
 				...(onSummary !== undefined ? { onProgress: (progress: import("./summarize.js").SummaryProgress) => tell({ phase: "progress", progress }) } : {}),
-			}));
+			});
 		} catch {
-			if (run.signal?.aborted !== true) this.#summaryFailures += 1;
-			tell({ phase: "end", outcome: "failed", pre, post: pre });
+			const aborted = run.signal?.aborted === true;
+			if (!aborted) this.#summaryFailed(used, c);
+			tell({ phase: "end", outcome: "failed", pre, post: pre, ...(aborted ? { aborted } : {}) });
+			return null;
+		}
+		if (run.signal?.aborted === true) {
+			// the person stopped it while the last reply came in: no checkpoint, the bill stays
+			this.#recordSummaryUsage(made, by, { reason, unfinished: "aborted" });
+			tell({ phase: "end", outcome: "failed", pre, post: pre, aborted: true });
 			return null;
 		}
 		// ADR-0055 Amendment 2 (the shrink invariant): a fire is kept only if
@@ -862,7 +955,7 @@ export class AgentSession {
 		// against an estimate). A checkpoint that fails it is discarded:
 		// nothing is appended, the run goes on as before, and the failure
 		// counts toward the breaker.
-		const text = this.#withTasks(result.text);
+		const text = this.#withTasks(made.text);
 		const fire: EventInput = { type: "summarized", coversToSeq: boundary, summary: text };
 		const post = estimateTokens(projectMessages([...events, { ...fire, seq: (events.at(-1)?.seq ?? -1) + 1 } as Event]));
 		const written = estimateTokens([{ role: "user", content: `${SUMMARY_FRAMING}\n\n${text}` }]);
@@ -870,17 +963,9 @@ export class AgentSession {
 		// Every in-run fire is recorded — its reason and path are what the
 		// measurement counts — and its usage when the provider reported one;
 		// a discarded one too (it was paid for), marked so.
-		{
-			try {
-				const canonical = result.usage === null ? null : canonicalizeUsageForModel(this.#model, this.#baseUrl, this.#provider ?? "adapter", result.usage);
-				mkdirSync(join(this.#store.root, "traces"), { recursive: true, mode: 0o700 });
-				appendFileSync(join(this.#store.root, "traces", `${this.id}.jsonl`), `${JSON.stringify({ kind: "summary", canonical, reason, path, ...(shrinks ? {} : { discarded: "no-shrink" }) })}\n`, { mode: 0o600 });
-			} catch (err) {
-				console.error(`[kiso] summary usage ledger degraded (${err instanceof Error ? err.message : String(err)}); the summary call's cost is not recorded`);
-			}
-		}
+		this.#recordSummaryUsage(made, by, { reason, ...(shrinks ? {} : { discarded: "no-shrink" }) });
 		if (!shrinks) {
-			this.#summaryFailures += 1;
+			this.#summaryFailed(used, c);
 			// sizes only — the checkpoint's text is the owner's work
 			try {
 				onDiscard?.({ reason, pre, post, summary: written });
@@ -891,8 +976,27 @@ export class AgentSession {
 			return null;
 		}
 		this.#summaryFailures = 0;
+		this.#failedAt = { used: 0, pastMax: false };
 		tell({ phase: "end", outcome: "kept", pre, post });
 		return fire;
+	}
+
+	/** E6, the honest accounting: each call of one summary as a `kind: "summary"`
+	 *  line of the trace ledger (observation only), priced by the binding that
+	 *  made it. The parts before the last carry their number, and all of them do
+	 *  when the compaction stopped half-way (`unfinished`). */
+	#recordSummaryUsage(made: Omit<SummaryMade, "text">, by: { readonly model: string; readonly baseUrl: string | undefined; readonly provider: string | undefined }, facts: Readonly<Record<string, string>>): void {
+		try {
+			const lines = made.usages.map((usage, i) => {
+				const canonical = usage === null ? null : canonicalizeUsageForModel(by.model, by.baseUrl, by.provider ?? "adapter", usage);
+				const { discarded, ...first } = facts;
+				return `${JSON.stringify({ kind: "summary", canonical, ...first, path: made.path, ...(i < made.usages.length - 1 || (facts.unfinished !== undefined && made.path === "serialized") ? { part: i + 1 } : discarded !== undefined ? { discarded } : {}) })}\n`;
+			});
+			mkdirSync(join(this.#store.root, "traces"), { recursive: true, mode: 0o700 }); // DF-0322-F1
+			appendFileSync(join(this.#store.root, "traces", `${this.id}.jsonl`), lines.join(""), { mode: 0o600 });
+		} catch (err) {
+			console.error(`[kiso] summary usage ledger degraded (${err instanceof Error ? err.message : String(err)}); the summary call's cost is not recorded`);
+		}
 	}
 
 	/**
@@ -946,7 +1050,7 @@ export class AgentSession {
 		/** 0.40.0: the config profile that named this binding; absent = none
 		 *  (a direct provider/model, or an SDK caller) — recorded as null. */
 		readonly profileName?: string | null;
-		/** A1b: the new model's window, for the in-run tiers. Absent KEEPS the
+		/** A1b: the new model's window, for in-run compaction. Absent KEEPS the
 		 *  current one — a caller that does not know the new model's window
 		 *  must not silently reset it. */
 		readonly contextWindow?: number;
@@ -955,6 +1059,8 @@ export class AgentSession {
 		// stops describing the context until the new model sends one.
 		if (binding.model !== this.#model || binding.provider !== this.#provider || binding.baseUrl !== this.#baseUrl) {
 			this.#anchorFloorSeq = this.log.all.at(-1)?.seq ?? -1;
+			this.#summaryFailures = 0; // the failures were the other model's
+			this.#failedAt = { used: 0, pastMax: false };
 		}
 		this.#adapter = binding.adapter;
 		this.#sideAdapter = binding.sideAdapter;
@@ -978,7 +1084,7 @@ export class AgentSession {
 		return windowLearner(adapter, (tokens) => this.#learnWindow(tokens, at));
 	}
 
-	/** CW-1 batch 2: a route stated its cap. The in-run tiers take it at once
+	/** CW-1 batch 2: a route stated its cap. In-run compaction takes it at once
 	 *  — the kernel's one overflow compaction runs next and must aim at the
 	 *  real window, not past it — and only ever DOWN; the caller is told, to
 	 *  keep it for the next session and to say so. */
@@ -991,30 +1097,50 @@ export class AgentSession {
 		tiers?.onWindowLearned?.({ tokens, model: at.model, ...(at.baseUrl !== undefined ? { baseUrl: at.baseUrl } : {}) });
 	}
 
+	/** The window compaction is drawn from: the live binding's, else the one the policy was built with. */
+	#window(): number | undefined {
+		return this.#tiersWindow ?? this.#config.contextPolicy?.tiers?.windowTokens;
+	}
+
+	/** The window someone STATED for the live binding; null on a fallback, and without a policy. */
+	#statedWindow(): number | null {
+		const tiers = this.#config.contextPolicy?.tiers;
+		if (tiers === undefined) return null;
+		return tiers.statedWindow !== undefined ? tiers.statedWindow() : (this.#window() ?? null);
+	}
+
+	/** ADR-0055 Amendment 4: what the person chose and the numbers in force for
+	 *  the model in use, read now; null without an in-run policy. */
+	compaction(): (Compaction & { readonly at: CompactAt; readonly window: number }) | null {
+		const window = this.#window();
+		const tiers = this.#config.contextPolicy?.tiers;
+		if (tiers === undefined || window === undefined) return null;
+		const at = tiers.compactAt?.() ?? "auto";
+		return { ...compactionFor(window, this.#outputReserve(), at), at, window };
+	}
+
 	/** ADR-0055 Amendment 2 (decision 3): the overflow belt's measure at send
 	 *  time — null unless a window is STATED and a bill anchors the context. */
 	overflowMeasure(): OverflowMeasure | null {
-		const tiers = this.#config.contextPolicy?.tiers;
-		if (tiers === undefined) return null;
-		const window = tiers.statedWindow !== undefined ? tiers.statedWindow() : (this.#tiersWindow ?? tiers.windowTokens);
+		const window = this.#statedWindow();
 		const used = this.contextAnchor();
-		return window === null || used === undefined ? null : { used, window, reserve: this.#outputReserve() };
+		return window === null || used === undefined ? null : { used, limit: compactionFor(window, this.#outputReserve()).max };
 	}
 
-	/** ADR-0055 Amendment 2 (decision 4): the emergency reserve — what the
+	/** ADR-0055 Amendment 2 (decision 4): the output reserve — what the
 	 *  endpoint may grant for this binding (compaction-policy.ts). */
 	#outputReserve(): number {
-		return outputReserve(this.#config.maxTokens, lookupModelMetadata(this.#model, this.#baseUrl)?.capabilities.maxOutputTokens, MANUAL_SUMMARY_BUDGET);
+		return outputReserve(this.#config.maxTokens, lookupModelMetadata(this.#model, this.#baseUrl)?.capabilities, MANUAL_SUMMARY_BUDGET);
 	}
 
-	/** The raw tail a manual cut at a settled round keeps: the tiers' tail
+	/** The raw tail a manual cut at a settled round keeps: in-run compaction's tail
 	 *  when a window is known, else the policy's keep floor. */
 	#manualTailTokens(): number {
-		const window = this.#tiersWindow ?? this.#config.contextPolicy?.tiers?.windowTokens;
-		return window === undefined ? KEEP_TOKENS_DEFAULT : tiersFor(window, MANUAL_SUMMARY_BUDGET).tail;
+		const window = this.#window();
+		return window === undefined ? KEEP_TOKENS_DEFAULT : compactionFor(window, MANUAL_SUMMARY_BUDGET).tail;
 	}
 
-	/** A1b: the window the in-run tiers are drawn from, for a restored or
+	/** A1b: the window the trigger is drawn from, for a restored or
 	 *  re-bound session. */
 	setContextWindow(windowTokens: number): void {
 		this.#tiersWindow = windowTokens;
@@ -1393,8 +1519,8 @@ export class AgentSession {
 		// user turns and many tool rounds, and the user-turn cut found nothing
 		// in it ("fewer than 5 rounds") while the context was hundreds of
 		// thousands of tokens. When there is no user-turn cut, the manual
-		// gesture cuts where the in-run tiers do: at a settled round, the raw
-		// tail kept by tokens (the tiers' `min(0.1·window, 100K)` when the
+		// gesture cuts where in-run compaction does: at a settled round, the raw
+		// tail kept by tokens (`min(0.1·window, 100K)` when the
 		// window is known, else the policy floor).
 		const tailTokens = Math.max(options.keepTokens ?? 0, this.#manualTailTokens());
 		const boundary = summaryBoundarySeq(events, keepRounds, options.keepTokens) ?? (options.manualBudget === true ? checkpointBoundarySeq(events, { keepTokens: tailTokens }) : undefined);
@@ -1408,9 +1534,6 @@ export class AgentSession {
 		const covered = projectMessages(
 			events.filter((e) => e.seq > prevPoint && e.seq <= boundary && e.type !== "summarized"),
 		);
-		const serialized0 = serializeCovered({ events, prevPoint, boundary });
-		const serializedInput =
-			options.focus === undefined ? serialized0 : `Focus the summary on: ${options.focus}\n\n${serialized0}`;
 		// W18: the indicator's pre-call data — rounds + the token estimate
 		// are knowable BEFORE the adapter call; the summary itself is ONE
 		// call with no fraction (kiso never invents a percentage here).
@@ -1421,9 +1544,6 @@ export class AgentSession {
 			rounds: events.filter((e) => e.type === "user_input" && e.seq > prevPoint && e.seq <= boundary).length,
 			tokens: coveredTokens,
 		});
-		let summary: string;
-		let usage: import("./usage/canonical.js").RawUsage | null = null;
-		let summaryPath: "in-band" | "serialized" | null = null;
 		// OR-1 (the second review): the summary is priced by the binding that
 		// MADE the request. A /model switch during this call — the session's
 		// longest single request — moves #model/#baseUrl/#provider under it;
@@ -1442,26 +1562,30 @@ export class AgentSession {
 		const cfg = this.#effectiveConfig();
 		const systemPrompt = composeSystemPrompt(runBasePrompt(cfg.systemPrompt, cfg.registry, cfg.toolRules ?? [], cfg.toolTable ?? "on"), cfg.extensions ?? []);
 		const wire = cfg.reasoning === undefined ? undefined : resolveReasoning(binding.model, cfg.reasoning, binding.baseUrl);
-		const { result: call, path } = await this.#checkpointCall({
-			messages: this.projected(),
+		const projected = this.projected();
+		const made = await this.#checkpointCall({
+			messages: projected,
+			used: this.#carried(events, projected),
 			inBand: {
 				...(systemPrompt !== undefined ? { systemPrompt } : {}),
 				tools: cfg.registry.snapshot().specs,
 				...(options.focus !== undefined ? { focus: options.focus } : {}),
 			},
 			...(wire !== undefined && wire.ok && Object.keys(wire.wire).length > 0 ? { reasoning: wire.wire } : {}),
-			serialized: () => serializedInput,
+			covered: { events, prevPoint, boundary },
 			serializedReasoning: options.manualBudget === true,
 			budget: options.manualBudget === true ? MANUAL_SUMMARY_BUDGET : SUMMARY_MAX_OUTPUT,
+			unfinished: (usages) => this.#recordSummaryUsage({ usages, path: "serialized" }, binding, { unfinished: options.signal?.aborted === true ? "aborted" : "failed" }),
 			...(options.signal !== undefined ? { signal: options.signal } : {}),
 			...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {}),
 		});
-		summaryPath = path;
-		summary = call.text;
-		usage = call.usage;
+		const summary = made.text;
 		// The post-call boundary check: an abort that landed while the
-		// adapter returned must NOT persist — "nothing happened".
-		if (options.signal !== undefined && options.signal.aborted) throw cancelled();
+		// adapter returned must NOT persist — "nothing happened" but the bill.
+		if (options.signal !== undefined && options.signal.aborted) {
+			this.#recordSummaryUsage(made, binding, { unfinished: "aborted" });
+			throw cancelled();
+		}
 		const full = this.log.append({ type: "summarized", coversToSeq: boundary, summary: this.#withTasks(summary) });
 		// The record rides the LAST recorded run's id — a summarized fact
 		// must never open a run of its own: the open-run gate keys on
@@ -1476,18 +1600,7 @@ export class AgentSession {
 		// The E5-era extraction could not see the call at all; both the
 		// manual /compact path and the auto policy land here. Soft-fail:
 		// a degraded ledger costs one stderr line, never the summary.
-		if (usage !== null) {
-			try {
-				const canonical = canonicalizeUsageForModel(binding.model, binding.baseUrl, binding.provider ?? "adapter", usage);
-				const line = JSON.stringify({ kind: "summary", canonical, ...(summaryPath !== null ? { path: summaryPath } : {}) }) + "\n";
-				mkdirSync(join(this.#store.root, "traces"), { recursive: true, mode: 0o700 }); // DF-0322-F1
-				appendFileSync(join(this.#store.root, "traces", `${this.id}.jsonl`), line, { mode: 0o600 });
-			} catch (err) {
-				console.error(
-					`[kiso] summary usage ledger degraded (${err instanceof Error ? err.message : String(err)}); the summary call's cost is not recorded`,
-				);
-			}
-		}
+		if (made.usages.some((u) => u !== null)) this.#recordSummaryUsage(made, binding, {});
 		return { coversToSeq: boundary, summary, savedTokens: estimateSummarySavings(covered, summary) };
 	}
 
@@ -1760,55 +1873,60 @@ export class AgentSession {
  * compaction). The policy is INJECTION-side only: every action persists a
  * durable fact (`summarized`, `microcompacted`) whose projection shrinks
  * the SENT view — the durable log's bytes never change (the E5
- * discipline). ADR-0055 Amendment 5: the in-run tiers are the one
+ * discipline). ADR-0055 Amendment 5: in-run compaction is the one
  * automatic compactor; the E6 run-start arms are retired.
  */
 export interface ContextPolicy {
 	/**
 	 * 0.51.0 — the sections of every checkpoint this session writes (the
-	 * in-run tiers, the manual compact). Static data: a list of
+	 * in-run compaction, the manual compact). Static data: a list of
 	 * `{ heading, instruction }`, rendered in place of the coding outline; EVERY
 	 * listed heading must appear as its own `## <heading>` line or the checkpoint
 	 * is rejected (the usual route: serialized retry, then the breaker). Absent:
-	 * the coding outline of 0.50.0, byte for byte. Validated and copied when the
+	 * the built-in coding outline, byte for byte. Validated and copied when the
 	 * agent or session is constructed; extend the default with
 	 * `[...DEFAULT_CHECKPOINT_SECTIONS, { heading, instruction }]`.
 	 */
 	readonly checkpointSections?: readonly CheckpointSection[];
 	/**
-	 * ADR-0055 Amendment 1 (A1b) — the IN-RUN tiers, drawn from the window:
-	 * soft `min(0.5·w, 400K)` waits for a phase end, hard `min(0.8·w, 700K)`
-	 * and emergency `w − reserve` fire at the next request, an overflow once.
-	 * Present, the kernel asks before every request. `isCheck` is the
-	 * phase detector's rule 1 (default: the runner table).
+	 * ADR-0055 (A1b, Amendment 4) — compaction INSIDE a run. Present, the
+	 * kernel asks before every request: past the one trigger the next settled
+	 * round compacts, and a refused context compacts once. The numbers come
+	 * from the window and `compactAt` (compaction-policy.ts `compactionFor`).
 	 */
 	readonly tiers?: {
 		readonly windowTokens: number;
+		/** Where the person wants compaction: "auto" (the default), "max", or a
+		 *  number of tokens. Read at each request, so a change reaches a
+		 *  session that is already open. */
+		readonly compactAt?: () => CompactAt;
+		/** @deprecated The phase detector that asked this is gone (Amendment 4): never called. */
 		readonly isCheck?: (command: string) => boolean;
+		/** Failed summaries in a row before compaction rests for 5% of the window (default 3). */
 		readonly maxFailures?: number;
 		/** ADR-0055 Amendment 2: told when a checkpoint is discarded because it
 		 *  did not shrink the context — chars/4 estimates only, never text. */
 		readonly onDiscard?: (info: { readonly reason: string; readonly pre: number; readonly post: number; readonly summary: number }) => void;
 
 		/** ADR-0055 Amendment 2 (decision 3): the window someone STATED for the
-		 *  live binding, or null when the tiers run on a fallback. Absent, the
+		 *  live binding, or null when compaction runs on a fallback. Absent, the
 		 *  caller's own windowTokens counts as stated. Only a stated window
 		 *  arms the overflow belt. */
 		readonly statedWindow?: () => number | null;
 
 		/** CW-1 batch 2: told when an endpoint's refusal states its cap — the
-		 *  binding it was learned for rides along. The tiers have already
+		 *  binding it was learned for rides along. Compaction has already
 		 *  taken it (only ever down); the caller keeps it for later sessions. */
 		readonly onWindowLearned?: (learned: { readonly tokens: number; readonly model: string; readonly baseUrl?: string }) => void;
 
 		/** The compaction round (owner, 2026-10-06): an in-run summary call,
-		 *  told as `/compact`'s caller is told one — when it starts (the tier
-		 *  that fired it, and `onStart`'s pre-call data: the covered rounds
+		 *  told as `/compact`'s caller is told one — when it starts (why:
+		 *  `trigger` or `overflow`, and `onStart`'s pre-call data: the covered rounds
 		 *  and their estimated tokens), its progress against the output
 		 *  budget (`onProgress`'s reports), and how it ended: `kept` (a
 		 *  `summarized` event follows), `discarded` (it did not shrink the
 		 *  context; `onDiscard` is told too) or `failed` (both paths refused,
-		 *  or the run was aborted). `pre` and `post` are the context's
+		 *  or the run was aborted: then `aborted` is true). `pre` and `post` are the context's
 		 *  chars/4 estimates before and after (equal when nothing was kept).
 		 *  Display only: nothing here reaches a request, and a callback that
 		 *  throws changes nothing. */
@@ -1816,7 +1934,7 @@ export interface ContextPolicy {
 			event:
 				| { readonly phase: "start"; readonly reason: string; readonly info: CompactInfo }
 				| { readonly phase: "progress"; readonly progress: import("./summarize.js").SummaryProgress }
-				| { readonly phase: "end"; readonly outcome: "kept" | "discarded" | "failed"; readonly pre: number; readonly post: number },
+				| { readonly phase: "end"; readonly outcome: "kept" | "discarded" | "failed"; readonly pre: number; readonly post: number; readonly aborted?: true },
 		) => void;
 	};
 }
@@ -1857,7 +1975,7 @@ export interface SessionConfig {
 	readonly maxTurns?: number;
 	readonly maxTokens?: number;
 	readonly temperature?: number;
-	/** The session context policy (the in-run tiers, the checkpoint sections). */
+	/** The session context policy (in-run compaction, the checkpoint sections). */
 	readonly contextPolicy?: ContextPolicy;
 	readonly maxRetries?: number;
 	/** LT-1: the stream watchdog's idle bound (ms); default 120 s, 0 off. */

@@ -17,7 +17,7 @@
 	.cpill, .chip, .sline .chip, .newbtn, .made-c { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
-	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
+	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .r-atf label, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
 	.cm-i { align-items: center; }
 	/* a row of small icons looks as it does with a mouse; what takes the finger is a 44 px square around each, out into the empty side */
 	:is(.racts, .pend-acts) .ab { position: relative; display: grid; place-items: center; width: 26px; height: 26px; }
@@ -29,6 +29,8 @@
 	.cbox .ab::after { inset: 0 0 -8px -4px; }
 	.pend-now { position: relative; margin-left: 12px; }
 	.pend-now::after { inset: -11px 0; }
+	.r-at .cpill { position: relative; height: 30px; }
+	.r-at .cpill::after { content: ""; position: absolute; inset: -8px -20px; }
 }
 
 @media (pointer: coarse) and (max-width: 863px) {

@@ -12,6 +12,7 @@ import { useOpenArtifact } from "../stream/Lightbox.js";
 import { outputsOf, railOf, workChangesOf } from "./derive.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { Environment } from "./Environment.js";
+import { CompactAt } from "./CompactAt.js";
 import { Memory } from "./Memory.js";
 import { Tip, type TipData } from "./Tip.js";
 
@@ -58,6 +59,7 @@ interface Props {
 	readonly prs: readonly PrRow[];
 	/** what the Work's requests always carry, for the Context breakdown (null: not read yet) */
 	readonly parts: ContextParts | null;
+	readonly onCompactAt: (at: "auto" | "max" | number) => Promise<void>;
 	readonly onCommit: () => void;
 	readonly onPr: () => void;
 }
@@ -73,7 +75,7 @@ const pctOf = (n: number, of: number | null): string => (of === null || of === 0
  * (opened the one way the stream opens them). It carries no state of the run itself: the stream shows the live
  * step, and the composer stops a run. Every number is read from the stream's state, built from the durable log.
  */
-export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git, prs, parts, onCommit, onPr }: Props): ReactNode {
+export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git, prs, parts, onCompactAt, onCommit, onPr }: Props): ReactNode {
 	const rail = railOf(state);
 	const openPanel = useOpenPanel();
 	const openArtifact = useOpenArtifact();
@@ -185,7 +187,9 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 						</button>
 						<div className="r-meter" aria-hidden="true">
 							{segments !== null && window !== null ? segments.map((x) => <b key={x.key} className={`seg-${x.key}`} style={{ width: `${(x.tokens / window) * 100}%` }} />) : <b style={{ width: `${share ?? 0}%` }} />}
+							{parts === null ? null : <i className="r-tick" style={{ left: `${Math.min(100, (parts.compaction.trigger / window) * 100)}%` }} />}
 						</div>
+						{folded["context"] || parts === null ? null : <CompactAt c={parts.compaction} used={used ?? 0} onPick={onCompactAt} />}
 						{folded["context"] ? null : (
 							<div className="r-kv" data-field="context-detail">
 								{segments === null ? null : (
@@ -206,7 +210,6 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 												<em>{pctOf(Math.max(0, window - used), window)}</em>
 											</div>
 										) : null}
-										{parts?.compaction != null ? <small>{fmt(t.ctxCompaction, { starts: tokens(parts.compaction.starts), must: tokens(parts.compaction.must) })}</small> : null}
 										<small>{t.ctxEstimate}</small>
 									</div>
 								)}
@@ -224,7 +227,6 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 								<b data-field="usage-cost">{money(u?.costUsd ?? null)}</b>
 								<span>{t.railCalls}</span>
 								<b data-field="usage-calls">{String(u?.calls ?? 0)}</b>
-								<small>{t.railCompactNote}</small>
 							</div>
 						)}
 					</section>

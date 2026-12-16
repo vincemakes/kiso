@@ -479,6 +479,7 @@ const HELP_TABLE: readonly (readonly [string, string])[] = [
 	["/dont-ask", "never stop for you: what would ask is refused — /dont-ask off undoes it"],
 	["/model", "list model profiles; /model <name|provider/model> switches"],
 	["/compact", "summarize the older conversation to free context"],
+	["/autocompact", "show where the context is compacted; /autocompact <auto|max|300k> sets it for all sessions"],
 	["/clear", "start a fresh conversation (the old session stays resumable)"],
 	["/resume", "switch to another session; /resume <id> goes directly"],
 	["/fork", "a new session from after one of this session's replies, then switch to it"],

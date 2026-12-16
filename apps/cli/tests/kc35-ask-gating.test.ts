@@ -86,73 +86,77 @@ describe("T-Q3 / slice ⓪ — the extraction changed no bytes", () => {
 		// The computed stop is max(name) + 4 and `/compact` is still the
 		// longest name, so every pre-move row keeps its exact padding too.
 		expect(helpRows().map(plain)).toEqual([
-			"/help        print this list of commands",
-			"/think       show the last full thinking block",
-			"/last        show the most recent tool call's input and output",
-			"/rewrap      re-print the recent prose at the current width",
+			"/help           print this list of commands",
+			"/think          show the last full thinking block",
+			"/last           show the most recent tool call's input and output",
+			"/rewrap         re-print the recent prose at the current width",
 			// E1 §3 — a DECLARED ADDITION in the same class as /clear,
 			// /resume and /rewrap: the pre-move rows keep their exact bytes
 			// and the computed stop is unchanged, because `/compact` is
 			// still the longest name.
-			"/copy        copy the last answer (raw markdown) — ctrl+x does the same",
+			"/copy           copy the last answer (raw markdown) — ctrl+x does the same",
 			// ADR-0058 3e — a DECLARED ADDITION: the session's tasks. The
 			// computed stop does not move: `/tasks` is six characters.
-			"/tasks       list this session's background tasks; stop one or show its output",
-			"/status      show session id, event count, and context estimate",
+			"/tasks          list this session's background tasks; stop one or show its output",
+			"/status         show session id, event count, and context estimate",
 			// Graphite R3d — a DECLARED ADDITION in the same class: /name sits
 			// beside /status, which shows the name. The computed stop does not
 			// move: `/name` is five characters.
-			"/name        name this session · /name shows it · /name - clears it",
+			"/name           name this session · /name shows it · /name - clears it",
 			// 0.40.6 — a DECLARED ADDITION: /settings is nine characters, one more
 			// than /compact, so the computed stop moves one column and every row
 			// above and below carries one more space (a padding re-pin, no words).
-			"/settings    show the settings in force, each value's source, and how to change it",
+			"/settings       show the settings in force, each value's source, and how to change it",
 			// 0.39.1 — a DECLARED ADDITION, and a repair rather than a new
 			// feature: `/context` has been dispatchable since TUI2-R1 slice
 			// 6 and was never listed, so the only way to learn it existed
 			// was to read the source. The computed stop does not move:
 			// `/compact` is eight characters and `/context` is eight.
-			"/context     show where the context went — the per-request rent ledger",
-			"/mode        show the approval tier; /mode <name> switches (default/accept-edits/plan/full-access)",
+			"/context        show where the context went — the per-request rent ledger",
+			"/mode           show the approval tier; /mode <name> switches (default/accept-edits/plan/full-access)",
 			// the modes round — a DECLARED ADDITION in the same class: the
 			// don't-ask switch sits beside the tiers it composes with. The
 			// computed stop does not move: `/dont-ask` is nine characters, as
 			// `/settings` is.
-			"/dont-ask    never stop for you: what would ask is refused — /dont-ask off undoes it",
-			"/model       list model profiles; /model <name|provider/model> switches",
-			"/compact     summarize the older conversation to free context",
-			"/clear       start a fresh conversation (the old session stays resumable)",
-			"/resume      switch to another session; /resume <id> goes directly",
+			"/dont-ask       never stop for you: what would ask is refused — /dont-ask off undoes it",
+			"/model          list model profiles; /model <name|provider/model> switches",
+			"/compact        summarize the older conversation to free context",
+			// ADR-0055 Amendment 4 — a DECLARED ADDITION beside /compact: where that
+			// happens by itself. It is twelve characters, so the computed stop
+			// moves three columns and every row carries three more spaces.
+			"/autocompact    show where the context is compacted; /autocompact <auto|max|300k> sets it for all sessions",
+			"/clear          start a fresh conversation (the old session stays resumable)",
+			"/resume         switch to another session; /resume <id> goes directly",
 			// the fork round — a DECLARED ADDITION beside /resume: both switch the
 			// terminal to another session. The computed stop does not move:
 			// `/fork` is five characters.
-			"/fork        a new session from after one of this session's replies, then switch to it",
+			"/fork           a new session from after one of this session's replies, then switch to it",
 			// §2.5 — a DECLARED ADDITION in the same class as /clear, /resume,
 			// /rewrap and /copy. It sits beside /resume because both answer
 			// "put me somewhere else without losing this", and the computed
 			// stop does not move: `/compact` is eight characters and
 			// `/reload` is seven, so every pre-move row keeps its padding.
-			"/reload      reread extensions, skills and config into this session",
+			"/reload         reread extensions, skills and config into this session",
 			// 0.40.0 — three DECLARED ADDITIONS in the same class: the two
 			// skill commands, and the `/<name>` rule a person needs before
 			// installing a skill named like a command (the command wins).
 			// The computed stop does not move: `/compact` is eight
 			// characters and `/skills` and `/<name>` are seven.
-			"/skills      list the installed skills, and any that cannot load",
-			"/skill       run a skill as your turn: /skill <name> [args]",
-			"/<name>      runs the skill <name> when no command above has that name",
+			"/skills         list the installed skills, and any that cannot load",
+			"/skill          run a skill as your turn: /skill <name> [args]",
+			"/<name>         runs the skill <name> when no command above has that name",
 			// §2.3 — a DECLARED ADDITION in the same class: the switch is
 			// beside the shell gestures because that is where a reader
 			// looks for a key, and a gesture the sheet does not name is a
 			// gesture nobody uses.
-			"ctrl+t       hide thinking to one line, and show it again (remembered)", // 0.40.6 (declared re-pin)
+			"ctrl+t          hide thinking to one line, and show it again (remembered)", // 0.40.6 (declared re-pin)
 			// ADR-0058 3e — a DECLARED ADDITION beside ctrl+t: the running row
 			// teaches ctrl+b while it applies; this is where it can be found
 			// the rest of the time.
-			"ctrl+b       move the running command to the background (twice inside tmux)",
+			"ctrl+b          move the running command to the background (twice inside tmux)",
 			// §2.4 — the same class again: the row names the variables because
 			// they are what a reader has to set for the key to do anything.
-			"ctrl+g       edit the composer in $VISUAL or $EDITOR — the text comes back unsent",
+			"ctrl+g          edit the composer in $VISUAL or $EDITOR — the text comes back unsent",
 			// §2.2 — three DECLARED ADDITIONS in the same class as /clear,
 			// /resume, /rewrap and /copy. `!` is not a slash command, but it
 			// is what a reader is looking for when they look here, and a
@@ -160,19 +164,19 @@ describe("T-Q3 / slice ⓪ — the extraction changed no bytes", () => {
 			// (DC-30, DC-36). The computed stop does not move: `/compact` is
 			// eight characters and `!!<cmd>` is seven, so every pre-move row
 			// keeps its exact padding.
-			"!<cmd>       run a shell command and send it with its output as your turn",
-			"!!<cmd>      run one and show it here only — the model never sees it",
-			"\\!           send a line that really starts with ! (the only escape)",
+			"!<cmd>          run a shell command and send it with its output as your turn",
+			"!!<cmd>         run one and show it here only — the model never sees it",
+			"\\!              send a line that really starts with ! (the only escape)",
 			// slice ⑥ appends the ask gesture to the keys row — the KC1/KC2/KC3
 			// precedent (the row is where a gesture is taught, and the row
 			// costs nothing). Everything before " · 1-4 answers an ask" is
 			// the hand-transcribed pre-move literal.
-			"exit         leave the session\nkeys         enter sends \u00b7 ctrl+J newline (shift+enter where encoded) \u00b7 esc stops the run \u00b7 alt+\u23ce stops it and sends this instead \u00b7 @ files \u00b7 1-4 answers an ask",
+			"exit            leave the session\nkeys            enter sends \u00b7 ctrl+J newline (shift+enter where encoded) \u00b7 esc stops the run \u00b7 alt+\u23ce stops it and sends this instead \u00b7 @ files \u00b7 1-4 answers an ask",
 		]);
 	});
 
 	it("the last row still carries its own newline — two rows from one bodyLog call", () => {
-		expect(helpRows()).toHaveLength(28); // the fork round: + /fork // the second main-sync round: main's ADR-0058 3e pair (/tasks + ctrl+b) on top of Graphite's 25 // the main-sync round: Graphite R3d's /name and the modes round's /dont-ask, both declared // 0.40.6 (declared re-pin): + /settings // 8 extracted + the mini-spec pair + /rewrap (R4) + /copy (E1 §3) + the three §2.2 shell rows + §2.3's command rows
+		expect(helpRows()).toHaveLength(29); // ADR-0055 Amendment 4: + /autocompact // the fork round: + /fork // the second main-sync round: main's ADR-0058 3e pair (/tasks + ctrl+b) on top of Graphite's 25 // the main-sync round: Graphite R3d's /name and the modes round's /dont-ask, both declared // 0.40.6 (declared re-pin): + /settings // 8 extracted + the mini-spec pair + /rewrap (R4) + /copy (E1 §3) + the three §2.2 shell rows + §2.3's command rows
 		expect(helpRows().filter((r) => r.includes("\n"))).toHaveLength(1);
 	});
 

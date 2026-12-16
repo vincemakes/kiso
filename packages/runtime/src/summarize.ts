@@ -122,23 +122,40 @@ export interface SerializeCoveredOptions {
 	readonly boundary: number;
 }
 
+/** The covered range as text, whole: one request's input. */
 export function serializeCovered(options: SerializeCoveredOptions): string {
-	const { events, prevPoint, boundary } = options;
-	const lines: string[] = ["<conversation>"];
-	// ADR-0055 Amendment 2 (E6 (d)'s "do not re-summarize" retired): the
-	// new checkpoint REPLACES the previous one, so the summariser is given
-	// exactly the checkpoint the projection shows — the latest at or before
-	// prevPoint — as material to fold in. The superseded ones are not shown:
-	// the latest already restates them.
+	return wrapCovered(coveredLines(options), previousCheckpoint(options));
+}
+
+/**
+ * ADR-0055 Amendment 2 (E6 (d)'s "do not re-summarize" retired): the new
+ * checkpoint REPLACES the previous one, so the summariser is given exactly
+ * the checkpoint the projection shows — the latest at or before prevPoint —
+ * as material to fold in. The superseded ones are not shown: the latest
+ * already restates them.
+ */
+export function previousCheckpoint({ events, prevPoint }: SerializeCoveredOptions): string | undefined {
 	let previous: (Event & { type: "summarized" }) | undefined;
 	for (const e of events) {
 		if (e.type === "summarized" && e.coversToSeq <= prevPoint && (previous === undefined || e.coversToSeq >= previous.coversToSeq)) previous = e;
 	}
-	if (previous !== undefined) {
-		lines.push("[previous checkpoint — the new checkpoint replaces it: carry forward everything in it that is still true]");
-		lines.push(previous.summary);
-		lines.push("[end previous checkpoint]");
-	}
+	return previous?.summary;
+}
+
+/** Lines of the covered range between their frame, the checkpoint they follow on top. */
+export function wrapCovered(covered: readonly string[], previous: string | undefined): string {
+	return [
+		"<conversation>",
+		...(previous === undefined ? [] : ["[previous checkpoint — the new checkpoint replaces it: carry forward everything in it that is still true]", previous, "[end previous checkpoint]"]),
+		...covered,
+		"</conversation>",
+		"",
+		SUMMARY_GUARD,
+	].join("\n");
+}
+
+export function coveredLines({ events, prevPoint, boundary }: SerializeCoveredOptions): string[] {
+	const lines: string[] = [];
 	for (const ev of events) {
 		if (ev.seq <= prevPoint || ev.seq > boundary || ev.type === "summarized") continue;
 		switch (ev.type) {
@@ -167,8 +184,43 @@ export function serializeCovered(options: SerializeCoveredOptions): string {
 				break; // thinking and the rest never enter the transcript surface
 		}
 	}
-	lines.push("</conversation>", "", SUMMARY_GUARD);
-	return lines.join("\n");
+	return lines;
+}
+
+/** Amendment 4: the room a window needs beside the context for a summary's
+ *  output and its instruction. The output is the manual budget, or a quarter
+ *  of a window too small for it. */
+export function summaryRoom(windowTokens: number): number {
+	return Math.min(MANUAL_SUMMARY_BUDGET, 0.25 * windowTokens) + 1_000;
+}
+
+const textTokens = (text: string): number => estimateTokens([{ role: "user", content: text }]);
+
+/** The covered text one request may carry beside the checkpoint before it:
+ *  three quarters of the room, because the count is an estimate. */
+export function partTokens(windowTokens: number, previous: string | undefined): number {
+	const part = 0.75 * (windowTokens - summaryRoom(windowTokens));
+	return Math.max(0.25 * part, part - (previous === undefined ? 0 : textTokens(previous)));
+}
+
+/** The first lines that fit `room`, and the rest. A line larger than the room
+ *  is cut, and its remainder opens the next part, marked as such. */
+export function splitLines(lines: readonly string[], room: number): readonly [readonly string[], readonly string[]] {
+	let used = 0;
+	for (let i = 0; i < lines.length; i += 1) {
+		const line = lines[i]!;
+		const size = textTokens(line) + 1;
+		if (used + size <= room) {
+			used += size;
+			continue;
+		}
+		if (i > 0) return [lines.slice(0, i), lines.slice(i)];
+		let cut = Math.max(64, Math.floor((line.length * room) / size));
+		if (cut >= line.length) return [lines.slice(0, 1), lines.slice(1)];
+		if (/[\uD800-\uDBFF]/.test(line[cut - 1]!)) cut -= 1; // never half a character
+		return [[line.slice(0, cut)], [`[continued] ${line.slice(cut)}`, ...lines.slice(1)]];
+	}
+	return [lines, []];
 }
 
 /**
@@ -192,7 +244,8 @@ Produce the checkpoint with exactly these sections, in this order:
 The user's goal and the acceptance criterion, in one or two sentences.
 
 ## Constraints
-The constraints, requirements, and rulings the work must honor.
+The constraints, requirements, and rulings the work must honor. Include
+everything the user forbade or rejected, in the user's own words.
 
 ## User requests
 Every user request of the task — those an earlier checkpoint lists and
@@ -208,8 +261,9 @@ Every error encountered and its resolution; commands run and their
 outcomes.
 
 ## Current work
-The current state of the work — what is done, what is not. Quote the
-current task's criterion VERBATIM if one exists.
+The current state of the work — what is done, what is not. Say what was
+verified, and how, apart from what was only done. Quote the current
+task's criterion VERBATIM if one exists.
 
 ## Next steps
 The concrete next steps, in order.
@@ -309,7 +363,11 @@ export interface CheckpointSection {
 export const DEFAULT_CHECKPOINT_SECTIONS: readonly CheckpointSection[] = Object.freeze(
 	[
 		{ heading: "Goal", instruction: "The user's goal and the acceptance criterion, in one or two sentences." },
-		{ heading: "Constraints", instruction: "The constraints, requirements, and rulings the work must honor." },
+		{
+			heading: "Constraints",
+			instruction: `The constraints, requirements, and rulings the work must honor. Include
+everything the user forbade or rejected, in the user's own words.`,
+		},
 		{
 			heading: "User requests",
 			instruction: `Every user request of the task — those an earlier checkpoint lists and
@@ -328,8 +386,9 @@ outcomes.`,
 		},
 		{
 			heading: "Current work",
-			instruction: `The current state of the work — what is done, what is not. Quote the
-current task's criterion VERBATIM if one exists.`,
+			instruction: `The current state of the work — what is done, what is not. Say what was
+verified, and how, apart from what was only done. Quote the current
+task's criterion VERBATIM if one exists.`,
 		},
 		{ heading: "Next steps", instruction: "The concrete next steps, in order." },
 	].map((x) => Object.freeze(x)),
@@ -337,7 +396,7 @@ current task's criterion VERBATIM if one exists.`,
 
 /** The kiso-owned rule the CUSTOM path adds: strict every-section validation
  *  must not push the model to invent content for a section with nothing in it.
- *  The default path does not carry it — its bytes stay 0.50.0's. */
+ *  The default path does not carry it — its bytes stay as recorded. */
 export const CHECKPOINT_NONE_RECORDED_RULE =
 	"Every listed section must appear. If the covered conversation holds nothing for a section, write that none is recorded; never invent content to fill it.";
 
@@ -402,7 +461,7 @@ export interface ResolvedCheckpoint {
 }
 
 /** Absent sections return the EXISTING constants (the path stays byte-identical
- *  to 0.50.0), not a rebuild of them. `sections` must already be a snapshot. */
+ *  to the recorded bytes), not a rebuild of them. `sections` must already be a snapshot. */
 export function resolveCheckpoint(sections?: readonly CheckpointSection[]): ResolvedCheckpoint {
 	if (sections === undefined) return { prompt: SUMMARY_PROMPT, inBand: SUMMARY_IN_BAND, headings: null };
 	const prompt = renderCheckpointPrompt(sections);
@@ -438,7 +497,7 @@ export interface SummarizeConversationOptions {
 	 *  the request is identical with or without it. */
 	readonly onProgress?: (progress: SummaryProgress) => void;
 	/** 0.51.0: the checkpoint the call is built from (`resolveCheckpoint`).
-	 *  Absent, the coding outline of 0.50.0, byte for byte. */
+	 *  Absent, the built-in coding outline, byte for byte. */
 	readonly checkpoint?: ResolvedCheckpoint;
 }
 

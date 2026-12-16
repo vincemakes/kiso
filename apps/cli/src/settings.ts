@@ -31,6 +31,10 @@ export interface SettingsInput {
 	readonly ground: string;
 	readonly floorOn: boolean;
 	readonly window: string;
+	/** ADR-0055 Amendment 4: where the context is compacted, in words
+	 *  (autocompact.ts); null when the session has no in-run policy */
+	readonly compaction: string | null;
+	readonly compactionChosen: boolean;
 	readonly thinkingHidden: boolean;
 	readonly thinkingRemembered: boolean;
 	readonly version: string;
@@ -155,11 +159,10 @@ export function settingsFacts(i: SettingsInput): Row[] {
 		{ name: "window", value: i.window, from: "the window chain (see /status)", change: "\"contextWindow\" on the profile; KISO_CONTEXT_WINDOW for one run", ...windowCells(i.window) },
 		{
 			name: "compaction",
-			value: "in-run: past half the window at a phase end, past 80% at once",
-			from: "built in",
-			change: "/compact on demand",
-			brief: "50% · 80%",
-			means: "past half the window at a phase end, past 80% at once",
+			value: i.compaction ?? "off",
+			from: i.compactionChosen ? "/autocompact or kiso web (remembered)" : "default",
+			change: "/autocompact auto | max | 300k; /compact on demand",
+			...(i.compaction !== null ? { brief: i.compaction.split(" \u00b7 ")[0]!.replace(/^compacts /, ""), means: i.compaction } : {}),
 		},
 		{
 			name: "auto-compact",

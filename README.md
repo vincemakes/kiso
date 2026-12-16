@@ -116,7 +116,7 @@ After a crash, a `kill -9` or a closed terminal, `kiso resume` continues from th
 
 ### Long tasks don't overflow
 
-Past half the window, kiso compacts at the end of a phase, and each new summary replaces the last instead of piling up. `/context` shows what fills the window.
+Past half the window (at most 400K), kiso compacts before the next request, and each new summary replaces the last instead of piling up. `/context` shows what fills the window, and `/autocompact` moves the point.
 
 ### It remembers what you told it about a project
 

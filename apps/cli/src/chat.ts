@@ -39,7 +39,7 @@ import { budgetSpentLine, cappedWaitLine, taskCounts, taskNoticeLines, taskNotic
 import { current as inRunCompaction, takeKept as takeKeptCompaction } from "./in-run-compaction.js";
 import { echoText } from "@vincemakes/kiso-tui-cells/render";
 import { canonicalizeUsage, RunClosedError, StaleWriterError } from "@vincemakes/kiso-runtime";
-import { canonicalizeUsageForModel, onSessionChanged, openRunId, requestBudget, tiersFor } from "@vincemakes/kiso-runtime/internal";
+import { canonicalizeUsageForModel, onSessionChanged, openRunId, requestBudget } from "@vincemakes/kiso-runtime/internal";
 import { homedir } from "node:os";
 import { currentBranch } from "./git-branch.js";
 import type { AgentSession, Run } from "@vincemakes/kiso-runtime";
@@ -65,8 +65,8 @@ import { MODE_LABEL, OFFERED_MODES, getDontAsk, getMode, modeDisplay, setMode } 
  *  large costs one refused request per endpoint and model, once, while a
  *  figure too small compacts every session early and never corrects
  *  itself (gpt-6.1-sol, 272K and unregistered in 0.47.3, compacted from
- *  64K). 200K, not more: a 128K model's soft tier (100K) still usually
- *  compacts it before its wall. */
+ *  64K). 200K, not more: compaction then starts at 100K, which still usually
+ *  compacts a 128K model before its wall. */
 const DEFAULT_CONTEXT_WINDOW = 200_000;
 
 /** The in-process fake provider's id, and the window we declare for it.
@@ -319,14 +319,14 @@ export function displayCtxRatio(session: AgentSession): number {
 /**
  * Graphite §8.9 — the status bar's facts, one builder for every caller
  * (the boot row, the idle row, the running turn's row), so they cannot
- * drift apart. The context share is USED, with the runtime's own
- * compaction tiers as shares of the same window (`tiersFor`, never a
- * fixed fraction); an unknown window is `ctx ?`.
+ * drift apart. The context share is USED, with the session's own
+ * compaction point as a share of the same window (never a fixed
+ * fraction); an unknown window is `ctx ?`.
  */
 export function barFor(session: AgentSession, measured: { readonly tokPerSec: number | null; readonly tasks?: TaskCountsOnRow | undefined } = { tokPerSec: null }): BarInput {
 	const window = knownContextWindow();
 	const used = displayCtxRatio(session);
-	const tiers = window === null ? null : tiersFor(window, 0);
+	const compaction = session.compaction();
 	const home = homedir();
 	const cwd = process.cwd();
 	return {
@@ -337,7 +337,7 @@ export function barFor(session: AgentSession, measured: { readonly tokPerSec: nu
 		dontAsk: getDontAsk(),
 		floorOff: !floorOn,
 		model: statusModelLabel(session),
-		ctx: tiers === null || window === null || !Number.isFinite(used) ? null : { used, soft: tiers.soft / window, hard: tiers.hard / window },
+		ctx: window === null || !Number.isFinite(used) ? null : { used, at: compaction === null ? Number.POSITIVE_INFINITY : compaction.trigger / compaction.window },
 		tokPerSec: measured.tokPerSec,
 		// ADR-0058 (3e): the session's tasks — the bar is where they are
 		// counted in Graphite (§8.9); absent, the bar is unchanged
@@ -2214,7 +2214,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	// 0.40.0 item 9: a big session whose cache has gone cold compacts BEFORE
 	// its first request, on the person's word — or without asking in
 	// dontAsk, where compacting is not an approval. A piped session is left
-	// to the auto policy, which fires above the hard tier on its own. Lines
+	// to the auto policy, which fires past its trigger on its own. Lines
 	// typed meanwhile queue behind the compaction.
 	//
 	// The owner's dogfood: asked BEFORE the recovery run. A session whose

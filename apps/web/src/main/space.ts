@@ -37,7 +37,6 @@ export interface SpaceOptions {
 	readonly model: (ctx?: { readonly sessionId: string; readonly sessionsDir: string }) => ModelChoice;
 	/** The permission tier of a Work. */
 	readonly tierOf: (sessionId: string) => PermissionMode;
-	readonly checkRunners: () => readonly string[];
 	readonly secretEnvNames?: readonly string[];
 	readonly exposeThinking: boolean;
 	readonly sanitizer: "default" | "web";
@@ -236,13 +235,13 @@ export function createSpace(options: SpaceOptions): Space {
 				model: options.model({ sessionId, sessionsDir: options.dir }),
 				tier: () => options.tierOf(sessionId),
 				sessionId,
-				checkRunners: options.checkRunners(),
 				tasks,
 				...(options.secretEnvNames !== undefined ? { secretEnvNames: options.secretEnvNames } : {}),
 				...(options.toolLimits !== undefined ? { toolLimits: options.toolLimits } : {}),
 				...(sessionsExt !== undefined ? { sessions: sessionsExt } : {}),
 				...(options.ask !== undefined ? { ask: await options.ask.extension() } : {}),
 				// ADR-0067 (9.6): opening a Work only observes it; `activate` installs the rest once it is claimed
+				onCompaction: (data) => watching.get(sessionId)?.forEach((push) => push({ event: "compaction", data })),
 				onSession: (sessionId, session) => void sessions.set(sessionId, session),
 			});
 		},
@@ -260,6 +259,7 @@ export function createSpace(options: SpaceOptions): Space {
 	const times = new TimeIndex(store);
 	const stamps = new StampCache(store);
 	const usages = new UsageIndex();
+	const watching = new Map<string, Set<(frame: WireFrame) => void>>(); // the open streams of each Work, for a frame no event brings
 	const augment: NonNullable<HttpHandlerOptions["augment"]> = (event: Event, sessionId: string): readonly WireFrame[] => {
 		const frames: WireFrame[] = [];
 		// when it happened: for every wire event but the two delta types, which are too many
@@ -333,7 +333,8 @@ export function createSpace(options: SpaceOptions): Space {
 	const frames: NonNullable<HttpHandlerOptions["frames"]> = (sessionId, push) => {
 		const stop = taskSource(sessionId, push);
 		const unwatched = usages.watch(sessionId);
-		return () => (stop?.(), unwatched());
+		watching.set(sessionId, (watching.get(sessionId) ?? new Set()).add(push));
+		return () => (stop?.(), watching.get(sessionId)?.delete(push), unwatched());
 	};
 
 	const handler = createHttpHandler(service, {

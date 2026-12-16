@@ -29,7 +29,7 @@ const BAR: BarInput = {
 	mode: "default",
 	floorOff: false,
 	model: MODEL,
-	ctx: { used: 0.09, soft: 0.5, hard: 0.8 },
+	ctx: { used: 0.09, at: 0.5 },
 	tokPerSec: 48,
 	branch: "main",
 	folder: "~/code/kiso",
@@ -103,41 +103,41 @@ describe("§8.5 — what gives way, W 20..200, on both grounds", () => {
 describe("§8.9 — the ctx meter", () => {
 	it("`ctx ?` when the window is unknown; the percentage alone off a known ground", () => {
 		expect(ctxMeter(null)).toBe("ctx ?");
-		expect(ctxMeter({ used: Number.NaN, soft: 0.5, hard: 0.8 })).toBe("ctx ?");
-		expect(ctxMeter({ used: 0.42, soft: 0.5, hard: 0.8 })).toBe("ctx 42%");
+		expect(ctxMeter({ used: Number.NaN, at: 0.5 })).toBe("ctx ?");
+		expect(ctxMeter({ used: 0.42, at: 0.5 })).toBe("ctx 42%");
 	});
 
 	it("ten cells following the percentage SHOWN: empty at 0%, at least one from 1% (owner, 2026-09-29)", () => {
 		setGround("light");
 		const p = palette();
 		const filled = (used: number): number => {
-			const m = ctxMeter({ used, soft: 0.5, hard: 0.8 });
+			const m = ctxMeter({ used, at: 0.5 });
 			const run = m.slice(m.indexOf(p.ink2) + p.ink2.length, m.indexOf(p.track));
 			return [...run].length;
 		};
-		expect(plain(ctxMeter({ used: 0, soft: 0.5, hard: 0.8 }))).toBe("ctx ▆▆▆▆▆▆▆▆▆▆ 0%");
+		expect(plain(ctxMeter({ used: 0, at: 0.5 }))).toBe("ctx ▆▆▆▆▆▆▆▆▆▆ 0%");
 		// a lit cell beside `0%` read as a contradiction: 0.4% shows 0% and no cell
 		expect(filled(0.004)).toBe(0);
-		expect(plain(ctxMeter({ used: 0.004, soft: 0.5, hard: 0.8 }))).toBe("ctx ▆▆▆▆▆▆▆▆▆▆ 0%");
+		expect(plain(ctxMeter({ used: 0.004, at: 0.5 }))).toBe("ctx ▆▆▆▆▆▆▆▆▆▆ 0%");
 		expect(filled(0.01)).toBe(1);
 		expect(filled(0.14)).toBe(1);
 		expect(filled(0.16)).toBe(2);
 		expect(filled(0.44)).toBe(4);
 	});
 
-	it("the tier is the colour: ink2 below soft, gold from soft, fail past hard — read from the tiers given", () => {
+	it("where the context is compacted is the colour: ink2 below it, gold from it — read from the number given", () => {
 		setGround("light");
 		const p = palette();
-		const tone = (used: number, soft: number, hard: number): string => {
-			const m = ctxMeter({ used, soft, hard });
+		const tone = (used: number, at: number): string => {
+			const m = ctxMeter({ used, at });
 			return m.slice(m.indexOf(" ") + 1, m.indexOf("▆"));
 		};
-		expect(tone(0.3, 0.5, 0.8)).toBe(p.ink2);
-		expect(tone(0.5, 0.5, 0.8)).toBe(p.gold);
-		expect(tone(0.85, 0.5, 0.8)).toBe(p.fail);
-		// the same share, other tiers: never a fixed fraction
-		expect(tone(0.5, 0.7, 0.9)).toBe(p.ink2);
-		expect(tone(0.5, 0.3, 0.45)).toBe(p.fail);
+		expect(tone(0.3, 0.5)).toBe(p.ink2);
+		expect(tone(0.5, 0.5)).toBe(p.gold);
+		expect(tone(0.85, 0.5)).toBe(p.gold);
+		// the same share, another number: never a fixed fraction
+		expect(tone(0.5, 0.7)).toBe(p.ink2);
+		expect(tone(0.5, 0.3)).toBe(p.gold);
 	});
 });
 

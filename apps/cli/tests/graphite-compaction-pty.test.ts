@@ -42,8 +42,8 @@ describe("the compaction round on a real pty", () => {
 		const skip = await seed(dirs.home, "cmp-s");
 		env.KISO_FAUX_SCRIPT = fauxScript([
 			...spares(skip),
-			// the run's first response bills a context past the hard tier
-			{ events: [{ type: "tool_call_end", callId: "c1", name: "list_dir", input: {} }, { type: "usage", inputTokens: 175_000, outputTokens: 200, cacheRead: 174_000, cacheWrite: null, known: true }, { type: "stop", reason: "tool_use" }] },
+			// the run's first response bills a context past the trigger
+			{ events: [{ type: "tool_call_end", callId: "c1", name: "list_dir", input: {} }, { type: "usage", inputTokens: 150_000, outputTokens: 200, cacheRead: 149_000, cacheWrite: null, known: true }, { type: "stop", reason: "tool_use" }] },
 			// the summary call, slow enough to be seen
 			{ events: [{ type: "delay", ms: 2500 }, { type: "text_delta", text: VALID_SUMMARY }, { type: "stop", reason: "end_turn" }] },
 			{ events: [{ type: "text_delta", text: "carried on." }, { type: "stop", reason: "end_turn" }] },

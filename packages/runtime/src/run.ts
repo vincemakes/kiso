@@ -324,7 +324,7 @@ export class Run implements AsyncIterable<Event> {
 					// ADR-0055 Amendment 2 (decision 3): the overflow belt sits outside
 					// the guards, so a stall or a cut on a request known not to fit is
 					// classified as the overflow it is, and the tracer records that.
-					adapter: promptPerAttempt(traceGuard(tracer!, overflowBelt(truncationGuard(idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS)), () => this.#session.overflowMeasure())), snapshot), // tracer assigned above, before loopConfig
+					adapter: promptPerAttempt(traceGuard(tracer!, overflowBelt(truncationGuard(idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS)), () => this.#session.overflowMeasure(), this.#config.maxRetries)), snapshot), // tracer assigned above, before loopConfig
 					model: this.#config.model,
 					sessionId: this.#session.id, // P3: tools see their session (ToolContext.sessionId)
 					registry: this.#config.registry,

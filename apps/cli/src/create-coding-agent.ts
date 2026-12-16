@@ -29,7 +29,6 @@ import { modeExtensions, modeSystemPrompt } from "./mode.js";
 import { readOnlyShellExtension } from "./readonly-shell.js";
 import { maxRetriesFromEnv } from "./retries.js";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
-import { runsACheck } from "@vincemakes/kiso-runtime/internal";
 import { providerHost } from "./provider-label.js";
 import { adapterOptionsFor } from "./auth/adapter-options.js";
 import { createFauxProvider } from "@vincemakes/kiso-evals";
@@ -38,7 +37,7 @@ import { CODING_TOOL_RULES, composeSystemPrompt } from "./coding-prompt.js";
 import { isNoteWrite } from "./memory.js";
 import { createAgent, loadExtensions, loadProjectExtensions, readEnvironment, SessionStore, type AgentDefinition } from "@vincemakes/kiso-runtime";
 import type { ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
-import { preferences, startingEffort } from "./preferences.js";
+import { compactAt, preferences, startingEffort } from "./preferences.js";
 
 /** LT-1: the stream watchdog's bound from the environment — a non-negative
  *  number of milliseconds (0 disables it); anything else is ignored. The
@@ -286,15 +285,14 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 			const extra = modeSystemPrompt();
 			return extra === undefined ? sp : `${sp}\n\n${extra}`;
 		})(),
-		// ADR-0055 Amendment 1 (A1b): compaction is ON by default and runs
-		// INSIDE a run, by tiers drawn from the model's window (CTX-1: the
-		// binding step moves the window with /model and /resume). The
-		// standing microcompact at half the window is gone (A4). Phase rule
-		// 1 reads the user's configured checks first, then the runner table.
+		// ADR-0055 (A1b, Amendment 4): compaction is ON by default and runs
+		// INSIDE a run, at one point drawn from the model's window (CTX-1: the
+		// binding step moves the window with /model and /resume) and from the
+		// person's choice, read at each request (/autocompact, kiso web).
 		contextPolicy: {
 			tiers: {
 				windowTokens: contextWindowTokens(),
-				isCheck: (command: string) => runsACheck(command, Object.values(merged.checks ?? {})),
+				compactAt,
 				// ADR-0055 Amendment 2: a discarded checkpoint says so, in sizes only.
 				onDiscard: (d) => body.notice(compactionDiscardedNotice(d)),
 				// the compaction round (owner, 2026-10-06): a summary inside a run

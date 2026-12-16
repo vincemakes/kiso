@@ -27,7 +27,7 @@ const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const plain = (r: string): string => r.replace(/\x1b\[[0-9;]*m/g, "");
 
 const LEDGER: ContextLedger = { window: 200_000, systemPrompt: 431, systemBase: 431, appends: 0, toolTable: 2_100, tools: 10, skillsIndex: 77, skills: 3, envelope: 11, messages: 52, turns: 1 };
-const TIERS = { soft: 0.5, hard: 0.8 };
+const COMPACTION = { at: 0.5, words: "compacts at 100k · auto" };
 const at = (share: number): ContextLedger => ({ ...LEDGER, messages: Math.round(share * LEDGER.window) - (LEDGER.systemPrompt + LEDGER.toolTable + LEDGER.skillsIndex + LEDGER.envelope) });
 
 // the palette is a TTY's: off a terminal every tone is "" and a meter test
@@ -40,9 +40,9 @@ afterEach(() => setGround("unknown"));
 describe("the /context sheet", () => {
 	it("the band names the total; the meter and when compaction happens; the surfaces as a table; free; the closing row", () => {
 		setGround("light");
-		const rows = contextSheetRows(LEDGER, TIERS, 80).map(plain);
+		const rows = contextSheetRows(LEDGER, COMPACTION, 80).map(plain);
 		expect(rows[0]).toMatch(/^─── context · 2\.7k of 200k · 1% ─+$/);
-		expect(rows[1]).toBe(`  ${"▆".repeat(10)}  compaction past 50% at a phase end, past 80% at once`);
+		expect(rows[1]).toBe(`  ${"▆".repeat(10)}  compacts at 100k · auto`);
 		expect(rows.slice(2)).toEqual([
 			"  system prompt     431   base 431",
 			"  tool table       2.1k   10 tools",
@@ -56,23 +56,23 @@ describe("the /context sheet", () => {
 
 	it("no blank rows — the printed form spent a cell per row and came out double-spaced", () => {
 		setGround("light");
-		expect(contextSheetRows(LEDGER, TIERS, 80).filter((r) => plain(r).trim() === "")).toEqual([]);
+		expect(contextSheetRows(LEDGER, COMPACTION, 80).filter((r) => plain(r).trim() === "")).toEqual([]);
 	});
 
-	it("the meter is the bar's: ink2 below the soft tier, gold to the hard one, the failure colour past it", () => {
+	it("the meter is the bar's: ink2 below where the context is compacted, gold from it", () => {
 		setGround("light");
 		const p = palette();
 		expect([p.ink2, p.gold, p.fail, p.track].includes(""), "the palette is on").toBe(false);
 		for (const [share, tone] of [
 			[0.3, p.ink2],
 			[0.6, p.gold],
-			[0.9, p.fail],
+			[0.9, p.gold],
 		] as const) {
-			const meter = contextSheetRows(at(share), TIERS, 80)[1]!;
+			const meter = contextSheetRows(at(share), COMPACTION, 80)[1]!;
 			expect(meter, `${share}`).toContain(`${tone}▆`);
 			// ONE rule: the same cells the status bar draws for the same share
-			expect(ctxMeter({ used: share, soft: TIERS.soft, hard: TIERS.hard } as never)).toContain(meterCells(share, TIERS.soft, TIERS.hard));
-			expect(meter).toContain(meterCells(share, TIERS.soft, TIERS.hard));
+			expect(ctxMeter({ used: share, at: COMPACTION.at } as never)).toContain(meterCells(share, COMPACTION.at));
+			expect(meter).toContain(meterCells(share, COMPACTION.at));
 		}
 	});
 
@@ -80,9 +80,9 @@ describe("the /context sheet", () => {
 		setGround("light");
 		expect(plain(contextSheetRows(LEDGER, null, 80)[1]!)).toBe(`  ${"▆".repeat(10)}`);
 		setGround("unknown");
-		const rows = contextSheetRows(LEDGER, TIERS, 80).map(plain);
+		const rows = contextSheetRows(LEDGER, COMPACTION, 80).map(plain);
 		expect(rows[0]).toContain("context · 2.7k of 200k · 1%");
-		expect(rows[1]).toBe("  compaction past 50% at a phase end, past 80% at once");
+		expect(rows[1]).toBe("  compacts at 100k · auto");
 	});
 
 	it("before any request: the band says there is no ledger yet, and what produces one", () => {
@@ -96,7 +96,7 @@ describe("the /context sheet", () => {
 		for (const g of ["light", "dark", "unknown"] as const) {
 			setGround(g);
 			for (let W = 20; W <= 160; W += 1) {
-				for (const r of [...contextSheetRows(LEDGER, TIERS, W), ...contextUnavailableSheetRows("run a turn, then ask again", W)]) {
+				for (const r of [...contextSheetRows(LEDGER, COMPACTION, W), ...contextUnavailableSheetRows("run a turn, then ask again", W)]) {
 					expect(visibleWidth(r), `${g} W=${W}`).toBeLessThanOrEqual(W);
 					expect(r.replace(/\x1b\[[0-9;]*m/g, ""), `${g} W=${W}`).not.toContain("\x1b");
 				}

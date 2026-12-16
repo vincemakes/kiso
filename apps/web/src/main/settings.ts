@@ -12,6 +12,7 @@ import {
 	preferencesPath,
 	profileAvailable,
 	rememberEffort,
+	setPreference,
 	startingEffort,
 	usePreferences,
 	type KisoConfig,
@@ -19,6 +20,7 @@ import {
 } from "@vincemakes/kiso-code/config";
 import { MODE_LABEL, OFFERED_MODES } from "@vincemakes/kiso-code/policy";
 import { lookupInputModalities } from "@vincemakes/kiso-runtime/internal";
+import type { CompactAt } from "@vincemakes/kiso-runtime";
 import type { ModelChoice, PermissionMode } from "./agent.js";
 import { fauxSkip } from "./faux.js";
 import { storeKey } from "./login.js";
@@ -308,11 +310,6 @@ export class Settings {
 		this.write({ works: work === undefined ? rest : { ...rest, [session]: work } });
 	}
 
-	/** The person's own test-runner commands (`checks` in the configuration), for the compaction phase rule. */
-	checks(): readonly string[] {
-		return Object.values(this.#config().checks ?? {});
-	}
-
 	/** The names of the environment variables that hold a key: no shell child may inherit them. */
 	secretEnvNames(): readonly string[] {
 		return Object.values(this.#config().models ?? {}).flatMap((p) => (p.apiKeyEnv === undefined ? [] : [p.apiKeyEnv]));
@@ -353,6 +350,8 @@ export class Settings {
 
 	/** Apply a patch; returns the Work whose model binding it changed (the host rebuilds that Work), else null. */
 	apply(patch: SettingsPatch): string | null {
+		const at = patch.compactAt;
+		if (at === "auto" || at === "max" || (Number.isSafeInteger(at) && (at as number) > 0)) setPreference("compactAt", at as CompactAt); // every conversation's, the terminal's too
 		const config = this.#config();
 		const session = patch.session !== undefined && SAFE_SESSION.test(patch.session) ? patch.session : undefined;
 		if (session !== undefined && (patch.profile !== undefined || patch.effort !== undefined)) {

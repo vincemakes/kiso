@@ -2,14 +2,14 @@
  * ADR-0055 Amendment 1, A4 — the DECLARED REVERSAL of the C area's "microcompact
  * ON by default at half the model window". The standing prune is gone:
  * repeated mid-history clearing breaks the prompt cache on every clear, and
- * pruning is now a primitive the in-run tiers use, never a trigger of its own.
+ * pruning is now a primitive in-run compaction uses at an overflow, never a trigger of its own.
  *
  * The same seeded session (7 read results, ~1,750 estimated tokens) is
  * resumed on a 3,000-token window. Half the window is 1,500, so the removed
  * trigger WOULD have written a `microcompacted` boundary here; the gate pins
- * that it does not, and that the run still completes. (The soft tier is
- * also 1,500 and is eligible, but this crash-shaped seed has no settled
- * round to cut at, so the tiers correctly do nothing.)
+ * that it does not, and that the run still completes. (The one
+ * trigger is also 1,500 and is crossed, but this crash-shaped seed has no
+ * settled round to cut at, so compaction correctly does nothing.)
  */
 
 import { execFileSync } from "node:child_process";

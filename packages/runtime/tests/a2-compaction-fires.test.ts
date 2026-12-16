@@ -3,7 +3,7 @@
  * only if it removes at least what it writes (post ≤ pre − summary, all
  * chars/4 estimates). A checkpoint that fails it is discarded: nothing is
  * appended, the run continues on the pre-compaction context, the failure
- * counts toward the breaker — at EVERY tier but overflow — and the notice
+ * counts toward the rest after three (Amendment 4), and the notice
  * carries sizes only, never the checkpoint's text.
  *
  * The healthy side is the existing a1b-tiers suite: every fire there must
@@ -19,7 +19,8 @@ import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import { defineTool, SUMMARY_FRAMING, type Adapter, type Message, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
 import { SUMMARY_IN_BAND } from "../src/summarize.js";
-import { outputReserve, tiersFor, UNKNOWN_MAX_OUTPUT } from "../src/compaction-policy.js";
+import { outputReserve, UNKNOWN_MAX_OUTPUT } from "../src/compaction-policy.js";
+import { lookupModelMetadata } from "../src/provider/metadata.js";
 
 const VALID_SUMMARY = ["## Goal", "g", "## Constraints", "c", "## User requests", "u", "## Files and changes", "f", "## Errors and fixes", "none", "## Current work", "w", "## Next steps", "n"].join("\n");
 /** A complete checkpoint (it passes validation) that is far larger than
@@ -58,7 +59,7 @@ interface Discard { readonly reason: string; readonly pre: number; readonly post
 
 interface RunOptions {
 	readonly windowTokens?: number;
-	/** Sets the emergency reserve explicitly (the faux model has no registry row). */
+	/** Sets the output reserve explicitly (the faux model has no registry row). */
 	readonly maxTokens?: number;
 	readonly seedRounds?: number;
 	readonly maxRetries?: number;
@@ -105,7 +106,7 @@ const isSummaryCall = (r: StreamOptions): boolean => {
 const carriesSummary = (r: StreamOptions): boolean => r.messages.some((m) => m.role === "user" && typeof m.content === "string" && m.content.startsWith(SUMMARY_FRAMING));
 
 describe("A2 — a checkpoint that does not shrink the context is discarded", () => {
-	it("hard tier: nothing appended, the run continues on the pre-fire context, the notice carries sizes only", async () => {
+	it("nothing appended, the run continues on the pre-fire context, the notice carries sizes only", async () => {
 		const { requests, discards, ledger, events } = await runWith([call("c1", 155_000), say(BLOATED), say("done")]);
 		// the summary call happened (it was paid) — request #2
 		expect(requests.filter(isSummaryCall)).toHaveLength(1);
@@ -118,50 +119,56 @@ describe("A2 — a checkpoint that does not shrink the context is discarded", ()
 		// the notice: one discard, numbers only, the margin violated
 		expect(discards).toHaveLength(1);
 		const d = discards[0]!;
-		expect(d.reason).toBe("hard");
-		expect(Object.values(d).every((v) => typeof v === "number" || v === "hard")).toBe(true);
+		expect(d.reason).toBe("trigger");
+		expect(Object.values(d).every((v) => typeof v === "number" || v === "trigger")).toBe(true);
 		expect(d.pre - d.post).toBeLessThan(d.summary);
 		// the ledger still records the paid call, marked discarded
-		expect(ledger.filter((l) => l.kind === "summary")).toEqual([expect.objectContaining({ reason: "hard", path: "in-band", discarded: "no-shrink" })]);
+		expect(ledger.filter((l) => l.kind === "summary")).toEqual([expect.objectContaining({ reason: "trigger", path: "in-band", discarded: "no-shrink" })]);
 		expect(events.some((e) => e.type === "terminal" && (e.outcome as { kind: string }).kind === "completed")).toBe(true);
 	});
 
-	it("emergency tier: no-shrink failures open the breaker too — after three, no fourth summary is paid for", async () => {
-		// window 200K with a stated 32K reserve: hard 160K, emergency 168K.
-		// Each round is billed past emergency; every checkpoint is bloated.
+	it("no-shrink failures rest compaction too — after three, no fourth summary is paid for", async () => {
+		// window 200K with a stated 32K reserve: the trigger is 100K, Max 158K.
+		// Each round is billed past the trigger, under Max; every checkpoint is bloated.
 		const { requests, discards, events } = await runWith(
-			[call("c1", 170_000), say(BLOATED), call("c2", 171_000), say(BLOATED), call("c3", 172_000), say(BLOATED), call("c4", 173_000), say("done")],
+			[call("c1", 125_000), say(BLOATED), call("c2", 126_000), say(BLOATED), call("c3", 127_000), say(BLOATED), call("c4", 128_000), say("done")],
 			{ maxTokens: 32_000 },
 		);
 		expect(events.filter((e) => e.type === "summarized")).toHaveLength(0);
-		expect(discards.map((d) => d.reason)).toEqual(["emergency", "emergency", "emergency"]);
-		// three summary calls, not four: the fourth fire met an open breaker
+		expect(discards.map((d) => d.reason)).toEqual(["trigger", "trigger", "trigger"]);
+		// three summary calls, not four: the fourth was resting
 		expect(requests.filter(isSummaryCall)).toHaveLength(3);
 		expect(events.some((e) => e.type === "terminal" && (e.outcome as { kind: string }).kind === "completed")).toBe(true);
 	});
 });
 
-describe("A2 decision 4 — the emergency reserve is what the endpoint may grant", () => {
+describe("A2 decision 4 — the output reserve is what the endpoint may grant", () => {
+	const of = (maxOutputTokens: number | null) => ({ maxOutputTokens });
 	it("maxTokens when kiso sends one, else the registry's max output, else 131,072 — never below the floor", () => {
 		expect(outputReserve(undefined, undefined, 32_000)).toBe(UNKNOWN_MAX_OUTPUT);
-		expect(outputReserve(undefined, null, 32_000)).toBe(131_072);
-		expect(outputReserve(undefined, 384_000, 32_000)).toBe(384_000);
-		expect(outputReserve(64_000, 384_000, 32_000)).toBe(64_000);
-		expect(outputReserve(8_000, 384_000, 32_000)).toBe(32_000);
+		expect(outputReserve(undefined, of(null), 32_000)).toBe(131_072);
+		expect(outputReserve(undefined, of(384_000), 32_000)).toBe(384_000);
+		expect(outputReserve(64_000, of(384_000), 32_000)).toBe(64_000);
+		expect(outputReserve(8_000, of(384_000), 32_000)).toBe(32_000);
 	});
 
-	it("an unknown max output on a stated 1,048,576 window puts emergency at 917,504 — the op gateway's limit, exactly", () => {
-		// d4fc: "maximum context length is 1048576 … you requested 131072
-		// output tokens and your prompt contains at least 917505 input tokens"
-		expect(tiersFor(1_048_576, outputReserve(undefined, undefined, 32_000)).emergency).toBe(917_504);
-		// the first-party DeepSeek row (384K) keeps emergency at hard, as before
-		expect(tiersFor(1_000_000, outputReserve(undefined, 384_000, 32_000)).emergency).toBe(700_000);
+	it("a reserve measured at the endpoint comes before the registered output, and after maxTokens", () => {
+		const measured = { maxOutputTokens: 384_000, outputReserve: { tokens: 131_072, asOf: "2026-12-16", source: "a probe" } };
+		expect(outputReserve(undefined, measured, 32_000)).toBe(131_072);
+		expect(outputReserve(200_000, measured, 32_000)).toBe(200_000);
 	});
 
-	it("in a run: 930K on a 1,048,576 window with no stated output is past emergency, not merely hard", async () => {
-		// 0.40.1 reserved 32K here — emergency 1,016,576 — and called this `hard`.
-		const { ledger } = await runWith([call("c1", 920_000), say(VALID_SUMMARY), say("done")], { windowTokens: 1_048_576, seedRounds: 15 });
-		expect(ledger.filter((l) => l.kind === "summary")).toEqual([expect.objectContaining({ reason: "emergency", path: "in-band" })]);
+	it("DeepSeek's own endpoint reserves nothing (measured 2026-12-16): Max is 836K on V4.1 Flash, under its retired name too, and no other row moves", async () => {
+		const DS = "https://api.deepseek.com";
+		const maxOf = async (model: string, baseUrl: string, maxTokens?: number) => {
+			const agent = createAgent({ model, baseUrl, store: new SessionStore(mkdtempSync(join(tmpdir(), "kiso-reserve-"))), tools: [], adapter: createFauxProvider([]), ...(maxTokens !== undefined ? { maxTokens } : {}), contextPolicy: { tiers: { windowTokens: 1_000_000 } } });
+			return (await agent.session({ id: "s" })).compaction()!.max;
+		};
+		expect(await maxOf("deepseek-flash", DS)).toBe(836_928);
+		expect(await maxOf("deepseek-v4-flash", DS)).toBe(836_928);
+		expect(await maxOf("deepseek-flash", DS, 300_000)).toBe(668_000);
+		expect(await maxOf("deepseek-v4-pro", DS)).toBe(584_000);
+		expect(lookupModelMetadata("deepseek-flash", DS)?.capabilities.maxOutputTokens).toBe(384_000); // the vendor's figure stays
 	});
 });
 
@@ -170,35 +177,51 @@ const FAIL_500 = { events: [{ type: "fail" as const, code: "api_5xx", status: 50
 const terminalError = (events: readonly { type: string }[]) =>
 	(events.filter((e) => e.type === "terminal").at(-1) as { outcome: { kind: string; error?: { code: string; message: string } } } | undefined)?.outcome;
 
-describe("A2 decision 3 — the overflow belt: kiso's own measure, on a STATED window only", () => {
-	it("d7aa's shape: a bare 500 on a request past the stated window's limit is context_overflow, not retried", async () => {
-		// anchored ~1.05M against 1,048,576 − 131,072 = 917,504
-		const { requests, events } = await runWith([call("c1", 1_040_000), FAIL_500, FAIL_500, FAIL_500, say("done")], {
-			windowTokens: 1_048_576,
-			seedRounds: 0,
-			maxRetries: 2,
-		});
+describe("A2 decision 3, as Amendment 4 narrows it: a server error near the limit is retried twice, then read as overflow", () => {
+	// 1,048,576 with a 131,072 reserve and the 32,000 margin: Max is 885,504
+	const WIDE = { windowTokens: 1_048_576, seedRounds: 0 } as const;
+
+	it("d7aa's shape: a bare 500 on a request past Max is sent three times, never ten, and ends as context_overflow", async () => {
+		const { requests, events } = await runWith([call("c1", 1_040_000), FAIL_500, FAIL_500, FAIL_500, say("never asked")], { ...WIDE });
 		const outcome = terminalError(events);
-		expect(outcome?.kind).toBe("error");
 		expect(outcome?.error?.code).toBe("context_overflow");
-		expect(outcome?.error?.message).toContain("could not fit");
-		// the failing request was sent once — no retry of what cannot fit
+		expect(requests).toHaveLength(4); // the turn, then one send and two retries
+	});
+
+	it("one passing 500 past Max is only retried: no overflow, no compaction, the run completes", async () => {
+		const { requests, events } = await runWith([call("c1", 1_040_000), FAIL_500, say("done")], { ...WIDE });
+		expect(terminalError(events)?.kind).toBe("completed");
+		expect(requests).toHaveLength(3);
+		expect(events.filter((e) => e.type === "summarized")).toHaveLength(0);
+	});
+
+	it("a smaller retry budget is respected: with one retry the second failure is the overflow", async () => {
+		const { requests, events } = await runWith([call("c1", 1_040_000), FAIL_500, FAIL_500, FAIL_500], { ...WIDE, maxRetries: 1 });
+		expect(terminalError(events)?.error?.code).toBe("context_overflow");
+		expect(requests).toHaveLength(3);
+	});
+
+	it("a small window with no stated output: a 500 at 1,000 tokens keeps its retries (the belt was always armed there)", async () => {
+		const { requests, events } = await runWith([call("c1", 1_000), FAIL_500, say("done")], { windowTokens: 128_000, seedRounds: 0 });
+		expect(terminalError(events)?.kind).toBe("completed");
+		expect(requests).toHaveLength(3);
+	});
+
+	it("a refused sign-in or a rate limit past Max stays what it is", async () => {
+		const unauthorised = { events: [{ type: "fail" as const, code: "invalid_request", status: 401, retryable: false, message: "bad key" }] };
+		const { requests, events } = await runWith([call("c1", 1_040_000), unauthorised], WIDE);
+		expect(terminalError(events)?.error?.code).toBe("invalid_request");
 		expect(requests).toHaveLength(2);
 	});
 
 	it("the 200K fallback never arms it: with no stated window the same 500 keeps its retries", async () => {
-		const { requests, events } = await runWith([call("c1", 1_040_000), FAIL_500, FAIL_500, FAIL_500], {
-			windowTokens: 1_048_576,
-			statedWindow: null,
-			seedRounds: 0,
-			maxRetries: 2,
-		});
+		const { requests, events } = await runWith([call("c1", 1_040_000), FAIL_500, FAIL_500, FAIL_500], { ...WIDE, statedWindow: null, maxRetries: 2 });
 		expect(terminalError(events)?.error?.code).toBe("api_5xx");
 		expect(requests).toHaveLength(4);
 	});
 
-	it("below the limit a bare 5xx keeps its retries", async () => {
-		const { requests, events } = await runWith([call("c1", 500_000), FAIL_500, FAIL_500, FAIL_500], { windowTokens: 1_048_576, seedRounds: 0, maxRetries: 2 });
+	it("below Max a bare 5xx keeps its retries", async () => {
+		const { requests, events } = await runWith([call("c1", 300_000), FAIL_500, FAIL_500, FAIL_500], { ...WIDE, maxRetries: 2 });
 		expect(terminalError(events)?.error?.code).toBe("api_5xx");
 		expect(requests).toHaveLength(4);
 	});

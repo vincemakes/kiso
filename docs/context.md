@@ -5,28 +5,45 @@ that clears old tool output, a model summary that compresses the
 conversation itself, and the byte contract that keeps both of them
 cache-friendly and replayable.
 
-## In-run compaction — the tiers (ADR-0055 Amendment 1)
+## In-run compaction — one trigger (ADR-0055 Amendment 4)
 
 **The CLI ships it ON by default**, drawn from the LIVE model's window
 (`/model` and `/resume` move the window with the model — CTX-1). Before
 every request the kernel asks the runtime whether to compact; the context is
 measured by the provider's own count of the last request (§1a), the
-estimate only where no bill describes it. `soft = min(0.5·window, 400K)`
-makes compaction eligible and it fires at the next settled round that ends a
-phase (a check ran, edits finished, reading finished, a new turn);
-`hard = min(0.8·window, 700K)` fires at the next round regardless;
-`emergency = max(window − reserve, hard)` before the next request. The
-summary is requested IN-BAND — the run's own cached prefix with the
-instruction appended — with one fallback to the serialised form, and the
+estimate only where no bill describes it. Past ONE number, the
+next request is preceded by a summary:
+
+| choice | the number |
+|---|---|
+| **Auto** (the default) | the smallest of 400K, half the window, and Max |
+| **Max** | the window, less what the endpoint reserves for the answer (the model's registered output limit, else 131,072; 131,072 for DeepSeek V4.1 Flash at DeepSeek's own endpoint, which was measured to set nothing aside), less a margin of 5% of the window, at most 32K; never below half the window |
+| **a number of your own** | at least 100K, or half the window when that is less; never past Max |
+
+The choice is one for all sessions of both apps, kept in
+`preferences.json` as it was typed (a smaller model lowers the number in
+force, not the choice) and read before each request, so it counts in a run
+already under way. `/autocompact` shows and sets it in the terminal, the
+Context section's "Compact at" row in the web. `/context`, `/status` and
+`/settings` say the number in force.
+
+After a compaction there is no other until the context has grown by 5% of
+the window. Three failed summaries in a row rest it for the same growth; they
+do not switch it off. The summary is requested IN-BAND — the run's own cached prefix with the
+instruction appended — with one fallback to the serialised form. When the
+request cannot fit the window, as after a switch to a smaller model, the
+serialised form is used at once, in parts if one request cannot hold it. The
 most recent `min(0.1·window, 100K)` stays verbatim. A provider that still
-refuses the context gets one compaction and one retry.
+refuses the context gets one compaction and one retry; a server error near
+the limit is first retried like any other, at most twice.
 
 ## MicroCompact — the prune primitive
 
 **No longer a standing trigger** (ADR-0055 Amendment 1, A4): repeated
 mid-history clearing breaks the prompt cache on every clear. The
-`microcompacted` event and its projection stay; the tiers use a prune only
-when a summary cannot complete, and only where the break-even rule says it
+`microcompacted` event and its projection stay; in-run compaction uses a prune
+only when the provider refused the context and a summary cannot complete, and
+only where the break-even rule says it
 pays. The standing threshold for library callers
 (`microcompact: { thresholdTokens }`) is retired (ADR-0055 Amendment 5): a
 host that wants automatic compaction sets `contextPolicy.tiers`.

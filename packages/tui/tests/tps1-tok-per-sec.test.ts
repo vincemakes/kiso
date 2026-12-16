@@ -69,7 +69,7 @@ describe("TPS-1: the rate itself", () => {
 // is the live row (§8.7), the idle row the bar (§8.9). The rules hold:
 // no rate, no segment; the rate lives on the bar only, last (0.50.1 F2: the
 // live row no longer carries it, the owner's ruling).
-const BAR: BarInput = { mode: "default", floorOff: false, model: "faux", ctx: { used: 0.25, soft: 0.5, hard: 0.8 }, tokPerSec: null, branch: null, folder: null };
+const BAR: BarInput = { mode: "default", floorOff: false, model: "faux", ctx: { used: 0.25, at: 0.5 }, tokPerSec: null, branch: null, folder: null };
 
 describe("TPS-1: the live row", () => {
 	it("the live row has the elapsed and the tokens, then the keys", () => {

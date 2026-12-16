@@ -86,6 +86,10 @@ export interface TasksFrame {
 	readonly busy: boolean;
 }
 
+/** `event: compaction` — an in-run compaction that kept nothing (not durable): it did not shrink the context (the estimated sizes
+ *  before, after, and of what it wrote), or it failed. One the person stopped is not told. */
+export type CompactionFrame = { readonly outcome: "discarded"; readonly pre: number; readonly post: number; readonly wrote: number } | { readonly outcome: "failed" };
+
 /** cache / (fresh + cache), as a percentage; null when unmeasured. */
 export function cacheRate(fresh: number | null, cache: number | null): number | null {
 	if (fresh === null || cache === null) return null;
