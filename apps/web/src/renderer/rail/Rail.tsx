@@ -226,7 +226,6 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 								<b data-field="usage-cost">{money(u?.costUsd ?? null)}</b>
 								<span>{t.railCalls}</span>
 								<b data-field="usage-calls">{String(u?.calls ?? 0)}</b>
-								<small>{t.railCompactNote}</small>
 							</div>
 						)}
 					</section>

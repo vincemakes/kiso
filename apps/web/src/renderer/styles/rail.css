@@ -57,6 +57,7 @@
 .r-at { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin: 4px 20px 6px; font-size: 13.5px; color: var(--ink); }
 .r-at > small { grid-column: 1 / -1; color: var(--mute); font-size: 12.5px; }
 .r-at .cpill { height: 26px; padding: 0 9px; border: 1px solid #d5d5da; border-radius: 7px; background: #fff; color: var(--ink); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.r-at .cpill .ico { width: 13px; height: 13px; color: var(--mute); }
 .r-at .cmenu.down { top: calc(100% + 4px); bottom: auto; left: auto; right: -4px; width: 248px; min-width: 0; }
 .r-at .cm-i { align-items: center; }
 .r-at .cm-i em { margin-left: auto; font-style: normal; color: var(--mute); font-variant-numeric: tabular-nums; }

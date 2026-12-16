@@ -27,14 +27,14 @@ const fill = (v) => q(`(() => { const e = document.querySelector("[data-field=co
 await q(`void window.__kiso.send("Go on.")`);
 check(await waitUntil(async () => /^35%/.test((await text(".r-ctxv")) ?? "") && (await tick()) === "40%", 20_000), `folded, the bar carries a tick at 400k of 1M (${await text(".r-ctxv")}, ${await tick()})`);
 await app.click("[data-act=fold-context]");
-check(await becomes("[data-act=compact-at]", "Auto · 400k") && (await app.count("[data-field=compact-next]")) === 0, `the row's button names the choice and the number (${await text("[data-act=compact-at]")})`);
+check(await becomes("[data-act=compact-at]", "Auto · 400k") && (await app.count("[data-field=compact-next]")) === 0 && (await app.count("[data-act=compact-at] svg")) === 1, `the row's button names the choice and the number, with a menu's chevron (${await text("[data-act=compact-at]")})`);
 await app.click("[data-act=compact-at]");
 const menu = await text("[data-menu=compact-at]");
-check(menu === "Auto 400k Max 836.9k Custom… Lower costs less; higher keeps more word for word. Applies to all conversations.", `the menu: Auto, Max, a size of one's own, and two lines (${menu})`);
+check(menu === "Auto 400k Max 836k Custom… Lower costs less; higher keeps more word for word. Applies to all conversations.", `the menu: Auto, Max, a size of one's own, and two lines (${menu})`);
 await app.click("[data-compact=custom]");
 const range = await q(`document.querySelector("[data-field=compact-custom]").placeholder`);
 await fill("50k");
-check(range === "100k – 836.9k" && (await text("[data-field=compact-err]")) === "Between 100k and 836.9k." && (await tick()) === "40%", `the field names its range and keeps to it (${range})`);
+check(range === "100k – 836k" && (await text("[data-field=compact-err]")) === "Between 100k and 836k." && (await tick()) === "40%", `the field names its range and keeps to it (${range})`);
 await app.shot("compact-menu");
 await fill("300k");
 check(await becomes("[data-act=compact-at]", "300k") && (await text("[data-field=compact-next]")) === "Compacts with your next message" && (await tick()) === "30%" && (await app.count("[data-menu=compact-at]")) === 0, "a size under what is used is taken, and the row says when it takes effect");

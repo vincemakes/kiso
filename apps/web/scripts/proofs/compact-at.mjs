@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, clientFor, scratch, checker, sleep, waitUntil } from "./lib.mjs";
+import { sizeOf, wholeSize } from "../../dist/renderer/state/sizes.js";
+import { windowLabel } from "../../dist/renderer/i18n/index.js";
 import { initialState, reduce } from "../../dist/renderer/state/model.js";
 
 const { check, verdict } = checker("compact-at");
@@ -63,6 +65,12 @@ c = await numbers("w-one");
 check(c.at === "max" && c.trigger === 248_928, "what the terminal chooses while the host runs counts at once");
 await set({ compactAt: "auto" });
 check(kept() === "auto" && JSON.parse(readFileSync(join(home, "preferences.json"), "utf8")).later === 1, "a write keeps what this version does not know");
+
+// the row's numbers are whole thousands, and each one shown is taken when typed back: Max down (836,928), a least between two thousands up (65,536)
+for (const [m, want] of [[{ auto: 400_000, max: 836_928, min: 100_000 }, "400k 836k 100k"], [{ auto: 65_536, max: 92_518, min: 65_536 }, "66k 92k 66k"], [{ auto: 100_000, max: 100_000, min: 100_000 }, "100k 100k 100k"]]) {
+	const shown = [m.auto, m.max, m.min].map((n) => windowLabel(wholeSize(n, m)));
+	check(shown.join(" ") === want && shown.every((x) => sizeOf(x) >= m.min && sizeOf(x) <= m.max), `whole thousands that can be typed back (${shown.join(" ")})`);
+}
 
 // a compaction that frees too little, or fails, is said in the conversation as one quiet line; one the person stopped is not
 for (const [how, words] of [["bloated", /^Compaction discarded — the checkpoint did not shrink the context \(~[\d.]+k → ~[\d.]+k; it wrote ~[\d.]+k\)$/], ["broken", /^Compaction failed — the context is unchanged$/], ["never", null]]) {

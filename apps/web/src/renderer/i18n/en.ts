@@ -233,7 +233,6 @@ export const en = {
 	railUsed: "Used",
 	railWindow: "Window",
 	railUnstated: "(default: the profile states none)",
-	railCompactNote: "Long Works are summarized automatically, as in the terminal.",
 	railTasks: "Background tasks",
 	taskCommand: "Command",
 	taskFolder: "Folder",

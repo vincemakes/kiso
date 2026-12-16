@@ -1,19 +1,11 @@
 import { useState, type ReactNode } from "react";
 import type { ContextParts } from "../../shared/settings.js";
 import { fmt, t, windowLabel } from "../i18n/index.js";
+import { sizeOf, wholeSize } from "../state/sizes.js";
 import { Menu } from "../stream/ComposerMenus.js";
 import { I } from "../stream/Icons.js";
 
 type At = "auto" | "max" | number;
-
-/** What a person types for a size: `300k`, `0.3m`, `300,000`; a bare number under 10,000 is thousands. Null for anything else. */
-function sizeOf(text: string): number | null {
-	const m = /^(\d[\d,]*(?:\.\d+)?)\s*([km]?)$/i.exec(text.trim());
-	if (m === null) return null;
-	const n = Number(m[1]!.replaceAll(",", ""));
-	const unit = m[2]!.toLowerCase();
-	return Math.round(n * (unit === "m" ? 1_000_000 : unit === "k" || n < 10_000 ? 1_000 : 1));
-}
 
 /**
  * The Context section's "Compact at" row (ADR-0055 Amendment 4): where the conversation is summarized, with the choice for all
@@ -26,7 +18,8 @@ export function CompactAt({ c, used, onPick }: { readonly c: ContextParts["compa
 	// where Auto and Max are one number there is one choice of the two
 	const same = c.auto === c.max;
 	const at: At = c.at === "max" && same ? "auto" : c.at;
-	const range = { min: windowLabel(c.min), max: windowLabel(c.max) };
+	const size = (n: number): string => windowLabel(wholeSize(n, c));
+	const range = { min: size(c.min), max: size(c.max) };
 	const pick = (next: At, close: () => void): void =>
 		void onPick(next).then(
 			() => (setErr(null), setCustom(false), close()),
@@ -43,7 +36,7 @@ export function CompactAt({ c, used, onPick }: { readonly c: ContextParts["compa
 				<b>{name}</b>
 				{used > n ? <small>{t.compactNext}</small> : null}
 			</span>
-			<em>{windowLabel(n)}</em>
+			<em>{size(n)}</em>
 			<span className="cm-nock">{at === id ? <I.check /> : null}</span>
 		</button>
 	);
@@ -51,12 +44,12 @@ export function CompactAt({ c, used, onPick }: { readonly c: ContextParts["compa
 	return (
 		<div className="r-at" data-field="compact-at">
 			<span>{t.compactAt}</span>
-			<Menu act="compact-at" down label={<span>{name + windowLabel(c.trigger)}</span>}>
+			<Menu act="compact-at" down label={<><span>{name + size(c.trigger)}</span><I.chevron /></>}>
 				{(close) => (
 					<>
 						{row("auto", t.compactAuto, c.auto, close)}
 						{same ? null : row("max", t.compactMax, c.max, close)}
-						{c.min >= c.max ? null : custom ? (
+						{wholeSize(c.min, c) >= wholeSize(c.max, c) ? null : custom ? (
 							<form className="r-atf" onSubmit={(e) => (e.preventDefault(), typed(close))}>
 								<input autoFocus aria-label={t.compactAt} placeholder={fmt(t.compactRange, range)} value={text} onChange={(e) => (setText(e.target.value), setErr(null))} data-field="compact-custom" />
 								<button type="submit" className="r-act" data-act="compact-set">{t.compactSet}</button>
@@ -66,7 +59,7 @@ export function CompactAt({ c, used, onPick }: { readonly c: ContextParts["compa
 								<span className="cm-t">
 									<b>{t.compactCustom}</b>
 								</span>
-								{typeof at === "number" ? <em>{windowLabel(at)}</em> : null}
+								{typeof at === "number" ? <em>{size(at)}</em> : null}
 								<span className="cm-nock">{typeof at === "number" ? <I.check /> : null}</span>
 							</button>
 						)}
@@ -79,7 +72,7 @@ export function CompactAt({ c, used, onPick }: { readonly c: ContextParts["compa
 					</>
 				)}
 			</Menu>
-			{typeof at === "number" && at !== c.trigger ? <small data-field="compact-moved">{fmt(at > c.trigger ? t.compactLowered : t.compactRaised, { n: windowLabel(at) })}</small> : null}
+			{typeof at === "number" && at !== c.trigger ? <small data-field="compact-moved">{fmt(at > c.trigger ? t.compactLowered : t.compactRaised, { n: windowLabel(Math.floor(at / 1_000) * 1_000) })}</small> : null}
 			{used > c.trigger ? <small data-field="compact-next">{t.compactNext}</small> : null}
 		</div>
 	);
