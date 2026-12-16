@@ -62,8 +62,12 @@
 .r-at .cm-i { align-items: center; }
 .r-at .cm-i em { margin-left: auto; font-style: normal; color: var(--mute); font-variant-numeric: tabular-nums; }
 .r-at .cm-nock { flex: none; width: 16px; color: var(--blue); }
-.r-atf { display: flex; align-items: center; gap: 4px; padding: 5px 10px; }
-.r-atf input { flex: 1; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid #dfdfe4; border-radius: 8px; font: inherit; font-size: 13px; }
+.r-atf { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 10px; }
+.r-atf label { flex: 1; min-width: 0; display: flex; align-items: center; height: 30px; padding: 0 9px; border: 1px solid #dfdfe4; border-radius: 8px; background: #fff; font-size: 13px; cursor: text; }
+.r-atf label:focus-within { border-color: var(--blue); }
+.r-atf input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-variant-numeric: tabular-nums; }
+.r-atf label span { flex: none; color: var(--mute); }
+.r-atf small { flex: 100%; color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; }
 .r-atn { margin-top: 5px; padding: 7px 10px 5px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; color: var(--mute); font-size: 12px; }
 /* the Context breakdown's colours: the conversation blue, the fixed parts warm, the free room the track */
 .seg-conversation { background: var(--blue) !important; }

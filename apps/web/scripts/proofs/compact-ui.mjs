@@ -22,7 +22,6 @@ const q = (js) => app.evaluate(js);
 const text = (s) => q(`document.querySelector(${JSON.stringify(s)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
 const becomes = (s, want) => waitUntil(async () => (await text(s)) === want, 10_000);
 const tick = () => q(`document.querySelector(".r-meter .r-tick")?.style.left ?? null`);
-const fill = (v) => q(`(() => { const e = document.querySelector("[data-field=compact-custom]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event("input", { bubbles: true })); return new Promise((r) => setTimeout(() => (document.querySelector("[data-act=compact-set]").click(), setTimeout(r, 300)), 100)); })()`);
 
 await q(`void window.__kiso.send("Go on.")`);
 check(await waitUntil(async () => /^35%/.test((await text(".r-ctxv")) ?? "") && (await tick()) === "40%", 20_000), `folded, the bar carries a tick at 400k of 1M (${await text(".r-ctxv")}, ${await tick()})`);
@@ -30,14 +29,36 @@ await app.click("[data-act=fold-context]");
 check(await becomes("[data-act=compact-at]", "Auto · 400k") && (await app.count("[data-field=compact-next]")) === 0 && (await app.count("[data-act=compact-at] svg")) === 1, `the row's button names the choice and the number, with a menu's chevron (${await text("[data-act=compact-at]")})`);
 await app.click("[data-act=compact-at]");
 const menu = await text("[data-menu=compact-at]");
-check(menu === "Auto 400k Max 836k Custom… Lower costs less; higher keeps more word for word. Applies to all conversations.", `the menu: Auto, Max, a size of one's own, and two lines (${menu})`);
-await app.click("[data-compact=custom]");
-const range = await q(`document.querySelector("[data-field=compact-custom]").placeholder`);
-await fill("50k");
-check(range === "100k – 836k" && (await text("[data-field=compact-err]")) === "Between 100k and 836k." && (await tick()) === "40%", `the field names its range and keeps to it (${range})`);
+check(menu === "Auto 400k Max 836k Custom… 100k – 836k Lower costs less; higher keeps more word for word. Applies to all conversations.", `the menu: Auto, Max, a size of one's own, and two lines (${menu})`);
 await app.shot("compact-menu");
-await fill("300k");
-check(await becomes("[data-act=compact-at]", "300k") && (await text("[data-field=compact-next]")) === "Compacts with your next message" && (await tick()) === "30%" && (await app.count("[data-menu=compact-at]")) === 0, "a size under what is used is taken, and the row says when it takes effect");
+const press = async (k) => { for (const type of ["keyDown", "keyUp"]) await app.cdp("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : 27, ...(k === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); };
+const type = (v) => app.cdp("Input.insertText", { text: v });
+const field = () => q(`(() => { const e = document.querySelector("[data-field=compact-custom]"); return e === null ? "none" : [e.value, e.value.slice(e.selectionStart, e.selectionEnd), e.parentElement.innerText.trim(), e.inputMode, document.activeElement === e].join(); })()`);
+const all = `document.querySelector("[data-field=compact-custom]").select()`;
+await app.click("[data-compact=custom]");
+await waitUntil(async () => (await field()) !== "none", 5_000);
+check((await field()) === "400,400,k,decimal,true" && (await text("[data-field=compact-range]")) === "100k – 836k", `the field opens on the number in force in thousands, selected, with its k and the range (${await field()}; ${await text("[data-field=compact-range]")})`);
+await app.shot("compact-field");
+await type("50"); // replaces what is selected
+await press("Enter");
+check((await becomes("[data-field=compact-err]", "Between 100k and 836k.")) && (await tick()) === "40%", `a number out of the range says the range and changes nothing (${await field()})`);
+await press("Escape");
+check((await waitUntil(async () => (await field()) === "none", 5_000)) && (await app.count("[data-compact=custom]")) === 1 && (await app.count("[data-field=compact-err]")) === 0, "Esc goes back to the menu");
+await press("Escape");
+check(await waitUntil(async () => (await app.count("[data-menu=compact-at]")) === 0, 5_000), "and a second Esc closes it");
+for (const [typed, shown, at] of [["0.5m", "500k", "50%"], ["600,000", "600k", "60%"], ["700k", "700k", "70%"], ["300", "300k", "30%"]]) {
+	await app.click("[data-act=compact-at]");
+	await app.click("[data-compact=custom]");
+	await waitUntil(async () => (await field()) !== "none", 5_000);
+	await q(all);
+	await type(typed);
+	await press("Enter");
+	check((await becomes("[data-act=compact-at]", shown)) && (await tick()) === at && (await app.count("[data-menu=compact-at]")) === 0, `${typed} is ${shown}, set by Enter (${await text("[data-act=compact-at]")})`);
+}
+check((await text("[data-field=compact-next]")) === "Compacts with your next message", "a size under what is used says when it takes effect");
+await app.click("[data-act=compact-at]");
+check((await text("[data-compact=custom]")) === "Custom… 300k" && (await app.count("[data-compact=custom][aria-checked=true] svg")) === 1, `one's own number is in its row, with the check (${await text("[data-compact=custom]")})`);
+await app.click("[data-act=compact-at]");
 
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -46,7 +67,7 @@ await waitUntil(async () => (await app.count("[data-act=compact-at]")) === 1, 5_
 const pill = await q(`getComputedStyle(document.querySelector("[data-act=compact-at]"), "::after").height`);
 await app.click("[data-act=compact-at]");
 await app.click("[data-compact=custom]");
-const sheet = await q(`new Promise((r) => setTimeout(r, 400)).then(() => { const b = document.querySelector("[data-menu=compact-at]").getBoundingClientRect(); return [b.left, b.right, b.bottom, Math.min(...[...document.querySelectorAll("[data-menu=compact-at] :is(button, input)")].map((e) => e.getBoundingClientRect().height)) >= 44].join(); })`);
+const sheet = await q(`new Promise((r) => setTimeout(r, 400)).then(() => { const b = document.querySelector("[data-menu=compact-at]").getBoundingClientRect(); return [b.left, b.right, b.bottom, Math.min(...[...document.querySelectorAll("[data-menu=compact-at] :is(button, label)")].map((e) => e.getBoundingClientRect().height)) >= 44].join(); })`);
 check(sheet === "8,382,836,true" && parseFloat(pill) >= 44, `on a phone the menu is a sheet at the bottom, and what a finger presses is 44 px (${sheet}; the button ${pill})`);
 await app.shot("compact-phone");
 await app.click("[data-compact=auto]");

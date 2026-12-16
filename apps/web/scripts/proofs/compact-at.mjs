@@ -71,6 +71,7 @@ for (const [m, want] of [[{ auto: 400_000, max: 836_928, min: 100_000 }, "400k 8
 	const shown = [m.auto, m.max, m.min].map((n) => windowLabel(wholeSize(n, m)));
 	check(shown.join(" ") === want && shown.every((x) => sizeOf(x) >= m.min && sizeOf(x) <= m.max), `whole thousands that can be typed back (${shown.join(" ")})`);
 }
+check(["300", "300k", "0.3m", "300,000", "300000"].every((x) => sizeOf(x) === 300_000) && sizeOf("soon") === null && sizeOf("") === null, "a bare number is thousands; a size written out is understood too");
 
 // a compaction that frees too little, or fails, is said in the conversation as one quiet line; one the person stopped is not
 for (const [how, words] of [["bloated", /^Compaction discarded — the checkpoint did not shrink the context \(~[\d.]+k → ~[\d.]+k; it wrote ~[\d.]+k\)$/], ["broken", /^Compaction failed — the context is unchanged$/], ["never", null]]) {
