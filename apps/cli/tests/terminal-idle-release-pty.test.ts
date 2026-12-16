@@ -198,10 +198,11 @@ describe("ADR-0067: the terminal hands its session off while it is idle", () => 
 
 	it("the other process died in the middle of a run: its turn is shown, its run is finished here, and the line is given back", async () => {
 		const w = await world();
+		// Esc waits for the recovered run's answer: "esc stop" shows before its request has left, and a run stopped first asks nothing
 		ptySteps(
 			["--mode", "bypass", "chat", "s1"],
 			w.env,
-			[...first(w), { start: w.other("HANG please") }, { file: w.askedFile, has: "HANG please" }, { file: w.log, has: "ANSWER-2" }, { kill: true }, { send: "my line\r" }, { wait: "HANG please" }, { wait: "Not sent" }, { wait: "esc stop" }, { send: "\x1b" }, { wait: "[aborting run]" }, w.idle, { send: "\r" }, { wait: "ANSWER-4-model-a" }, w.idle, { send: "exit\r" }],
+			[...first(w), { start: w.other("HANG please") }, { file: w.askedFile, has: "HANG please" }, { file: w.log, has: "ANSWER-2" }, { kill: true }, { send: "my line\r" }, { wait: "HANG please" }, { wait: "Not sent" }, { wait: "ANSWER-3-model-a" }, { send: "\x1b" }, { wait: "[aborting run]" }, w.idle, { send: "\r" }, { wait: "ANSWER-4-model-a" }, w.idle, { send: "exit\r" }],
 			{ cwd: w.dir },
 		);
 		expect(w.asked().map((a) => a.users.at(-1))).toEqual(["first question", "HANG please", "HANG please", "my line"]);
