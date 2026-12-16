@@ -20,6 +20,7 @@ import { defineTool, SUMMARY_FRAMING, type Adapter, type Message, type StreamOpt
 import { createAgent, SessionStore } from "../src/index.js";
 import { SUMMARY_IN_BAND } from "../src/summarize.js";
 import { outputReserve, UNKNOWN_MAX_OUTPUT } from "../src/compaction-policy.js";
+import { lookupModelMetadata } from "../src/provider/metadata.js";
 
 const VALID_SUMMARY = ["## Goal", "g", "## Constraints", "c", "## User requests", "u", "## Files and changes", "f", "## Errors and fixes", "none", "## Current work", "w", "## Next steps", "n"].join("\n");
 /** A complete checkpoint (it passes validation) that is far larger than
@@ -142,12 +143,32 @@ describe("A2 — a checkpoint that does not shrink the context is discarded", ()
 });
 
 describe("A2 decision 4 — the output reserve is what the endpoint may grant", () => {
+	const of = (maxOutputTokens: number | null) => ({ maxOutputTokens });
 	it("maxTokens when kiso sends one, else the registry's max output, else 131,072 — never below the floor", () => {
 		expect(outputReserve(undefined, undefined, 32_000)).toBe(UNKNOWN_MAX_OUTPUT);
-		expect(outputReserve(undefined, null, 32_000)).toBe(131_072);
-		expect(outputReserve(undefined, 384_000, 32_000)).toBe(384_000);
-		expect(outputReserve(64_000, 384_000, 32_000)).toBe(64_000);
-		expect(outputReserve(8_000, 384_000, 32_000)).toBe(32_000);
+		expect(outputReserve(undefined, of(null), 32_000)).toBe(131_072);
+		expect(outputReserve(undefined, of(384_000), 32_000)).toBe(384_000);
+		expect(outputReserve(64_000, of(384_000), 32_000)).toBe(64_000);
+		expect(outputReserve(8_000, of(384_000), 32_000)).toBe(32_000);
+	});
+
+	it("a reserve measured at the endpoint comes before the registered output, and after maxTokens", () => {
+		const measured = { maxOutputTokens: 384_000, outputReserve: { tokens: 131_072, asOf: "2026-12-16", source: "a probe" } };
+		expect(outputReserve(undefined, measured, 32_000)).toBe(131_072);
+		expect(outputReserve(200_000, measured, 32_000)).toBe(200_000);
+	});
+
+	it("DeepSeek's own endpoint reserves nothing (measured 2026-12-16): Max is 836K on V4.1 Flash, under its retired name too, and no other row moves", async () => {
+		const DS = "https://api.deepseek.com";
+		const maxOf = async (model: string, baseUrl: string, maxTokens?: number) => {
+			const agent = createAgent({ model, baseUrl, store: new SessionStore(mkdtempSync(join(tmpdir(), "kiso-reserve-"))), tools: [], adapter: createFauxProvider([]), ...(maxTokens !== undefined ? { maxTokens } : {}), contextPolicy: { tiers: { windowTokens: 1_000_000 } } });
+			return (await agent.session({ id: "s" })).compaction()!.max;
+		};
+		expect(await maxOf("deepseek-flash", DS)).toBe(836_928);
+		expect(await maxOf("deepseek-v4-flash", DS)).toBe(836_928);
+		expect(await maxOf("deepseek-flash", DS, 300_000)).toBe(668_000);
+		expect(await maxOf("deepseek-v4-pro", DS)).toBe(584_000);
+		expect(lookupModelMetadata("deepseek-flash", DS)?.capabilities.maxOutputTokens).toBe(384_000); // the vendor's figure stays
 	});
 });
 

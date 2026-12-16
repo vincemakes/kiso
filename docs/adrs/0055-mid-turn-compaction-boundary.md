@@ -1048,6 +1048,24 @@ whatever the round was doing. With `reserve` as in Amendment 2 (4) and
 The reserve is not capped: a 1M model with 128K of output has its Max at
 840K, one with 384K on record at 584K.
 
+**A reserve set from a measurement comes before the registered output.** An output limit
+says how much an endpoint can write, not how much it sets aside. On
+2026-12-16 DeepSeek's own endpoint was asked, with no `max_tokens`, as kiso
+asks: `deepseek-flash` took 990,640 and 1,042,288 input tokens and refused
+1,155,910, naming a limit of 1,048,576 and counting 1 token for the answer.
+So it reserves nothing, and the 384K on record put Max at 584K for no
+reason. The model table has a field for such an endpoint,
+`outputReserve`, with the date and the probe behind it; `maxOutputTokens` stays the
+vendor's figure. It is set for V4.1 Flash at that endpoint, under its
+retired name too, and for nothing else: Max there is 836K (836,928).
+
+It is 131,072 and not 0 because the answer still has to fit. What the
+context leaves free is all the model can write, so with no reserve a
+request close to the limit would be accepted and its answer cut. 131,072 is
+the one default seen at another endpoint (Amendment 2, 4), and what an
+endpoint with no output on record gets. A configured `maxTokens` still
+comes first.
+
 **D2. The choice is the person's, one for all sessions.**
 `contextPolicy.tiers.compactAt()` is asked before each request, so a change
 counts in a run under way. The two apps keep it in `preferences.json`, as
@@ -1101,7 +1119,9 @@ verified, apart from what was only done (Current work).
   after `MAX_SUMMARY_FAILURES`" under its Consequences goes with it.
 - **Amendment 2 (3), "any provider error is `context_overflow`":** D5.
 - **Amendment 2 (4), the emergency tier:** the reserve stands; what it
-  bounds is Max.
+  bounds is Max. Its order gains a step, the reserve set from a measurement, before the
+  registered output; "the first-party DeepSeek row (384K)" no longer sets
+  it for V4.1 Flash.
 - `summarized` events written from here on give `trigger` or `overflow` as
   their reason. Older logs keep theirs and read the same.
 
@@ -1128,4 +1148,4 @@ not compact sends the same request bytes.
 the middle of a phase than at its end, the phase end returns as a delay
 under the one number, never as a second number. If an endpoint is shown to
 take more than its window less its stated output, the reserve is corrected
-for that endpoint.
+for that endpoint, as D1 does for one.

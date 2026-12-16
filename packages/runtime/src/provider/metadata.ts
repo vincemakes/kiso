@@ -26,6 +26,9 @@ export interface ModelCapabilities {
 	/** tokens of context the model accepts; null = unknown. */
 	readonly contextWindow: number | null;
 	readonly maxOutputTokens: number | null;
+	/** What to leave free for the answer at this endpoint, where a probe showed that it does not set `maxOutputTokens` aside when
+	 *  the request names no `max_tokens`; absent = not measured, and `maxOutputTokens` stands in for it. The vendor's figure above is never edited for it. */
+	readonly outputReserve?: { readonly tokens: number; readonly asOf: string; readonly source: string };
 	/** "automatic" — the provider caches without request markup (DeepSeek,
 	 *  OpenAI); "explicit" — the request must place cache_control
 	 *  breakpoints (Anthropic); "none" — no caching; "unobservable" — the
@@ -350,6 +353,15 @@ const COMMAND_CODE_EFFORT: Readonly<Record<"deepseek/deepseek-v4.1-flash" | "z-a
 	"xai/grok-4.7": { levels: ["low", "medium", "high", "xhigh"], default: null, wire: "reasoning_effort" },
 };
 
+/** DeepSeek V4.1 Flash at DeepSeek's own endpoint sets nothing aside for the answer: it counts 1 token for it, not the 384K it can
+ *  write (measured 2026-12-16). 131,072 is room for a real answer, what another endpoint was seen to grant by default
+ *  (UNKNOWN_MAX_OUTPUT); at 0 a context just under the limit would be accepted and its answer cut. */
+const DEEPSEEK_FLASH_RESERVE: NonNullable<ModelCapabilities["outputReserve"]> = {
+	tokens: 131_072,
+	asOf: "2026-12-16",
+	source: "probe 2026-12-16: POST https://api.deepseek.com/chat/completions, deepseek-flash, no max_tokens: 990,640 and 1,042,288 input tokens accepted, 1,155,910 refused (a maximum context length of 1,048,576, with 1 in the completion)",
+};
+
 const ENTRIES: readonly ModelMetadataEntry[] = [
 	{
 		model: "deepseek-chat",
@@ -413,7 +425,7 @@ const ENTRIES: readonly ModelMetadataEntry[] = [
 		// left the window null, and a null window sends the CLI to its
 		// 200,000 fallback — so the product compacted a 1M model at 100,000
 		// tokens, a tenth of its capacity, while sounding principled.
-		capabilities: { contextWindow: 1_000_000, maxOutputTokens: 384_000, promptCaching: "automatic", reasoning: {
+		capabilities: { contextWindow: 1_000_000, maxOutputTokens: 384_000, outputReserve: DEEPSEEK_FLASH_RESERVE, promptCaching: "automatic", reasoning: {
 			emitsThinkingStream: true,
 			thinking: { modes: ["enabled", "disabled"], default: "enabled" },
 			// `none` added 2026-09-14 from a live probe. The three natives were
@@ -478,7 +490,7 @@ const ENTRIES: readonly ModelMetadataEntry[] = [
 		// left the window null, and a null window sends the CLI to its
 		// 200,000 fallback — so the product compacted a 1M model at 100,000
 		// tokens, a tenth of its capacity, while sounding principled.
-		capabilities: { contextWindow: 1_000_000, maxOutputTokens: 384_000, promptCaching: "automatic", reasoning: {
+		capabilities: { contextWindow: 1_000_000, maxOutputTokens: 384_000, outputReserve: DEEPSEEK_FLASH_RESERVE, promptCaching: "automatic", reasoning: {
 			emitsThinkingStream: true,
 			thinking: { modes: ["enabled", "disabled"], default: "enabled" },
 			// `none` added 2026-09-14 from a live probe. The three natives were

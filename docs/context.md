@@ -17,7 +17,7 @@ next request is preceded by a summary:
 | choice | the number |
 |---|---|
 | **Auto** (the default) | the smallest of 400K, half the window, and Max |
-| **Max** | the window, less what the endpoint reserves for the answer (the model's registered output limit, else 131,072), less a margin of 5% of the window, at most 32K; never below half the window |
+| **Max** | the window, less what the endpoint reserves for the answer (the model's registered output limit, else 131,072; 131,072 for DeepSeek V4.1 Flash at DeepSeek's own endpoint, which was measured to set nothing aside), less a margin of 5% of the window, at most 32K; never below half the window |
 | **a number of your own** | at least 100K, or half the window when that is less; never past Max |
 
 The choice is one for all sessions of both apps, kept in

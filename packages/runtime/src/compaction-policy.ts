@@ -10,6 +10,7 @@
  * the prune's break-even is arithmetic on one price table.
  */
 import { DO_NOT_COMPACT, MICROCOMPACTABLE, type Event } from "@vincemakes/kiso-core";
+import type { ModelCapabilities } from "./provider/metadata.js";
 import { estimateEventTokens } from "./summarize.js";
 
 /** Where the person wants compaction: kiso's own choice for the model, the
@@ -46,10 +47,11 @@ export interface Compaction {
 export const UNKNOWN_MAX_OUTPUT = 131_072;
 
 /** The reserve under Max: what the request asks for when kiso sends a
- *  `max_tokens`, else the registry's max output for the served endpoint,
- *  else UNKNOWN_MAX_OUTPUT — never below the summary budget. */
-export function outputReserve(maxTokens: number | undefined, registryMaxOutput: number | null | undefined, floor: number): number {
-	return Math.max(maxTokens ?? registryMaxOutput ?? UNKNOWN_MAX_OUTPUT, floor);
+ *  `max_tokens`, else the reserve set from a probe of the served endpoint,
+ *  else its registered max output, else UNKNOWN_MAX_OUTPUT — never below the
+ *  summary budget. `row` is the model's row at that endpoint. */
+export function outputReserve(maxTokens: number | undefined, row: Pick<ModelCapabilities, "maxOutputTokens" | "outputReserve"> | undefined, floor: number): number {
+	return Math.max(maxTokens ?? row?.outputReserve?.tokens ?? row?.maxOutputTokens ?? UNKNOWN_MAX_OUTPUT, floor);
 }
 
 /** The margin Max keeps under the endpoint's own arithmetic: the context is

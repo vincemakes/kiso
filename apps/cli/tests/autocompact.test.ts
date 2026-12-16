@@ -48,6 +48,13 @@ describe("the words", () => {
 });
 
 describe("/autocompact in the built CLI (a pipe)", () => {
+	it("DeepSeek's own endpoint: Max is 836k in /autocompact and /context (nothing is sent)", () => {
+		const { env, dirs } = isolatedEnv({ DS_TEST_KEY: "not-a-key" });
+		writeFileSync(join(dirs.home, "config.json"), JSON.stringify({ model: "ds", models: { ds: { kind: "openai-compat", model: "deepseek-flash", baseUrl: "https://api.deepseek.com", apiKeyEnv: "DS_TEST_KEY" } } }));
+		const out = runCli(["chat", "ds"], env, { input: "/autocompact\n/autocompact max\n/context\nexit\n" }).stdout;
+		expect(out).toContain("auto (400k), max (836k), or a number from 100k to 836k");
+		expect(out.match(/compacts at 836k \u00b7 max/g)?.length).toBe(2);
+	});
 	it("shows the number, sets it for all sessions, refuses one that is too low, and the other views say the same", () => {
 		const { env, dirs } = isolatedEnv();
 		const prefs = join(dirs.home, "preferences.json");

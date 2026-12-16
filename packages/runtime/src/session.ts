@@ -1123,7 +1123,7 @@ export class AgentSession {
 	/** ADR-0055 Amendment 2 (decision 4): the output reserve — what the
 	 *  endpoint may grant for this binding (compaction-policy.ts). */
 	#outputReserve(): number {
-		return outputReserve(this.#config.maxTokens, lookupModelMetadata(this.#model, this.#baseUrl)?.capabilities.maxOutputTokens, MANUAL_SUMMARY_BUDGET);
+		return outputReserve(this.#config.maxTokens, lookupModelMetadata(this.#model, this.#baseUrl)?.capabilities, MANUAL_SUMMARY_BUDGET);
 	}
 
 	/** The raw tail a manual cut at a settled round keeps: in-run compaction's tail

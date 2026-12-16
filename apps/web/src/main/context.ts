@@ -17,9 +17,9 @@ export function contextParts(workspace: string, tier: PermissionMode, model: Mod
 	const tools = [...createCodingTools({ workspaceRoot: workspace, excludeRoots: [kisoHome()], secretEnvNames: [], protectedFiles: protectedFiles() }), RECALL_SPEC];
 	const stated = model?.kind === "profile" ? model.contextWindow : undefined;
 	const window = stated ?? DEFAULT_WINDOW;
-	const maxOutput = model === null ? undefined : (model.kind === "profile" ? lookupModelMetadata(model.profile.model, model.profile.baseUrl) : lookupModelMetadata(model.model))?.capabilities.maxOutputTokens;
+	const row = model === null ? undefined : (model.kind === "profile" ? lookupModelMetadata(model.profile.model, model.profile.baseUrl) : lookupModelMetadata(model.model))?.capabilities;
 	const at = compactAt();
-	const { trigger, auto, max, min } = compactionFor(window, outputReserve(undefined, maxOutput, MANUAL_SUMMARY_BUDGET), at);
+	const { trigger, auto, max, min } = compactionFor(window, outputReserve(undefined, row, MANUAL_SUMMARY_BUDGET), at);
 	return {
 		system: bytes(prompt) - instructions + CODING_TOOL_RULES.reduce((n, r) => n + bytes(r.line) + 1, 0),
 		instructions,

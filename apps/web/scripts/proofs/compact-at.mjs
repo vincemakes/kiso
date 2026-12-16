@@ -30,9 +30,9 @@ await new Promise((r) => endpoint.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${endpoint.address().port}`;
 const home = scratch("compact-home");
 const model = (over) => ({ kind: "openai-compat", model: "mock-1", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", ...over });
-writeFileSync(join(home, "config.json"), JSON.stringify({ model: "mock", models: { mock: model({ contextWindow: 400_000 }), small: model({ contextWindow: 200_000 }), silent: model({}) } }));
+writeFileSync(join(home, "config.json"), JSON.stringify({ model: "mock", models: { mock: model({ contextWindow: 400_000 }), small: model({ contextWindow: 200_000 }), silent: model({}), ds: model({ model: "deepseek-flash", baseUrl: "https://api.deepseek.com", apiKeyEnv: "DS_PROOF_KEY" }) } }));
 writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-compact-0000", savedAt: 1 } } }));
-const env = { ...process.env, KISO_HOME: home };
+const env = { ...process.env, KISO_HOME: home, DS_PROOF_KEY: "not-a-key" };
 delete env.MOCK_ENDPOINT_KEY;
 const host = await launch({ data: home, workspace: scratch("compact-ws"), env });
 const headers = { authorization: `Bearer ${host.token}` };
@@ -58,6 +58,9 @@ check(kept() === 230_000 && c.at === 230_000 && c.trigger === 100_000 && c.auto 
 await set({ session: "w-two", profile: "silent" });
 c = await numbers("w-two");
 check(c.assumed && c.window === 200_000, "a model that states no window: the numbers are the assumed 200K's, and say so");
+await set({ session: "w-two", profile: "ds" });
+c = await numbers("w-two");
+check(c.max === 836_928 && c.window === 1_000_000, `DeepSeek's own endpoint was measured to reserve nothing: Max is 836k there (only read, nothing is sent; ${JSON.stringify(c)})`);
 for (const bad of ["often", -5, 0.5, null]) await set({ compactAt: bad });
 check(kept() === 230_000, "anything that is not a choice changes nothing");
 writeFileSync(join(home, "preferences.json"), JSON.stringify({ compactAt: "max", later: 1 })); // the terminal chooses, the host running

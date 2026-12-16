@@ -18,7 +18,7 @@ import { SUMMARY_IN_BAND, SUMMARY_PROMPT } from "../src/summarize.js";
 import { breakEvenFactor, compactionFor, guardedPruneSeq, outputReserve, pruneBreaksEven, runsACheck } from "../src/compaction-policy.js";
 
 describe("Amendment 4 — the numbers for a window", () => {
-	const at = (window: number, output: number | null, choice?: "auto" | "max" | number) => compactionFor(window, outputReserve(undefined, output, 32_000), choice);
+	const at = (window: number, output: number | null, choice?: "auto" | "max" | number) => compactionFor(window, outputReserve(undefined, { maxOutputTokens: output }, 32_000), choice);
 
 	it("Auto is the smaller of 400K and half the window", () => {
 		expect(at(1_000_000, 128_000)).toMatchObject({ trigger: 400_000, auto: 400_000 });
