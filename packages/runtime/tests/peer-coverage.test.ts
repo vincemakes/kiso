@@ -110,18 +110,37 @@ describe("test 5: two running sessions past the inbox cap", () => {
 describe("test 6: A→B→C→A past 20 wakes", () => {
 	const relay = (self: string, next: string) => Array.from({ length: 12 }, (_, i) => [call(`${self}${i}`, "message", { to: next, text: `pass ${self}${i}` }), say("Passed.")]).flat();
 
-	it("the 21st queues and starts nothing; after a restart the waiting one and a 22nd start nothing either", async () => {
+	/** The messages whose admission began a run: the first input after the log's start or a terminal. */
+	const startedRuns = (s: Session): string[] => s.log.all.filter((e) => e.type === "user_input" || e.type === "terminal").flatMap((e, i, all) => (e.type === "user_input" && e.via?.kind === "peer" && (i === 0 || all[i - 1]!.type === "terminal") ? [e.via.messageId] : []));
+
+	// A message that finds its receiver running rides that run and spends no wake (ADR-0062 § 3), so more than 20 may be
+	// admitted: what the budget bounds is the runs they start. A loaded machine makes a receiver late by itself; here one is held.
+	it.each([
+		["receivers idle", false],
+		["one receiver still running when the message comes round", true],
+	])("the 21st wake is refused: it queues and starts nothing; after a restart the waiting one and another start nothing either (%s)", async (_name, late) => {
 		const [root, home] = [mkdtempSync(join(tmpdir(), "kiso-cyc-")), mkdtempSync(join(tmpdir(), "kiso-cyc-h-"))];
 		const f = folder(root, new ChainBudget(join(home, "chains")));
-		const [a] = [await f.open("a", relay("a", "b")), await f.open("b", relay("b", "c")), await f.open("c", relay("c", "a"))];
-		await drain(a!.run("Start the relay."));
+		const held = gate();
+		const [first, , ...rest] = relay("a", "b");
+		// late: a passes on and waits inside its run; c's message rides that run, and a passes it on from there
+		const a = await f.open("a", late ? [first, call("held", "wait", {}), ...rest] : relay("a", "b"), [held.tool]);
+		await f.open("b", relay("b", "c"));
+		const c = await f.open("c", relay("c", "a"));
+		const going = drain(a.run("Start the relay."));
+		while (late && results(c, "message").length === 0) await sleep(5);
+		held.open();
+		await going;
 		await f.quiet();
-		const chain = currentChain(a!.log.all.filter((e) => e.type === "user_input" && e.via === undefined), "k/a");
-		const woken = (): number => [...f.sessions.values()].reduce((n, s) => n + s.log.all.filter((e) => e.type === "user_input" && e.via?.kind === "peer").length, 0);
-		expect(woken(), "20 wakes, each one message").toBe(20);
+		const chain = currentChain(a.log.all.filter((e) => e.type === "user_input" && e.via === undefined), "k/a");
+		expect(f.runs, "20 runs woken, no more").toHaveLength(20);
+		expect([...f.sessions.values()].flatMap(startedRuns), "each by one message").toHaveLength(20);
+		const admitted = [...f.sessions.values()].flatMap(peerIds);
+		expect(new Set(admitted).size, "no message twice").toBe(admitted.length);
+		if (late) expect(admitted.length, "one rode a run already going").toBeGreaterThan(20);
 		expect(new ChainBudget(join(home, "chains")).spent(chain), "the chain's budget is spent").toBe(20);
 		const waiting = ["a", "b", "c"].flatMap((id) => readInbox(root, id));
-		expect(waiting, "the 21st waits in its receiver's inbox").toHaveLength(1);
+		expect(waiting, "the one refused a wake waits in its receiver's inbox").toHaveLength(1);
 		expect(waiting[0]!.rootId).toBe(chain);
 		f.close();
 

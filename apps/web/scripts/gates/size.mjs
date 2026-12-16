@@ -19,6 +19,7 @@ import { readFileSync, statSync } from "node:fs";
 // src/renderer 9,200 from 2026-12-15 (owner, for the second stage of remote sessions; relayed by the leader); it was 8,900.
 // src/renderer 9,200 from 2026-12-15 (owner ruling 2026-12-15, relayed by the leader: the long-session work, finding #57); it was 8,900.
 // scripts/proofs 8,000 from 2026-12-15 (owner: whichever of the two remote-and-long-session changes first passes 7,200 sets it; relayed by the leader); it was 7,200.
+// scripts/proofs 8,000 from 2026-12-15 (owner ruling 2026-12-15, relayed by the leader; the first to need it is finding #60's equality proof); it was 7,200.
 const BUDGETS = { "src/main": 4800, "src/shared": 400, "src/renderer": 9200, "scripts/gates": 800, "scripts/proofs": 8000 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);

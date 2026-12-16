@@ -48,6 +48,11 @@ export class ChainBudget {
 		}
 	}
 
+	/** Whether the chain has a wake left. Spends nothing: for a look that starts no run (`take` is the only way to spend). */
+	left(rootId: string): boolean {
+		return this.spent(rootId) < this.#max;
+	}
+
 	/** Read, check and write under one lock per chain, so two hosts taking at once never both spend the last wake (finding
 	 *  G3). Busy for seconds (a lock that will not go): no wake, the message waits for the next run. */
 	take(rootId: string): boolean {

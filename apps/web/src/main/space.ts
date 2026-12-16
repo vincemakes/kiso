@@ -8,7 +8,7 @@ import { sessionsFor, type SessionsHost } from "./sessions-tool.js";
 import type { WireFrame } from "@vincemakes/kiso-protocol";
 import { createWebAgent, routeOf, type ModelChoice, type PermissionMode } from "./agent.js";
 import { createTaskHub, taskFrames, type TaskHub } from "./tasks.js";
-import { runRate, runTotals, usageFrameAt } from "./usage.js";
+import { runRate, UsageIndex } from "./usage.js";
 import { webSanitize } from "./sanitize.js";
 import { StampCache, TimeIndex } from "./times.js";
 import { artifactsOf, LogImages, type CallInfo } from "./artifacts.js";
@@ -209,8 +209,10 @@ export function createSpace(options: SpaceOptions): Space {
 				const repairs: Promise<unknown>[] = [];
 				// ADR-0062: messages from other Works, read from its inbox now and whenever one is written
 				if (options.sessions !== undefined) {
-					const handOff = (): Promise<void> => Promise.reject(new Error("a hand-off starts no run: the message rides the next one"));
-					stops.push(session.usePeers({ root: options.dir, onWake: (w) => (wakeMay.has(sessionId) ? wakeRun(w) : handOff()), mayWake: options.sessions.mayWake, onAccepted: () => void options.ask?.replaceWaiting(sessionId) }));
+					// a hand-off starts no run, and spends none of the chain's wakes: the message rides the next run
+					const { mayWake, wouldWake } = options.sessions;
+					const here = (ask: (rootId: string) => boolean) => (rootId: string): boolean => wakeMay.has(sessionId) && ask(rootId);
+					stops.push(session.usePeers({ root: options.dir, onWake: wakeRun, mayWake: here(mayWake), wouldWake: here(wouldWake), onAccepted: () => void options.ask?.replaceWaiting(sessionId) }));
 					// ADR-0062 § 5: a send cut off by a crash is run again; it writes the same message id, so the receiver takes it once
 					for (const u of session.interruptedExecutions()) if (u.name === "message") repairs.push(session.resolveUncertain(u.executionId, "rerun").catch(() => undefined));
 				}
@@ -257,6 +259,7 @@ export function createSpace(options: SpaceOptions): Space {
 	};
 	const times = new TimeIndex(store);
 	const stamps = new StampCache(store);
+	const usages = new UsageIndex();
 	const augment: NonNullable<HttpHandlerOptions["augment"]> = (event: Event, sessionId: string): readonly WireFrame[] => {
 		const frames: WireFrame[] = [];
 		// when it happened: for every wire event but the two delta types, which are too many
@@ -295,12 +298,12 @@ export function createSpace(options: SpaceOptions): Space {
 	};
 	const derived = (event: Event, sessionId: string): readonly WireFrame[] => {
 		if (event.type === "usage") {
-			const frame = usageFrameAt(service.events(sessionId), event.seq, route(sessionId));
+			const frame = usages.frameAt(sessionId, service.events(sessionId), event.seq, route(sessionId));
 			return frame === null ? [] : [{ event: "usage", data: { ...frame, window: windowOf(sessionId) } }];
 		}
 		if (event.type === "terminal") {
 			const events = service.events(sessionId);
-			const totals = runTotals(events, event.seq, route(sessionId));
+			const totals = usages.totalsAt(sessionId, events, event.seq, route(sessionId));
 			// the rate reads the durable stamps, not the arrival clock: `usage` and the deltas are sent with no time, and one first asked for here would read as now
 			const stamp = stamps.upTo(sessionId, event.seq);
 			return totals === null ? [] : [{ event: "run_usage", data: { seq: event.seq, ...totals, tokPerSec: runRate(events, event.seq, totals.output, (seq) => stamp.get(seq) ?? times.at(sessionId, seq)) } }];
@@ -325,7 +328,13 @@ export function createSpace(options: SpaceOptions): Space {
 		return [];
 	};
 
-	const frames = taskFrames({ hub: tasks, dir: options.dir, opened: (id) => opened.has(id), events: (id) => service.events(id), held: (id) => store.holder(id) !== null, session: (id) => sessions.get(id) });
+	const taskSource = taskFrames({ hub: tasks, dir: options.dir, opened: (id) => opened.has(id), events: (id) => service.events(id), held: (id) => store.holder(id) !== null, session: (id) => sessions.get(id) });
+	// the source a stream holds while it is open: it also keeps the Work's usage index for that long (finding #60)
+	const frames: NonNullable<HttpHandlerOptions["frames"]> = (sessionId, push) => {
+		const stop = taskSource(sessionId, push);
+		const unwatched = usages.watch(sessionId);
+		return () => (stop?.(), unwatched());
+	};
 
 	const handler = createHttpHandler(service, {
 		prefix: options.prefix,
