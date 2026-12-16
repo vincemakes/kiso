@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { kisoHome } from "@vincemakes/kiso-runtime";
 import { revokeSessions } from "./auth.js";
 import { startFromEnv } from "./env.js";
+import { openRunsOf } from "./logs.js";
 import { parseRemote, type Remote } from "./remote.js";
 
 /**
@@ -114,7 +115,7 @@ async function main(): Promise<void> {
 	writeFileSync(record, JSON.stringify({ pid: process.pid, token: host.token }), { mode: 0o600 });
 	chmodSync(record, 0o600);
 	const url = `${host.origin}/#c=${host.connectCode()}`;
-	process.stdout.write(`READY ${JSON.stringify({ origin: host.origin, port: host.port, pid: process.pid, openRuns: host.service.openRuns(), ...(open ? {} : { connect: url }), ...(remote === undefined || open ? {} : { pair: host.pairLink() }) })}\n`);
+	process.stdout.write(`READY ${JSON.stringify({ origin: host.origin, port: host.port, pid: process.pid, openRuns: openRunsOf(host.store), ...(open ? {} : { connect: url }), ...(remote === undefined || open ? {} : { pair: host.pairLink() }) })}\n`);
 	say(`kiso web is running at ${host.origin} (Ctrl-C stops it).`);
 	if (open) openBrowser(url);
 	else say(`Open ${url} (the code in it works once, for two minutes).`);

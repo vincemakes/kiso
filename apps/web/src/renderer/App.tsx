@@ -30,7 +30,7 @@ import { slotOf, workCache } from "./state/workcache.js";
 import { addFolderTo, useBrowser } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
-import { Lead } from "./stream/Lead.js";
+import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
 import { CardsContext, type CardsHost } from "./stream/SessionCard.js";
 import { isAsking } from "./stream/AskCard.js";
 import { ago, t } from "./i18n/index.js";
@@ -338,7 +338,7 @@ export function App(): ReactNode {
 					<Settings />
 				) : (
 					<div className={`work${railOn && panel !== null ? " paneled" : ""}`}>
-						<div className="chat">{header}{session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView
+						<div className="chat">{header}{row?.unreadable !== undefined ? <Unreadable log={row.unreadable} /> : session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView
 								key={`${target.key ?? ""}/${target.sessionId}`}
 								session={session}
 								auto={launch.auto}

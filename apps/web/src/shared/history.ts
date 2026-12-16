@@ -19,6 +19,8 @@ export interface WorkRow {
 	readonly events: number;
 	readonly runs: number;
 	readonly state: WorkState;
+	/** its log cannot be read: why, and the file; the title is then its name or its id */
+	readonly unreadable?: { readonly why: string; readonly path: string };
 	/** the Work this one was forked from (the sidebar lists a fork after it, one step in) */
 	readonly parent?: string;
 	/** its place among the pinned Works (0: the latest pin) */

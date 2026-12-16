@@ -226,7 +226,7 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 				</div>
 			) : (
 				<button className={`item ${className}${active?.key === row.key && active.id === row.id ? " on" : ""}`} onClick={() => onOpen(row)} data-work={row.id} data-state={row.state}>
-					<span className="tt">{row.title === "" ? t.untitled : row.title}</span>
+					<span className="tt">{row.unreadable !== undefined ? fmt(t.unreadable, { title: row.title }) : row.title === "" ? t.untitled : row.title}</span>
 					{row.pr !== undefined ? (
 						<span className="pr-ico" role="link" data-pr-state={row.pr.state?.toLowerCase() ?? "unknown"} title={`${fmt(t.prOf, { n: row.pr.number })}${row.pr.state === undefined ? "" : ` · ${t.prStates.split("|")[["OPEN", "MERGED", "CLOSED"].indexOf(row.pr.state)]}`}`} data-act="row-pr" onClick={(e) => (e.stopPropagation(), open(row.pr!.url, "_blank", "noopener"))}>
 							<PullRequest />
