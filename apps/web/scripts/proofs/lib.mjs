@@ -57,7 +57,7 @@ export function launch({ data, workspace, fauxScript, env = {}, args = [], pkg }
 		child.stderr.on("data", (d) => (err += d));
 		child.stdout.on("data", (d) => {
 			const m = /^READY (.*)$/m.exec((buf += d));
-			if (m !== null) resolve({ child, token, ...JSON.parse(m[1]) });
+			if (m !== null) resolve({ child, token, said: () => err, ...JSON.parse(m[1]) });
 		});
 		child.once("exit", (code) => reject(new Error(`host exited ${code}: ${err}`)));
 	});
