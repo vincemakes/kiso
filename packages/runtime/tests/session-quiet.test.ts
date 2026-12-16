@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
 import type { Event } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore, type Run } from "../src/index.js";
-import { sessionQuiet } from "../src/internal.js";
+import { ChainBudget, sessionQuiet } from "../src/internal.js";
 import { writeMessage, type PeerMessage } from "../src/inbox.js";
 import { buildProfile, profilePath, writeProfile } from "../src/profile.js";
 import { ToolRegistry } from "@vincemakes/kiso-core";
@@ -92,13 +92,40 @@ describe("ADR-0067 (9.2): sessionQuiet", () => {
 		const { dir, session } = await setup([END]);
 		await drain(session.run("first"));
 		const msg = (id: string, rootId: string, held?: true): PeerMessage => ({ messageId: id, from: "k/o", fromTitle: "O", text: id, files: [], rootId, at: 1, ...(held ? { held } : {}) });
-		const stop = session.usePeers({ root: dir, onWake: () => Promise.reject(new Error("not now")), mayWake: (rootId) => rootId !== "k/spent#0" });
+		const stop = session.usePeers({ root: dir, onWake: () => Promise.reject(new Error("not now")), mayWake: (rootId) => rootId !== "k/spent#0", wouldWake: (rootId) => rootId !== "k/spent#0" });
 		await sleep(10);
 		await writeMessage(dir, "s", msg("h", "k/a#0", true));
 		await writeMessage(dir, "s", msg("sp", "k/spent#0"));
 		expect(sessionQuiet(session), "held, and spent: nothing would wake").toBe(true);
 		await writeMessage(dir, "s", msg("m", "k/b#0"));
 		expect(sessionQuiet(session), "a message a wake would carry").toBe(false);
+		stop();
+	});
+
+	it("a look spends none of the chain's wakes: twenty looks, then one wake, and the budget shows 1", async () => {
+		const { dir, session } = await setup([END]);
+		await drain(session.run("first"));
+		const budget = new ChainBudget(mkdtempSync(join(tmpdir(), "kiso-quiet-chains-")));
+		const woke: string[] = [];
+		const stop = session.usePeers({ root: dir, onWake: (w) => void woke.push(w.content), mayWake: (r) => budget.take(r), wouldWake: (r) => budget.left(r) });
+		await sleep(10);
+		await writeMessage(dir, "s", { messageId: "m", from: "k/o", fromTitle: "O", text: "m", files: [], rootId: "k/o#0", at: 1 });
+		for (let i = 0; i < 20; i++) expect(sessionQuiet(session), "the message would start a run").toBe(false);
+		expect(budget.spent("k/o#0"), "twenty looks").toBe(0);
+		expect(session.pokePeers()).toBe("woke");
+		expect([woke.length, budget.spent("k/o#0")], "one wake, one spent").toEqual([1, 1]);
+		stop();
+	});
+
+	it("a host that gave no way to ask without spending is never asked to spend by a look", async () => {
+		const { dir, session } = await setup([END]);
+		await drain(session.run("first"));
+		let asked = 0;
+		const stop = session.usePeers({ root: dir, onWake: () => undefined, mayWake: () => ((asked += 1), true) });
+		await sleep(10);
+		await writeMessage(dir, "s", { messageId: "m", from: "k/o", fromTitle: "O", text: "m", files: [], rootId: "k/o#0", at: 1 });
+		expect(sessionQuiet(session), "taken as: it would start a run").toBe(false);
+		expect(asked).toBe(0);
 		stop();
 	});
 });

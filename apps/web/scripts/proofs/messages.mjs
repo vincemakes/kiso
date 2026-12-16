@@ -1,7 +1,7 @@
 // ADR-0062 PR 2: message. One Work messages an idle one by title: it lands in the receiver's inbox, wakes it, is admitted
 // once as a message (never the person's line) and the file goes; an unknown name and a file the sender may not read are refused.
 // A reply to the address the header printed reaches the sender.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, clientFor, scratch, checker, waitUntil } from "./lib.mjs";
 
@@ -48,4 +48,30 @@ await waitUntil(() => events(key, "w-send").some((e) => e.type === "user_input" 
 const replies = events(key, "w-send").filter((e) => e.type === "user_input" && e.via?.kind === "peer");
 check(replies.length === 1 && replies[0].via.from === `${key}/w-recv` && replies[0].content.includes("thanks, noted"), "the reply reached the session that sent the message, once");
 again.child.kill("SIGKILL");
+
+// the budget (§ 6) is spent by a wake, never by a look: a message waits while entries that start no run claim the Work twenty times
+// and let it go; then the next message wakes it once, for the one that waited, and that chain's budget shows 1
+const looked = await launch({ data, workspace: ws, env: { KISO_WEB_SESSIONS: "on" }, fauxScript: [call("b1", { to: "receiver task", text: "are you there?" }), say("Done."), say("Done.")] });
+const spent = (rootId) => {
+	try {
+		return readdirSync(join(data, "chains")).filter((n) => n.endsWith(".json")).map((n) => JSON.parse(readFileSync(join(data, "chains", n), "utf8"))).find((c) => c.rootId === rootId)?.wakes ?? 0;
+	} catch {
+		return 0; // no wake was ever spent here
+	}
+};
+const inbox = join(data, "projects", key, "w-recv.inbox");
+mkdirSync(inbox, { recursive: true, mode: 0o700 });
+writeFileSync(join(inbox, "waits.json"), JSON.stringify({ messageId: "waits", from: "k/other", fromTitle: "Other", text: "news", files: [], rootId: "k/other#0", at: 1 }));
+const ends = () => events(key, "w-recv").filter((e) => e.type === "terminal").length;
+const before = ends();
+for (let i = 0; i < 20; i++) {
+	const r = await fetch(`${looked.origin}/desk/rewind`, { method: "POST", headers: { authorization: `Bearer ${looked.token}`, "content-type": "application/json" }, body: JSON.stringify({ session: "w-recv" }) });
+	if (r.status !== 409) throw new Error(`a line to take back? the entry answered ${r.status}`); // claimed, and nothing to take back
+}
+check(ends() === before && spent("k/other#0") === 0, `twenty looks at a Work with a message waiting start no run and spend nothing (spent ${spent("k/other#0")})`);
+await done(clientFor(looked).session("w-send"), "ask it");
+await waitUntil(() => ends() > before, 8000);
+const woke = events(key, "w-recv").filter((e) => e.type === "user_input" && e.via?.messageId === "waits");
+check(woke.length === 1 && ends() === before + 1 && spent("k/other#0") === 1, `then it wakes once, with the message that waited, and the budget shows 1 (admitted ${woke.length}, runs ${ends() - before}, spent ${spent("k/other#0")})`);
+looked.child.kill("SIGKILL");
 verdict();

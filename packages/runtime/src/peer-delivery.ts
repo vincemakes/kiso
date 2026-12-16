@@ -24,8 +24,11 @@ export interface PeerDeliveryOptions {
 	/** Start ONE run whose first input is this message. Absent: messages wait for the next run. A promise it returns that
 	 *  rejects, or a throw, is a wake that never started: the message waits again and the next look may wake (finding G2). */
 	readonly onWake?: (input: { readonly content: string; readonly via: UserInputVia }) => void | Promise<unknown>;
-	/** ADR-0062 § 6: spend one of the chain's wakes; false: the chain's budget is spent, the message waits for a run */
+	/** ADR-0062 § 6: spend one of the chain's wakes; false: the chain's budget is spent, or no run may start here, and the message
+	 *  waits for a run. Asked only when `onWake` follows a yes: each yes is counted. */
 	readonly mayWake?: (rootId: string) => boolean;
+	/** What `mayWake` would answer, spending nothing: for a look that starts no run (`quiet`). Absent beside a `mayWake`: yes. */
+	readonly wouldWake?: (rootId: string) => boolean;
 	/** ADR-0062 § 10c.1: a live run accepted a line (`run.deliver` said yes), before the log holds it. A host with a question
 	 *  waiting in that run's tool call uses it to end the wait, so the line is admitted at the next boundary. */
 	readonly onAccepted?: (messageId: string) => void;
@@ -121,14 +124,15 @@ export class PeerDelivery {
 	}
 
 	/** ADR-0067 (9.2): nothing here would start a run if the session were let go now: no wake starting or scheduled, and no message
-	 *  in the inbox that one would start. Read only: the inbox is not tidied here. A held message waits for the person, and a spent
-	 *  chain's for the next run: neither counts, the next process to claim reads the same inbox. */
+	 *  in the inbox that one would start. Read only: the inbox is not tidied here, and no wake is spent (`wouldWake`, never
+	 *  `mayWake`). A held message waits for the person, and a spent chain's for the next run: neither counts, the next process to
+	 *  claim reads the same inbox. */
 	quiet(): boolean {
 		if (this.#closed) return true;
 		if (this.#waking || this.#soon) return false;
 		if (this.#o.onWake === undefined) return true;
 		const admitted = admittedIds(this.#o.events());
-		return !readInbox(this.#o.root, this.#o.sessionId).some((m) => !admitted.has(m.messageId) && !this.#inFlight.has(m.messageId) && m.held !== true && (this.#o.mayWake?.(m.rootId) ?? true));
+		return !readInbox(this.#o.root, this.#o.sessionId).some((m) => !admitted.has(m.messageId) && !this.#inFlight.has(m.messageId) && m.held !== true && (this.#o.wouldWake?.(m.rootId) ?? true));
 	}
 
 	close(): void {
