@@ -118,6 +118,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		mark(el);
 	};
 	const toBottom = (smooth = false): void => {
+		endJump();
 		pinned.current = true;
 		session.view.pos = null;
 		setBehind(false);
@@ -133,23 +134,51 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		if (el === null) return;
 		// the first block wholly in view that no fold can hide: the person's line, a process header, a block of the answer, a card, a footer
 		const top = el.getBoundingClientRect().top;
-		const at = Array.from(el.querySelectorAll(READING)).find((e) => e.getBoundingClientRect().top >= top);
+		let at: Element | undefined;
+		for (const turn of Array.from(el.querySelectorAll("[data-turn]"))) if (turn.getBoundingClientRect().bottom > top && (at = Array.from(turn.querySelectorAll(READING)).find((e) => e.getBoundingClientRect().top >= top)) !== undefined) break;
 		anchor.current = at === undefined ? null : { el: at, top: at.getBoundingClientRect().top };
 		// kept with the Work, so a switch back finds them where they were: the block (its turn and its place among the turn's blocks) and its offset
 		const turnEl = at?.closest("[data-turn]");
 		session.view.pos = at === undefined || turnEl === null || turnEl === undefined ? null : { turn: turnEl.getAttribute("data-turn")!, n: Array.from(turnEl.querySelectorAll(READING)).indexOf(at), top: at.getBoundingClientRect().top - top };
 	};
+	// the page's own move to a place (an approval's card, where the person was reading): until it has landed no scroll is read as the
+	// person's. It looks once more when the turns it brought into view have their real height; a wheel, a touch, a press or a key ends it
+	const jump = useRef<{ frame: number; readonly turn: HTMLElement | null } | null>(null);
+	const endJump = (): void => {
+		if (jump.current === null) return;
+		cancelAnimationFrame(jump.current.frame);
+		jump.current.turn?.style.removeProperty("content-visibility");
+		jump.current = null;
+	};
+	const jumpTo = (at: Element, where: number | "center"): void => {
+		const el = scroller.current;
+		if (el === null) return;
+		endJump();
+		glide.current = false;
+		const mine = (jump.current = { frame: 0, turn: at.closest<HTMLElement>("[data-turn]") });
+		mine.turn?.style.setProperty("content-visibility", "visible"); // never drawn, it would stand as a box of the guessed height
+		const land = (): void => {
+			if (!at.isConnected) return; // answered, or gone, in between
+			const box = at.getBoundingClientRect();
+			el.scrollTop += box.top - el.getBoundingClientRect().top - (where === "center" ? (el.clientHeight - box.height) / 2 : where);
+			remember();
+			pinned.current = gap(el) < 1;
+			if (pinned.current) session.view.pos = null;
+			anchor.current = { el: at, top: at.getBoundingClientRect().top };
+			mark(el);
+			setBehind(!pinned.current);
+		};
+		land();
+		mine.frame = requestAnimationFrame(() => (mine.frame = requestAnimationFrame(() => (land(), endJump()))));
+	};
+	useLayoutEffect(() => endJump, []);
 	// shown again where the person was reading, not at the end (before the first paint)
 	useLayoutEffect(() => {
 		const el = scroller.current;
 		const saved = session.view.pos;
 		const at = saved === null ? undefined : Array.from(column.current?.querySelector(`[data-turn="${CSS.escape(saved.turn)}"]`)?.querySelectorAll(READING) ?? [])[saved.n];
 		if (el === null || at === undefined || saved === null) return;
-		pinned.current = false;
-		anchor.current = { el: at, top: el.getBoundingClientRect().top + saved.top };
-		el.scrollTop += at.getBoundingClientRect().top - anchor.current.top;
-		mark(el);
-		setBehind(true);
+		jumpTo(at, saved.top);
 	}, []);
 	useEffect(() => {
 		const el = scroller.current;
@@ -186,8 +215,8 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		const timer = setInterval(() => {
 			const card = document.querySelector(`[data-decision="${CSS.escape(focusDecision)}"]`);
 			if (card !== null) {
-				card.scrollIntoView({ block: "center" });
-				(card.querySelector("[data-act=allow]") as HTMLElement | null)?.focus();
+				jumpTo(card, "center");
+				(card.querySelector("[data-act=allow]") as HTMLElement | null)?.focus({ preventScroll: true });
 				clearInterval(timer);
 				onFocused?.();
 			} else if ((tries += 1) > 40) clearInterval(timer);
@@ -206,11 +235,16 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 			<div
 				className="scroll"
 				ref={scroller}
+				onWheel={endJump}
+				onTouchMove={endJump}
+				onPointerDown={endJump}
+				onKeyDown={endJump}
 				onScroll={(e) => {
 					// The person moved up (and the content did not shrink, which is the browser pulling the view after a fold): stop following,
 					// and, while a run can still fold, keep a screen of room below so a fold under them has somewhere to go. They moved down
 					// to the end of the content (not of the room): follow again, and the room goes without moving the view.
 					const el = e.currentTarget;
+					if (jump.current !== null) return mark(el);
 					if (glide.current) return void (gap(el) >= -1 ? settle(el) : mark(el));
 					// a taller view (the composer shrank back after a send) makes the browser pull scrollTop in: that is the page, not the person
 					const up = el.scrollTop < last.current.top - 1 && el.scrollHeight >= last.current.height && el.clientHeight <= last.current.view;
