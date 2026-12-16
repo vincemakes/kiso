@@ -1,0 +1,57 @@
+name: Desktop
+
+# The desktop app (apps/desktop), on the system it is for. It runs only when the app or what it is made of changes; ci.yml and web.yml
+# do not know it. This is the one job that downloads Electron: apps/desktop is not an npm workspace, and the first check below holds
+# that the root install brings none. Nothing is uploaded or published. The repository is public, so the minutes are free.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "apps/desktop/**"
+      - "apps/web/**"
+      - "apps/cli/src/**"
+      - "packages/core/**"
+      - "packages/server/**"
+      - "packages/runtime/**"
+      - "packages/tools-node/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+      - name: the root install brings no Electron
+        run: test ! -e node_modules/electron && test ! -e node_modules/electron-builder && test ! -e apps/desktop/node_modules
+      - run: npm run build
+
+      - run: npm ci && node node_modules/electron/install.js
+        working-directory: apps/desktop
+      - run: npm run typecheck && npm run gates && npm run build
+        working-directory: apps/desktop
+      # the settings two hosts share, the login shell, and the app itself in a window
+      - run: npm run proofs
+        working-directory: apps/desktop
+
+      # the app a person builds, and the same proofs on it
+      - run: npm run app
+        working-directory: apps/desktop
+      - run: node scripts/proofs/app.mjs && node scripts/proofs/ends.mjs
+        working-directory: apps/desktop
+        env:
+          KISO_DESKTOP_APP: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Kiso.app

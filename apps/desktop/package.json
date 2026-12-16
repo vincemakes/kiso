@@ -1,0 +1,23 @@
+{
+	"name": "@vincemakes/kiso-desktop",
+	"version": "0.61.1",
+	"private": true,
+	"description": "Kiso's desktop app: a window, menus and notifications around the kiso web host.",
+	"type": "module",
+	"main": "dist/main.js",
+	"scripts": {
+		"build": "../../node_modules/.bin/tsc -p tsconfig.build.json",
+		"typecheck": "../../node_modules/.bin/tsc -p tsconfig.json",
+		"gates": "node scripts/gates.mjs && node ../web/scripts/gates/deps.mjs && node ../web/scripts/gates/names.mjs && node ../web/scripts/gates/paths.mjs && node ../../scripts/check-cjk.mjs",
+		"start": "electron .",
+		"proofs": "node scripts/proofs/all.mjs",
+		"app": "node scripts/app.mjs"
+	},
+	"devDependencies": {
+		"electron": "45.7.0",
+		"electron-builder": "26.18.0"
+	},
+	"engines": {
+		"node": ">=22"
+	}
+}
