@@ -30,15 +30,32 @@ function contextMenu(view: WebContentsView): void {
 	});
 }
 
+/** The page's top row is 54 points high and its keys stand in its middle; so do the traffic lights, at any zoom of the page. What comes
+ *  after them starts at 94 (apps/web/src/renderer/styles/app.css), and they are 60 wide. */
+const lightsAt = (zoom: number): { x: number; y: number } => ({ x: Math.round(Math.max(8, Math.min(20, 94 * zoom - 74))), y: Math.round(27 * zoom - 7) });
+
+/** Whether the lights are in the page's top row: the page makes room for them (apps/web/src/renderer/styles/app.css). */
+function sayLights(window: BaseWindow, view: WebContentsView): void {
+	const say = (on: boolean): void => void view.webContents.executeJavaScript(`document.documentElement.dataset.lights = "${on ? 1 : 0}"; 0`).catch(() => undefined);
+	view.webContents.on("dom-ready", () => {
+		say(!window.isFullScreen());
+		window.setWindowButtonPosition(lightsAt(view.webContents.getZoomFactor()));
+	});
+	window.on("enter-full-screen", () => say(false));
+	window.on("leave-full-screen", () => say(true));
+}
+
 export interface AppWindow {
 	readonly window: BaseWindow;
 	readonly view: WebContentsView;
 	readonly show: () => void;
+	/** steps from the usual size; 0: back to it */
+	readonly zoom: (step: number) => void;
 }
 
 /** The one window and kiso's page in it. Closing hides it: runs go on and their notifications still come. */
 export function createWindow(quitting: () => boolean): AppWindow {
-	const window = new BaseWindow({ width: 1280, height: 820, minWidth: 420, minHeight: 480, ...lastBounds(), show: false, title: "Kiso", backgroundColor: "#ffffff" });
+	const window = new BaseWindow({ width: 1280, height: 820, minWidth: 420, minHeight: 480, ...lastBounds(), show: false, title: "Kiso", backgroundColor: "#ffffff", titleBarStyle: "hidden", trafficLightPosition: lightsAt(1) });
 	const view = new WebContentsView({
 		// the page watches for notices while the window is hidden
 		webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false },
@@ -49,6 +66,7 @@ export function createWindow(quitting: () => boolean): AppWindow {
 	fit();
 	window.on("resize", fit);
 	contextMenu(view);
+	sayLights(window, view);
 
 	const remember = (): void => {
 		try {
@@ -75,5 +93,9 @@ export function createWindow(quitting: () => boolean): AppWindow {
 		window.show();
 		view.webContents.focus();
 	};
-	return { window, view, show };
+	const zoom = (step: number): void => {
+		view.webContents.setZoomLevel(step === 0 ? 0 : Math.max(-1.5, Math.min(4, view.webContents.getZoomLevel() + step * 0.5)));
+		window.setWindowButtonPosition(lightsAt(view.webContents.getZoomFactor()));
+	};
+	return { window, view, show, zoom };
 }

@@ -10,6 +10,7 @@ import "./styles/rail.css";
 import "./styles/panels.css";
 import "./styles/workbench.css";
 import "./styles/phone.css";
+import "./styles/app.css";
 import { fitPhone } from "./state/viewport.js";
 
 fitPhone();
