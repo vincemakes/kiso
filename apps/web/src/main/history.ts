@@ -128,8 +128,9 @@ export class History {
 			worker.off("message", done);
 			worker.off("error", failed);
 			for (const m of message.metas ?? []) if (m.unreadable !== undefined) tellUnreadable(join(dir, `${m.id}.jsonl`), m.unreadable);
-			// an unreadable folder is remembered empty: it is tried again when its files change
-			this.#reads.set(dir, { print, metas: message.metas ?? [], at: Date.now() });
+			// what failed for a reason that passes (the folder, or a log of it) is asked again at the next look, though no file changes
+			const again = message.error !== undefined || (message.metas ?? []).some((m) => m.again === true);
+			this.#reads.set(dir, { print: again ? "" : print, metas: message.metas ?? this.#reads.get(dir)?.metas ?? [], at: Date.now() });
 			this.#inflight = null;
 			this.#pump();
 		};

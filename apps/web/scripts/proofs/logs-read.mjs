@@ -97,6 +97,17 @@ for (let k = 0; k < 400; k++) {
 const whole = createSessionService({ store, open: () => Promise.reject(new Error("nothing is opened here")) }).openRuns();
 check(whole.length > 50 && whole.length < 350 && JSON.stringify(openRunsOf(store)) === JSON.stringify(whole), `400 logs: their ends alone say the same open runs as the whole logs (${whole.length} with one)`);
 
+// a failure that passes and leaves the log as it was (too many open files, a disk away for a moment): asked again at the next list
+const [failing, failer] = [join(scratch("lr-fail"), "failing"), join(scratch("lr-fail"), "failer.mjs")];
+writeFileSync(failer, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; import { isMainThread } from "node:worker_threads"; const open = fs.openSync; fs.openSync = (p, ...a) => { if (!isMainThread && String(p).endsWith("w-four.jsonl") && fs.existsSync(${JSON.stringify(failing)})) throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" }); return open(p, ...a); }; syncBuiltinESMExports();`);
+writeFileSync(failing, "");
+const busy = await launch({ data, workspace: ws, fauxScript: faux.slice(1), env: { NODE_OPTIONS: `--import ${failer}` } });
+check((await shown(busy)).includes("(w-four)"), `a log that cannot be opened for a moment says so (${await shown(busy)})`);
+rmSync(failing);
+check(await waitUntil(async () => (await shown(busy)).includes("Asked instead"), 12_000), `and is read once it can be, though nothing in the folder changed (${await shown(busy)})`);
+check(busy.said().split("w-four.jsonl").length === 2 && busy.said().split("w-three.jsonl").length === 2, "each is named once");
+await stop(busy);
+
 // the list's worker, with what it opens written down: its rows are the runtime's own list, and only a changed log is read for them
 const folder = scratch("lr-list");
 for (let i = 0; i < 8; i++) write(folder, `l${i}`, [...work(`Task ${i}`), ...(i % 3 === 0 ? [["r2", { type: "user_input", content: "more" }], ["r2", done]] : [])]);
