@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { basename } from "node:path";
 import { startFromEnv } from "@vincemakes/kiso-web/dist/main/env.js";
 import type { FromHost, ToHost } from "./messages.js";
 
@@ -19,6 +21,17 @@ const pickFolder = (): Promise<string | null> =>
 		tell({ type: "pick-folder" });
 	}).finally(() => (asking = undefined)));
 
+/** What could not be done, in one plain sentence, and then what the system said. */
+function inWords(error: unknown): string {
+	const { code, path, message = String(error) } = error as { readonly code?: string; readonly path?: string; readonly message?: string };
+	if (code === "EADDRINUSE") return `Another program has taken the address Kiso uses on this computer.\n\n${message}`;
+	if (path === undefined) return message;
+	const home = process.env["KISO_HOME"] || `${homedir()}/.kiso`;
+	const place = path.startsWith(home) ? `its own folder, \u201c${basename(home)}\u201d` : `\u201c${basename(path)}\u201d`;
+	const why = { EACCES: "it has no permission", EPERM: "it has no permission", ENOSPC: "the disk is full", EROFS: "the disk cannot be written to", ENOTDIR: "a file is where a folder belongs", EEXIST: "a file is where a folder belongs", ENOENT: "something in it is missing" }[code ?? ""];
+	return `Kiso could not use ${place}${why === undefined ? "" : `: ${why}`}.\n\n${message}`;
+}
+
 try {
 	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder });
 	const stop = async (): Promise<void> => {
@@ -35,7 +48,7 @@ try {
 	});
 	tell({ type: "ready", origin: host.origin, port: host.port });
 } catch (error) {
-	tell({ type: "failed", message: error instanceof Error ? error.message : String(error) });
+	tell({ type: "failed", message: inWords(error) });
 	// the message is on its way only once the loop has turned
 	setTimeout(() => process.exit(1), 100);
 }

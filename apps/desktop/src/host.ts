@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { app, utilityProcess, type UtilityProcess } from "electron";
 import type { FromHost, ToHost } from "./messages.js";
 
-/** Beside `kiso web`'s 4317. Fixed, so that the page keeps what it remembers (its address is its storage's name). */
-const PORT = Number(process.env["KISO_DESKTOP_PORT"] || 4318);
+/** Beside `kiso web`'s 4317, and not 4318, where people run a second one. Fixed, so that the page keeps what it remembers (its address is its storage's name). */
+const PORT = Number(process.env["KISO_DESKTOP_PORT"] || 4377);
 const RESTART_MS = 300;
 /** this many ends in a minute and the host is not started again by itself */
 const MAX_ENDS = 5;
@@ -85,7 +85,7 @@ export class HostProcess {
 			if (this.#stopping) return;
 			this.#ends = [...this.#ends.filter((at) => Date.now() - at < 60_000), Date.now()];
 			// one that never listened would fail the same way again
-			if (!ready || this.#ends.length >= MAX_ENDS) return this.#events.failed(why.trim());
+			if (!ready || this.#ends.length >= MAX_ENDS) return this.#events.failed(why.trim() || "Its background process ended without saying why.");
 			setTimeout(() => this.#stopping || this.#fork(), RESTART_MS);
 		});
 	}

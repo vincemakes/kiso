@@ -91,6 +91,8 @@ const answered = (app, text) => waitUntil(async () => ((await app.eval("[...docu
 	const app = await start({ home, workspace, page: false, env: { KISO_WEB_MODE: "" } });
 	await app.answer(1, true);
 	const { code } = await Promise.race([app.exited, sleep(15_000).then(() => ({ code: "still running" }))]);
+	const said = JSON.parse(/^ASKED (.*)$/m.exec(app.said())?.[1] ?? "{}").detail ?? "";
+	check(/^Kiso could not use its own folder, .*: a file is where a folder belongs\.\n\nENOTDIR/.test(said), `a host that cannot start says so in words, then what the system said: ${JSON.stringify(said.split("\n")[0])}`);
 	check(code === 0, "a host that cannot start: the person is asked, and Quit ends the app");
 	if (code !== 0) await app.end();
 }

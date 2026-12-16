@@ -25,7 +25,7 @@ import { signIn } from "./state/auth.js";
 import { watchNotices } from "./state/notify.js";
 import { launchParams, openSession, type Session } from "./state/store.js";
 import { slotOf, workCache } from "./state/workcache.js";
-import { addFolderTo, useBrowser } from "./state/folders.js";
+import { addFolderTo, askFolder, useBrowser } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
 import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
@@ -189,7 +189,7 @@ export function App(): ReactNode {
 		},
 		[goTo],
 	);
-	const pick = useCallback((): void => void browse(false).then((path) => path !== null && openFolder(path)), [browse, openFolder]);
+	const pick = useCallback((): void => void (document.documentElement.dataset["lights"] === undefined ? browse(false) : askFolder(false)).then((path) => path !== null && openFolder(path)), [browse, openFolder]);
 	// ⌘K: another folder
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent): void => {
