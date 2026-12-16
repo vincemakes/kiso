@@ -109,10 +109,18 @@ describe("ADR-0067 rule 1: claim", () => {
 
 	it("two processes racing claims on one session: one writer at a time, no duplicate or skipped seq, every claim accounted for", async () => {
 		const { dir } = fresh();
+		const TURNS = 60;
+		// each process goes on until it has had its turns: `held` and `behind` are answers of the race, not turns. Both start at one
+		// signal, and the bound is time, so a process that never gets in fails the counts below instead of hanging
 		const racer = `
+const { existsSync } = await import("node:fs");
 const store = new SessionStore(root);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let claimed = 0, held = 0, behind = 0;
-for (let i = 0; i < 60; i++) {
+console.log("ready");
+while (!existsSync(root + "/go")) await sleep(1);
+const until = Date.now() + 20_000;
+while (claimed < ${TURNS} && Date.now() < until) {
 	const next = store.load("s").length;
 	const c = await claimSession(store, "s", next);
 	if (c.kind === "claimed") {
@@ -120,26 +128,28 @@ for (let i = 0; i < 60; i++) {
 		await store.append("s", "r" + process.pid, { seq: next, type: "stop", reason: "end_turn" });
 		const r = await releaseSession(store, "s");
 		if (r.kind !== "released") throw new Error("release refused");
-	} else if (c.kind === "held") held++;
-	else behind++;
+	} else if (c.kind === "held") {
+		held++;
+		await sleep(1);
+	} else behind++;
 }
 console.log(JSON.stringify({ claimed, held, behind }));
 `;
 		const one = child(dir, racer);
 		const two = child(dir, racer);
+		await Promise.all([one.line(/^ready$/), two.line(/^ready$/)]);
+		writeFileSync(join(dir, "go"), "");
 		const [a, b] = await Promise.all([one.line(/^\{/), two.line(/^\{/)]);
 		await Promise.all([exited(one.proc), exited(two.proc)]);
 		const ra = JSON.parse(a) as { claimed: number; held: number; behind: number };
 		const rb = JSON.parse(b) as { claimed: number; held: number; behind: number };
 		const records = new SessionStore(dir).load("s"); // strict: a duplicate or skipped seq throws here
-		expect(records.length).toBe(ra.claimed + rb.claimed);
-		expect(ra.claimed + ra.held + ra.behind).toBe(60);
-		expect(rb.claimed + rb.held + rb.behind).toBe(60);
-		expect(ra.claimed).toBeGreaterThan(0);
-		expect(rb.claimed).toBeGreaterThan(0);
+		expect([ra.claimed, rb.claimed], "each process had all its turns").toEqual([TURNS, TURNS]);
+		expect(ra.held + rb.held, "they did race: claims met a live holder").toBeGreaterThan(0);
 		// each claimed seq was written by the process that claimed it, once
-		expect(records.filter((r) => r.runId === `r${one.proc.pid}`).length).toBe(ra.claimed);
-		expect(records.filter((r) => r.runId === `r${two.proc.pid}`).length).toBe(rb.claimed);
+		expect(records.length).toBe(2 * TURNS);
+		expect(records.filter((r) => r.runId === `r${one.proc.pid}`).length).toBe(TURNS);
+		expect(records.filter((r) => r.runId === `r${two.proc.pid}`).length).toBe(TURNS);
 	}, 60_000);
 });
 

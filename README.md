@@ -80,7 +80,15 @@ To keep it on the desktop, open the page once and add it as an app: Safari (macO
 
 Sign-in is local: the command opens the page on a one-time code, which the page trades for a session cookie. **A signed-in session is a key to this machine's shell**: whoever holds it can run commands as you. The host listens on 127.0.0.1 only. Settings lists the signed-in browsers and signs out one; `kiso web --revoke-sessions` signs every page out. Either ends that page's streams and refuses its requests; a run it already started continues, and is stopped from another signed-in page. A page signed out signs in again from the command. Deleting `~/.kiso/web.json` also signs every page out, should the command say that file is locked.
 
-From your phone or another computer: `kiso web --remote https://<name> --remote-user <login>`, behind `tailscale serve` on this machine. Off by default; each device is signed in with a link that works once, appears in Settings, and can be signed out from the computer, which ends what it has open. On a phone the page is laid out for touch: follow a run, answer an approval, send or stop, choose the model and the approval mode. Start a task at the desk and keep it going from the phone. See [web-remote.md](docs/web-remote.md).
+From your phone or another computer: `kiso web --remote https://<name> --remote-user <login>`, behind `tailscale serve` on this machine. Off by default; each device is signed in with a link that works once, appears in Settings, and can be signed out from the computer, which ends what it has open. On a phone the page is laid out for touch: follow a run, answer an approval, send or stop, choose the model and the approval mode. See [web-remote.md](docs/web-remote.md).
+
+### Continue a session from anywhere
+
+A session is not tied to the window it started in. Start it in the terminal, go on from the phone or the browser, come back to the terminal: leave them all open, and there is no command to hand it over.
+
+- **Between turns.** It changes hands when the side that has it is idle: never during a run, an open question or approval, or while a background command runs. Until then the other side says which process has it, and refuses to send.
+- **You see what happened first.** Turns made on the other side are shown before anything new is sent. A line you typed before seeing them comes back to the box.
+- **Both sides need this version.** An older kiso keeps a session until it exits.
 
 ### Sessions and messages (preview)
 

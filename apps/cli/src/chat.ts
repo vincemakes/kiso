@@ -1822,8 +1822,10 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 				returnTyped();
 				if (slot.cancelled) return;
 				drop(slot); // not a person's line: a wake's notice is the delivery's to keep, a script's line is printed
-				if (refused !== undefined) refused(new Error("the session is in use in another kiso process"));
-				else body.notice(`not sent: ${escapeTerminal(line)}`);
+				if (refused !== undefined) {
+					refused(new Error("the session is in use in another kiso process"));
+					body.notice(`${escapeTerminal(slot.line)} — Kiso is told of this with your next message.`);
+				} else body.notice(`not sent: ${escapeTerminal(line)}`);
 				return;
 			}
 			try {

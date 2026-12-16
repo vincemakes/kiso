@@ -24,6 +24,7 @@ const rows = () => q(`JSON.stringify([...document.querySelectorAll("[data-field=
 const lost = (await rows()).find((r) => r[1] === "lost track");
 check(lost !== undefined && lost[2] === false && lost[3] === "lost track", "a lost task has no stop button and no clock");
 check((await q(`document.querySelector("[data-section=tasks] .r-cnt")?.textContent`)) === "2", "the section counts the two running tasks, not the lost one");
+check(await waitUntil(async () => (await app.text("[data-field=task-waiting]")) === "Kiso is told of this with your next message."), "a finished task Kiso has not been told of says so under its row");
 // a refused stop says why
 await q(`window.fetch = ((f) => (u, o) => String(u).includes("/desk/task-stop") ? Promise.resolve(new Response('{"stopped":false}', { status: 200, headers: { "content-type": "application/json" } })) : f(u, o))(window.fetch); document.querySelector("[data-act=task-stop]").click()`);
 check(await waitUntil(async () => (await app.count("[data-field=stop-note]")) === 1), "a stop the host answers false says why");

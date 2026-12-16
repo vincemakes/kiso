@@ -25,13 +25,14 @@ export function validateFolder(raw: unknown): string {
 const DIRS_CAP = 500;
 const inside = (root: string, path: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
-/** A root of the folder browser: the home folder, or a typed absolute path that exists, is a readable folder, is not the whole disk and not the kiso home. */
+/** A root of the folder browser: the home folder, or a typed path (absolute, or from the home folder with `~/`) that exists, is a readable folder, is not the whole disk and not the kiso home. */
 function browseRoot(raw: string | null): string {
-	if (raw === null || raw === "") return realpathSync(homedir());
-	if (raw.includes("\0") || !isAbsolute(raw)) throw new Refusal(400, "type a full path, starting with /");
+	const home = raw === null || raw === "" || raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : null;
+	if (raw === null || home === homedir()) return realpathSync(homedir());
+	if (raw.includes("\0") || !isAbsolute(home ?? raw)) throw new Refusal(400, "type a full path, starting with /");
 	let real: string;
 	try {
-		real = realpathSync(raw);
+		real = realpathSync(home ?? raw);
 		if (!statSync(real).isDirectory()) throw new Error("not a folder");
 		accessSync(real, constants.R_OK | constants.X_OK);
 	} catch {

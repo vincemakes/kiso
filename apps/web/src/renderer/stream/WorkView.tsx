@@ -5,7 +5,7 @@ import { PinnedContext } from "./Artifacts.js";
 import { Composer } from "./Composer.js";
 import { useLink } from "./LinkLine.js";
 import { Turn } from "./Turn.js";
-import { elsewhereOf, isInterrupted, isLive } from "../state/live.js";
+import { elsewhereOf, heldLine, isInterrupted, isLive } from "../state/live.js";
 import { READING } from "../state/reading.js";
 import { detachableStep } from "../state/model.js";
 import type { Session } from "../state/store.js";
@@ -87,7 +87,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const suggestion = useFollowUp(turns.at(-1));
 	const interrupted = isInterrupted(session.state);
 	const uncertain = uncertainOf(session.state).length > 0; // never while a run is live (ADR-0038)
-	const held = elsewhere !== null ? fmt(live ? t.elsewhereSend : t.elsewhereIdle, { pid: elsewhere }) : uncertain ? t.verdictFirst : null;
+	const held = heldLine(session.state, isAsking(turns) || (turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decision === "open")) ?? (uncertain ? t.verdictFirst : null);
 	const message = session.message();
 	// Stick to the bottom while the person is there. Once they scroll up, the view is never moved for them: whatever the content does
 	// (a step grows, the process folds at the end), the line they were reading stays where it was, and a "Latest" pill offers the way down.
@@ -209,6 +209,33 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		dock.observe(el);
 		return () => (follow.disconnect(), dock.disconnect());
 	}, []);
+	// ADR-0067: a notification's Allow is disabled until the host has been read again (a Work shown again from kept state), so the
+	// focus waits for it, apart from the jump: the next notification jumps at once, whether or not this one has had its focus
+	const endFocus = useRef<() => void>(() => undefined);
+	useEffect(() => () => endFocus.current(), []);
+	const focusWhenUsable = (decision: string): void => {
+		endFocus.current();
+		// after a key, a press or a move of the focus, the focus is the person's and is not taken from them
+		const was = document.activeElement;
+		let typed = false;
+		let tries = 0;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const touch = (): void => void (typed = true);
+		const signs = ["keydown", "input", "pointerdown"] as const;
+		const end = (endFocus.current = (): void => {
+			clearTimeout(timer);
+			for (const type of signs) removeEventListener(type, touch, true);
+		});
+		const look = (): void => {
+			if (typed || document.activeElement !== was) return end();
+			const allow = document.querySelector<HTMLButtonElement>(`[data-decision="${CSS.escape(decision)}"] [data-act=allow]`);
+			if (allow !== null && !allow.disabled) return (allow.focus({ preventScroll: true }), end());
+			if ((tries += 1) > 40) return end();
+			timer = setTimeout(look, 200);
+		};
+		for (const type of signs) addEventListener(type, touch, true);
+		look();
+	};
 	useEffect(() => {
 		if (focusDecision === null || focusDecision === undefined) return;
 		let tries = 0;
@@ -216,7 +243,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 			const card = document.querySelector(`[data-decision="${CSS.escape(focusDecision)}"]`);
 			if (card !== null) {
 				jumpTo(card, "center");
-				(card.querySelector("[data-act=allow]") as HTMLElement | null)?.focus({ preventScroll: true });
+				focusWhenUsable(focusDecision);
 				clearInterval(timer);
 				onFocused?.();
 			} else if ((tries += 1) > 40) clearInterval(timer);

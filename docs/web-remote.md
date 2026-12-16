@@ -42,8 +42,15 @@ web without `--remote`, and run `tailscale serve --https=443 off`.
 From a device you can read, run, answer, approve, and choose the permission
 mode, Full access included. A signed-in device could already run anything by
 approving it; with Full access nothing asks first. Previews, typing in a
-provider key, and opening folders and apps stay on this computer. On a phone
+provider key, and opening a window or an app stay on this computer. On a phone
 the menus open as sheets at the bottom: tap beside one to close it.
+
+To choose a folder from a device, the page lists this computer's folders itself,
+from your home folder; a path can be typed too (`~/Projects`, or a full one).
+The same goes for adding a folder to a conversation.
+
+A conversation started in the terminal can go on from a device, and back: it
+changes hands between turns, with both left open.
 
 ## If the address does not open
 
