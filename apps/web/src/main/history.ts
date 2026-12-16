@@ -2,15 +2,16 @@ import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { sessionFolders } from "@vincemakes/kiso-code/config";
-import type { SessionMeta } from "@vincemakes/kiso-runtime";
 import type { HistoryReply, WorkRow, WorkState } from "../shared/history.js";
+import type { LogMeta } from "./history-worker.js";
+import { tellUnreadable } from "./logs.js";
 
 /**
  * The history: every Work of every project folder under the kiso home, the
  * terminal's own layout (`projects/<enc>/`). Reading a folder's titles is
  * slow (see history-worker.ts), so it happens in a worker, one folder at a
- * time, the folder in use first, and a folder is read again only when its
- * files changed (count, bytes, newest write) and not more often than
+ * time, the folder in use first, and a folder is listed again only when its
+ * files changed (count, bytes, newest change) and not more often than
  * `MIN_AGE_MS`. A request answers from what is read so far and says it is
  * still `scanning`.
  */
@@ -20,7 +21,7 @@ const MAX_ROWS = 400;
 
 interface Read {
 	readonly print: string;
-	readonly metas: readonly SessionMeta[];
+	readonly metas: readonly LogMeta[];
 	readonly at: number;
 }
 
@@ -39,13 +40,13 @@ function printOf(dir: string): string {
 		try {
 			const s = statSync(join(dir, name));
 			if (meta) {
-				newest = Math.max(newest, s.mtimeMs);
+				newest = Math.max(newest, s.ctimeMs);
 				continue;
 			}
 			if (s.size === 0) continue;
 			count += 1;
 			bytes += s.size;
-			newest = Math.max(newest, s.mtimeMs);
+			newest = Math.max(newest, s.ctimeMs);
 		} catch {
 			// gone between the listing and the stat
 		}
@@ -99,6 +100,7 @@ export class History {
 					events: meta.events,
 					runs: meta.runs,
 					state: "idle",
+					...(meta.unreadable !== undefined ? { unreadable: { why: meta.unreadable, path: join(folder.dir, `${meta.id}.jsonl`) } } : {}),
 				});
 			}
 		}
@@ -122,9 +124,10 @@ export class History {
 		const print = printOf(dir);
 		const worker = (this.#worker ??= new Worker(new URL("./history-worker.js", import.meta.url)));
 		// both listeners go when either answers: one read, one pair (the worker lives across reads, so a kept listener piles up)
-		const done = (message: { readonly dir: string; readonly metas?: readonly SessionMeta[]; readonly error?: string }): void => {
+		const done = (message: { readonly dir: string; readonly metas?: readonly LogMeta[]; readonly error?: string }): void => {
 			worker.off("message", done);
 			worker.off("error", failed);
+			for (const m of message.metas ?? []) if (m.unreadable !== undefined) tellUnreadable(join(dir, `${m.id}.jsonl`), m.unreadable);
 			// an unreadable folder is remembered empty: it is tried again when its files change
 			this.#reads.set(dir, { print, metas: message.metas ?? [], at: Date.now() });
 			this.#inflight = null;

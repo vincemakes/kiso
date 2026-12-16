@@ -105,6 +105,8 @@ export const en = {
 	showNMore: "Show {n} more",
 	moreFolders: "{n} more folders",
 	untitled: "New Conversation",
+	unreadable: "Cannot be read: {title}",
+	unreadableWork: "This Work's log cannot be read, so it can be neither shown nor continued. The file is still there.",
 	justNow: "just now",
 	pinned: "Pinned",
 	pin: "Pin",

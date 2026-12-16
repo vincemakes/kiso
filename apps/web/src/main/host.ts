@@ -145,7 +145,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	// ADR-0062: what the sessions tools ask of the host (closures: `history` and `spaceFor` below exist by the time a Work opens)
 	const sessionsHost: SessionsHost = {
 		// this folder read afresh (a Work made a moment ago is listed), and a scan still reading folders waited for, 3 s at most
-		list: async () => { for (let i = 0; ; i++) { const r = await history.snapshot({ key: current.key, dir: currentDir }, current.key); if (!r.scanning || i >= 30) return r; await new Promise((ok) => setTimeout(ok, 100)); } },
+		list: async () => { for (let i = 0; ; i++) { const r = await history.snapshot({ key: current.key, dir: currentDir }, current.key); if (!r.scanning || i >= 30) return { ...r, works: r.works.filter((w) => w.unreadable === undefined) }; await new Promise((ok) => setTimeout(ok, 100)); } },
 		dirOf: (k) => join(dirname(currentDir), k),
 		deliver: async (k, id) => (await spaceFor(k)?.poke(id)) ?? "waiting",
 		mayRead: (self, path) => ((space) => space !== null && readable(path, [space.workspace, ...readEnvironment(space.dir, self.sessionId).added], protectedFiles()))(spaceFor(self.key)),

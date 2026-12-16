@@ -1,19 +1,47 @@
+import { readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parentPort } from "node:worker_threads";
-import { SessionStore } from "@vincemakes/kiso-runtime";
+import { type SessionMeta, SessionStore } from "@vincemakes/kiso-runtime";
+import { readForkOrigin, readSessionName, readStartedBy, sessionTitle } from "@vincemakes/kiso-runtime/internal";
+
+/** A Work as the list shows it; `unreadable` says why its log could not be read. */
+export type LogMeta = SessionMeta & { readonly unreadable?: string };
 
 /**
- * Lists one session folder off the host's thread: `SessionStore.list()` reads
- * every log whole to title it, and one folder of long sessions takes seconds.
- * Message in: `{ dir }`. Message out: `{ dir, metas }` or `{ dir, error }`.
+ * Lists one session folder off the host's thread. A title and the counts come from the whole log, so each log's finished row is kept
+ * and a log is read again only when it or its sidecar (its name, its parent) changed: a folder is listed every few seconds while a Work
+ * of it runs. A log that cannot be read costs its own row only. Message in: `{ dir }`. Message out: `{ dir, metas }` or `{ dir, error }`.
  */
+const rows = new Map<string, { readonly print: string; readonly meta: LogMeta | null }>();
 
-parentPort!.on("message", async (message: { readonly dir: string }) => {
+/** Changes with any write, and when another file takes the path. */
+const printOf = (path: string): string => ((s) => (s === undefined ? "" : `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`))(statSync(path, { throwIfNoEntry: false }));
+
+/** The row `SessionStore.list()` gives, for one log; null for a log with nothing in it. */
+function metaOf(dir: string, id: string): LogMeta | null {
 	try {
-		const store = new SessionStore(message.dir);
-		const metas = store.list();
-		await store.closeAll();
-		parentPort!.postMessage({ dir: message.dir, metas });
+		const records = new SessionStore(dir).load(id); // a store of its own: what it read goes with it
+		if (records.length === 0) return null;
+		const [origin, by] = [readForkOrigin(dir, id), readStartedBy(dir, id)];
+		const counts = { events: records.length, runs: new Set(records.map((r) => r.runId)).size, createdAt: records[0]!.ts, updatedAt: records.at(-1)!.ts };
+		return { id, title: readSessionName(dir, id) ?? sessionTitle(records), ...counts, ...(origin === null ? {} : { forkedFrom: origin.session }), ...(by === null ? {} : { startedBy: by.slice(by.lastIndexOf("/") + 1) }) };
 	} catch (error) {
-		parentPort!.postMessage({ dir: message.dir, error: error instanceof Error ? error.message : String(error) });
+		const at = statSync(join(dir, `${id}.jsonl`), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+		return { id, title: readSessionName(dir, id) ?? id, events: 0, runs: 0, createdAt: at, updatedAt: at, unreadable: (error as Error).message };
+	}
+}
+
+parentPort!.on("message", ({ dir }: { readonly dir: string }) => {
+	try {
+		const here = new Map(readdirSync(dir).filter((name) => name.endsWith(".jsonl")).map((name) => [join(dir, name), name.slice(0, -".jsonl".length)]));
+		for (const path of rows.keys()) if (dirname(path) === dir && !here.has(path)) rows.delete(path);
+		for (const [path, id] of here) {
+			const print = `${printOf(path)} ${printOf(join(dir, `${id}.meta.json`))}`; // taken before the read: a write during it is a change
+			if (rows.get(path)?.print !== print) rows.set(path, { print, meta: metaOf(dir, id) });
+		}
+		const metas = [...here.keys()].flatMap((path) => rows.get(path)!.meta ?? []);
+		parentPort!.postMessage({ dir, metas });
+	} catch (error) {
+		parentPort!.postMessage({ dir, error: error instanceof Error ? error.message : String(error) });
 	}
 });
