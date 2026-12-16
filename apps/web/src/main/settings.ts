@@ -1,4 +1,3 @@
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	applyEffortDeclarations,
@@ -23,6 +22,7 @@ import { lookupInputModalities } from "@vincemakes/kiso-runtime/internal";
 import type { CompactAt } from "@vincemakes/kiso-runtime";
 import type { ModelChoice, PermissionMode } from "./agent.js";
 import { fauxSkip } from "./faux.js";
+import { LockedFile, without } from "./locked-file.js";
 import { storeKey } from "./login.js";
 import type { Pr } from "./prs.js";
 import type { SettingsPatch, SettingsReply } from "../shared/settings.js";
@@ -92,28 +92,29 @@ const readsImages = (p: ModelProfile): boolean | null => imagesOf(lookupInputMod
 const isTier = (value: unknown): value is PermissionMode => OFFERED_MODES.some((m) => m === value);
 
 export class Settings {
-	readonly #file: string;
+	readonly #file: LockedFile<Own>;
 	readonly #prefs: string;
 	/** a scripted model (the proofs); the shared configuration is then not read */
 	readonly #fixed: ModelChoice | null;
-	/** the tier a Work starts with when nothing was set for it */
-	#default: PermissionMode;
+	/** the tier new Works start with until one is saved */
+	readonly #start: PermissionMode;
 	/** the scripted tour, once started: a factory for its model (the demo script after the turns a Work has used) */
 	#demo: ((skip: number) => ModelChoice) | null = null;
 
 	constructor(home: string, fixed: ModelChoice | null, mode: PermissionMode) {
-		this.#file = join(home, "desktop.json");
+		this.#file = new LockedFile(join(home, "desktop.json"));
 		this.#prefs = preferencesPath(home); // the terminal's remembered choices (preferences.json): one file, both apps
 		usePreferences(this.#prefs);
 		this.#fixed = fixed;
-		const saved = this.#read().mode;
-		this.#default = isTier(saved) ? saved : mode;
+		this.#start = mode;
 	}
 
-	/** The tier of one Work (read by the policy on every decision), else the one new Works start with. */
+	/** The tier of one Work, else the one new Works start with: read by the policy on every decision, from the file, so a tier set in
+	 *  another host (the app and kiso web over one home) applies to the next action here. */
 	tierOf(sessionId?: string): PermissionMode {
-		const own = sessionId === undefined ? undefined : this.#read().tiers?.[sessionId];
-		return isTier(own) ? own : this.#default;
+		const { tiers, mode } = this.#read();
+		const own = sessionId === undefined ? undefined : tiers?.[sessionId];
+		return isTier(own) ? own : isTier(mode) ? mode : this.#start;
 	}
 
 	/** Folders the person picked, newest first; and one more picked now. */
@@ -122,7 +123,7 @@ export class Settings {
 	}
 
 	addRecent(path: string): void {
-		this.write({ recent: [path, ...this.recents().filter((p) => p !== path)].slice(0, MAX_RECENT) });
+		this.write((own) => ({ recent: [path, ...(own.recent ?? []).filter((p) => p !== path)].slice(0, MAX_RECENT) }));
 	}
 
 	/** Start the scripted tour: no key, the terminal's own demo script, for Works opened from now on. */
@@ -132,34 +133,13 @@ export class Settings {
 	}
 
 	#read(): Own {
-		try {
-			return JSON.parse(readFileSync(this.#file, "utf8")) as Own;
-		} catch {
-			return {};
-		}
+		return this.#file.read();
 	}
 
-	/** Merge into `desktop.json` (the folder memory lives there too). */
-	write(patch: Own): void {
-		try {
-			mkdirSync(join(this.#file, ".."), { recursive: true, mode: 0o700 });
-			// temp then rename (as the runtime's tenants are written): a reader, here or in another process, sees the old file or the
-			// new one, never an empty or half-written one (finding #13)
-			const temp = `${this.#file}.${process.pid}.tmp`;
-			try {
-				writeFileSync(temp, `${JSON.stringify({ ...this.#read(), ...patch })}\n`, { mode: 0o600 });
-				renameSync(temp, this.#file);
-			} catch (e) {
-				try {
-					unlinkSync(temp);
-				} catch {
-					// no temp left to remove
-				}
-				throw e;
-			}
-		} catch {
-			// a read-only home only loses the memory
-		}
+	/** Change `desktop.json` (the folder memory lives there too): what changes is worked out from the settings as they are when they are
+	 *  saved, never from an earlier read, so another host's change is kept (locked-file.ts). */
+	write(patch: Own | ((own: Own) => Own)): void {
+		this.#file.change(typeof patch === "function" ? patch : () => patch);
 	}
 
 	/** What the person chose about the check for a newer release (kiso web's own, update-check.ts). */
@@ -230,15 +210,16 @@ export class Settings {
 	/** A fork starts with its parent's own tier, model and effort, and remembers where it came from. */
 	forked(parent: string, child: string, fork: Fork): void {
 		this.started(parent, child);
-		this.write({ forks: { ...this.#read().forks, [child]: fork } });
+		this.write((own) => ({ forks: { ...own.forks, [child]: fork } }));
 	}
 
 	/** ADR-0062: a Work another started (or forked) takes its starter's tier, model and effort. */
 	started(parent: string, child: string): void {
-		const own = this.#read();
-		const tier = own.tiers?.[parent];
-		const work = own.works?.[parent];
-		this.write({ ...(tier !== undefined ? { tiers: { ...own.tiers, [child]: tier } } : {}), ...(work !== undefined ? { works: { ...own.works, [child]: work } } : {}) });
+		this.write((own) => {
+			const tier = own.tiers?.[parent];
+			const work = own.works?.[parent];
+			return { ...(tier !== undefined ? { tiers: { ...own.tiers, [child]: tier } } : {}), ...(work !== undefined ? { works: { ...own.works, [child]: work } } : {}) };
+		});
 	}
 
 	forkOf(session: string): Fork | undefined {
@@ -247,28 +228,25 @@ export class Settings {
 
 	/** Pin, archive or mark unread a Work (a pin goes first), or take it off. */
 	mark(session: string, list: "pins" | "archived" | "unread", on: boolean): void {
-		const rest = (this.#read()[list] ?? []).filter((id) => id !== session);
-		this.write({ [list]: on ? [session, ...rest] : rest });
+		this.write((own) => ({ [list]: [...(on ? [session] : []), ...(own[list] ?? []).filter((id) => id !== session)] }));
 	}
 
 	/** A Work's pull request, or none. */
 	setPr(session: string, pr: Pr | null): void {
-		const { [session]: _, ...rest } = this.#read().prs ?? {};
-		this.write({ prs: pr === null ? rest : { ...rest, [session]: pr } });
+		this.write((own) => ({ prs: without(own.prs, session, pr ?? undefined) }));
 	}
 
 	/** A pull request the Work was linked to or opened from the rail: it is the Work's latest and joins its list. */
 	linkPr(session: string, pr: Pr): void {
-		const list = [pr, ...(this.#read().prLinks?.[session] ?? []).filter((p) => p.url !== pr.url)].slice(0, 20);
-		this.setPr(session, pr);
-		this.write({ prLinks: { ...this.#read().prLinks, [session]: list } });
+		this.write((own) => ({ prs: { ...own.prs, [session]: pr }, prLinks: { ...own.prLinks, [session]: [pr, ...(own.prLinks?.[session] ?? []).filter((p) => p.url !== pr.url)].slice(0, 20) } }));
 	}
 
 	/** Unlink: the latest link goes, from the list too; a pull request the log printed stays in the rail. */
 	unlinkPr(session: string): void {
-		const url = this.#read().prs?.[session]?.url;
-		this.setPr(session, null);
-		if (url !== undefined) this.write({ prLinks: { ...this.#read().prLinks, [session]: (this.#read().prLinks?.[session] ?? []).filter((p) => p.url !== url) } });
+		this.write((own) => {
+			const url = own.prs?.[session]?.url;
+			return { prs: without(own.prs, session), ...(url === undefined ? {} : { prLinks: { ...own.prLinks, [session]: (own.prLinks?.[session] ?? []).filter((p) => p.url !== url) } }) };
+		});
 	}
 
 	prLinksOf(session: string): readonly Pr[] {
@@ -286,15 +264,17 @@ export class Settings {
 
 	/** A deleted Work leaves nothing here; a fork's record of it stays (its notice still names the parent). */
 	forget(session: string): void {
-		const own = this.#read();
-		const drop = <T>(m: Readonly<Record<string, T>> | undefined): Record<string, T> => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => k !== session));
-		this.write({ tiers: drop(own.tiers), works: drop(own.works), forks: drop(own.forks), pins: (own.pins ?? []).filter((id) => id !== session), archived: (own.archived ?? []).filter((id) => id !== session), unread: (own.unread ?? []).filter((id) => id !== session), prs: drop(own.prs), prLinks: drop(own.prLinks) });
+		const rest = (list: readonly string[] | undefined): readonly string[] => (list ?? []).filter((id) => id !== session);
+		this.write((own) => ({ tiers: without(own.tiers, session), works: without(own.works, session), forks: without(own.forks, session), pins: rest(own.pins), archived: rest(own.archived), unread: rest(own.unread), prs: without(own.prs, session), prLinks: without(own.prLinks, session) }));
 	}
 
 	/** A deleted Work's tombstone: its id is never opened again in that folder (kept across restarts, the latest 2,000). */
 	bury(key: string, session: string): void {
-		const id = `${key}/${session}`, own = this.#read(), deleted = [id, ...(own.deleted ?? []).filter((d) => d !== id)].slice(0, 2000), kept = new Set(deleted);
-		this.write({ deleted, buriedAt: { ...Object.fromEntries(Object.entries(own.buriedAt ?? {}).filter(([d]) => kept.has(d))), [id]: Date.now() } });
+		const id = `${key}/${session}`, at = Date.now();
+		this.write((own) => {
+			const deleted = [id, ...(own.deleted ?? []).filter((d) => d !== id)].slice(0, 2000), kept = new Set(deleted);
+			return { deleted, buriedAt: { ...Object.fromEntries(Object.entries(own.buriedAt ?? {}).filter(([d]) => kept.has(d))), [id]: at } };
+		});
 	}
 
 	/** For the startup sweep: the ids deleted in one folder, and whether anything here still names a Work (what `forget` drops). */
@@ -306,8 +286,7 @@ export class Settings {
 	}
 
 	restoreWork(session: string, work: Work | undefined): void {
-		const { [session]: _, ...rest } = this.#read().works ?? {};
-		this.write({ works: work === undefined ? rest : { ...rest, [session]: work } });
+		this.write((own) => ({ works: without(own.works, session, work) }));
 	}
 
 	/** The names of the environment variables that hold a key: no shell child may inherit them. */
@@ -328,7 +307,7 @@ export class Settings {
 	saveKey(profile: string, key: unknown): void {
 		storeKey(this.#config().models?.[profile], key);
 		this.#demo = null;
-		if (this.#read().profile === undefined) this.write({ profile });
+		this.write((own) => (own.profile === undefined ? { profile } : {}));
 	}
 
 	snapshot(session?: string): SettingsReply {
@@ -362,7 +341,7 @@ export class Settings {
 			const effort = patch.effort !== undefined && profile !== undefined && effortOptions(profile)?.levels.includes(patch.effort) === true ? patch.effort : patch.profile !== undefined ? undefined : was.effort;
 			const next: Work = { ...(profileName !== undefined ? { profile: profileName } : {}), ...(effort !== undefined ? { effort } : {}) };
 			if (next.profile === was.profile && next.effort === was.effort) return null;
-			this.write({ works: { ...this.#read().works, [session]: next } });
+			this.write((own) => ({ works: { ...own.works, [session]: next } }));
 			if (patch.effort !== undefined && effort === patch.effort && profileName !== undefined) rememberEffort(profileName, effort); // new Works start there, as the terminal's choice does
 			return session;
 		}
@@ -375,10 +354,9 @@ export class Settings {
 		const profile = name === null ? undefined : config.models?.[name];
 		if (patch.effort !== undefined && name !== null && profile !== undefined && effortOptions(profile)?.levels.includes(patch.effort) === true) rememberEffort(name, patch.effort);
 		if (isTier(patch.mode)) {
-			if (patch.session === undefined) {
-				this.#default = patch.mode;
-				this.write({ mode: patch.mode });
-			} else if (SAFE_SESSION.test(patch.session)) this.write({ tiers: { ...this.#read().tiers, [patch.session]: patch.mode } });
+			const { mode, session: of } = patch;
+			if (of === undefined) this.write({ mode });
+			else if (SAFE_SESSION.test(of)) this.write((own) => ({ tiers: { ...own.tiers, [of]: mode } }));
 		}
 		return null;
 	}
