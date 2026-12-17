@@ -60,6 +60,18 @@ check(await waitUntil(async () => (await q("document.querySelector('[data-field=
 await q("document.querySelector('[data-act=new]').click(); document.querySelector('[data-act=sidebar]').click()");
 await waitUntil(async () => (await app.count("[data-kind=home]")) === 1);
 const pill = () => app.text("[data-field=tier-pill]");
+const opens = async (height) => {
+	await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height, deviceScaleFactor: 1, mobile: false });
+	await sleep(200);
+	await app.click("[data-act=tier]");
+	const side = await q("(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), m = r('.cmenu'), p = r('[data-act=tier]'); return m.top >= p.bottom ? 'below' : m.bottom <= p.top && m.top >= 0 ? 'above' : 'over'; })()");
+	await app.click("[data-act=tier]");
+	return side;
+};
+const sides = [await opens(860), await opens(600)];
+check(sides.join() === "below,above", `on home a menu opens below its pill, away from the question; in a low window on the side with more room (${sides})`);
+await app.cdp("Emulation.clearDeviceMetricsOverride");
+await sleep(200);
 await app.click("[data-act=tier]");
 await app.click("[data-tier=plan]");
 check(await waitUntil(async () => (await pill()) === "Read-only"), "the composer's tier pill changes this Work's tier through the host");
@@ -117,6 +129,9 @@ await gq("document.querySelector('[data-act=settings]').click()");
 await g.click("[data-settings-page=models]");
 const stateOf = (name) => gq(`document.querySelector('[data-model=${name}]')?.textContent ?? ""`);
 check(await waitUntil(async () => /Ready/.test(await stateOf("ds")) && /127\.0\.0\.1:8 · no key yet.*Add key/.test(await stateOf("other"))), `Settings lists each model with its state (${await stateOf("ds")} | ${await stateOf("other")})`);
+await g.click("[data-act=profile]");
+check(((await g.text("[data-menu=profile] [data-profile=other]")) ?? "").endsWith("no key yet"), "the Model menu says the same of it: no key yet");
+await g.click("[data-act=profile]");
 await g.click("[data-act=add-key]");
 await type(decoy);
 check((await waitUntil(async () => /Ready/.test(await stateOf("other")))) && (await g.count("[data-field=key]")) === 0 && !(await gq("document.documentElement.outerHTML")).includes(decoy), "Add key there: the model is ready, and the key is nowhere in the page");

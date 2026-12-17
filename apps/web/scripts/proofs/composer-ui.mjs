@@ -64,6 +64,11 @@ const order = () => q("[...document.querySelectorAll('[data-kind=settings] > *')
 	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder opens a menu and shows its chevron; the model shows its name (and effort), no chevron");
 }
 // the tier: this Work's, and the rail agrees
+const plus = () => q("(() => { const b = document.querySelector('.box [data-act=add]'), r = b.getBoundingClientRect(); return [r.width, r.height, getComputedStyle(b).borderRadius, document.querySelector('.box textarea').getBoundingClientRect().left].join(); })()");
+const rest = await plus();
+await q("document.querySelector('.box [data-act=add]').focus({ focusVisible: true })");
+check((await plus()) === rest && rest.startsWith("30,30,999px,"), `"+" is one round size, with the keyboard's focus too (${await plus()})`);
+await q("document.activeElement.blur()");
 await app.click("[data-act=tier]");
 check(await waitUntil(async () => (await app.count("[data-tier]")) === 4), "the tier menu offers the four tiers");
 await app.click("[data-tier=plan]");
@@ -145,6 +150,8 @@ check(await waitUntil(async () => (await app.count("[data-kind=file-viewer]")) =
 	check(await waitUntil(async () => (await app.count(".box.grown")) === 0), "emptied, the box is one row again");
 }
 await app.click("[data-act=tier]");
+const clear = await q("document.querySelector('.box').getBoundingClientRect().top - document.querySelector('.cmenu').getBoundingClientRect().bottom");
+check(clear >= 4 && clear <= 12, `in a conversation a menu opens above the box, which stays in sight (${clear} px clear)`);
 await app.click("[data-tier=accept-edits]");
 check(await waitUntil(async () => (await text("[data-field=tier-pill]")) === "Edits allowed" && (await envMode()) === "accept-edits"), "with the Work started, the pill's tier is the Work's");
 

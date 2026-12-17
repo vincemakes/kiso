@@ -55,6 +55,10 @@ await app.shot("header-1");
 
 // the title renames in place
 const first = await text("[data-field=title]");
+const room = await q("(() => { const el = document.querySelector('[data-field=title]'), next = [...document.querySelectorAll('.hdr button')].find((b) => b !== el), r = (e) => e.getBoundingClientRect(); const was = el.textContent; el.textContent = was + ' and a good deal more'.repeat(9); const left = Math.round(r(next).left - r(el).right); el.textContent = was; return left; })()");
+check(room >= 0 && room <= 12, `a long title is cut only where the buttons begin (${room} px before them)`);
+const under = await q("(() => { const me = document.querySelector('.me'), next = me.closest('.asked').nextElementSibling; return Math.round(next.getBoundingClientRect().top - me.getBoundingClientRect().bottom); })()");
+check(under >= 23 && under <= 27, `between the person's words and the first line of the turn there is one gap, not a row (${under} px)`);
 check((await app.count("[data-field=title-sub]")) === 0, "the header has the title alone: the folder and branch are in the overview");
 const logFile = () => join(data, "projects", readdirSync(join(data, "projects"))[0], "hdr.jsonl");
 const logSha = () => createHash("sha256").update(readFileSync(logFile())).digest("hex");

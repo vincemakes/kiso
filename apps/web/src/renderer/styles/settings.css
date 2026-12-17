@@ -33,7 +33,7 @@ button.srow:last-child { border-radius: 0 0 12px 12px; }
 .switch[aria-checked="true"] { background: var(--running); }
 .switch[aria-checked="true"]::after { transform: translateX(15px); }
 .switch:disabled { opacity: 0.4; }
-.seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--on); }
+.seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--groove); }
 .seg button { padding: 4px 12px; border-radius: 7px; color: var(--ink2); font-size: 12.5px; }
 .seg button[aria-checked="true"] { background: var(--key); box-shadow: var(--card); color: var(--ink); font-weight: 500; }
 .setfail { padding: 9px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }

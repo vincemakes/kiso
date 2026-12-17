@@ -62,7 +62,7 @@ export const en = {
 	effortRow: "Effort",
 	effort: { none: "no thinking", off: "no thinking", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max", default: "default" } as Readonly<Record<string, string>>,
 	readsImages: "Reads pictures",
-	notSignedIn: "not signed in: see Settings, Models",
+	notSignedIn: "Not ready: see Settings, Models",
 	noModel: "No model",
 	modelNextRun: "A model chosen now is used from the next run",
 	stop: "Stop",

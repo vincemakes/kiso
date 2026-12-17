@@ -31,7 +31,7 @@ export function Models({ s, change, reread }: { readonly s: SettingsReply; reado
 								<button type="button" key={p.name} className="cm-i one" role="menuitemradio" aria-checked={p.name === s.profile} disabled={!p.available} data-profile={p.name} title={`${p.model} · ${p.name}`} onClick={() => (change({ profile: p.name }), close())}>
 									<b>{p.model}</b>
 									{p.images === true ? <span className="cm-tag">{t.readsImages}</span> : null}
-									<small>{p.available ? p.name : t.settingsNotSignedIn}</small>
+									<small>{p.available ? p.name : p.from === "chatgpt" ? t.settingsNotSignedIn : t.guideNotSignedIn}</small>
 									{p.name === s.profile ? <I.check /> : <span className="cm-nock" />}
 								</button>
 							))

@@ -53,7 +53,6 @@
 	.rail-b, .tabpane { padding-bottom: calc(12px + var(--sb)); }
 	.win[data-side] .hdr { padding: 0 4px 0 54px; }
 	.win :is(.chat, .settings) { border-radius: 0; }
-	.hdr-title { max-width: none; }
 	/* the panel is the whole window: its title clears the sidebar's key */
 	.panel { animation: none; border-left: 0; }
 	.panel .pv-h { padding: 0 4px 0 56px; }

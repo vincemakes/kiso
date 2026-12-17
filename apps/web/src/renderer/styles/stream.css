@@ -151,7 +151,10 @@ em.minus { font-style: normal; color: var(--red); }
 .run-end.bad { background: var(--bad-bg); color: var(--red); }
 /* a message's actions: on hover of its run, copy and fork and when it finished (the person's line: copy only) */
 .racts { display: flex; align-items: center; gap: 2px; margin: 2px 0 10px -6px; color: var(--mute); font-size: 12px; opacity: 0; transition: opacity 0.15s; }
-.racts.me-acts { justify-content: flex-end; margin: -2px 0 0; }
+/* the person's words; what can be done with them stands in the room before the answer, not in a row of its own */
+.asked { position: relative; display: flex; flex-direction: column; gap: 14px; margin-bottom: 11px; }
+.asked:empty { display: none; }
+.racts.me-acts { position: absolute; top: 100%; right: 0; margin: 0; }
 /* a turn out of sight is not laid out or painted (finding #57); never drawn, it stands 600 px tall. The running turn is always drawn: its
    approval card must be where it says. What hangs out of a turn (a link's address) may, by 80 px, over the turn after it. */
 .turn { display: flex; flex-direction: column; gap: 14px; content-visibility: auto; contain-intrinsic-height: auto 600px; overflow-clip-margin: 80px; }
@@ -221,6 +224,7 @@ em.minus { font-style: normal; color: var(--red); }
 .cpill .sub { margin-left: 3px; color: var(--mute); }
 .cpill [data-field="model-pill"] { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .cmenu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 90; min-width: 260px; max-width: 340px; background: var(--raise); border-radius: 12px; box-shadow: var(--float); padding: 5px; animation: in 0.12s var(--ease) both; }
+.cmenu.down { top: calc(100% + 8px); bottom: auto; }
 .cm-h { padding: 6px 10px 4px; color: var(--mute); font-size: 12px; }
 .cm-i { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 9px; text-align: left; color: var(--ink); }
 .cm-i:hover:not(:disabled), .cm-i.on { background: var(--hover); }

@@ -22,11 +22,17 @@ export function Menu({ label, className, act, disabled, title, down, children }:
 	const [open, setOpen] = useState(false);
 	const box = useRef<HTMLSpanElement>(null);
 	const menu = useRef<HTMLDivElement>(null);
-	// a composer's menu stands above its box, so that what is being written stays in sight; where there is no room for it, right above its pill
+	// a conversation's menu stands above the box, so that what is being written stays in sight, or right above its pill where there is no room
+	// for that. Home's opens down, away from the question, unless it does not fit there and there is more room above
 	useLayoutEffect(() => {
-		const field = box.current?.closest(".comp")?.querySelector(".box")?.getBoundingClientRect().top;
-		if (menu.current === null || field === undefined || down === true || field - menu.current.offsetHeight < 60) return;
-		menu.current.style.bottom = `calc(100% + ${box.current!.getBoundingClientRect().top - field + 8}px)`;
+		const comp = box.current?.closest(".comp");
+		if (menu.current === null || comp == null || down === true) return;
+		const pill = box.current!.getBoundingClientRect();
+		const field = comp.querySelector(".box")!.getBoundingClientRect().top;
+		const tall = menu.current.offsetHeight + 16;
+		const below = innerHeight - pill.bottom;
+		if (comp.classList.contains("inline") && (tall <= below || below > pill.top)) menu.current.classList.add("down");
+		else if (field - tall >= 44) menu.current.style.bottom = `calc(100% + ${pill.top - field + 8}px)`;
 	}, [open, down]);
 	useEffect(() => {
 		if (!open) return;
@@ -111,7 +117,7 @@ export function ModelMenu({ c, running }: { readonly c: Controls; readonly runni
 							<button type="button" key={p.name} className="cm-i one" role="menuitemradio" aria-checked={p.name === s?.profile} disabled={!p.available} data-profile={p.name} title={p.available ? `${p.model} · ${p.name}` : t.notSignedIn} onClick={() => change({ profile: p.name }, close)}>
 								<b>{p.model}</b>
 								{p.images === true ? <span className="cm-tag">{t.readsImages}</span> : null}
-								<small>{p.available ? p.name : t.notSignedIn}</small>
+								<small>{p.available ? p.name : p.from === "chatgpt" ? t.settingsNotSignedIn : t.guideNotSignedIn}</small>
 								{p.name === s?.profile ? <I.check /> : <span className="cm-nock" />}
 							</button>
 						))}

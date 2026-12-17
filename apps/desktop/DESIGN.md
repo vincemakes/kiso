@@ -102,11 +102,11 @@ A long title fades out at its end. One dot at the right says a row's state.
 **Home.** One question, one box. The box holds the text, +, the model and Send; a narrower strip under it holds the folder and the access
 level. Behind them is a very light wash from blue to warm, so that the glass has something to show.
 
-**Conversation.** A column of at most 640 px. Your message is a grey bubble on the right; Kiso's answer is plain text on the paper. What Kiso did
+**Conversation.** A column of at most 640 px. Your message is a grey bubble on the right, 25 px above what follows; Kiso's answer is plain text on the paper. What Kiso did
 is one quiet line that opens ("Edited a file, ran 2 commands"), never a card.
 
 **The conversation's composer.** A white box in a glass tray. The tray's lower edge holds the model, its effort and the access level. The text
-scrolls under it. A menu opens above the box, so that what is being written stays in sight. "↓ Latest" stands at the right end of the tray,
+scrolls under it. A menu opens above the box, so that what is being written stays in sight; on home it opens down, away from the question. "↓ Latest" stands at the right end of the tray,
 where it covers no words.
 
 **Overview.** One card per subject: environment, context, background tasks, changes, outputs. A title folds its card. Up to four changed files are
