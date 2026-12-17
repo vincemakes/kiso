@@ -56,6 +56,7 @@ await app.menu("Settings…");
 check(await waitUntil(async () => (await app.count("[data-act=notify]")) === 1), "the Settings menu opens Settings");
 check((await app.eval("document.querySelector('[data-field=notify]').dataset.state")) === "on", "notifications are on from the first launch");
 check(await waitUntil(async () => (await app.text("[data-field=version]")) === `${agent}, built into this app` && (await app.eval("document.querySelector('.setmain, [data-kind=settings], body').innerText")).includes("Agent version")), "Settings says that its number is the agent's");
+check((await app.count("[data-act=update-switch], [data-act=update-check]")) === 0, "and offers no check for updates, which the app turns off");
 await app.eval("document.querySelector('[data-act=notify]').click()");
 const theme = () => app.main("[electron.nativeTheme.themeSource, electron.nativeTheme.shouldUseDarkColors].join()");
 const system = await theme();
