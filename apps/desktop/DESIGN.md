@@ -143,6 +143,7 @@ all its options with their notes instead of hiding them in a menu. Opening Setti
 - **What cannot be picked** stays in the list, grey, with the reason in a few words.
 - **Model and effort** open on the effort: its name in plain ink, the model's name under it (it opens the list in the same place), and a slider
   with one stop for each level. It follows the hand, rests on the nearest level and is saved when let go.
+  Where none was chosen and the route states no default it says Default, with its stops, no fill and no thumb.
 - **The slider's colour,** blue through violet to pink with a faint glow, is the one place with more than one colour. The run of colour is as
   long as the track, so a higher level shows more of it.
 - It fades in over 0.13 s. On a phone a menu is a sheet at the bottom, with rows of 44.

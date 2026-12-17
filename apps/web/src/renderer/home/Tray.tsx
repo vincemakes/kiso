@@ -28,7 +28,6 @@ export function Tray({ env, onOpen }: Props): ReactNode {
 				<>
 					<I.folder />
 					<span data-field="folder">{env?.folder ?? ""}</span>
-					<I.chevron />
 				</>
 			}
 		>

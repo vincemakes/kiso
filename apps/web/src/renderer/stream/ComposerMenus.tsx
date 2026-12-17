@@ -49,9 +49,9 @@ export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly 
 	const current = s?.profiles.find((p) => p.name === s.profile) ?? null;
 	const name = current === null ? t.noModel : (current.model.split("/").pop() ?? current.model);
 	const levels = s?.effort?.levels ?? [];
-	// the effort that will be used: the one chosen, else the route's preset
+	// the effort that will be used: the one chosen, else the route's preset; null where the route states none
 	const saved = s?.effort?.current ?? s?.effort?.default ?? null;
-	const card = levels.length > 1 && saved !== null;
+	const card = levels.length > 1;
 	const [list, setList] = useState(false);
 	const [moved, setMoved] = useState<string | null>(null);
 	const [err, setErr] = useState<string | null>(null);
@@ -99,7 +99,7 @@ export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly 
 			{(close) => (
 				<>
 					{onCard ? (
-						<Effort model={name} levels={levels} at={shown!} preset={s?.effort?.default ?? null} onMove={setMoved} onSave={save} onModels={() => setList(true)} close={close} />
+						<Effort model={name} levels={levels} at={shown} preset={s?.effort?.default ?? null} onMove={setMoved} onSave={save} onModels={() => setList(true)} close={close} />
 					) : (
 						<div className="cm-list">{s === null ? null : <ModelRows s={s} onPick={(p) => pick(p, close)} />}</div>
 					)}

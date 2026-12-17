@@ -61,7 +61,7 @@ const order = () => q("[...document.querySelectorAll('[data-kind=settings] > *')
 	const failed = Object.entries(clauses).filter(([, ok]) => !ok).map(([name]) => name);
 	check(failed.length === 0, `home: a tall box (text above; +, the model and send below) with the folder and the tier in the strip under it: ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
 	check((await app.count("[data-act=tier] svg")) === 0 && (await q("getComputedStyle(document.querySelector('[data-act=tier]')).color === getComputedStyle(document.querySelector('[data-act=model]')).color")), "the mode is a word in the same plain colour as the model, no icon");
-	check((await app.count("[data-act=folder] svg.i16")) === 2 && (await app.count("[data-act=model] svg")) === 0, "the folder shows its icon and a chevron; the model shows its name (and effort), no chevron");
+	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder shows its icon and the model its name (and effort); no pill has a chevron");
 }
 // the model menu opens on the effort where the model has levels: its list is one press further
 const models = async () => { await app.click("[data-act=model]"); await sleep(100); await app.click("[data-act=models]"); await sleep(100); };

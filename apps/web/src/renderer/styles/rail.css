@@ -42,7 +42,7 @@
 .r-stop i { width: 8px; height: 8px; border-radius: 2px; background: var(--ink); }
 .r-ctxv { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--mute); white-space: nowrap; }
 .r-ctxv b { color: var(--ink); font-weight: 600; }
-.r-meter { position: relative; display: flex; height: 6px; margin: 3px 0 7px; border-radius: 999px; background: var(--track); }
+.r-meter { position: relative; display: flex; height: 6px; margin: 3px 0 7px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .r-meter b { flex: none; display: block; height: 100%; background: var(--blue); transition: width 0.8s var(--ease); }
 .r-meter b:first-of-type { border-radius: 999px 0 0 999px; }
 .r-meter b:last-of-type { border-radius: 0 999px 999px 0; }

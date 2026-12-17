@@ -6,7 +6,8 @@ interface Props {
 	/** the model's name, which opens the list of models */
 	readonly model: string;
 	readonly levels: readonly string[];
-	readonly at: string;
+	/** null: none was chosen and the route states no default */
+	readonly at: string | null;
 	readonly preset: string | null;
 	/** the level under the hand while it is being chosen; null puts the saved one back */
 	readonly onMove: (level: string | null) => void;
@@ -22,7 +23,7 @@ const INSET = 14;
 /** The effort: its name, the model's, and a slider with one stop for each level the model's route takes. */
 export function Effort({ model, levels, at, preset, onMove, onSave, onModels, close }: Props): ReactNode {
 	const last = levels.length - 1;
-	const now = Math.max(0, levels.indexOf(at));
+	const now = at === null ? -1 : Math.max(0, levels.indexOf(at));
 	const [drag, setDrag] = useState<number | null>(null);
 	const from = useRef<number | null>(null);
 	const held = useRef<number | null>(null);
@@ -49,15 +50,16 @@ export function Effort({ model, levels, at, preset, onMove, onSave, onModels, cl
 		e.preventDefault();
 		e.stopPropagation();
 		if (next === null) rest(), close();
-		else to(Math.max(0, Math.min(last, next)));
+		else if (next >= 0 || n >= 0) to(Math.max(0, Math.min(last, next)));
 	};
-	const name = t.effort[at] ?? at;
-	const f = drag ?? now / last;
+	const said = t.effort[at ?? "default"] ?? at ?? "";
+	const name = said.charAt(0).toUpperCase() + said.slice(1);
+	const f = drag ?? (now < 0 ? null : now / last);
 	return (
 		<div className="eff" data-kind="effort">
 			<div className="eff-n">
-				<b data-field="effort-name">{name.charAt(0).toUpperCase() + name.slice(1)}</b>
-				{at === preset ? <span>{t.settingsDefault}</span> : null}
+				<b data-field="effort-name">{name}</b>
+				{at !== null && at === preset ? <span>{t.settingsDefault}</span> : null}
 			</div>
 			<button type="button" className="eff-m" onClick={onModels} data-act="models" data-stop="">
 				<span>{model}</span>
@@ -71,9 +73,9 @@ export function Effort({ model, levels, at, preset, onMove, onSave, onModels, cl
 				aria-label={t.settingsEffort}
 				aria-valuemin={0}
 				aria-valuemax={last}
-				aria-valuenow={now}
+				{...(now < 0 ? {} : { "aria-valuenow": now })}
 				aria-valuetext={name}
-				style={{ "--f": f } as CSSProperties}
+				style={{ "--f": f ?? 0 } as CSSProperties}
 				onKeyDown={key}
 				onKeyUp={(e) => void (e.key !== "Enter" && held.current !== null && rest())}
 				onPointerDown={(e) => {
@@ -90,9 +92,9 @@ export function Effort({ model, levels, at, preset, onMove, onSave, onModels, cl
 				onPointerUp={() => void (from.current !== null && rest())}
 				onPointerCancel={() => ((held.current = from.current = null), setDrag(null), onMove(null))}
 			>
-				<i />
-				{levels.map((l, n) => <u key={l} className={n / last < f ? "in" : ""} style={{ "--n": n / last } as CSSProperties} data-level={l} />)}
-				<s />
+				{f === null ? null : <i />}
+				{levels.map((l, n) => <u key={l} className={f !== null && n / last < f ? "in" : ""} style={{ "--n": n / last } as CSSProperties} data-level={l} />)}
+				{f === null ? null : <s />}
 			</div>
 		</div>
 	);

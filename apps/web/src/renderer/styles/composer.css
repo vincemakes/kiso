@@ -42,7 +42,6 @@
 .inline .sline { height: auto; width: calc(100% - 28px); margin: -18px auto 0; padding: 24px 10px 6px; border-radius: 0 0 20px 20px; background: var(--strip); box-shadow: var(--strip-rim); }
 .sline [data-act="folder"] { gap: 6px; }
 .sline [data-act="folder"] .i16 { color: var(--mute); }
-.sline [data-act="folder"] .i16:last-child { width: 12px; height: 12px; color: var(--faint); }
 /* the button of an open menu */
 .comp .cm > .cpill[aria-expanded="true"] { color: var(--ink); }
 
