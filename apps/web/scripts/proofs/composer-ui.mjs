@@ -170,6 +170,8 @@ await waitUntil(async () => slow !== null, 20_000);
 check(await waitUntil(async () => (await app.count("[data-act=stop] i")) === 1 && (await app.count("[data-act=send]")) === 0 && (await app.count(".sline.busy")) === 1, 5000, 50), "while a run is live: a square to stop, and the settings line dims");
 await setLine("one more");
 check((await app.count("[data-act=send].ready")) === 1, "typing during a run turns the square back into Send (a steer)");
+const off = await q("(() => { const b = document.querySelector('[data-act=send]'), m = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [x, y] = m(b), [i, j] = m(b.firstElementChild); return Math.max(Math.abs(x - i), Math.abs(y - j)); })()");
+check(off < 0.6, `Send's arrow stands in the middle of a lit button (${off})`);
 await setLine("");
 check(!(await q("document.querySelector('[data-act=model]').disabled")) && /next run/.test(await q("document.querySelector('[data-act=model]').title")), "while a run is live the model pill is on and says the choice is used from the next run"); // owner 2026-11-15
 // the page shows the choice at once and saves it with a request of its own: the saved profile is read until it is there, not once in

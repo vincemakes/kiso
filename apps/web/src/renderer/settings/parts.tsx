@@ -42,7 +42,7 @@ export function Switch({ label, on, disabled = false, onClick, ...rest }: { read
 
 /** A state in words, with its dot. */
 export const Ready = ({ children }: { readonly children: ReactNode }): ReactNode => (
-	<span className="ready">
+	<span className="m-ready">
 		<i className="dot" />
 		{children}
 	</span>

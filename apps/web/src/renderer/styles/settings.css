@@ -20,8 +20,8 @@
 .sfield .cpill .i16 { width: 12px; height: 12px; color: var(--faint); }
 .sfield [data-field="effort"], .sfield [data-effort] b { text-transform: capitalize; }
 .sfield .cmenu { width: 300px; }
-.ready { display: flex; align-items: center; gap: 6px; color: var(--mute); font-size: 12.5px; white-space: nowrap; }
-.ready .dot { width: 6px; height: 6px; }
+.m-ready { display: flex; align-items: center; gap: 6px; color: var(--mute); font-size: 12.5px; white-space: nowrap; }
+.m-ready .dot { width: 6px; height: 6px; }
 /* one of a few that need explaining: a round mark; on or off: a switch; one of a few words: the chosen one is a key standing in its groove */
 button.srow:hover { background: var(--hover); }
 button.srow:first-child { border-radius: 12px 12px 0 0; }
