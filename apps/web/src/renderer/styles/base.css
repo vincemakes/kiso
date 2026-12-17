@@ -3,18 +3,20 @@ html, body, #root { height: 100%; margin: 0; }
 body { font: 14px/1.6 var(--sans); color: var(--ink); overflow: hidden; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
 textarea { font: inherit; color: inherit; }
+input, select, textarea, dialog { color: inherit; background: none; }
+iframe { color-scheme: light; } /* a page that was made is shown as it was made, in both themes */
 svg { display: block; }
 .ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .i16 { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
 /* the stream starts below the sheet's header, so scrolled text never draws under it; its top edge fades. It runs to the sheet's foot, under the glass tray
    (--comp-h: the tray's height, set by the composer), whose room is the padding: at the end the last line stands clear of it */
-.scroll { position: absolute; inset: var(--hd) 0 0; overflow-y: auto; overflow-anchor: none; padding: 24px 0 calc(var(--comp-h, 90px) + 40px); scroll-padding-bottom: calc(var(--comp-h, 90px) + 24px); scrollbar-width: thin; scrollbar-color: #c4c4c8 transparent; scrollbar-gutter: stable both-edges; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px); mask-image: linear-gradient(to bottom, transparent, #000 14px); }
+.scroll { position: absolute; inset: var(--hd) 0 0; overflow-y: auto; overflow-anchor: none; padding: 24px 0 calc(var(--comp-h, 90px) + 40px); scroll-padding-bottom: calc(var(--comp-h, 90px) + 24px); scrollbar-width: thin; scrollbar-color: var(--edge) transparent; scrollbar-gutter: stable both-edges; -webkit-mask-image: linear-gradient(to bottom, transparent, black 14px); mask-image: linear-gradient(to bottom, transparent, black 14px); }
 .col { width: 640px; max-width: calc(100% - 56px); margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .empty { margin: 22vh auto 0; text-align: center; color: var(--mute); font-size: 15px; }
 .empty b { display: block; color: var(--ink); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 6px; }
 
-.me { align-self: flex-end; background: linear-gradient(#f4f5f8, #eeeff3); box-shadow: inset 0 0 0 0.5px rgba(22, 26, 38, 0.07); padding: 9px 15px; font-size: 14.5px; line-height: 1.5; border-radius: 18px 18px 6px 18px; max-width: 78%; white-space: pre-wrap; overflow-wrap: break-word; }
+.me { align-self: flex-end; background: var(--mine); box-shadow: inset 0 0 0 0.5px var(--line); padding: 9px 15px; font-size: 14.5px; line-height: 1.5; border-radius: 18px 18px 6px 18px; max-width: 78%; white-space: pre-wrap; overflow-wrap: break-word; }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 /* what a run adds while it is seen running fades in, briefly and in place; a Work opened or switched to draws at once */
 @keyframes fade { from { opacity: 0; } }

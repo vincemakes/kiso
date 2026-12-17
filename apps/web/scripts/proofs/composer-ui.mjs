@@ -123,7 +123,7 @@ check(await waitUntil(async () => (await app.count("[data-kind=file-viewer]")) =
 	const row = async () => { const [t, p, sd] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]"), geo("[data-act=send]")]); return Math.abs(p.c - t.c) < 12 && Math.abs(sd.c - t.c) < 12; };
 	check((await order()) === "model,tier" && (await app.count(".box.grown")) === 0 && (await row()), `a Work: one row and the settings line without a folder: ${await order()}`);
 	const send = () => q("(() => { const b = document.querySelector('[data-act=send]'); return b.classList.contains('ready') + ':' + (b.classList.contains('ready') ? getComputedStyle(b).backgroundImage : getComputedStyle(b).backgroundColor); })()");
-	check(await waitUntil(async () => (await send()).startsWith("false:rgba(22, 26, 38, 0.08)"), 3000, 50), `empty, Send is grey (${await send()})`);
+	check(await waitUntil(async () => (await send()).startsWith("false:rgba(22, 26, 38, 0.067)"), 3000, 50), `empty, Send is grey (${await send()})`);
 	await setLine("one line");
 	check((await app.count(".box.grown")) === 0 && (await waitUntil(async () => (await send()).startsWith("true:linear-gradient(rgb(59, 61, 69)"), 3000, 50)), "a line typed: still one row, and Send is black");
 	await setLine("one\ntwo\nthree");

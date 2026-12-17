@@ -1,6 +1,6 @@
 // The app as a person uses it: the first launch, a whole run with a background task, what the Dock shows, the menus, the folder dialog,
 // notifications with the window closed, what the page is refused, and a second launch.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { below, checker, inDock, program, runs, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
 import { spawn } from "node:child_process";
@@ -32,11 +32,18 @@ const task = runner();
 check(task !== undefined, "its background task runs in a process of its own");
 check(JSON.stringify(inDock(app.root)) === JSON.stringify([app.pid]), `the Dock shows one application: ${JSON.stringify(inDock(app.root))}, the app is ${app.pid}`);
 
+const kept = readdirSync(join(home, "projects"), { recursive: true }).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(home, "projects", f), "utf8")));
+check(kept.some((one) => one.profile?.tools?.some((tool) => tool.name === "start_session")), "a new conversation's recorded tools have start_session");
+
 // menus press the page's keys
 await app.menu("Settings…");
 check(await waitUntil(async () => (await app.count("[data-act=notify]")) === 1), "the Settings menu opens Settings");
 check((await app.eval("document.querySelector('[data-field=notify]').dataset.state")) === "on", "notifications are on from the first launch");
 await app.eval("document.querySelector('[data-act=notify]').click()");
+const theme = () => app.main("[electron.nativeTheme.themeSource, electron.nativeTheme.shouldUseDarkColors].join()");
+const system = await theme();
+await app.eval("document.querySelector('[data-theme-choice=dark]').click()");
+check(system.startsWith("system,") && (await waitUntil(async () => (await theme()) === "dark,true")), `the window follows the Mac, or the page's Appearance: ${system}, then ${await theme()}`);
 await app.menu("New Conversation");
 check(await waitUntil(async () => (await app.count("[data-act=notify]")) === 0 && (await app.count("[data-kind=answer]")) === 0), "New Conversation opens an empty one");
 const side = () => app.eval("document.querySelector('.win').dataset.side");
@@ -63,6 +70,7 @@ await sleep(1_500);
 await app.attach();
 check((await app.eval("localStorage.getItem('kiso.notify')")) === null, "notifications turned off stay off when the page is read again");
 await app.eval("localStorage.setItem('kiso.notify', '1')");
+check((await theme()) === "dark,true" && (await app.eval("getComputedStyle(document.querySelector('.chat')).backgroundColor")) === "rgb(33, 34, 38)", "and the page is still dark");
 check(JSON.parse(readFileSync(join(home, "web.json"), "utf8")).sessions.length === 1, "read again, the page is still the one signed-in device");
 check((await app.main("electron.webContents.getAllWebContents().length")) === 1, "still one page");
 

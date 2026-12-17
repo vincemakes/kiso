@@ -74,6 +74,15 @@ async function openPage(): Promise<void> {
 	await page.executeJavaScript(`localStorage.getItem("kiso.desktop") ?? (localStorage.setItem("kiso.desktop", "1"), localStorage.setItem("kiso.notify", "1")); 0`).catch(() => undefined);
 }
 
+/** The window, its material and the dialogs follow the page's theme: a choice made in Settings is a cookie (apps/web/src/renderer/state/theme.ts),
+ *  read here before there is a window, so that none opens in the wrong one. */
+async function followTheme(): Promise<void> {
+	const { cookies } = session.defaultSession;
+	const use = (value?: string): void => void (nativeTheme.themeSource = value === "light" || value === "dark" ? value : "system");
+	use((await cookies.get({ name: "kiso-theme", domain: "127.0.0.1" }))[0]?.value);
+	cookies.on("changed", (_event, { name, domain, value }, _cause, removed) => void (name === "kiso-theme" && domain === "127.0.0.1" && !removed && use(value)));
+}
+
 /** A key of the page, pressed from a menu: the page says what it does. */
 function press(act: string): void {
 	shown?.show();
@@ -111,8 +120,7 @@ function askToQuit(running: number): Promise<number> {
 
 async function main(): Promise<void> {
 	await app.whenReady();
-	// the page has a light look only; so do the title bar and the dialogs around it
-	nativeTheme.themeSource = "light";
+	await followTheme();
 	app.setAboutPanelOptions({ applicationName: "Kiso", applicationVersion: app.getVersion(), version: "", copyright: "MIT License" });
 	guardSession(session.defaultSession, () => origin);
 	const { window, view, show, zoom } = (shown = createWindow(() => quit === "done"));

@@ -23,7 +23,7 @@ Dark keeps all three: the window is the darkest, the sheet a step lighter, a car
 | 2. Sheet | the conversation, home, a Settings page | white, in dark `#212226`; 8 px in from the window's edges, radius 12 |
 | 3. Card | Overview sections, outputs, tables, file chips, settings groups | white, in dark `#2a2b30`; radius 12, a hairline ring and a small shadow |
 
-In dark the window's material is tinted `rgb(24 25 29)` at about 74%, and a browser shows a solid `#18191d`. Nothing is pure black.
+In dark the window's material is tinted `rgb(14 15 18)` at about 74%, so that it stays darker than the sheet over a light wallpaper too, and a browser shows a solid `#18191d`. Nothing is pure black.
 
 A card never holds another card.
 
@@ -80,7 +80,7 @@ Nothing is smaller than 11.5. Numbers that change have fixed-width digits, so th
 Glass is for what floats over moving content. That is the two composers, and nothing else.
 
 - Half-clear white, a blur of 9 to 12 px, colours a little stronger behind it, a bright inner edge at the top, a wide soft shadow.
-- Words on it keep the contrast below, whatever is scrolled under it.
+- Words on it keep the contrast below, whatever is scrolled under it. For that the conversation's tray is about 85% solid.
 - In dark the glass is a lighter veil (white at 7 to 13%) and the bright top edge does most of the work.
 - It must not slow scrolling. If a long conversation drops frames, the glass gets more solid; the scroll does not get slower.
 

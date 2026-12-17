@@ -1,4 +1,5 @@
 import { compaction } from "./compaction.js";
+import { settings } from "./settings.js";
 import { updates } from "./updates.js";
 
 /** The interface's strings. English only in v1; a locale is another file of this shape. */
@@ -382,14 +383,8 @@ export const en = {
 	foldersOpen: "Open this folder",
 	foldersAddThis: "Add this folder",
 	foldersCancel: "Cancel",
-	settingsNotify: "Notifications",
-	settingsNotifyNote: "While this page is open: when a Work waits for you or finishes and you are looking elsewhere",
-	notifyOn: "On",
-	notifyTurnOn: "Turn on",
-	notifyTurnOff: "Turn off",
+	...settings,
 	...updates,
-	notifyBlocked: "Blocked by the browser: allow notifications for this page in the browser's settings",
-	notifyUnsupported: "This browser cannot show notifications",
 	noticeWaiting: "Kiso is waiting for you",
 	noticeWaitingBody: "{tool} in {folder}",
 	noticeDone: "Kiso finished",

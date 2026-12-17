@@ -21,7 +21,7 @@ const update = async (body) => {
 	const r = await fetch(`${host.origin}/desk/update`, { headers: { authorization: `Bearer ${host.token}` }, ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }) });
 	return r.status === 200 ? r.json() : { status: r.status };
 };
-const pageText = async () => fetch(`${host.origin}${/src="([^"]+\.js)"/.exec(await (await fetch(host.origin)).text())[1]}`).then((r) => r.text());
+const pageText = async () => fetch(`${host.origin}${/src="(\/assets\/[^"]+\.js)"/.exec(await (await fetch(host.origin)).text())[1]}`).then((r) => r.text());
 
 await waitUntil(async () => (await update()).latest === latest);
 let u = await update();

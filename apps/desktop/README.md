@@ -31,6 +31,8 @@ A copy that was downloaded or sent is stopped by macOS, since no Apple developer
 - **Environment:** opened from Finder, the app asks your login shell for its environment once (five seconds at most), so that commands
   see the `PATH` and the keys your terminal has. The values are never logged.
 - **Notifications** are on from the first launch; Settings turns them off. macOS asks once whether to allow them.
+- **Light and dark** follow the Mac, or the choice in the page's Settings. The app reads that choice from a cookie of the page's, the one
+  thing it learns from it.
 - What the host prints is in `~/Library/Logs/Kiso/host.log`.
 
 ## Develop

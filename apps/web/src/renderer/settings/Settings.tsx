@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { t } from "../i18n/index.js";
 import { notifyState, turnOff, turnOn, type NotifyState } from "../state/notify.js";
+import { chooseTheme, themeNow, THEMES } from "../state/theme.js";
 import type { SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import { Menu } from "../stream/ComposerMenus.js";
 import { I } from "../stream/Icons.js";
@@ -44,6 +45,7 @@ export function Settings(): ReactNode {
 	}, []);
 	const change = (patch: SettingsPatch): void => void call(patch).then(setS, () => undefined);
 	const [notify, setNotify] = useState<NotifyState>(notifyState);
+	const [theme, setTheme] = useState(themeNow);
 	if (s === null) return <div className="settings" />;
 	const current = s.profiles.find((p) => p.name === s.profile) ?? null;
 	const effort = s.effort === null ? "" : (s.effort.current ?? s.effort.default ?? "");
@@ -99,6 +101,15 @@ export function Settings(): ReactNode {
 						))
 					}
 				</Menu>
+			</Row>
+			<Row label={t.settingsTheme} note={t.settingsThemeNote}>
+				<span className="seg" role="radiogroup" aria-label={t.settingsTheme}>
+					{THEMES.map((name) => (
+						<button type="button" key={name} role="radio" aria-checked={name === theme} data-theme-choice={name} onClick={() => setTheme(chooseTheme(name))}>
+							{t.theme[name]}
+						</button>
+					))}
+				</span>
 			</Row>
 			<Row label={t.settingsNotify} note={t.settingsNotifyNote}>
 				{notify === "blocked" || notify === "unsupported" ? (

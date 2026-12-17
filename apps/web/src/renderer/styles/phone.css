@@ -71,7 +71,7 @@
 	.sfield, .sfield .cpill { min-width: 0; }
 	.sfield :is(.cm, .cpill) { max-width: 100%; }
 	/* a menu is a sheet at the bottom over a veil, whatever it opened from; a menu inside one opens in place */
-	.cmenu:not(.atp, .cm-sub), .menu, .pmenu, .uppop { position: fixed !important; inset: auto 8px calc(8px + var(--sb)) !important; z-index: 140 !important; width: auto !important; min-width: 0; max-width: none !important; max-height: calc(100% - 72px - var(--sb)) !important; overflow-y: auto; overscroll-behavior: contain; transform: none; animation: fade 0.15s ease-out both; box-shadow: 0 0 0 100vmax rgba(20, 20, 24, 0.28); text-align: left; }
+	.cmenu:not(.atp, .cm-sub), .menu, .pmenu, .uppop { position: fixed !important; inset: auto 8px calc(8px + var(--sb)) !important; z-index: 140 !important; width: auto !important; min-width: 0; max-width: none !important; max-height: calc(100% - 72px - var(--sb)) !important; overflow-y: auto; overscroll-behavior: contain; transform: none; animation: fade 0.15s ease-out both; box-shadow: 0 0 0 100vmax var(--veil); text-align: left; }
 	.cm .cmenu.cm-sub[data-menu] { position: static; width: auto; max-width: none; box-shadow: none; animation: none; padding: 0 0 0 12px; }
 	.cm-list { max-height: none; }
 	.menu kbd { display: none; }

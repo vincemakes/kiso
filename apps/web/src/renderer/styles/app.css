@@ -1,8 +1,6 @@
 /* in the desktop app (apps/desktop) the page's top row is the window's title bar: the app says so on the root, with "1" while the traffic
    lights are in it and "0" in full screen, where there are none. No logo here; the sidebar's key stands after the lights, at one place with the sidebar
-   open or closed. The row moves the window, its keys do not. The window is the system's material, and the ground a tint over it */
-:root[data-lights] { --ground: rgba(240, 241, 245, 0.8); }
-@media (prefers-reduced-transparency: reduce) { :root[data-lights] { --ground: #e9ecf1; } }
+   open or closed. The row moves the window, its keys do not. The window is the system's material, and the ground a tint over it (tokens.css) */
 :root[data-lights] .brand { display: none; }
 :root[data-lights] .win .sidetoggle { left: 12px; }
 :root[data-lights="1"] .win .sidetoggle { left: 94px; }

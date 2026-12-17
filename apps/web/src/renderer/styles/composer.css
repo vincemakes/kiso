@@ -4,8 +4,8 @@
 .comp > *, .box > :not(.cmenu) { position: relative; }
 .comp:not(.inline)::before, .inline .box::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .comp:not(.inline) { border-radius: 24px; }
-.comp:not(.inline)::before { background: linear-gradient(180deg, rgba(240, 242, 247, 0.58), rgba(232, 235, 242, 0.66)); backdrop-filter: blur(12px) saturate(1.8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.75), inset 0 0 10px rgba(255, 255, 255, 0.5), 0 0 0 0.5px rgba(22, 26, 38, 0.13), 0 14px 36px -10px rgba(22, 26, 38, 0.18); }
-.box { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "plus text send"; align-items: center; min-height: 50px; padding: 8px 8px 8px 7px; border-radius: 20px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.76)); box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(22, 26, 38, 0.13), 0 1px 2px rgba(22, 26, 38, 0.06), 0 5px 14px -4px rgba(22, 26, 38, 0.12); }
+.comp:not(.inline)::before { background: var(--tray); backdrop-filter: blur(12px) saturate(1.8); box-shadow: var(--tray-rim); }
+.box { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "plus text send"; align-items: center; min-height: 50px; padding: 8px 8px 8px 7px; border-radius: 20px; background: var(--box); box-shadow: var(--box-rim); }
 .box.grown { grid-template-columns: auto 1fr auto; grid-template-areas: "atts atts atts" "text text text" "plus model send"; row-gap: 2px; }
 .box > .atts { grid-area: atts; padding: 4px 7px; }
 .box > .cm { grid-area: plus; justify-self: start; }
@@ -14,14 +14,15 @@
 .box textarea { grid-area: text; width: 100%; min-width: 0; border: 0; outline: 0; resize: none; background: none; font-size: 14.5px; line-height: 1.5; max-height: 160px; padding: 6px 3px; }
 .box.grown textarea { padding: 4px 9px 6px; }
 .box textarea::placeholder { color: var(--mute); opacity: 1; }
-.box.drag { box-shadow: 0 0 0 2px var(--blue), 0 8px 30px rgba(47, 107, 255, 0.15); }
+.box.drag { box-shadow: var(--drop); }
 /* send: grey while there is nothing to send or it must wait, black when there is, a square while a run can be stopped */
-.sendb { flex: none; width: 34px; height: 34px; border-radius: 50%; background: rgba(22, 26, 38, 0.08); box-shadow: inset 0 0 0 0.5px rgba(22, 26, 38, 0.06); display: grid; place-items: center; color: var(--faint); transition: 0.2s; }
-.sendb.ready, .sendb.run { background: var(--dark); box-shadow: var(--dark-ring); color: #fff; }
-.sendb i { display: block; width: 10px; height: 10px; background: #fff; border-radius: 2px; }
+.sendb { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--on); box-shadow: inset 0 0 0 0.5px var(--line); display: grid; place-items: center; color: var(--faint); transition: 0.2s; }
+.sendb.ready, .sendb.run { background: var(--main); box-shadow: var(--main-ring); color: var(--on-main); }
+.sendb i { display: block; width: 10px; height: 10px; background: var(--on-main); border-radius: 2px; }
 /* under the box: the settings in plain words, each opening its menu above itself */
 .sline { display: flex; align-items: center; height: 32px; padding: 0 5px; }
 .sline .cpill { height: 26px; padding: 0 8px; border-radius: 8px; color: var(--ink2); font-size: 12.5px; }
+.comp:not(.inline) .sline .sub { color: var(--ink2); } /* a picture may be scrolled under it */
 .sline.busy .cpill { opacity: 0.7; }
 /* what the box has to say stands above it, in the tray */
 .comp > :is(.cwarn, .cnote, .cquiet, .link) { margin: 4px 6px 6px; padding: 2px 8px; }
@@ -30,21 +31,21 @@
 /* home: the box is the glass */
 .comp.inline { position: static; transform: none; width: min(680px, 100%); padding: 0; isolation: isolate; }
 .inline .box { z-index: 1; row-gap: 0; padding: 18px 12px 12px; border-radius: 26px; background: none; box-shadow: none; }
-.inline .box::before { background: linear-gradient(180deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.36)); backdrop-filter: blur(9px) saturate(1.9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 1px 0 0 rgba(255, 255, 255, 0.55), inset -1px -1px 0 rgba(255, 255, 255, 0.7), inset 0 0 14px rgba(255, 255, 255, 0.45), 0 0 0 0.5px rgba(22, 26, 38, 0.16), 0 2px 4px rgba(22, 26, 38, 0.05), 0 18px 44px -8px rgba(22, 26, 38, 0.2); }
-.inline .box.drag::before { box-shadow: 0 0 0 2px var(--blue), 0 8px 30px rgba(47, 107, 255, 0.15); }
+.inline .box::before { background: var(--glass); backdrop-filter: blur(9px) saturate(1.9); box-shadow: var(--glass-rim); }
+.inline .box.drag::before { box-shadow: var(--drop); }
 .inline .box textarea { min-height: 58px; padding: 0 8px; font-size: 16px; }
 .inline .sendb { width: 32px; height: 32px; margin-left: 6px; }
 .inline :is(.box, .sline) .cpill:not(.round), .sline .chip { height: 32px; padding: 0 9px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
 /* the model is at the box's right end: its menu, and the efforts beside it, open to the left */
 .inline .box > textarea ~ .cm > .cmenu { left: auto; right: 0; }
 .inline .box .cmenu.cm-sub[data-menu] { left: auto; right: calc(100% + 12px); }
-.inline .sline { height: auto; width: calc(100% - 28px); margin: -18px auto 0; padding: 24px 10px 6px; border-radius: 0 0 20px 20px; background: rgba(255, 255, 255, 0.42); box-shadow: inset 0 0 0 0.5px rgba(22, 26, 38, 0.09), inset 0 -1px 0 rgba(255, 255, 255, 0.7); }
+.inline .sline { height: auto; width: calc(100% - 28px); margin: -18px auto 0; padding: 24px 10px 6px; border-radius: 0 0 20px 20px; background: var(--strip); box-shadow: var(--strip-rim); }
 .sline .chip { gap: 6px; background: none; }
 .sline .chip > .i16:last-child { width: 12px; height: 12px; color: var(--faint); }
 .sline .chip:hover { background: var(--on); }
 
 @media (prefers-reduced-transparency: reduce) {
-	.comp:not(.inline)::before { background: #eceef3; backdrop-filter: none; }
-	.box, .inline .box::before { background: #fff; backdrop-filter: none; }
-	.inline .sline { background: #f6f7f9; }
+	.comp:not(.inline)::before { background: var(--track); backdrop-filter: none; }
+	.box, .inline .box::before { background: var(--raise); backdrop-filter: none; }
+	.inline .sline { background: var(--sunk); }
 }
