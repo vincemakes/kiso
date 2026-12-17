@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { fmt, t } from "../i18n/index.js";
 import { byFolder, groupWorks, type FolderGroup } from "../state/works.js";
 import type { WorkRow } from "../../shared/history.js";
-import { Chevron, Gear, I, Plus, PullRequest } from "../stream/Icons.js";
+import { Chevron, Gear, I, Mark, Plus, PullRequest } from "../stream/Icons.js";
 import { Dialog } from "../rail/GitDialogs.js";
 import { byPerson } from "../rail/blur.js";
 import { SideMenu, viewRead, VIEW, type View } from "./SideMenu.js";
@@ -315,7 +315,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	const listed = view.sort === "created" ? [...works].sort((a, b) => b.createdAt - a.createdAt) : works;
 	return (
 		<aside className="side" data-kind="sidebar">
-			{settings}
+			<div className="brand" data-kind="brand"><Mark size={24} /><span className="word">Kiso</span></div>{settings}
 			<div className="side-in" inert={settings !== null}>
 			<button className="newbtn" onClick={onNew} data-act="new">
 				<Plus />

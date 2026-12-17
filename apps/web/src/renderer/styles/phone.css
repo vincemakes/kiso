@@ -54,7 +54,6 @@
 	.win[data-side] .hdr { padding: 0 4px 0 54px; }
 	.win :is(.chat, .settings) { border-radius: 0; }
 	/* the panel is the whole window: its title clears the sidebar's key */
-	.panel { animation: none; border-left: 0; }
 	.panel .pv-h { padding: 0 4px 0 56px; }
 	.pv-h [data-act="panel-full"] { display: none; }
 	/* the composer, above the home indicator or the keyboard */

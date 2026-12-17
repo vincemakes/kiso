@@ -1,16 +1,23 @@
 /* the Work is a row: the stream and, beside it, the panel (half the Work by default). Short of room the stream gives way first, down to
    320 px; short of that the panel takes the stream's place (the stream's column is 0 wide, not covered). Full screen does the same. */
-.work { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
+.work { position: relative; flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
 .chat { position: relative; flex: 1 1 320px; min-width: 320px; }
-.panel { position: relative; flex: 0 1 50%; min-width: 320px; display: flex; flex-direction: column; overflow: hidden; animation: in 0.2s var(--ease) both; }
-.panel.full { flex: 1 1 100%; }
-.win .work.paneled:has(.panel.full) .chat { flex: 0 0 0; min-width: 0; margin: 0; box-shadow: none; overflow: hidden; }
-@container (max-width: 639px) {
-	.win .work.paneled .chat { flex: 0 0 0; min-width: 0; margin: 0; box-shadow: none; overflow: hidden; }
-	.work.paneled .panel { flex: 1 1 auto; min-width: 0; }
-}
+.bench { --half: max(320px, min(var(--all) / 2, var(--all) - 320px - var(--in) - var(--gap))); flex: none; width: 0; overflow: clip; display: flex; }
+.bench[data-open] { width: max(320px, min(50%, 100% - 320px - var(--in) - var(--gap))); }
+.bench[data-full][data-open] { width: 100%; }
+.panel { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.win .work:has(> .bench[data-full][data-open]:not([data-moving])) > .chat { flex: 0 0 0; min-width: 0; margin: 0; box-shadow: none; overflow: hidden; }
+/* on its way (panels/Bench.tsx): what slides in or out has the width it ends at, so no card moves to another row; under 320 px the conversation leaves to the left, whole */
+.bench[data-moving] { transition: width var(--move); }
+.bench[data-moving="slide"] > .panel { flex: none; width: var(--half); }
+.bench[data-moving="slide"][data-full] > .panel { width: var(--all); }
+.bench[data-moving="stretch"] .pv-b { width: max(var(--from, 0px), var(--half)); }
+.bench[data-moving="stretch"][data-full] .pv-b { width: max(var(--from, 0px), var(--all)); }
+.win .work:has(> .bench[data-moving]) > .chat { min-width: 320px; }
+.win .work:has(> .bench[data-moving="slide"][data-full="tight"]) > .chat { min-width: calc(100% - var(--in) - var(--gap)); }
+.work:has(> .bench[data-moving]:is([data-full], [data-moving="stretch"])) { overflow: clip; }
 .panel.full.clear .pv-h { padding-left: 56px; }
-.pv-h { display: flex; align-items: center; gap: 2px; height: var(--top); flex: none; padding: 0 12px; }
+.pv-h { transition: padding-left var(--move); display: flex; align-items: center; gap: 2px; height: var(--top); flex: none; padding: 0 12px; }
 .pv-b { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pnote { color: var(--mute); font-size: 12px; padding: 6px 2px; }
 .pnote.warn { color: var(--warn); padding: 6px 10px; }
@@ -81,7 +88,7 @@ select.chip { appearance: none; padding-right: 14px; cursor: pointer; font: inhe
 
 /* the conversation's header: on the sheet, level with the panel's and the rail's own top rows, so the three
    read as one header; the title (a click renames it in place) and the folder at the left, the overview key and ⋯ at the right */
-.hdr { position: absolute; inset: 0 0 auto; z-index: 60; height: var(--hd); display: flex; align-items: center; gap: 2px; padding: 0 8px 0 14px; min-width: 0; }
+.hdr { transition: padding-left var(--move); position: absolute; inset: 0 0 auto; z-index: 60; height: var(--hd); display: flex; align-items: center; gap: 2px; padding: 0 8px 0 14px; min-width: 0; }
 .win[data-side="0"] .hdr { padding-left: 46px; }
 .hdr-err { color: var(--red); font-size: 12px; margin-left: 6px; }
 .hdr-title { min-width: 0; padding: 5px 8px; border-radius: 8px; font-weight: 600; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }

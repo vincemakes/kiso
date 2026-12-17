@@ -160,7 +160,7 @@ for (const [id, width, height, touch] of [["desk", 1500, 900, false], ["phone", 
 	const found = await q(`(() => { const t = L.turns()[9], was = L.drawn(t); getSelection().removeAllRanges(); const hit = window.find("Turn 9 paragraph 20", false, false, true); return JSON.stringify([was, hit, getSelection().anchorNode?.parentElement?.closest("[data-turn]") === t]); })()`).then(JSON.parse);
 	check(!found[0] && found[1] && found[2], `${at}: find reaches a turn that is not drawn (${found})`);
 	for (const panel of touch ? [false] : [false, true]) {
-		if (panel) (await app.click("[data-act=workbench]"), await waitUntil(async () => (await app.count("[data-open=files]")) === 1), await app.click("[data-open=files]"), await waitUntil(async () => (await app.count(".work.paneled")) === 1));
+		if (panel) (await app.click("[data-act=workbench]"), await waitUntil(async () => (await app.count("[data-open=files]")) === 1), await app.click("[data-open=files]"), await waitUntil(async () => (await app.count(".bench[data-open]")) === 1));
 		await q("L.el().scrollTop = 0; L.still()");
 		await q("(() => { const f = document.querySelector('.me-file'); f.focus(); f.click(); })()");
 		await waitUntil(async () => (await app.count("[data-kind=file-viewer]")) === 1);

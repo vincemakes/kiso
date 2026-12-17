@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Sidebar, subtree } from "./sidebar/Sidebar.js";
-import { Mark, Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
+import { Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
 import { OpenContext } from "./panels/context.js";
+import { Bench } from "./panels/Bench.js";
 import { Workbench } from "./panels/Workbench.js";
 import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, toggled, widened, withSide, type Side, type Sides, type What } from "./state/sides.js";
 import { isLive } from "./state/live.js";
@@ -295,13 +296,6 @@ export function App(): ReactNode {
 		<ControlsContext.Provider value={controls}>
 		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && side.open ? side.width : "closed"}>
 			{browsing !== null ? <Folders add={browsing.add} onChoose={browsing.done} onClose={() => browsing.done(null)} /> : null}
-			{/* the brand: the mark and the word at the top of the open sidebar, nothing beside the toggle with it closed; a click does nothing (New Conversation is the button below it) */}
-			{open ? (
-				<div className="brand" data-kind="brand">
-					<Mark size={24} />
-					<span className="word">Kiso</span>
-				</div>
-			) : null}
 			<button className="sidetoggle" onClick={() => (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open))} aria-label={open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
 				<SidebarIcon />
 			</button>
@@ -338,7 +332,7 @@ export function App(): ReactNode {
 				{view === "settings" ? (
 					<Settings page={page} />
 				) : (
-					<div className={`work${railOn && side.open ? " paneled" : ""}`}>
+					<div className="work">
 						<div className="chat">{header}{row?.unreadable !== undefined ? <Unreadable log={row.unreadable} /> : session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView
 								key={`${target.key ?? ""}/${target.sessionId}`}
 								session={session}
@@ -357,9 +351,8 @@ export function App(): ReactNode {
 								onFocused={() => setFocusDecision(null)}
 								lead={lead}
 							/></CardsContext.Provider></ForkContext.Provider></WorkContext.Provider></KeyContext.Provider></RootContext.Provider>}</div>
-						{railOn && side.open && session !== null ? (
+						{railOn && session !== null ? <Bench key={slot} open={side.open} wide={side.width === "full"} sidebar={open}>
 							<Workbench
-								key={slot}
 								side={side}
 								state={session.state}
 								wkey={target.key}
@@ -370,7 +363,7 @@ export function App(): ReactNode {
 								onFull={() => setSide(widened)}
 								onClose={() => setSide(hidden)}
 							/>
-						) : null}
+						</Bench> : null}
 					</div>
 				)}
 			</main>

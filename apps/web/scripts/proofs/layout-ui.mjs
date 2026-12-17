@@ -75,6 +75,37 @@ await app.click("[data-act=panel-close]");
 await sleep(800);
 m = await measure();
 check(Math.abs(m.rail.w - 268) < 1 && (await app.count("[data-kind=panel]")) === 0, "closing the panel gives the rail back");
+// on the way: where each edge is at every frame, read after the frame is laid out. The four move alike: a gentle start, no jump, one way, the end
+// of the conversation in view, and the Workbench's cards at one width; a second press turns round where it is. Nothing moves with motion reduced
+const press = (act, again = 0) => q(`(async () => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(), key = () => document.querySelector("[data-act=${act}]").click(); const out = [], t0 = performance.now();
+	const look = () => { const s = document.querySelector(".scroll"); out.push({ t: performance.now() - t0, left: r(".chat").left, right: r(".chat").right, text: r(".hdr-title").left, body: r(".pv-b")?.width ?? null, end: s.scrollHeight - s.scrollTop - s.clientHeight }); };
+	look(); key(); let twice = ${again} === 0; while (out.at(-1).t < 700) { await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok))); look(); if (!twice && out.at(-1).t > ${again}) (twice = true, key()); } return out; })()`);
+const way = (out, k) => { const [a, b] = [out[0][k], out.at(-1)[k]], at = out.map((f) => (f[k] - a) / (b - a)); return { px: Math.round(b - a), late: out.find((f, i) => at[i] > 0.99).t, start: at[out.findIndex((f) => f.t > 20)], ok: at.every((x, i) => i === 0 || (x >= at[i - 1] - 0.001 && x - at[i - 1] <= 0.03 + (0.011 * (out[i].t - out[i - 1].t)))) }; };
+await settle(1500, true);
+for (const [act, edges] of [["sidebar", ["left", "text"]], ["rail", ["right"]], ["workbench", ["right"]], ["panel-full", ["right"]]]) {
+	if (act === "panel-full") (await app.click("[data-act=workbench]"), await sleep(500));
+	for (const which of ["", " back"]) {
+		const out = await press(act);
+		const ways = act === "panel-full" ? [] : edges.map((k) => way(out, k)); // the conversation gives its place and is then 0 wide: its edge is no single way
+		const widths = new Set(out.map((f) => f.body).filter((w) => w !== null));
+		const most = act === "panel-full" ? 3 : act === "workbench" ? 1 : 2;
+		check(ways.every((w) => w.ok && w.start < 0.15 && w.late > 180 && w.late < 420) && out.every((f) => f.end <= 1) && widths.size <= most, `${act}${which}: gentle, one way, no jump (${ways.map((w) => `${w.px} px in ${Math.round(w.late)} ms`).join(", ")}), the end in view, the cards laid out ${widths.size} time(s)`);
+	}
+}
+await app.click("[data-act=workbench]");
+await sleep(500);
+for (const act of ["sidebar", "workbench"]) {
+	const k = act === "sidebar" ? "left" : "right";
+	const out = await press(act, 110);
+	const far = Math.max(...out.map((f) => Math.abs(f[k] - out[0][k])));
+	check(Math.abs(out.at(-1)[k] - out[0][k]) < 1 && far > 5 && far < 480 && out.every((f, i) => i === 0 || Math.abs(f[k] - out[i - 1][k]) <= 15 + 5.5 * (f.t - out[i - 1].t)), `${act}, pressed again on the way: it turns round where it is (${Math.round(far)} px out) and comes back with no jump`);
+}
+await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+for (const act of ["sidebar", "sidebar", "workbench", "workbench"]) {
+	const out = await press(act);
+	check(new Set(out.slice(1).map((f) => `${f.left} ${f.right} ${f.text}`)).size === 1, `motion reduced: ${act} is there at once`);
+}
+await app.cdp("Emulation.setEmulatedMedia", { features: [] });
 await settle(700, false);
 await app.click("[data-act=rail]");
 await sleep(600);

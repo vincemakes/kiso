@@ -164,6 +164,10 @@ there. A failure says what happened and what to do, where it happened.
 
 Things move to show where they came from or went: 0.12 to 0.2 s, easing out, no bounce. Nothing moves for decoration.
 
+- **The sidebar, Overview and the Workbench** open and close alike: 0.3 s on one curve that starts gently, so the eye can follow the edge. The
+  Workbench slides in while the conversation gets narrower with it; its cards have their last width from the start. A second press turns the
+  movement round where it is. Switching conversations moves nothing.
+
 ## For everyone
 
 - Words reach a contrast of 4.5 to 1 on the surface they stand on. Check on the window's material, the darkest of the three, over a light and

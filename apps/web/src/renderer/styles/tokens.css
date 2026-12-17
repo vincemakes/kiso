@@ -87,10 +87,13 @@
 	--hd: 44px;
 	--top: calc(var(--gap) * 2 + var(--hd));
 	--ease: cubic-bezier(0.22, 0.9, 0.24, 1);
+	/* the sidebar, the overview and the Workbench open and close alike: it starts gently, so that the eye can follow the edge */
+	--move: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 	--spring: cubic-bezier(0.34, 1.4, 0.5, 1);
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 	--sans: system-ui, -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
 }
+@media (prefers-reduced-motion: reduce) { :root { --move: 0s; } }
 /* in the desktop app the ground is a tint over the window's own material (apps/desktop/src/window.ts: the pair was measured together), unless the
    person asked for less transparency. A wallpaper of any colour comes through it, so grey words that stand on it are the darker grey */
 @media not (prefers-reduced-transparency: reduce) {

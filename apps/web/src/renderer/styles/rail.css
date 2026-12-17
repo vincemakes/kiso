@@ -1,6 +1,6 @@
 /* the rail: one slim column of cards on the window, one per subject; hover for detail. A column of the window row, shown only by the overview key. */
 
-.rail { flex: none; width: 0; overflow: hidden; transition: width 0.2s var(--ease); }
+.rail { flex: none; width: 0; overflow: hidden; transition: width var(--move); }
 .win[data-rail="1"] .rail { width: 268px; }
 .rail-in { width: 268px; height: 100%; display: flex; flex-direction: column; min-width: 0; }
 .rail-h { height: var(--top); flex: none; display: flex; align-items: center; padding: 0 6px; color: var(--ink); font-weight: 600; }
