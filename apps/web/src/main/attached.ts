@@ -6,12 +6,15 @@ import { isSecretLocation } from "@vincemakes/kiso-secrets";
 import { diskPath } from "@vincemakes/kiso-tools-node";
 import { isProtected, Refusal } from "./files.js";
 
-/** Whether a file may go to the model by its path: the file tools' own rule for a read outside the folder (the secret places, the files the
+const ODD = "its path cannot be given to the model";
+
+/** Whether a file may go to the model by its path, or a small one by its text from the app: the file tools' own rule for a read outside the folder (the secret places, the files the
  *  policy protects, the kiso home), asked before the person sends, so that the model is never given a path it cannot open. */
 export function attachable(path: unknown): void {
-	if (typeof path !== "string" || !isAbsolute(path) || /[\0\r\n]/.test(path)) throw new Refusal(400, "its path cannot be given to the model");
+	if (typeof path !== "string" || !isAbsolute(path) || path.includes("\0")) throw new Refusal(400, ODD);
 	const full = diskPath(resolve(path));
 	if (isProtected(full) || isSecretLocation(full, { home: homedir(), kisoHome: kisoHome(), separator: sep })) throw new Refusal(403, "it is in a place Kiso never reads (keys, passwords, Kiso's own folder)");
+	if (/[\r\n]/.test(path)) throw new Refusal(400, ODD); // after the places: a small text file goes by its text whatever its name, but not from there
 	const found = statSync(full, { throwIfNoEntry: false });
 	if (found === undefined) throw new Refusal(404, "it is not there any more");
 	if (found.isDirectory()) throw new Refusal(400, "it is a folder: use Add folder");

@@ -1,6 +1,6 @@
 import type { WireContentBlock, WireInput } from "@vincemakes/kiso-protocol";
 import { fmt, t } from "../i18n/index.js";
-import { askAttachable } from "./desk.js";
+import { askAttachable, Refusal } from "./desk.js";
 import { imageLine, pathLine, plain } from "./line.js";
 import type { Attachment } from "./view.js";
 
@@ -55,6 +55,10 @@ async function smaller(file: File): Promise<Picture | null> {
 	}
 }
 
+/** Why the host would not have this path go to the model; null: it may. */
+const refused = (path: string): Promise<Error | null> => askAttachable(path).then(() => null, (e: Error) => e);
+const unread = (file: File, no: Error): string => fmt(t.attachRefused, { name: file.name, why: no.message });
+
 /** Read a dropped, pasted or chosen file. A picture goes as a picture, made smaller when it is over the limit, and a small text file as its
  *  text. Anything else goes by its path, unread, where there is one to give (the desktop app); elsewhere it is refused in words. */
 export async function attach(file: File): Promise<Attachment | string> {
@@ -64,16 +68,22 @@ export async function attach(file: File): Promise<Attachment | string> {
 	if (IMAGE_TYPES.has(file.type)) {
 		const made = file.size <= IMAGE_CAP ? await picture(file.name || "pasted.png", file) : await smaller(file);
 		// with the original's place, so that the model can use the file itself; one its tools could not open is shown without it
-		if (made !== null) return path !== "" && (await askAttachable(path).then(() => true, () => false)) ? { ...made, path } : made;
+		if (made !== null) return path !== "" && (await refused(path)) === null ? { ...made, path } : made;
 		why = big("5 MB");
 	} else if (file.size > TEXT_CAP) why = big("256 KB");
 	else {
 		const text = await file.text().catch(() => null); // a folder cannot be read
 		// a NUL, or the decoder's replacement character, says the bytes are not UTF-8 text
-		if (text !== null && !text.includes("\u0000") && !text.includes("�")) return { kind: "file", name: file.name, text };
+		if (text !== null && !text.includes("\u0000") && !text.includes("�")) {
+			// its text is the file: one in a place Kiso never reads is not sent either, nor one the host gave no answer about. Any other
+			// refusal is about the path (the file is gone, its name is odd), and what was read here still goes
+			const no = path === "" ? null : await refused(path);
+			return no === null || (no instanceof Refusal && no.status !== 403) ? { kind: "file", name: file.name, text } : unread(file, no);
+		}
 	}
 	if (path === "") return why;
-	return askAttachable(path).then((): Attachment => ({ kind: "path", name: file.name, path }), (e: Error) => fmt(t.attachRefused, { name: file.name, why: e.message }));
+	const no = await refused(path);
+	return no === null ? { kind: "path", name: file.name, path } : unread(file, no);
 }
 
 /** What was refused, in words; a browser, which is never told where a file is, adds once where such files can go. */

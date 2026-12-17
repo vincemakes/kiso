@@ -31,7 +31,7 @@ const place = scratch("attach-files");
 const paths = Object.fromEntries(["long.log", "plan (final).pdf", "clip.mov"].map((name) => [name, join(place, name)]));
 for (const path of Object.values(paths)) writeFileSync(path, "x");
 mkdirSync(join(place, "album"));
-writeFileSync(join(place, ".env"), "x");
+writeFileSync(join(place, ".env"), "x"), writeFileSync(join(place, "plain.txt"), "plain one");
 const app = await launchApp({ data: home, workspace: scratch("attach-ws"), env: { KISO_HOME: home, KISO_WEB_SESSION: "files", KISO_AUTO_TITLE: "on" } });
 const q = (js) => app.evaluate(js);
 const note = async () => (await app.text("[data-kind=attach-note]")) ?? "";
@@ -72,7 +72,7 @@ check(first.length === 4 && first[0].text === "Look at these" && first[1].text =
 const pics = Object.fromEntries(["logo.png", "huge.png", "dance.gif"].map((name) => [name, join(place, name)]));
 for (const path of Object.values(pics)) writeFileSync(path, "x");
 mkdirSync(join(home, "shots")), writeFileSync(join(home, "shots", "inside.png"), "x");
-await q(`(window.kisoPathOf = (f) => (${JSON.stringify({ ...paths, ...pics, "inside.png": join(home, "shots", "inside.png"), album: join(place, "album"), ".env": join(place, ".env"), "auth.json": join(home, "auth.json") })})[f.name] ?? "", true)`);
+await q(`(window.kisoPathOf = (f) => (${JSON.stringify({ ...paths, ...pics, "inside.png": join(home, "shots", "inside.png"), album: join(place, "album"), ".env": join(place, ".env"), "auth.json": join(home, "auth.json"), id_odd: join(home, "odd\nname"), "gone.txt": join(place, "gone.txt"), "odd.txt": join(place, "odd\nname.txt"), "plain.txt": join(place, "plain.txt") })})[f.name] ?? "", true)`);
 await app.click("[data-act=new]");
 await waitUntil(async () => (await app.count("[data-kind=home]")) === 1);
 const asked = seen.length;
@@ -153,6 +153,18 @@ await waitUntil(async () => (await note()) !== "");
 const said = await note();
 check((await chips()).length === 0 && /\.env was not added: it is in a place Kiso never reads/.test(said) && /auth\.json was not added: it is in a place Kiso never reads/.test(said) && /album was not added: it is a folder/.test(said) && /pasted\.bin is not a text file or a picture, so it was not added\.$/.test(said), `a secret, kiso's own folder, a folder and a file with no place on disk are refused ("${said}")`);
 await app.shot("attach-4-secret");
+
+// the same for a small text file, whose text would go: nothing of a secret one is sent; one that is only gone, or oddly named, goes as it was read
+const from = seen.length;
+await drop("[new File(['TOKEN=made-up-value-1\\n'], '.env'), new File(['{ \"key\": \"made-up-value-2\" }'], 'auth.json'), new File(['made-up-value-3'], 'id_odd'), new File(['still here'], 'gone.txt'), new File(['odd one'], 'odd.txt'), new File(['plain one'], 'plain.txt')]");
+await waitUntil(async () => (await chips()).length === 3);
+check((await chips()).map((c) => c[2]).join() === "gone.txt,odd.txt,plain.txt", `small text files: the secret ones are refused, the others wait (${await note()})`);
+const words = await note();
+check([".env", "auth.json", "id_odd"].every((name) => words.includes(`${name} was not added: it is in a place Kiso never reads`)) && (words.match(/was not added/g) ?? []).length === 3, "in the same words, and only they");
+await type("What is here?");
+await app.click("[data-act=send]");
+await ended(2);
+check(seen.length > from && !JSON.stringify(seen.slice(from)).includes("made-up-value") && ["still here", "odd one", "plain one"].every((w) => JSON.stringify(seen.slice(from)).includes(w)), "and nothing of a secret one is in any request");
 await app.close();
 endpoint.close();
 verdict();
