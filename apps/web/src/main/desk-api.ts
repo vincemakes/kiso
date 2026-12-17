@@ -3,6 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { canonicalPath, claimProjectDir, projectDirFor } from "@vincemakes/kiso-code/config";
 import { atFiles, deskRead, SAFE_ID } from "./fs-routes.js";
+import { attachable } from "./attached.js";
 import { contextParts } from "./context.js";
 import { changeMemory, memoryOf } from "./memory.js";
 import { rename } from "./names.js";
@@ -341,6 +342,11 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 		if (path === "/desk/pick-folder" && post) {
 			const picked = await ctx.pickFolder();
 			return json(200, picked === null ? { cancelled: true } : { path: picked });
+		}
+		if (path === "/desk/attachable" && post) {
+			if (away) throw new Refusal(403, NOT_AWAY);
+			attachable((await readJson(req))["path"]);
+			return json(200, {});
 		}
 		if (path === "/desk/recent" && req.method === "GET") {
 			const rows = ctx.settings.recents().flatMap((p) => {

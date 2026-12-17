@@ -1,0 +1,28 @@
+// A real file dropped on the app's window goes to the model by its path; the page is given that one function, its frames are not.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { checker, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
+
+const { check, verdict } = checker("files");
+const place = scratch("files");
+const video = join(place, "holiday film.mov");
+writeFileSync(video, Buffer.alloc(6_000_000));
+writeFileSync(join(place, "note.txt"), "small\n");
+const app = await start({ home: scratch("files-home"), workspace: scratch("files-work"), script: [says("Seen.")] });
+check((await app.eval("[typeof window.kisoPathOf, typeof require, typeof process, typeof window.electron].join()")) === "function,undefined,undefined,undefined", "the page is given one function, and nothing of Electron");
+check((await app.eval("window.kisoPathOf(new File(['x'], 'made here.txt'))")) === "", "a file with no place on disk has no path");
+const frames = await app.eval(`(async () => { const ask = (f) => new Promise((ok) => { f.onload = () => ok(f); document.body.append(f); }); const own = document.createElement("iframe"); own.src = "/assets/none"; await ask(own); const seen = typeof own.contentWindow.kisoPathOf; own.remove(); const shut = document.createElement("iframe"); shut.sandbox = "allow-scripts"; shut.srcdoc = "<script>parent.postMessage('frame ' + typeof window.kisoPathOf, '*')</script>"; const said = new Promise((ok) => addEventListener("message", (e) => String(e.data).startsWith("frame ") && ok(e.data))); document.body.append(shut); const other = await Promise.race([said, new Promise((ok) => setTimeout(() => ok("nothing ran"), 2000))]); shut.remove(); return [seen, other]; })()`);
+check(frames[0] === "undefined" && frames[1] !== "frame function", `a frame that asks for it finds nothing (${frames.join(", ")})`);
+
+const at = await app.eval("(() => { const r = document.querySelector('[data-kind=composer] .box').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+const data = { items: [], files: [video, join(place, "note.txt")], dragOperationsMask: 1 };
+for (const type of ["dragEnter", "dragOver", "drop"]) (await app.page.call("Input.dispatchDragEvent", { type, ...at, data }), await sleep(100));
+const chips = () => app.eval("[...document.querySelectorAll('[data-attachment]')].map((e) => [e.dataset.attachment, e.textContent, e.title])");
+check((await waitUntil(async () => (await chips()).length === 2)) && JSON.stringify(await chips()) === JSON.stringify([["path", "holiday film.mov", video], ["file", "note.txt", "note.txt"]]), `two files dropped on the window: the film by its path, the note as its text (${JSON.stringify(await chips())})`);
+await app.send("What is this?");
+check(await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 20_000), "the line goes");
+check((await app.eval("document.querySelector('[data-path]')?.dataset.path")) === video, "and the message has the film's card");
+const row = async () => (await app.text(".side .item.on .tt")) ?? "";
+check((await waitUntil(async () => (await row()).startsWith("What is this?"), 10_000)) && !(await row()).includes("by path"), `with no title made for it, the sidebar's name for it has no path in it (${await row()})`);
+await app.end();
+verdict();

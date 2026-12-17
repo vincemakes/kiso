@@ -1,5 +1,5 @@
-/** A thing added to the line: a picture (sent as an image block) or a text file (sent as its text, named). */
-export type Attachment = { readonly kind: "image"; readonly name: string; readonly mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"; readonly data: string } | { readonly kind: "file"; readonly name: string; readonly text: string };
+/** A thing added to the line: a picture (sent as an image block), a text file (sent as its text, named) or any other file (sent as its path). */
+export type Attachment = { readonly kind: "image"; readonly name: string; readonly mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"; readonly data: string } | { readonly kind: "file"; readonly name: string; readonly text: string } | { readonly kind: "path"; readonly name: string; readonly path: string };
 
 /** What the page keeps of how a Work was left, beside its state: where the person was reading (a block of a turn, and its offset from the
  *  top of the view; null: at the end, following) and the line they had not sent. A Work shown again gets both back. */

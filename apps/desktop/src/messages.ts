@@ -1,6 +1,6 @@
 /**
- * What the main process and the host say to each other. The page says nothing to either in this way: it has no preload, main has no
- * handler for it, and it talks to the host over HTTP like any browser.
+ * What the main process and the host say to each other. The page says nothing to either in this way: its preload (preload.cts) only
+ * tells it where a file is, main has no handler for it, and it talks to the host over HTTP like any browser.
  */
 
 export type ToHost =

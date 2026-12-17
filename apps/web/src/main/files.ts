@@ -40,7 +40,7 @@ function protectedPaths(): { readonly dirs: readonly string[]; readonly files: r
 	return { dirs: [canonicalPath(kisoHome())], files: protectedFiles().map(canonicalPath) };
 }
 
-function isProtected(real: string): boolean {
+export function isProtected(real: string): boolean {
 	const p = protectedPaths();
 	return p.dirs.some((d) => inside(d, real)) || p.files.includes(real);
 }

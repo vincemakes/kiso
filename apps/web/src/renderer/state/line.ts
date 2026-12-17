@@ -5,6 +5,8 @@ import type { Attachment } from "./view.js";
 export interface Attached {
 	readonly name: string;
 	readonly text: string;
+	/** a file attached by its path: its text is not here */
+	readonly path?: string;
 }
 
 /** Notes before a line for the model, never shown as the person's: a fork's (runtime fork.ts forkNote) and the host's Environment update (state/envnote.ts). */
@@ -12,6 +14,20 @@ const NOTE = /^(This session was forked from the session |Environment update fro
 
 /** An attached file as the composer sends it: a text block of its own, `<name>:` then the text in a fence. */
 const FILE_BLOCK = /^([^\n`]+):\n```\n([\s\S]*)\n```$/;
+
+/** A file attached by its path: a text block of its own, this line and nothing more (main/attached.ts reads it too). */
+export const pathLine = (path: string): string => `Attached file, by path: ${path}`;
+const PATH_BLOCK = /^Attached file, by path: (\/[^\n]+)$/;
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** The person's own words, which are no attachment whatever they look like: a newline at the end sets them apart. */
+export const plain = (text: string): string => (PATH_BLOCK.test(text) || FILE_BLOCK.test(text) ? `${text}\n` : text);
+
+/** The file a text block carries, or null when it is words. */
+function fileOf(text: string): Attached | null {
+	const [file, path] = [FILE_BLOCK.exec(text), PATH_BLOCK.exec(text)];
+	return path !== null ? { name: nameOf(path[1]!), text: "", path: path[1]! } : file !== null ? { name: file[1]!, text: file[2]! } : null;
+}
 
 /** The person's line split for showing it: what they typed and the files they attached (a line with no attachment is a plain
  *  string, so a fence typed in it stays text; in a line of blocks each block of the file shape is one). */
@@ -21,8 +37,8 @@ export function splitLine(content: unknown): { readonly text: string; readonly f
 	let text = "";
 	for (const b of content as readonly { type?: string; text?: unknown }[]) {
 		if (b?.type !== "text" || NOTE.test(String(b.text ?? ""))) continue;
-		const m = FILE_BLOCK.exec(String(b.text ?? ""));
-		if (m !== null) files.push({ name: m[1]!, text: m[2]! });
+		const file = fileOf(String(b.text ?? ""));
+		if (file !== null) files.push(file);
 		else text += String(b.text ?? "");
 	}
 	return { text, files };
@@ -47,7 +63,11 @@ export const picturesOf = (content: unknown): readonly string[] => (Array.isArra
 export function draftOf(content: unknown): { readonly text: string; readonly attached: readonly Attachment[] } {
 	if (typeof content === "string") return { text: content, attached: [] };
 	const blocks = (content as readonly Block[]).filter((b) => b.type !== "text" || !NOTE.test(b.text ?? "")); // a note for the model is not the person's text
-	const file = (b: string): RegExpExecArray | null => FILE_BLOCK.exec(b);
-	const text = blocks.filter((b) => b.type === "text" && file(b.text ?? "") === null).map((b) => b.text).join("\n");
-	return { text, attached: blocks.flatMap((b, n): Attachment[] => (b.type === "image" ? [{ kind: "image", name: `picture-${n + 1}`, mediaType: b.mediaType!, data: b.data ?? "" }] : b.type === "text" && file(b.text ?? "") !== null ? [{ kind: "file", name: file(b.text!)![1]!, text: file(b.text!)![2]! }] : [])) };
+	const text = blocks.filter((b) => b.type === "text" && fileOf(b.text ?? "") === null).map((b) => b.text).join("\n");
+	const back = (b: Block, n: number): Attachment | null => {
+		if (b.type === "image") return { kind: "image", name: `picture-${n + 1}`, mediaType: b.mediaType!, data: b.data ?? "" };
+		const file = b.type === "text" ? fileOf(b.text ?? "") : null;
+		return file === null ? null : file.path !== undefined ? { kind: "path", name: file.name, path: file.path } : { kind: "file", name: file.name, text: file.text };
+	};
+	return { text, attached: blocks.map(back).filter((a) => a !== null) };
 }

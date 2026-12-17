@@ -18,8 +18,10 @@ for (const file of tracked(".", "src")) {
 	const lines = text.split("\n").length - 1;
 	total += lines;
 	if (lines > FILE_CAP) problems.push(`${file}: ${lines} lines, the cap is ${FILE_CAP}`);
-	for (const [, spec] of text.matchAll(/(?:from|import|declare module)\s*\(?\s*"([^"]+)"/g)) if (spec !== "electron" && spec !== HOST && !/^(node:|\.\/)/.test(spec)) problems.push(`${file}: imports ${spec}`);
-	if (/\bipcMain\b|\bpreload\s*:/.test(text)) problems.push(`${file}: a page has no way to speak to main (src/messages.ts)`);
+	for (const [, spec] of text.matchAll(/(?:from|import|require|declare module)\s*\(?\s*"([^"]+)"/g)) if (spec !== "electron" && spec !== HOST && !/^(node:|\.\/)/.test(spec)) problems.push(`${file}: imports ${spec}`);
+	if (/\bipcMain\b|\bipcRenderer\b/.test(text) || (file !== "src/window.ts" && /\bpreload\s*:/.test(text))) problems.push(`${file}: a page has no way to speak to main (src/messages.ts)`);
+	// the page is given one function, and the electron names its preload may touch are these two
+	if (file.endsWith(".cts") && (file !== "src/preload.cts" || text.split("exposeInMainWorld").length !== 2 || [...text.matchAll(/electron\.(\w+)/g)].some(([, name]) => !["contextBridge", "webUtils"].includes(name)))) problems.push(`${file}: the page gets one function, where a file is, and nothing else`);
 }
 if (total === 0) problems.push("src: no tracked file was read");
 if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);

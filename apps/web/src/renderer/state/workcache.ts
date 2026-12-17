@@ -33,7 +33,7 @@ export function weigh(state: State): number {
 }
 
 /** What an unsent line holds (a picture is its base64). */
-const draftBytes = (v: View): number => (v.draft === null ? 0 : v.draft.text.length * 2 + v.draft.attached.reduce((n, a) => n + (a.kind === "image" ? a.data.length : a.text.length) * 2, 0));
+const draftBytes = (v: View): number => (v.draft === null ? 0 : v.draft.text.length * 2 + v.draft.attached.reduce((n, a) => n + (a.kind === "image" ? a.data : a.kind === "file" ? a.text : a.path).length * 2, 0));
 
 export class WorkCache {
 	readonly #held = new Map<string, { readonly session: Session; bytes: number }>();
