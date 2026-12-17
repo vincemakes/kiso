@@ -187,7 +187,6 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 						</button>
 						<div className="r-meter" aria-hidden="true">
 							{segments !== null && window !== null ? segments.map((x) => <b key={x.key} className={`seg-${x.key}`} style={{ width: `${(x.tokens / window) * 100}%` }} />) : <b style={{ width: `${share ?? 0}%` }} />}
-							{parts === null ? null : <i className="r-tick" style={{ left: `${Math.min(100, (parts.compaction.trigger / window) * 100)}%` }} />}
 						</div>
 						{folded["context"] || parts === null ? null : <CompactAt c={parts.compaction} used={used ?? 0} onPick={onCompactAt} />}
 						{folded["context"] ? null : (
