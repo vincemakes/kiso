@@ -33,6 +33,7 @@
 		"@vincemakes/kiso-protocol": "0.61.1",
 		"@vincemakes/kiso-provider-openai": "0.61.1",
 		"@vincemakes/kiso-runtime": "0.61.1",
+		"@vincemakes/kiso-secrets": "0.61.1",
 		"@vincemakes/kiso-server": "0.61.1",
 		"@vincemakes/kiso-tools-node": "0.61.1"
 	},

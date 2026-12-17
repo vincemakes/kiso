@@ -298,11 +298,11 @@ em.minus { font-style: normal; color: var(--red); }
 .me-img { background: var(--white); width: 100%; height: 100%; object-fit: cover; display: block; }
 /* an attached file: a card on the pictures' row (its type, name and lines); the viewer shows its text over the window */
 .me-file { display: flex; align-items: center; gap: 10px; height: var(--att); box-sizing: border-box; padding: 0 14px 0 11px; border-radius: 12px; background: var(--raise); border: 1px solid var(--line); text-align: left; max-width: 260px; }
-.me-file:hover { background: var(--hover); }
+.me-file:not(.by-path):hover { background: var(--hover); }
 .me-ft { flex: none; width: 36px; height: 42px; border-radius: 7px; background: var(--sunk); display: grid; place-items: center; font: 600 10px var(--mono); color: var(--mute); }
 .me-fn { display: flex; flex-direction: column; min-width: 0; }
 .me-fn b { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-fn small { color: var(--mute); font-size: 12px; }
+.me-fn small { color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fviewer { position: fixed; inset: 0; z-index: 200; background: var(--veil); display: grid; place-items: center; padding: 24px; animation: in 0.15s var(--ease) both; }
 .fv-box { width: min(760px, 100%); max-height: min(80vh, 900px); display: flex; flex-direction: column; background: var(--raise); border-radius: 14px; box-shadow: var(--float); overflow: hidden; }
 .fv-h { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 0.5px solid var(--line); font-size: 13px; }

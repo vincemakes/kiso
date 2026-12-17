@@ -2,7 +2,7 @@ import { fmt, t } from "../i18n/index.js";
 import { fetchFile } from "../state/api.js";
 import type { Attachment } from "../state/view.js";
 import { nameOf } from "../stream/Artifacts.js";
-import { attach } from "../stream/Composer.js";
+import { attach } from "../state/attach.js";
 
 /**
  * "Show the model": put what the person is looking at into the composer, for the next message. Nothing is sent. A picture goes

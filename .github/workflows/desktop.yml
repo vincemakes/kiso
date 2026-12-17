@@ -51,7 +51,7 @@ jobs:
       # the app a person builds, and the same proofs on it
       - run: npm run app
         working-directory: apps/desktop
-      - run: node scripts/proofs/app.mjs && node scripts/proofs/ends.mjs
+      - run: node scripts/proofs/app.mjs && node scripts/proofs/files.mjs && node scripts/proofs/ends.mjs
         working-directory: apps/desktop
         env:
           KISO_DESKTOP_APP: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Kiso.app

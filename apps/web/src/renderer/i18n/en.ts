@@ -51,6 +51,8 @@ export const en = {
 	attachRemove: "Remove {name}",
 	attachTooBig: "{name} is over {cap} and was not added.",
 	attachNotText: "{name} is not a text file or a picture, so it was not added.",
+	attachElsewhere: "The desktop app takes files of any kind and size; a file in this folder can be named with @.",
+	attachRefused: "{name} was not added: {why}.",
 	imagesHeld: "{model} does not read pictures: they stay here, unsent. Switch to a model that reads them, or remove them.",
 	imagesMaybe: "{model} may not read pictures; they are sent, and Kiso says so if the model refuses them.",
 	tierNote: { plan: "Reads only: every write and command is refused", default: "Read-only commands run; everything else asks you", "accept-edits": "Edits run without asking; commands still ask", "full-access": "Nothing asks; protected files stay protected" } as Readonly<Record<string, string>>,
