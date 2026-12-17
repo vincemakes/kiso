@@ -1,7 +1,9 @@
 /* in the desktop app (apps/desktop) the page's top row is the window's title bar: the app says so on the root, with "1" while the traffic
-   lights are in it and "0" in full screen, where there are none. What stands at the left moves over for them; the row moves the window, its keys do not */
-:root[data-lights="1"] .brand { left: 94px; gap: 7px; }
-:root[data-lights="1"] .win[data-side="0"] .sidetoggle { left: 90px; }
+   lights are in it and "0" in full screen, where there are none. No logo here; the sidebar's key stands after the lights, at one place with the sidebar
+   open or closed. The row moves the window, its keys do not */
+:root[data-lights] .brand { display: none; }
+:root[data-lights] .win .sidetoggle { left: 12px; }
+:root[data-lights="1"] .win .sidetoggle { left: 90px; }
 :root[data-lights="1"] .win[data-side="0"] .hdr { padding-left: 130px; }
 :root[data-lights="1"] .panel.full.clear .pv-h { padding-left: 134px; }
 :root[data-lights] .win::before { content: ""; position: absolute; inset: 0 0 auto; height: 54px; -webkit-app-region: drag; } /* first in the page: only what comes after it can take its place back */
