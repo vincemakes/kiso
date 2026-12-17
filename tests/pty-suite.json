@@ -89,6 +89,7 @@
   "apps/cli/tests/oauth-chatgpt.test.ts",
   "apps/cli/tests/oauth-cli.test.ts",
   "apps/cli/tests/or7-effort-axis-pty.test.ts",
+  "apps/cli/tests/one-off-cli.test.ts",
   "apps/cli/tests/per-project-sessions-pty.test.ts",
   "apps/cli/tests/ph1a-front-door.test.ts",
   "apps/cli/tests/ph1c-metadata-cli.test.ts",

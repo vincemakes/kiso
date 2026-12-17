@@ -120,6 +120,7 @@ export {
 	sessionListFooter,
 	sessionListHeader,
 	sessionListUnknownLine,
+	sessionListOneOffLine,
 	sessionListRow,
 	sessionNote,
 	sessionPickerRows,

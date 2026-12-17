@@ -15,6 +15,10 @@ them again. Each change of host changes the tool table once, so the model's cach
 switch. The change is recorded as a new revision of the Work's profile, written once the Work's first
 event is saved, so a Work that another process still has open is not touched.
 
+A session a one-off command line run made (`kiso -p`, a piped line, a subagent's child) is in no row
+of the sidebar, in no search result and not in `list_sessions`. It still opens by its id, and a line you
+send to it in kiso web lists it.
+
 ## What a Work can do
 
 | tool | what it does |

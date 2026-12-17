@@ -66,6 +66,9 @@ export interface AgentDefinition {
 	 *  table differs from the recorded one the next profile revision records it. A refused open writes nothing. Absent: the
 	 *  host does not say (an SDK caller), and the mark and the revisions are left alone. */
 	readonly sessionsTools?: boolean;
+	/** Finding 64: whether a person is at this host (`kiso -p`, a piped line and a subagent child say false; an interactive terminal and
+	 *  kiso web say true). A new session started with false is saved but not listed; a person's line clears that. Absent: nothing is marked. */
+	readonly attended?: boolean;
 	/** ADR-0063 M1: register the `recall` tool, which searches and re-reads the calling session's own log. Registered once,
 	 *  with the static tools, so its spec is in every session's tool table from the first request and fixed for the
 	 *  session's life. The coding hosts (terminal and web) turn it on; absent or false, no tool and no byte changes. */
@@ -358,6 +361,7 @@ export class AgentRuntime {
 			...(this.#definition.toolRules !== undefined ? { toolRules: this.#definition.toolRules } : {}),
 			...(this.#definition.toolTable !== undefined ? { toolTable: this.#definition.toolTable } : {}),
 			...(this.#definition.extensions !== undefined ? { extensions: this.#definition.extensions } : {}),
+			...(this.#definition.attended !== undefined ? { attended: this.#definition.attended } : {}),
 			...(this.#definition.sessionsTools !== undefined ? { followHost: { sessionsTools: this.#definition.sessionsTools } } : {}),
 		};
 		// 0.40.0: the last bill's time rides the RECORD, not the event.

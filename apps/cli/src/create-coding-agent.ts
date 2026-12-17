@@ -9,7 +9,7 @@
  */
 
 import { onInRunSummary } from "./in-run-compaction.js";
-import { activeStoreDir, childTurnBudget, setActiveStoreDir, body, bodyLog, dock, codingToolOptions, delegatedChild, extensionsDir, floorOn, kisoHome, loadedExtensions, ownSessionsDir, projectRoot, protectedFiles, secretEnvNamesOf, sessionsDir, setAgentModel, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setFloorOn, setMergedConfig, setModelChoice, setNeverInherited, setRetryShown, setSessionStore, setUserProtectedPaths, settingsLayers, workspaceRoot, type LineInput } from "./state.js";
+import { activeStoreDir, childTurnBudget, setActiveStoreDir, body, bodyLog, dock, codingToolOptions, delegatedChild, extensionsDir, isPrintRun, floorOn, kisoHome, loadedExtensions, ownSessionsDir, projectRoot, protectedFiles, secretEnvNamesOf, sessionsDir, setAgentModel, setConfigModels, setConfiguredWindow, setCurrentAgentExtensions, setCurrentFaux, setCurrentModelName, setCurrentProfileName, setExtensionLists, setFloorOn, setMergedConfig, setModelChoice, setNeverInherited, setRetryShown, setSessionStore, setUserProtectedPaths, settingsLayers, workspaceRoot, type LineInput } from "./state.js";
 import { claimProjectDir, projectLayoutActive } from "./projects.js";
 import { migrationNotice, pendingLegacyIds, planMigration, runMigration } from "./session-migration.js";
 import { askUi, resolveProjectTrust } from "./trust-ui.js";
@@ -251,6 +251,9 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		// ADR-0062 Amendment 1: the terminal has no sessions tools; a Work it opens follows it (the mark is cleared once the
 		// Work's lock is held, with a recorded revision)
 		sessionsTools: false,
+		// finding 64: a session started without a person at a terminal (-p, a piped line, a subagent child) is saved and resumable by
+		// id but not listed; a person's line in an interactive terminal clears that
+		attended: process.stdin.isTTY === true && !isPrintRun() && !delegatedChild(),
 		// 0.40.0: a NEW session records where it started; the picker scopes by
 		// it. The profile name is recorded only when the model came from a
 		// config profile — a direct provider/model or an env key names none.

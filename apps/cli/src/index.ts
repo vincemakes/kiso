@@ -32,7 +32,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
-import { Body, Editor, PROMPT, bannerLines, currentGround, currentGroundRgb, parseOscColor, resolveGround, setGround, escapeTerminal, extensionsBannerText, extensionsFact, idColumn, interactivePrompt, palette, renderSessionLine, sessionListFooter, sessionListHeader, sessionListRow, sessionListUnknownLine, slashCommandNames, type BannerExtension, type Rgb, type SessionCardView } from "@vincemakes/kiso-tui";
+import { Body, Editor, PROMPT, bannerLines, currentGround, currentGroundRgb, parseOscColor, resolveGround, setGround, escapeTerminal, extensionsBannerText, extensionsFact, idColumn, interactivePrompt, palette, renderSessionLine, sessionListFooter, sessionListHeader, sessionListRow, sessionListOneOffLine, sessionListUnknownLine, slashCommandNames, type BannerExtension, type Rgb, type SessionCardView } from "@vincemakes/kiso-tui";
 import { disposeExtensions, SessionStore } from "@vincemakes/kiso-runtime";
 import { type AgentSession, readEnvironment } from "@vincemakes/kiso-runtime";
 import { listSessionSidecars, migrateSummaries, readProfile, readSessionName, summaryMigrationPending, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
@@ -657,7 +657,7 @@ const PICKER_HINT = "↑↓ pick · ⏎ resumes · type filters · esc";
  * runtime's own accessors (see session-cards.ts); this is only the
  * plumbing that hands it the store's read side.
  */
-async function sessionCards(_agent: Awaited<ReturnType<typeof createCodingAgent>>, announce: (line: string) => void = (l) => bodyLog(l)): Promise<SessionCardView[]> {
+async function sessionCards(_agent: Awaited<ReturnType<typeof createCodingAgent>>, announce: (line: string) => void = (l) => bodyLog(l), oneOff?: { n: number }): Promise<SessionCardView[]> {
 	const store = sessionStoreRef;
 	if (store === null) return []; // unreachable: createCodingAgent builds the store first
 	const folders = listingFolders();
@@ -675,13 +675,15 @@ async function sessionCards(_agent: Awaited<ReturnType<typeof createCodingAgent>
 	// …and from then on, the SIDECARS only: no log is opened to draw a row.
 	// A project folder's sessions are that project's; one without a recorded
 	// workspace was placed by inference and says so.
-	return cardsFromListings(
-		folders.flatMap((f) =>
-			listSessionSidecars(f.dir).map((l) =>
-				f.kind === "project" ? { ...l, workspace: f.workspace ?? l.workspace, inferred: l.workspace === null } : f.kind === "unknown" ? { ...l, workspace: null } : l,
-			),
+	// finding 64: a session made without a person at a terminal is not a card; the listing counts them
+	const listed = folders.flatMap((f) =>
+		listSessionSidecars(f.dir).map((l) =>
+			f.kind === "project" ? { ...l, workspace: f.workspace ?? l.workspace, inferred: l.workspace === null } : f.kind === "unknown" ? { ...l, workspace: null } : l,
 		),
 	);
+	const shown = listed.filter((l) => !l.oneOff);
+	if (oneOff !== undefined) oneOff.n = listed.length - shown.length;
+	return cardsFromListings(shown);
 }
 
 /**
@@ -1790,7 +1792,8 @@ async function main(): Promise<void> {
 				// under them. An explicit --all or --current applies to both.
 				const here = scopeRoot();
 				if (process.stdout.isTTY) {
-					const every = await sessionCards(agent, (l) => console.log(l));
+					const hidden = { n: 0 };
+					const every = await sessionCards(agent, (l) => console.log(l), hidden);
 					const all = (listScope ?? "current") === "all";
 					const inHere = every.filter((c) => c.workspace === here);
 					const cards = all ? every : inHere;
@@ -1804,6 +1807,8 @@ async function main(): Promise<void> {
 						const unknownLine = sessionListUnknownLine(every.filter((c) => c.workspace === null).length, W);
 						if (unknownLine !== "") console.log(unknownLine);
 					}
+					const oneOffLine = sessionListOneOffLine(hidden.n, W);
+					if (oneOffLine !== "") console.log(oneOffLine);
 					for (const card of cards) console.log(sessionListRow(card, W, now, col, all ? here : null));
 					console.log(sessionListFooter(cards.length, W));
 				} else {

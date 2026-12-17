@@ -25,7 +25,7 @@
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@vincemakes/kiso-core";
-import { readProfile, readSessionName, readSummary, writeSummary } from "./profile.js";
+import { readOneOff, readProfile, readSessionName, readSummary, writeSummary } from "./profile.js";
 import { executionLedger } from "./ledger.js";
 import { openRunId } from "./recovery.js";
 import { sessionTitle, type StoreRecord } from "./store.js";
@@ -129,6 +129,8 @@ export interface SessionListing {
 	/** Graphite R3d: the name the person gave it (`/name`), or null —
 	 *  optional, so a listing built before names existed still types */
 	readonly name?: string | null;
+	/** finding 64: started without a person at a terminal; not listed */
+	readonly oneOff?: true;
 }
 
 /** Every session in `root`, from the DIRECTORY and the sidecars only — no
@@ -160,6 +162,7 @@ export function listSessionSidecars(root: string): SessionListing[] {
 			workspace: profile.kind === "ok" ? profile.profile.workspace : null,
 			profileName: profile.kind === "ok" ? profile.profile.profileName : null,
 			name: readSessionName(root, id),
+			...(readOneOff(root, id) ? { oneOff: true as const } : {}),
 		});
 	}
 	return out;

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { writeOneOff } from "@vincemakes/kiso-runtime/internal";
 import { isolatedEnv, runCli } from "../../../tests/helpers/isolated-cli.mjs";
 import { encodeWorkspace } from "../src/projects.js";
 import { fauxScript, ptyRun, spares } from "./helpers/pty.js";
@@ -41,6 +42,8 @@ function world() {
 	const make = (id: string, cwd: string, extra: NodeJS.ProcessEnv = {}): void => {
 		const r = runCli(["-p", `the ${id} task`, id], { ...e, KISO_FAUX_SCRIPT: answer(`${id} answered.`), ...extra }, { cwd });
 		expect(r.status, `making ${id}: ${r.stderr}`).toBe(0);
+		// a `-p` run leaves the session unlisted (finding 64); these are the ones a person made
+		writeOneOff(extra.KISO_SESSIONS_DIR ?? folder(cwd), id, false);
 	};
 	return { root, alpha, beta, home: dirs.home, env: e, folder, make };
 }

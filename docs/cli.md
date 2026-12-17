@@ -46,7 +46,15 @@ kiso help                      this help
   | `N asks pending` | a permission request nobody answered | put the question back in front of you |
 
   `kiso sessions` prints the same rows on a terminal (its PIPED output is
-  unchanged — that is a machine interface). `/model` with no argument
+  unchanged — that is a machine interface). A session started without a
+  person at a terminal — `kiso -p`, a piped line to `kiso <id>`, or a
+  subagent's child — is saved and opens by its id (`kiso resume <id>`), but
+  is not listed: not in the picker, and `kiso sessions` on a terminal
+  counts them in one line (`3 one-off sessions not listed`). A line you send
+  in an interactive terminal, or in kiso web, lists the session from then on.
+  Only a session made this way is hidden: a listed one resumed through a
+  pipe stays listed, and a piped `kiso sessions` still prints every one.
+  `/model` with no argument
   opens the same kind of picker over your configured profiles, with the
   cursor on the profile the session is on (`/mode`'s on the tier in
   force), so Enter on a panel opened to look changes nothing. A switch

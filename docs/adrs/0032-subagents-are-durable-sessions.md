@@ -89,3 +89,18 @@ policy are unchanged.
   patch. It now runs in a fresh worktree at the same base with the
   implementer's changes applied, removed after the run like any other
   verifier worktree.
+
+## Amendment 2 — a child is saved, not listed (2026-12-17, owner-approved; finding 64)
+
+A child is a durable session and stays one: it is saved, and `kiso resume <id>` opens it. What changes is
+the lists. A session whose first run was started without a person at a terminal (`kiso -p`, a piped line
+to `kiso <id>`, a subagent's child, background or foreground) carries a `oneOff` tenant in its sidecar,
+written once its first event is saved and only while the session's lock is held. Kiso web's sidebar and
+search, the model's `list_sessions`, the terminal's picker and `kiso sessions` on a terminal leave it out
+(the last counts them in one line); a piped `kiso sessions` keeps its bytes.
+
+- **Only an empty log is marked.** A listed session resumed through a pipe stays listed.
+- **A person's line clears it.** The host says whether a person is there (`attended`): an interactive
+  terminal and kiso web do, and their first event in a marked session removes the mark.
+- **No fork carries it**, and no id's shape is read: a session made before this has no mark and stays listed.
+- **Not put under the conversation that ran it.** A child has its own session, listed under no parent.
