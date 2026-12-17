@@ -55,12 +55,13 @@ export interface AppWindow {
 
 /** The one window and kiso's page in it. Closing hides it: runs go on and their notifications still come. */
 export function createWindow(quitting: () => boolean): AppWindow {
-	const window = new BaseWindow({ width: 1280, height: 820, minWidth: 420, minHeight: 480, ...lastBounds(), show: false, title: "Kiso", backgroundColor: "#ffffff", titleBarStyle: "hidden", trafficLightPosition: lightsAt(1) });
+	const window = new BaseWindow({ width: 1280, height: 820, minWidth: 420, minHeight: 480, ...lastBounds(), show: false, title: "Kiso", vibrancy: "sidebar", backgroundColor: "#00000000", titleBarStyle: "hidden", trafficLightPosition: lightsAt(1) });
 	const view = new WebContentsView({
 		// the page watches for notices while the window is hidden
 		webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false },
 	});
-	view.setBackgroundColor("#ffffff");
+	// the window is the system's material (it follows the active window and Reduce transparency by itself); the page lays its tint over it
+	view.setBackgroundColor("#00000000");
 	window.contentView.addChildView(view);
 	const fit = (): void => view.setBounds({ x: 0, y: 0, width: window.getContentBounds().width, height: window.getContentBounds().height });
 	fit();
