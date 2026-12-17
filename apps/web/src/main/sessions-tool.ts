@@ -1,7 +1,9 @@
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { defineTool, type Event, type KisoExtension } from "@vincemakes/kiso-core";
-import { ChainBudget, LIST_SESSIONS, SESSIONS_APPROVALS, heldElsewhere, shortRefs } from "@vincemakes/kiso-runtime/internal";
+import { ChainBudget, LIST_SESSIONS, SESSIONS_APPROVALS, foreignHolder, heldElsewhere, shortRefs } from "@vincemakes/kiso-runtime/internal";
 import type { HistoryReply, WorkRow } from "../shared/history.js";
+import { runAtEnd, tellUnreadable } from "./logs.js";
 import { messageTool } from "./message-tool.js";
 import { startSessionTool, type WorkStart } from "./start-session-tool.js";
 
@@ -58,6 +60,21 @@ const ago = (ms: number): string => {
 	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 
+/** What a run in another process does with the Work of this log: nothing, unless a live process holds the Work and its last run is open (a
+ *  terminal that only has it open runs nothing). Asked for every row, so the cheap looks come first: the lock names nobody for most. */
+export function elsewhere(dir: string, sessionId: string): "idle" | "running" | "waiting" {
+	const lock = join(dir, `${sessionId}.lock`);
+	if ((statSync(lock, { throwIfNoEntry: false })?.size ?? 0) === 0) return "idle";
+	const path = join(dir, `${sessionId}.jsonl`);
+	try {
+		const run = runAtEnd(path);
+		return run === undefined || foreignHolder(lock) === null ? "idle" : run.waiting ? "waiting" : "running";
+	} catch (error) {
+		tellUnreadable(path, (error as Error).message);
+		return "idle";
+	}
+}
+
 /** The tool's answer: one line per Work, this one left out. */
 export function listing(reply: HistoryReply, self: { readonly key: string; readonly sessionId: string }, query: string | undefined, dirOf: (key: string) => string, now = Date.now()): string {
 	const others = reply.works.filter((w) => !(w.key === self.key && w.id === self.sessionId));
@@ -65,7 +82,7 @@ export function listing(reply: HistoryReply, self: { readonly key: string; reado
 	const q = query?.trim().toLowerCase() ?? "";
 	const found = q === "" ? others : others.filter((w) => w.title.toLowerCase().includes(q) || w.id.toLowerCase().includes(q));
 	const lines = found.slice(0, MAX_LINES).map((w) => {
-		const state = w.state === "idle" && heldElsewhere(join(dirOf(w.key), `${w.id}.lock`)) ? "open elsewhere (the terminal)" : STATE[w.state];
+		const state = w.elsewhere === true || w.state === "idle" && heldElsewhere(join(dirOf(w.key), `${w.id}.lock`)) ? "open elsewhere (the terminal)" : STATE[w.state];
 		return `- ${w.title || "(untitled)"} · ref ${refs.get(`${w.folder}/${w.id}`)} · folder ${w.folder} · ${state}${w.archived === true ? " · archived" : ""} · active ${ago(now - w.updatedAt)}`;
 	});
 	const head = found.length === 0 ? (q === "" ? "No other sessions." : `No session matches "${query}".`) : `${found.length} session${found.length === 1 ? "" : "s"}${q === "" ? "" : ` matching "${query}"`}:`;

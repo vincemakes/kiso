@@ -19,7 +19,10 @@ export function tellUnreadable(path: string, why: string): void {
  * runtime refuses a new run while one is open, so an open run is the last one. A last line without its newline is not committed and
  * does not count, as in the runtime's own read.
  */
-export function openAtEnd(path: string): string | undefined {
+export const openAtEnd = (path: string): string | undefined => runAtEnd(path)?.runId;
+
+/** The same run, and whether it waits for the person: an approval it asked for that nothing has answered, or a question with no result. */
+export function runAtEnd(path: string): { readonly runId: string; readonly waiting: boolean } | undefined {
 	const fd = openSync(path, "r");
 	try {
 		const { size } = fstatSync(fd);
@@ -30,15 +33,21 @@ export function openAtEnd(path: string): string | undefined {
 			const lines = end.toString("utf8", 0, Math.max(0, end.lastIndexOf(0x0a))).split("\n");
 			if (length < size) lines.shift(); // begun before what was read
 			let last: string | undefined;
+			let waiting = false;
+			const answered = new Set<string>();
 			for (const line of lines.reverse()) {
 				if (line === "") continue;
 				const { runId, event } = JSON.parse(line) as Partial<StoreRecord>;
 				if (typeof runId !== "string" || typeof event?.type !== "string") throw new Error("its end is not a session record");
 				last ??= runId;
-				if (runId !== last) return last; // its run began here, and no terminal of it came after
+				if (runId !== last) return { runId: last, waiting }; // its run began here, and no terminal of it came after
 				if (event.type === "terminal") return undefined;
+				if (event.type === "permission_decided" || event.type === "permission_expired") answered.add(event.decisionId);
+				else if (event.type === "tool_result") answered.add(event.callId);
+				else if (event.type === "permission_requested") waiting ||= !answered.has(event.decisionId);
+				else if (event.type === "tool_call_end" && event.name === "ask_user") waiting ||= !answered.has(event.callId);
 			}
-			if (length === size) return last;
+			if (length === size) return last === undefined ? undefined : { runId: last, waiting };
 		}
 	} finally {
 		closeSync(fd);

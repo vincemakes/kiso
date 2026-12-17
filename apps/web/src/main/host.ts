@@ -8,7 +8,7 @@ import { canonicalPath, claimProjectDir, projectDirFor, sessionFolders } from "@
 import { kisoHome, readEnvironment, type SessionStore } from "@vincemakes/kiso-runtime";
 import { protectedFiles } from "./agent.js";
 import { chainIn, holdsHeld, notifyParent, readable } from "./message-tool.js";
-import { chainBudget, type SessionsHost } from "./sessions-tool.js";
+import { elsewhere, chainBudget, type SessionsHost } from "./sessions-tool.js";
 import { beginWork, type WorkStart } from "./start-session-tool.js";
 import type { SessionService } from "@vincemakes/kiso-server";
 import type { Settings } from "./settings.js";
@@ -23,7 +23,7 @@ import { Previews } from "./preview.js";
 import { PrStates, prOfEvents } from "./prs.js";
 import { createSpace, type Space } from "./space.js";
 import type { TaskHub } from "./tasks.js";
-import type { WorkState } from "../shared/history.js";
+import type { WorkRow } from "../shared/history.js";
 import { AskBridge } from "./ask-bridge.js";
 import { UpdateWatch } from "./update-check.js";
 import { sweepBuried } from "./works.js";
@@ -186,11 +186,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	};
 
 	const prStates = new PrStates();
-	const history = new History(home, async (key, sessionId): Promise<WorkState> => {
+	const history = new History(home, async (key, sessionId): Promise<Pick<WorkRow, "state" | "elsewhere">> => {
 		const space = spaces.get(key);
 		const held = space !== undefined && holdsHeld(space.dir, sessionId); // ADR-0062 § 8: a held message waits on the person
-		if (space === undefined || !space.service.isRunning(sessionId)) return held ? "waiting" : "idle";
-		return held || asks.waiting(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running";
+		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
+		const other = held ? "idle" : elsewhere(join(dirname(currentDir), key), sessionId); // kiso web beside the app, or a terminal
+		return other === "idle" ? { state: held ? "waiting" : "idle" } : { state: other, elsewhere: true };
 	}, (id) => {
 		const marks = options.settings.marksOf(id);
 		const state = marks.pr === undefined ? undefined : prStates.stateOf(marks.pr.url);
