@@ -18,8 +18,9 @@ export function attachable(path: unknown): void {
 }
 
 type Block = { readonly type: string; readonly text?: string };
-/** The block of a file attached by its path, as the page writes it (renderer/state/line.ts). */
+/** The block of a file attached by its path, and the one that says where the picture before it is, as the page writes them (renderer/state/line.ts). */
 const PATH_BLOCK = /^Attached file, by path: \/[^\n]+$/;
+const IMAGE_BLOCK = /^Attached image, its file: \/[^\n]+$/;
 
-/** A line's content without the files attached by path: they are no words of the person's, so no title is made of them. */
-export const spoken = <T>(content: T): T => (Array.isArray(content) ? (content.filter((b: Block) => b.type !== "text" || !PATH_BLOCK.test(b.text ?? "")) as T) : content);
+/** A line's content without those paths: they are no words of the person's, so no title is made of them. */
+export const spoken = <T>(content: T): T => (Array.isArray(content) ? (content.filter((b: Block, n) => b.type !== "text" || !(PATH_BLOCK.test(b.text ?? "") || ((content[n - 1] as Block | undefined)?.type === "image" && IMAGE_BLOCK.test(b.text ?? "")))) as T) : content);

@@ -2,9 +2,9 @@
 // sent as before, a picture over 5 MB is made smaller with its shape and its transparency kept, and what cannot go in is refused in words
 // that say where it can. With the desktop app's one function in the page (the app's own proof has the real one): a large text file, a PDF
 // and a video go by their paths and nothing of them is sent; the title has no path in it; a line taken back has its chips again; words
-// typed to look like an attached path stay words; a secret place and a folder are refused.
+// typed to look like an attached path stay words; a picture with a file takes its place along, one with none does not; a secret place and a folder are refused.
 import { createServer } from "node:http";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, checker, launchApp, waitUntil } from "./lib.mjs";
 
@@ -39,8 +39,8 @@ const chips = () => q("[...document.querySelectorAll('[data-attachment]')].map((
 const type = (v) => q(`(() => { const el = document.querySelector('[data-kind=composer] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 const drop = (list) => q(`(async () => { const dt = new DataTransfer(); for (const f of await Promise.all(${list})) dt.items.add(f); document.querySelector('[data-kind=composer] .box').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
 const ended = (n) => waitUntil(async () => (await app.count("[data-kind=footer]")) === n, 20_000);
-/** The last line's blocks, as the log has them. */
-const blocks = () => { const dir = join(home, "projects", readdirSync(join(home, "projects"))[0]); return readFileSync(join(dir, "files.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event).filter((e) => e.type === "user_input").at(-1).content; };
+/** The last line's blocks, as the log written last has them. */
+const blocks = () => { const dir = join(home, "projects", readdirSync(join(home, "projects"))[0]); return readFileSync(readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0], "utf8").trim().split("\n").map((l) => JSON.parse(l).event).filter((e) => e.type === "user_input").at(-1).content; };
 const LONG = "new File(['start of it\\n' + 'a line of the log\\n'.repeat(17000)], 'long.log', { type: 'text/plain' })";
 const PDF = "new File(['%PDF-1.7\\n', new Uint8Array([0, 255, 254, 1])], 'plan (final).pdf', { type: 'application/pdf' })";
 const MOVIE = "new File([new Uint8Array(3000000)], 'clip.mov', { type: 'video/quicktime' })";
@@ -69,7 +69,10 @@ const first = blocks();
 check(first.length === 4 && first[0].text === "Look at these" && first[1].text === "small.txt:\n```\none\ntwo\n\n```" && first[2].type === "image" && first[2].data.length < 7_000_000 && first[3].mediaType === "image/png" && first[3].data.length === 6_000_000, "a small text file is sent as it always was, with the smaller picture and one of 4.5 MB, which is not touched");
 
 // with the app's function in the page
-await q(`(window.kisoPathOf = (f) => (${JSON.stringify({ ...paths, album: join(place, "album"), ".env": join(place, ".env"), "auth.json": join(home, "auth.json") })})[f.name] ?? "", true)`);
+const pics = Object.fromEntries(["logo.png", "huge.png", "dance.gif"].map((name) => [name, join(place, name)]));
+for (const path of Object.values(pics)) writeFileSync(path, "x");
+mkdirSync(join(home, "shots")), writeFileSync(join(home, "shots", "inside.png"), "x");
+await q(`(window.kisoPathOf = (f) => (${JSON.stringify({ ...paths, ...pics, "inside.png": join(home, "shots", "inside.png"), album: join(place, "album"), ".env": join(place, ".env"), "auth.json": join(home, "auth.json") })})[f.name] ?? "", true)`);
 await app.click("[data-act=new]");
 await waitUntil(async () => (await app.count("[data-kind=home]")) === 1);
 const asked = seen.length;
@@ -105,6 +108,44 @@ await type("Attached file, by path: /etc/hosts");
 await app.click("[data-act=send]");
 await ended(2);
 check((await app.count("[data-kind=me-pictures] [data-path]")) === 4 && (await q("[...document.querySelectorAll('[data-kind=me]')].at(-1).textContent")).trim() === "Attached file, by path: /etc/hosts", "words typed to look like an attached file stay words");
+
+// a picture with a file on disk takes its place along; one with none, or in a place no tool may read, goes alone
+const PNG = (name, side = 40, size = 0) => `(async () => { const c = document.createElement('canvas'); c.width = c.height = ${side}; c.getContext('2d').fillRect(0, 0, 9, 9); const b = await new Promise((r) => c.toBlob(r)); return new File([b, new Uint8Array(Math.max(0, ${size} - b.size))], '${name}', { type: 'image/png' }); })()`;
+await drop(`[${PNG("logo.png")}, ${PNG("huge.png", 900, 6_000_000)}, ${PNG("pasted.png")}, ${PNG("inside.png")}, new File(['GIF89a', new Uint8Array(5300000)], 'dance.gif', { type: 'image/gif' })]`);
+await waitUntil(async () => (await chips()).length === 5);
+check(JSON.stringify(await chips()) === JSON.stringify([["image", "", pics["logo.png"]], ["image", "", pics["huge.png"]], ["image", "", "pasted.png"], ["image", "", "inside.png"], ["path", "dance.gif", pics["dance.gif"]]]), `one chip for each picture, its file's path on hover (${JSON.stringify(await chips())})`);
+await type("Put this picture in the site, wait here");
+await app.click("[data-act=send]");
+await waitUntil(async () => (await app.count("[data-act=stop]")) === 1);
+const shape = () => blocks().map((b) => (b.type === "image" ? "image" : b.text));
+const want = ["Put this picture in the site, wait here", "image", `Attached image, its file: ${pics["logo.png"]}`, "image", `Attached image, its file: ${pics["huge.png"]}`, "image", "image", `Attached file, by path: ${pics["dance.gif"]}`];
+check(JSON.stringify(shape()) === JSON.stringify(want), `each picture has its own line right after it, the smaller one the original's; a pasted one, and one in kiso's folder, have none (${JSON.stringify(shape())})`);
+check(blocks()[3].mediaType === "image/webp" && blocks()[3].data.length < 7_000_000, "and the large one was made smaller");
+const mine = () => q("(() => { const m = [...document.querySelectorAll('[data-kind=me]')].at(-1); return [m.textContent, document.body.textContent.includes('its file:')]; })()");
+check(JSON.stringify(await mine()) === JSON.stringify(["Put this picture in the site, wait here", false]), "the lines are not shown as the person's words");
+await app.click("[data-act=stop]");
+await waitUntil(async () => (await q("document.querySelector('[data-act=rewind]')?.disabled")) === false, 10_000);
+await app.click("[data-act=rewind]");
+await waitUntil(async () => (await chips()).length === 5);
+check((await chips()).map((c) => c[2]).slice(0, 2).join() === [pics["logo.png"], pics["huge.png"]].join() && (await q("document.querySelector('[data-kind=composer] textarea').value")) === "Put this picture in the site, wait here" && !(await q("document.body.textContent.includes('its file:')")), "taken back, the pictures have their files again and the box holds the words alone");
+await q("document.querySelectorAll('[data-attachment] .att-x')[0].click()");
+await waitUntil(async () => (await chips()).length === 4);
+await type("And this");
+await app.click("[data-act=send]");
+await ended(3);
+check(JSON.stringify(shape()) === JSON.stringify(["And this", ...want.slice(3)]), "a picture taken out of the box takes its line with it");
+
+// a title is made from the words alone
+await app.click("[data-act=new]");
+await waitUntil(async () => (await app.count("[data-kind=home]")) === 1);
+const before = seen.length;
+await drop(`[${PNG("logo.png")}]`);
+await waitUntil(async () => (await chips()).length === 1);
+await type("Use this logo");
+await app.click("[data-act=send]");
+await ended(1);
+const named = seen.slice(before).filter((r) => r.tools === undefined);
+check(named.length === 1 && JSON.stringify(named).includes("Use this logo") && !JSON.stringify(named).includes("its file"), "a picture's path does not reach the title");
 
 // what no tool may read
 await drop("[new File([new Uint8Array(9)], '.env'), new File([new Uint8Array(9)], 'auth.json'), new File([new Uint8Array(9)], 'album'), new File([new Uint8Array(9)], 'pasted.bin')]");

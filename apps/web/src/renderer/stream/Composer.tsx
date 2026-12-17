@@ -195,7 +195,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				{attached.length > 0 || fresh.length > 0 ? (
 					<div className="atts" data-kind="attachments">
 						{attached.map((a, i) => (
-							<span key={`${a.name}-${i}`} className={`att ${a.kind === "image" ? "image" : "file"}`} data-attachment={a.kind} title={a.kind === "path" ? a.path : a.name}>
+							<span key={`${a.name}-${i}`} className={`att ${a.kind === "image" ? "image" : "file"}`} data-attachment={a.kind} title={a.kind === "file" ? a.name : (a.path ?? a.name)}>
 								{a.kind === "image" ? <img src={`data:${a.mediaType};base64,${a.data}`} alt="" /> : <><I.file /><span>{a.name}</span></>}
 								<button type="button" className="att-x" aria-label={fmt(t.attachRemove, { name: a.name })} onClick={() => setAttached(attached.filter((_, j) => j !== i))}>
 									<I.close />

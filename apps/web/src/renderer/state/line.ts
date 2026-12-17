@@ -18,6 +18,10 @@ const FILE_BLOCK = /^([^\n`]+):\n```\n([\s\S]*)\n```$/;
 /** A file attached by its path: a text block of its own, this line and nothing more (main/attached.ts reads it too). */
 export const pathLine = (path: string): string => `Attached file, by path: ${path}`;
 const PATH_BLOCK = /^Attached file, by path: (\/[^\n]+)$/;
+/** Where a picture's file is: a text block right after the picture's own, and a line of the model's only there (words never follow a picture). */
+export const imageLine = (path: string): string => `Attached image, its file: ${path}`;
+const IMAGE_BLOCK = /^Attached image, its file: (\/[^\n]+)$/;
+const imageFile = (blocks: readonly { type?: string; text?: unknown }[], n: number): string | null => (blocks[n - 1]?.type === "image" && blocks[n]?.type === "text" ? (IMAGE_BLOCK.exec(String(blocks[n]!.text ?? ""))?.[1] ?? null) : null);
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 /** The person's own words, which are no attachment whatever they look like: a newline at the end sets them apart. */
@@ -35,8 +39,8 @@ export function splitLine(content: unknown): { readonly text: string; readonly f
 	if (!Array.isArray(content)) return { text: contentText(content), files: [] };
 	const files: Attached[] = [];
 	let text = "";
-	for (const b of content as readonly { type?: string; text?: unknown }[]) {
-		if (b?.type !== "text" || NOTE.test(String(b.text ?? ""))) continue;
+	for (const [n, b] of (content as readonly { type?: string; text?: unknown }[]).entries()) {
+		if (b?.type !== "text" || imageFile(content, n) !== null || NOTE.test(String(b.text ?? ""))) continue;
 		const file = fileOf(String(b.text ?? ""));
 		if (file !== null) files.push(file);
 		else text += String(b.text ?? "");
@@ -63,9 +67,12 @@ export const picturesOf = (content: unknown): readonly string[] => (Array.isArra
 export function draftOf(content: unknown): { readonly text: string; readonly attached: readonly Attachment[] } {
 	if (typeof content === "string") return { text: content, attached: [] };
 	const blocks = (content as readonly Block[]).filter((b) => b.type !== "text" || !NOTE.test(b.text ?? "")); // a note for the model is not the person's text
-	const text = blocks.filter((b) => b.type === "text" && fileOf(b.text ?? "") === null).map((b) => b.text).join("\n");
+	const text = blocks.filter((b, n) => b.type === "text" && imageFile(blocks, n) === null && fileOf(b.text ?? "") === null).map((b) => b.text).join("\n");
 	const back = (b: Block, n: number): Attachment | null => {
-		if (b.type === "image") return { kind: "image", name: `picture-${n + 1}`, mediaType: b.mediaType!, data: b.data ?? "" };
+		if (b.type === "image") {
+			const path = imageFile(blocks, n + 1);
+			return { kind: "image", name: path === null ? `picture-${n + 1}` : nameOf(path), mediaType: b.mediaType!, data: b.data ?? "", ...(path === null ? {} : { path }) };
+		}
 		const file = b.type === "text" ? fileOf(b.text ?? "") : null;
 		return file === null ? null : file.path !== undefined ? { kind: "path", name: file.name, path: file.path } : { kind: "file", name: file.name, text: file.text };
 	};

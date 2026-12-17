@@ -1,7 +1,7 @@
 import type { WireContentBlock, WireInput } from "@vincemakes/kiso-protocol";
 import { fmt, t } from "../i18n/index.js";
 import { askAttachable } from "./desk.js";
-import { pathLine, plain } from "./line.js";
+import { imageLine, pathLine, plain } from "./line.js";
 import type { Attachment } from "./view.js";
 
 declare global {
@@ -58,12 +58,13 @@ async function smaller(file: File): Promise<Picture | null> {
 /** Read a dropped, pasted or chosen file. A picture goes as a picture, made smaller when it is over the limit, and a small text file as its
  *  text. Anything else goes by its path, unread, where there is one to give (the desktop app); elsewhere it is refused in words. */
 export async function attach(file: File): Promise<Attachment | string> {
+	const path = window.kisoPathOf?.(file) ?? "";
 	const big = (cap: string): string => fmt(t.attachTooBig, { name: file.name, cap });
 	let why = fmt(t.attachNotText, { name: file.name });
 	if (IMAGE_TYPES.has(file.type)) {
-		if (file.size <= IMAGE_CAP) return picture(file.name || "pasted.png", file);
-		const made = await smaller(file);
-		if (made !== null) return made;
+		const made = file.size <= IMAGE_CAP ? await picture(file.name || "pasted.png", file) : await smaller(file);
+		// with the original's place, so that the model can use the file itself; one its tools could not open is shown without it
+		if (made !== null) return path !== "" && (await askAttachable(path).then(() => true, () => false)) ? { ...made, path } : made;
 		why = big("5 MB");
 	} else if (file.size > TEXT_CAP) why = big("256 KB");
 	else {
@@ -71,7 +72,6 @@ export async function attach(file: File): Promise<Attachment | string> {
 		// a NUL, or the decoder's replacement character, says the bytes are not UTF-8 text
 		if (text !== null && !text.includes("\u0000") && !text.includes("�")) return { kind: "file", name: file.name, text };
 	}
-	const path = window.kisoPathOf?.(file) ?? "";
 	if (path === "") return why;
 	return askAttachable(path).then((): Attachment => ({ kind: "path", name: file.name, path }), (e: Error) => fmt(t.attachRefused, { name: file.name, why: e.message }));
 }
@@ -79,11 +79,14 @@ export async function attach(file: File): Promise<Attachment | string> {
 /** What was refused, in words; a browser, which is never told where a file is, adds once where such files can go. */
 export const refusal = (whys: readonly string[]): string | null => (whys.length === 0 ? null : [...whys, ...(window.kisoPathOf === undefined ? [t.attachElsewhere] : [])].join(" "));
 
-/** The line as the wire takes it: plain text when nothing is attached, else its blocks (the words, the pictures, each file's text or path). */
+/** The line as the wire takes it: plain text when nothing is attached, else its blocks (the words, the pictures, each with its file's place when it has one, each file's text or path). */
 export function lineOf(text: string, attached: readonly Attachment[]): WireInput {
 	const words = plain(text);
 	if (attached.length === 0) return words;
 	const blocks: WireContentBlock[] = text === "" ? [] : [{ type: "text", text: words }];
-	for (const a of attached) blocks.push(a.kind === "image" ? { type: "image", sourceType: "base64", data: a.data, mediaType: a.mediaType } : { type: "text", text: a.kind === "path" ? pathLine(a.path) : `${a.name}:\n\`\`\`\n${a.text}\n\`\`\`` });
+	for (const a of attached) {
+		if (a.kind !== "image") blocks.push({ type: "text", text: a.kind === "path" ? pathLine(a.path) : `${a.name}:\n\`\`\`\n${a.text}\n\`\`\`` });
+		else blocks.push({ type: "image", sourceType: "base64", data: a.data, mediaType: a.mediaType }, ...(a.path === undefined ? [] : [{ type: "text" as const, text: imageLine(a.path) }]));
+	}
 	return blocks;
 }
