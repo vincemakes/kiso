@@ -5,6 +5,10 @@ Dock icon. It works on the same conversations, settings and sign-ins as the term
 
 How it looks, and why, is in [DESIGN.md](DESIGN.md); a change to the look changes that file too.
 
+The app has a version of its own, from 0.1.0 (`package.json` here). It carries one exact agent, the kiso packages of the tree it was
+built from, which have the version all of kiso's npm packages share; an npm upgrade does not change it. About Kiso shows both. A
+release of the agent (`vX.Y.Z`) does not touch the app's number; a release of the app is tagged `desktop-vX.Y.Z`.
+
 Not released. Apple silicon only, signed ad hoc, so it is for the machine it was built on.
 
 ## Build the app

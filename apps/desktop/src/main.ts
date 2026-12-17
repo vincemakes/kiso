@@ -1,4 +1,5 @@
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
+import { showAbout } from "./about.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
 import { setMenus } from "./menu.js";
@@ -121,11 +122,11 @@ function askToQuit(running: number): Promise<number> {
 async function main(): Promise<void> {
 	await app.whenReady();
 	await followTheme();
-	app.setAboutPanelOptions({ applicationName: "Kiso", applicationVersion: app.getVersion(), version: "", copyright: "MIT License" });
 	guardSession(session.defaultSession, () => origin);
 	const { window, view, show, zoom } = (shown = createWindow(() => quit === "done"));
 	const page = view.webContents;
 	setMenus({
+		about: showAbout,
 		newConversation: () => press("new"),
 		settings: () => press("settings"),
 		sidebar: () => press("sidebar"),

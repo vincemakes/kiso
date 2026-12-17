@@ -1,9 +1,9 @@
 // The app as a person uses it: the first launch, a whole run with a background task, what the Dock shows, the menus, the folder dialog,
 // notifications with the window closed, what the page is refused, and a second launch.
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { below, checker, inDock, program, runs, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const { check, verdict } = checker("app");
 const home = scratch("app");
@@ -12,7 +12,9 @@ const place = scratch("app-folders");
 const [workspace, other] = [join(place, "work"), join(place, "other")];
 mkdirSync(workspace), mkdirSync(other);
 const script = [runs("sleep 25; echo done > bg.txt", true), says("The first answer."), runs("sleep 3"), says("The second answer."), says("The third answer.")];
-const app = await start({ home, workspace, script });
+// another agent, in the two places a program might look for one: the app has its own and takes neither
+for (const at of [join(place, "decoy"), join(workspace, "node_modules")]) mkdirSync(join(at, "@vincemakes/kiso-web/dist/main"), { recursive: true }), writeFileSync(join(at, "@vincemakes/kiso-web/package.json"), '{ "name": "@vincemakes/kiso-web", "version": "9.9.9", "type": "module" }'), writeFileSync(join(at, "@vincemakes/kiso-web/dist/main/env.js"), "throw new Error('the decoy was read');");
+const app = await start({ home, workspace, script, env: { NODE_PATH: join(place, "decoy") } });
 
 // the window and the processes
 check(await waitUntil(app.visible), "the window shows");
@@ -35,10 +37,25 @@ check(JSON.stringify(inDock(app.root)) === JSON.stringify([app.pid]), `the Dock 
 const kept = readdirSync(join(home, "projects"), { recursive: true }).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(home, "projects", f), "utf8")));
 check(kept.some((one) => one.profile?.tools?.some((tool) => tool.name === "start_session")), "a new conversation's recorded tools have start_session");
 
+// two versions: the app's own, and the agent's it carries
+const manifest = (path) => JSON.parse(readFileSync(path, "utf8")).version;
+const inside = join(await app.main("electron.app.getAppPath()"), "package.json");
+const carried = [join(inside, "../node_modules/@vincemakes/kiso-web/package.json"), join(inside, "../../../node_modules/@vincemakes/kiso-web/package.json")].find(existsSync);
+const [mine, agent] = [manifest(inside), manifest(carried)];
+await app.main("(globalThis.about = null, globalThis.panel = electron.app.setAboutPanelOptions, electron.app.setAboutPanelOptions = (o) => (globalThis.about = o, globalThis.panel.call(electron.app, o)), 0)");
+await app.menu("About Kiso");
+const about = await app.main("globalThis.about");
+check(mine === manifest(new URL("../../package.json", import.meta.url)) && agent === manifest(new URL("../../../web/package.json", import.meta.url)) && mine !== agent, `the app's manifests are this tree's: the app ${mine}, the agent ${agent}`);
+check(about.applicationVersion === mine && about.version === `agent ${agent}`, `About says both: Version ${about.applicationVersion} (${about.version})`);
+check((await app.eval("fetch('/desk/update').then((r) => r.json()).then((u) => u.current)")) === agent, "the host that runs is that agent, with another one offered beside it");
+const plist = (key) => execFileSync("plutil", ["-extract", key, "raw", join(app.root, "Contents/Info.plist")], { encoding: "utf8" }).trim();
+if (process.env.KISO_DESKTOP_APP !== undefined) check(plist("CFBundleShortVersionString") === mine && plist("CFBundleVersion") === mine, `the built app's Info.plist has the app's: ${plist("CFBundleShortVersionString")}`);
+
 // menus press the page's keys
 await app.menu("Settings…");
 check(await waitUntil(async () => (await app.count("[data-act=notify]")) === 1), "the Settings menu opens Settings");
 check((await app.eval("document.querySelector('[data-field=notify]').dataset.state")) === "on", "notifications are on from the first launch");
+check(await waitUntil(async () => (await app.text("[data-field=version]")) === `${agent}, built into this app` && (await app.eval("document.querySelector('.setmain, [data-kind=settings], body').innerText")).includes("Agent version")), "Settings says that its number is the agent's");
 await app.eval("document.querySelector('[data-act=notify]').click()");
 const theme = () => app.main("[electron.nativeTheme.themeSource, electron.nativeTheme.shouldUseDarkColors].join()");
 const system = await theme();

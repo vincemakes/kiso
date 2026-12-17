@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { DevicesReply } from "../../shared/devices.js";
 import { ago, fmt, t } from "../i18n/index.js";
+import { inApp } from "../state/in-app.js";
 import { said } from "../state/said.js";
 import { I } from "../stream/Icons.js";
 import { Group, Ready, Row } from "./parts.js";
@@ -26,7 +27,6 @@ export function Devices(): ReactNode {
 			(r) => (current ? location.reload() : (setFailed(""), setDevices(r.devices))),
 			(e: unknown) => (setFailed(e instanceof Error ? e.message : t.deviceFailed), read()),
 		);
-	const inApp = document.documentElement.dataset["lights"] !== undefined;
 	return (
 		<>
 			{failed === "" ? null : <div className="setfail" role="alert" data-field="device-failed">{failed}</div>}
@@ -44,11 +44,11 @@ export function Devices(): ReactNode {
 						data-device={d.id}
 						data-current={d.current}
 						lead={/iPhone|iPad|Android/.test(d.name ?? "") ? <I.phone /> : <I.laptop />}
-						label={d.current && inApp ? t.deviceThisApp : (d.name ?? t.deviceUnnamed)}
+						label={d.current && inApp() ? t.deviceThisApp : (d.name ?? t.deviceUnnamed)}
 						note={[d.at, d.current ? t.deviceNow : d.lastSeen === null ? null : fmt(t.deviceSeen, { when: ago(d.lastSeen, Date.now()) }), fmt(t.deviceSince, { when: ago(d.createdAt, Date.now()) })].filter(Boolean).join(" · ")}
 					>
 						{d.current ? <Ready>{t.deviceCurrent}</Ready> : null}
-						{d.current && inApp ? null : <button className="sel" data-act="device-out" onClick={() => signOut(d.id, d.current)}>{t.deviceSignOut}</button>}
+						{d.current && inApp() ? null : <button className="sel" data-act="device-out" onClick={() => signOut(d.id, d.current)}>{t.deviceSignOut}</button>}
 					</Row>
 				))}
 			</Group>

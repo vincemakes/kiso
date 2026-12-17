@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
+import { inApp } from "../state/in-app.js";
 import { checkUpdateNow, fetchUpdate, switchUpdateCheck } from "../state/update.js";
 import { isNewer, type UpdateReply } from "../../shared/update.js";
 import { Row, Switch } from "./parts.js";
@@ -25,7 +26,7 @@ export function UpdateRows(): ReactNode {
 			<Row label={t.settingsUpdates} note={u.locked ? t.updateOffByEnv : t.settingsUpdatesNote}>
 				<Switch label={t.settingsUpdates} on={u.enabled} disabled={u.locked} data-act="update-switch" data-state={u.enabled ? "on" : "off"} onClick={() => void switchUpdateCheck(!u.enabled).then(setU, () => undefined)} />
 			</Row>
-			<Row label={t.settingsVersion} note={<span data-field="version">{said(u)}</span>}>
+			<Row label={inApp() ? t.settingsAgentVersion : t.settingsVersion} note={<span data-field="version">{inApp() ? fmt(t.agentInApp, { current: u.current }) : said(u)}</span>}>
 				{u.enabled ? (
 					<button className="sel" data-act="update-check" disabled={busy} onClick={() => (setBusy(true), void checkUpdateNow().then(setU, () => undefined).finally(() => setBusy(false)))}>
 						{busy ? t.updateChecking : t.updateCheckNow}

@@ -5,6 +5,8 @@ export const updates = {
 	/** the host was restarted; the page was open before that */
 	pageBehind: "kiso web was upgraded: reload this page to finish",
 	versionsApart: "{host} is running, this page is {page}",
+	/** in the desktop app, whose own version is another number */
+	versionsApartInApp: "agent {host} is running, this page is of agent {page}",
 	reloadPage: "Reload",
 	updateAvailable: "Update available",
 	updateHide: "Hide for this version",
@@ -17,6 +19,8 @@ export const updates = {
 	updateThen: "then restart kiso web",
 	updateWhatsNew: "What's new",
 	settingsVersion: "Version",
+	settingsAgentVersion: "Agent version",
+	agentInApp: "{current}, built into this app",
 	updateIsLatest: "{current}, the latest",
 	updateOnDisk: "{installed} is installed: restart to use it",
 	updateLatest: "{latest} is available",

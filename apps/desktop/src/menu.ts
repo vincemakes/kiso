@@ -4,6 +4,7 @@ import { openOutside } from "./guard.js";
 const HELP = "https://github.com/vincemakes/kiso#readme";
 
 export interface MenuActions {
+	readonly about: () => void;
 	readonly newConversation: () => void;
 	readonly openFolder: () => void;
 	readonly settings: () => void;
@@ -21,7 +22,7 @@ export function setMenus(act: MenuActions): void {
 		Menu.buildFromTemplate([
 			{
 				label: app.name,
-				submenu: [{ role: "about", label: "About Kiso" }, line, item("Settings…", "Cmd+,", act.settings), line, { role: "services" }, line, { role: "hide", label: "Hide Kiso" }, { role: "hideOthers" }, { role: "unhide" }, line, { role: "quit", label: "Quit Kiso" }],
+				submenu: [{ label: "About Kiso", click: () => act.about() }, line, item("Settings…", "Cmd+,", act.settings), line, { role: "services" }, line, { role: "hide", label: "Hide Kiso" }, { role: "hideOthers" }, { role: "unhide" }, line, { role: "quit", label: "Quit Kiso" }],
 			},
 			{ label: "File", submenu: [item("New Conversation", "Cmd+N", act.newConversation), item("Open Folder…", "Cmd+O", act.openFolder), line, { role: "close" }] },
 			{ label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, line, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "pasteAndMatchStyle" }, { role: "delete" }, { role: "selectAll" }] },
