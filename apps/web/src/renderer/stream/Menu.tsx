@@ -29,8 +29,8 @@ interface Props {
 }
 
 /**
- * A button and the menu it opens, 6 px from itself: above in the composer, below in the strip under home's box and everywhere else, on the
- * other side only where it does not fit and there is more room. It opens on the current choice; the arrows, Home and End move, Enter or Space picks, Esc
+ * A button and the menu it opens, 6 px from itself: above in the composer, below everywhere else, on the other side only where it does not
+ * fit and there is more room. It opens on the current choice; the arrows, Home and End move, Enter or Space picks, Esc
  * goes back to the button and Tab goes on from it.
  */
 export function Menu({ act, label, className, disabled, title, end, view, onOpen, onBack, children }: Props): ReactNode {
@@ -48,7 +48,7 @@ export function Menu({ act, label, className, disabled, title, end, view, onOpen
 		const place = (): void => {
 			const at = button.current!.getBoundingClientRect();
 			const sheet = root.current!.closest(".chat")?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
-			const rises = root.current!.closest(".comp") !== null && root.current!.closest(".inline .sline") === null;
+			const rises = root.current!.closest(".comp") !== null;
 			el.style.maxHeight = "";
 			const [above, below, tall, wide] = [at.top - EDGE, innerHeight - at.bottom - EDGE, el.offsetHeight + GAP, el.offsetWidth];
 			const up = rises ? tall <= above || above >= below : tall > below && above > below;

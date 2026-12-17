@@ -1,6 +1,8 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SettingsReply } from "../../shared/settings.js";
+import type { WorkFolders } from "../state/folders.js";
 import { t, tiersInOrder } from "../i18n/index.js";
+import { channelOf, shortModel, shownModels } from "./channel.js";
 import { Effort } from "./Effort.js";
 import { I } from "./Icons.js";
 import { Menu, Row } from "./Menu.js";
@@ -12,8 +14,7 @@ export interface Controls {
 	readonly setModel: (patch: { readonly profile?: string; readonly effort?: string }) => Promise<void>;
 	/** the files `@` can name in this Work's folder (fetched when the picker first opens) */
 	readonly atFiles: () => Promise<readonly string[]>;
-	/** choose a folder and add it to this Work (the host's refusal in words, or null) */
-	readonly addFolder: () => Promise<string | null>;
+	readonly folders: WorkFolders;
 	/** changes when the Work's folders do: the `@` list is read again */
 	readonly envVersion: number;
 }
@@ -34,12 +35,12 @@ export function TierMenu({ c }: { readonly c: Controls }): ReactNode {
 }
 const TIER_ICON: Readonly<Record<string, ReactNode>> = { plan: <I.eye />, default: <I.hand />, "accept-edits": <I.pen />, "full-access": <I.shield /> };
 
-/** The models of the shared configuration, one row each: grey with the reason when it cannot run, its profile's name where two share a model. */
+/** The models of the shared configuration, one row each with its channel at the end: grey with the reason when it cannot run. */
 export function ModelRows({ s, onPick }: { readonly s: SettingsReply; readonly onPick: (profile: string) => void }): ReactNode {
-	return s.profiles.map((p) => {
+	return shownModels(s).map(({ p, name, channel, alias }) => {
 		const why = p.available ? null : p.from === "chatgpt" ? t.settingsNotSignedIn : t.guideNotSignedIn;
-		const note = [...(s.profiles.some((o) => o !== p && o.model === p.model) ? [p.name] : []), ...(why === null ? [] : [why])].join(", ");
-		return <Row key={p.name} name={p.model} {...(note === "" ? {} : { note })} on={p.name === s.profile} off={!p.available} title={p.model} data-profile={p.name} onPick={() => onPick(p.name)} />;
+		const note = [alias ? p.name : "", channel, why ?? ""].filter((x) => x !== "").join(" · ");
+		return <Row key={p.name} name={name} {...(note === "" ? {} : { note })} on={p.name === s.profile} off={!p.available} title={p.model} data-profile={p.name} onPick={() => onPick(p.name)} />;
 	});
 }
 
@@ -47,7 +48,8 @@ export function ModelRows({ s, onPick }: { readonly s: SettingsReply; readonly o
 export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly running: boolean; readonly end: boolean }): ReactNode {
 	const s = c.settings;
 	const current = s?.profiles.find((p) => p.name === s.profile) ?? null;
-	const name = current === null ? t.noModel : (current.model.split("/").pop() ?? current.model);
+	const name = current === null ? t.noModel : shortModel(current.model);
+	const full = current === null ? name : [name, channelOf(current.from)].filter((x) => x !== "").join(" · ");
 	const levels = s?.effort?.levels ?? [];
 	// the effort that will be used: the one chosen, else the route's preset; null where the route states none
 	const saved = s?.effort?.current ?? s?.effort?.default ?? null;
@@ -91,7 +93,7 @@ export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly 
 			{...(running ? { title: t.modelNextRun } : {})}
 			label={
 				<>
-					<span data-field="model-pill" title={current?.model}>{name}</span>
+					<span data-field="model-pill" title={current === null ? undefined : `${full}\n${current.model}`}>{name}</span>
 					{shown !== null ? <span className="sub" data-field="effort-pill">{t.effort[shown] ?? shown}</span> : null}
 				</>
 			}
@@ -99,7 +101,7 @@ export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly 
 			{(close) => (
 				<>
 					{onCard ? (
-						<Effort model={name} levels={levels} at={shown} preset={s?.effort?.default ?? null} onMove={setMoved} onSave={save} onModels={() => setList(true)} close={close} />
+						<Effort model={full} levels={levels} at={shown} preset={s?.effort?.default ?? null} onMove={setMoved} onSave={save} onModels={() => setList(true)} close={close} />
 					) : (
 						<div className="cm-list">{s === null ? null : <ModelRows s={s} onPick={(p) => pick(p, close)} />}</div>
 					)}

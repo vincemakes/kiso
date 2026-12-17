@@ -3,7 +3,7 @@ import { t } from "../i18n/index.js";
 import { Chevron } from "./Icons.js";
 
 interface Props {
-	/** the model's name, which opens the list of models */
+	/** the model's name and its channel, which open the list of models */
 	readonly model: string;
 	readonly levels: readonly string[];
 	/** null: none was chosen and the route states no default */

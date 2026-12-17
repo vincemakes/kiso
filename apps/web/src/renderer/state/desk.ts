@@ -76,6 +76,6 @@ export const startDemo = (): Promise<{ readonly ok: true }> => call("/desk/demo"
 export const sendPresence = (key: string | null, session: string, focused: boolean): Promise<unknown> => call("/desk/presence", { key: key ?? "", session, focused });
 
 /** A Work's added folders: add or remove one (a refusal comes back in words); the Environment rows are read again after. */
-export const changeWorkFolders = (key: string | null, session: string, change: { readonly add: string } | { readonly remove: string }): Promise<unknown> => call(withKey("/desk/work-folders", key), { session, ...change });
+export const changeWorkFolders = (key: string | null, session: string, change: { readonly add: string } | { readonly remove: string }): Promise<{ readonly added: readonly { readonly path: string }[] }> => call(withKey("/desk/work-folders", key), { session, ...change });
 /** Show a row's folder in Finder or open it in a terminal: the host recomputes the row from its index; the path is sent only to be compared with it. `key`: the folder the Work is in. */
 export const openRow = (key: string | null, session: string, index: number, door: "reveal" | "terminal", path: string): Promise<unknown> => call(withKey("/desk/env-open", key), { session, index, door, path });

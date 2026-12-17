@@ -2,10 +2,11 @@
 
 export interface ProfileRow {
 	readonly name: string;
+	readonly same: string; // the shortest name among the profiles that are this one in all but their names (its own when there is no other)
 	/** the model id the profile names */
 	readonly model: string;
 	readonly available: boolean;
-	/** who serves it: a known provider's id, else its endpoint's host ("" when the profile states none) */
+	/** who serves it: what a forwarder says it forwards to, else a known provider's id, else its endpoint's host ("" when the profile states none) */
 	readonly from: string;
 	/** where its sign-in comes from, or what is missing, in words; never a secret */
 	readonly signIn: string;

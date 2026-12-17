@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
 	applyEffortDeclarations,
 	contextWindowOf,
@@ -317,7 +318,7 @@ export class Settings {
 		const profile: ModelProfile | undefined = name === null ? undefined : models[name];
 		const levels = profile === undefined ? null : effortOptions(profile);
 		return {
-			profiles: Object.entries(models).map(([n, p]) => ({ name: n, model: p.model, available: profileAvailable(p), images: readsImages(p), ...servedBy(p), signIn: signInOf(n, p) })),
+			profiles: Object.entries(models).map(([n, p]) => ({ name: n, same: Object.keys(models).filter((o) => isDeepStrictEqual(models[o], p)).sort((a, b) => a.length - b.length)[0]!, model: p.model, available: profileAvailable(p), images: readsImages(p), ...servedBy(p), signIn: signInOf(n, p) })),
 			profile: name,
 			effort: levels === null || name === null ? null : { ...levels, current: startingEffort(profile!, this.#effortOf(name, session)) },
 			mode: this.tierOf(session),

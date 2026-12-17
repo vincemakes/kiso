@@ -1,8 +1,9 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { WireContentBlock, WireInput } from "@vincemakes/kiso-protocol";
 import { fmt, t } from "../i18n/index.js";
 import { ArrowUp, I, Plus } from "./Icons.js";
 import { LinkLine, type Down } from "./LinkLine.js";
+import { watchFolders } from "../state/envnote.js";
 import type { Attachment, View } from "../state/view.js";
 import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./ComposerMenus.js";
 import { Menu, Row } from "./Menu.js";
@@ -30,6 +31,8 @@ interface Props {
 	readonly end?: ReactNode;
 }
 
+const NONE: readonly string[] = [];
+const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const IMAGE_CAP = 5 * 1024 * 1024;
 const TEXT_CAP = 256 * 1024;
@@ -70,6 +73,8 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	const [attached, setAttached] = useState<readonly Attachment[]>(view?.draft?.attached ?? []);
 	useEffect(() => void (view !== undefined && (view.draft = text === "" && attached.length === 0 ? null : { text, attached })), [view, text, attached]);
 	const [note, setNote] = useState<string | null>(null);
+	// folders added since the last message: a view of what has happened already, so they alone are nothing to send
+	const fresh = useSyncExternalStore(watchFolders, () => c?.folders.fresh() ?? NONE);
 	const [drag, setDrag] = useState(false);
 	const [at, setAt] = useState<{ readonly query: string; readonly from: number; readonly active: number } | null>(null);
 	const [files, setFiles] = useState<readonly string[] | null>(null);
@@ -132,7 +137,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	};
 	// one row until the line wraps (or something is attached); once grown it stays so until the box is empty, so the wrap cannot flicker
 	const [wrapped, setWrapped] = useState(false);
-	const grown = inline || wrapped || attached.length > 0;
+	const grown = inline || wrapped || attached.length > 0 || fresh.length > 0;
 	useLayoutEffect(() => {
 		const el = box.current;
 		if (el === null) return;
@@ -214,12 +219,20 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 			) : null}
 			{note !== null ? <div className="cnote" data-kind="attach-note">{note}</div> : null}
 			<div className={`box${grown ? " grown" : ""}${drag ? " drag" : ""}`} onDragOver={over} onDragLeave={() => setDrag(false)} onDrop={drop} data-drag={drag ? "1" : "0"} data-grown={grown ? "1" : "0"}>
-				{attached.length > 0 ? (
+				{attached.length > 0 || fresh.length > 0 ? (
 					<div className="atts" data-kind="attachments">
 						{attached.map((a, i) => (
 							<span key={`${a.name}-${i}`} className={`att ${a.kind}`} data-attachment={a.kind} title={a.name}>
 								{a.kind === "image" ? <img src={`data:${a.mediaType};base64,${a.data}`} alt="" /> : <><I.file /><span>{a.name}</span></>}
 								<button type="button" className="att-x" aria-label={fmt(t.attachRemove, { name: a.name })} onClick={() => setAttached(attached.filter((_, j) => j !== i))}>
+									<I.close />
+								</button>
+							</span>
+						))}
+						{fresh.map((path) => (
+							<span key={path} className="att folder" data-attachment="folder" title={path}>
+								<I.folder /><span>{nameOf(path)}</span>
+								<button type="button" className="att-x" aria-label={fmt(t.attachRemove, { name: nameOf(path) })} onClick={() => void c?.folders.drop(path).then(setNote)}>
 									<I.close />
 								</button>
 							</span>
@@ -230,9 +243,8 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				<Menu act="add" className="round" label={<Plus />} title={t.addTitle}>
 					{(close) => (
 						<>
-							<Row icon={<I.image />} name={t.addImages} note={t.addImagesNote} data-add="image" onPick={() => (close(), pick.current?.setAttribute("accept", "image/png,image/jpeg,image/webp,image/gif"), pick.current?.click())} />
-							<Row icon={<I.file />} name={t.addFiles} note={t.addFilesNote} data-add="file" onPick={() => (close(), pick.current?.removeAttribute("accept"), pick.current?.click())} />
-							{c === null ? null : <Row icon={<I.folder />} name={t.envAddFolder} data-add="folder" onPick={() => (close(), void c.addFolder().then(setNote))} />}
+							<Row icon={<I.clip />} name={t.addFiles} data-add="file" onPick={() => (close(), pick.current?.click())} />
+							{c === null ? null : <Row icon={<I.folder />} name={t.envAddFolder} data-add="folder" onPick={() => (close(), void c.folders.add().then(setNote))} />}
 							<Row icon={<I.at />} name={t.addAt} note={t.addAtNote} data-add="at" onPick={() => (close(), setText(`${text}${text === "" || text.endsWith(" ") ? "" : " "}@`), requestAnimationFrame(() => box.current !== null && (box.current.focus(), watchAt(box.current))))} />
 						</>
 					)}

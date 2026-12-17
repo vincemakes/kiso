@@ -1,6 +1,6 @@
 // The composer's menus (stream/Menu.tsx, stream/Effort.tsx) in a browser tab, with a real mouse and real keys: each opens 6 px from its own
-// button, up, save the folder and the access level on home, at the edge it lines up with; one press goes from one menu to another; the current
-// choice is highlighted, with one highlight for the mouse and the keys; a model that cannot run is refused; the effort follows the hand and is
+// button, up, at the edge it lines up with; one press goes from one menu to another; the current
+// choice is highlighted, each model has its channel, with one highlight for the mouse and the keys; a model that cannot run is refused; the effort follows the hand and is
 // saved once, and goes back when the host refuses it. In light and in dark.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ const data = scratch("menus-data");
 const levels = ["none", "low", "medium", "high", "max"];
 const m = (model, more = {}) => ({ kind: "openai-compat", model, baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "MENU_KEY", ...more });
 const graded = { effort: { levels, default: "high" } };
-writeFileSync(join(data, "config.json"), JSON.stringify({ model: "a", models: { a: m("alpha-1", graded), plain: m("beta-1"), twin: m("gamma-1", graded), other: m("gamma-1", graded), open: m("epsilon-1", { effort: { levels: ["low", "high", "max"] } }), keyless: m("delta-1", { apiKeyEnv: "NO_SUCH_KEY", baseUrl: "http://127.0.0.1:8/v1" }) } }));
+writeFileSync(join(data, "config.json"), JSON.stringify({ model: "a-long-name", models: { a: m("alpha-1", graded), "a-long-name": m("alpha-1", graded), plain: m("beta-1"), twin: m("gamma-1", graded), cc: m("gamma-1", { ...graded, upstream: "https://api.commandcode.ai/provider/v1" }), z1: m("maker/zeta-1"), z2: m("maker/zeta-1", { contextWindow: 100000 }), open: m("epsilon-1", { effort: { levels: ["low", "high", "max"] } }), keyless: m("delta-1", { apiKeyEnv: "NO_SUCH_KEY", baseUrl: "http://127.0.0.1:8/v1" }) } }));
 const app = await launchApp({ data, workspace: scratch("menus-ws"), env: { KISO_WEB_SESSION: "menus", KISO_WEB_MODE: "default", MENU_KEY: "k" }, fauxScript: [{ events: [{ type: "text_delta", text: "Done." }, { type: "stop", reason: "end_turn" }] }] });
 const q = (js) => app.evaluate(js);
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 860, deviceScaleFactor: 1, mobile: false });
@@ -37,8 +37,7 @@ const places = async (acts, home) => {
 		for (const act of acts) {
 			await press(`[data-act=${act}]`); // the one before is still open: one press goes over to this one
 			const [b, c, sheet] = [await box(`[data-act=${act}]`), await box(".cmenu"), await box(".chat")];
-			const down = home && (act === "folder" || act === "tier");
-			const gap = down ? c.t - b.b : b.t - c.b;
+			const gap = b.t - c.b;
 			const edge = home && act === "model" ? c.r - b.r : c.l - b.l;
 			const filled = await q(`(() => { const e = document.querySelector("[data-act=${act}]"); return e.ariaExpanded === "true" && getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"; })()`);
 			const seen = await q(`document.elementFromPoint(${c.x}, ${c.t + 8})?.closest(".cmenu") !== null && document.elementFromPoint(${c.x}, ${c.b - 8})?.closest(".cmenu") !== null`);
@@ -47,25 +46,29 @@ const places = async (acts, home) => {
 			if (act !== "model") continue;
 			await press("[data-act=models]");
 			const list = await box(".cmenu");
-			if ((await app.count(".cmenu .cm-i")) !== 6 || Math.abs(b.t - list.b - 6) > 0.6 || Math.abs(home ? list.r - b.r : list.l - b.l) > 0.6) wrong.push(`${theme} models: ${JSON.stringify([b, list])}`);
+			if ((await app.count(".cmenu .cm-i")) !== 8 || Math.abs(b.t - list.b - 6) > 0.6 || Math.abs(home ? list.r - b.r : list.l - b.l) > 0.6) wrong.push(`${theme} models: ${JSON.stringify([b, list])}`);
 		}
 		await press(`[data-act=${acts.at(-1)}]`);
 		if ((await open()) !== "") wrong.push(`${theme}: a second press leaves ${await open()} open`);
 	}
-	check(wrong.length === 0, `${home ? "home" : "a conversation"}: each menu opens 6 px above its own button${home ? " (the folder and the access level below)" : ""}, the list of models too, in front, lined up with it; its button is filled; one press goes to the next; a second press closes, in light and dark (${wrong.join("; ")})`);
+	check(wrong.length === 0, `${home ? "home" : "a conversation"}: each menu opens 6 px above its own button, the list of models too, in front, lined up with it; its button is filled; one press goes to the next; a second press closes, in light and dark (${wrong.join("; ")})`);
 };
 await places(["add", "model", "folder", "tier"], true);
-// no room above: the same two open down
+await press("[data-act=add]");
+check((await q("[...document.querySelectorAll('[data-menu=add] .cm-i')].map((e) => e.textContent).join()")) === "Add files,Add folder\u2026,Mention a file@" && (await q("document.querySelector('.box input[type=file]').accept")) === "", "plus: three rows, one picker for pictures and files, no limits said");
+await press("[data-act=add]");
+// no room above: they open down
 const rise = (px) => q(`document.querySelector(".comp").style.transform = ${JSON.stringify(px === 0 ? "" : `translateY(${px}px)`)}`);
-await rise(30 - (await box(".comp")).t);
 const turned = [];
-for (const act of ["add", "model"]) {
+for (const act of ["add", "model", "folder", "tier"]) {
+	await rise(0);
+	await rise(30 - (await box(`[data-act=${act}]`)).t);
 	await press(`[data-act=${act}]`);
 	turned.push(Math.round((await box(".cmenu")).t - (await box(`[data-act=${act}]`)).b));
 	await press(`[data-act=${act}]`);
 }
 await rise(0);
-check(turned.join() === "6,6", `with no room above they open 6 px below (${turned})`);
+check(turned.join() === "6,6,6,6", `with no room above they open 6 px below (${turned})`);
 
 // the keyboard, on the access level and the folder
 await q("document.querySelector('[data-act=tier]').focus()");
@@ -125,8 +128,11 @@ await saves();
 
 // the models, in the card's place
 await press("[data-act=models]");
+const ends = await q("[...new Set([...document.querySelectorAll('.cmenu [data-profile] > small')].map((e) => Math.round(e.getBoundingClientRect().right)))].length");
+check(ends === 1 && (await app.count("[data-profile=a-long-name][aria-checked=true]")) === 1 && (await app.count("[data-profile=a]")) === 0, "the channels end in one line, and of two that are the same the one in use is shown");
+const said = await q("document.querySelector('[data-field=model-pill]').title");
 const rows = await q("[...document.querySelectorAll('.cmenu [data-profile]')].map((e) => [...e.querySelectorAll('b, small')].map((x) => x.textContent).join(':') + (e.disabled ? ' off' : '')).join()");
-check(rows === "alpha-1,beta-1,gamma-1:twin,gamma-1:other,epsilon-1,delta-1:no key yet off" && (await lit()) === "alpha-1", `the list: a name where two share a model, the reason where one cannot run (${rows})`);
+check(rows === "alpha-1:127.0.0.1:9,beta-1:127.0.0.1:9,gamma-1:127.0.0.1:9,gamma-1:Command Code,zeta-1:z1 · 127.0.0.1:9,zeta-1:z2 · 127.0.0.1:9,epsilon-1:127.0.0.1:9,delta-1:127.0.0.1:8 · no key yet off" && (await lit()) === "alpha-1" && said === "alpha-1 · 127.0.0.1:9\nalpha-1", `the list: a model and its channel (what a forwarder forwards to); one row for two profiles that are the same; their names where they differ and read the same; the reason where one cannot run (${rows}; ${said})`);
 await app.shot("menu-models");
 await press("[data-profile=keyless]");
 await key("End");
@@ -136,7 +142,7 @@ check((await effort()) === "Max" && (await open()) === "model", "Esc goes back t
 await key("Escape");
 check((await open()) === "" && (await on()) === "model", "and a second Esc closes it");
 await press("[data-act=model]"), await press("[data-act=models]"), await press("[data-profile=twin]");
-check(await waitUntil(async () => (await app.text(".eff-m")) === "gamma-1" && (await open()) === "model", 5000, 50), "a model picked shows its own effort");
+check(await waitUntil(async () => (await app.text(".eff-m")) === "gamma-1 · 127.0.0.1:9" && (await open()) === "model", 5000, 50), "a model picked shows its own effort");
 await press("[data-act=models]"), await press("[data-profile=plain]");
 check((await waitUntil(async () => (await open()) === "", 5000, 50)) && (await pill()) === "beta-1", "one without levels closes the menu");
 await press("[data-act=model]");

@@ -34,7 +34,7 @@ export function Environment({ env, where, session, onChanged }: { readonly env: 
 	}, [menu]);
 	const rows = env.rows;
 	if (rows === undefined) return null;
-	const change = (change: { readonly add: string } | { readonly remove: string }): void => void changeWorkFolders(where, session, change).then(() => (noteFolders(where, session, "add" in change ? `added ${change.add}. Use absolute paths there.` : `removed ${change.remove}.`), setErr(null), onChanged()), (e: unknown) => setErr(e instanceof Refusal ? e.message : String(e)));
+	const change = (change: { readonly add: string } | { readonly remove: string }): void => void changeWorkFolders(where, session, change).then(() => (noteFolders(where, session, "add" in change, "add" in change ? change.add : change.remove), setErr(null), onChanged()), (e: unknown) => setErr(e instanceof Refusal ? e.message : String(e)));
 	const add = (): void => void addFolderTo(where, session).then((m) => (setErr(m), onChanged()));
 	const door = (name: "reveal" | "terminal", i: number): readonly (readonly [string, () => void])[] => (rows.doors.includes(name) ? [[name === "reveal" ? t.envReveal : t.envTerminal, () => void openRow(where, session, i, name, rows.folders[i]!.path)]] : []);
 	const gh = (repo: string | null): readonly (readonly [string, () => void])[] => (repo === null ? [] : [[t.envGithub, () => void window.open(`https://github.com/${repo}`, "_blank", "noopener")]]);

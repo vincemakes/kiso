@@ -68,6 +68,7 @@ export const I = {
 	check: i16(<path d="M5 12.5 10 17l9-10" />),
 	computer: i16(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>),
 	external: i16(<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />),
+	clip: i16(<path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />),
 	close: i16(<path d="M6 6l12 12M18 6 6 18" />),
 	download: i16(<path d="M12 4v12M7 11l5 5 5-5M5 20h14" />),
 	chevron: i16(<path d="m6 9 6 6 6-6" />),

@@ -70,7 +70,7 @@ const opens = async (height) => {
 	return side;
 };
 const sides = [await opens(860), await opens(480)];
-check(sides.join() === "below,above", `on home the access level opens below its pill, away from the question; in a low window on the side with more room (${sides})`);
+check(sides.join() === "above,above", `on home the access level opens above its pill, in a low window too (${sides})`);
 await app.cdp("Emulation.clearDeviceMetricsOverride");
 await sleep(200);
 await app.click("[data-act=tier]");
@@ -131,7 +131,7 @@ await g.click("[data-settings-page=models]");
 const stateOf = (name) => gq(`document.querySelector('[data-model=${name}]')?.textContent ?? ""`);
 check(await waitUntil(async () => /Ready/.test(await stateOf("ds")) && /127\.0\.0\.1:8 · no key yet.*Add key/.test(await stateOf("other"))), `Settings lists each model with its state (${await stateOf("ds")} | ${await stateOf("other")})`);
 await g.click("[data-act=profile]");
-check(((await g.text("[data-menu=profile] [data-profile=other]")) ?? "").endsWith("no key yet"), "the Model menu says the same of it: no key yet");
+check(((await g.text("[data-menu=profile] [data-profile=other]")) ?? "").endsWith("127.0.0.1:8 · no key yet"), "the Model menu says the same of it: no key yet");
 await g.click("[data-act=profile]");
 await g.click("[data-act=add-key]");
 await type(decoy);

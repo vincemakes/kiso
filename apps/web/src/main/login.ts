@@ -15,9 +15,10 @@ export function credentialIdFor(profile: Pick<ModelProfile, "kind" | "baseUrl">)
 }
 
 /** Who serves a profile, as the page names it, and whether `storeKey` has a place for its key. */
-export function servedBy(profile: Pick<ModelProfile, "kind" | "baseUrl">): { readonly from: string; readonly takesKey: boolean } {
+export function servedBy(profile: Pick<ModelProfile, "kind" | "baseUrl" | "upstream">): { readonly from: string; readonly takesKey: boolean } {
 	const id = credentialIdFor(profile);
-	return { from: id?.startsWith("endpoint:") === true ? new URL(id.slice("endpoint:".length)).host : (id ?? ""), takesKey: id !== null && id !== "chatgpt" };
+	const up = profile.upstream;
+	return { from: up !== undefined ? (URL.canParse(up) && new URL(up).host) || up : id?.startsWith("endpoint:") === true ? new URL(id.slice("endpoint:".length)).host : (id ?? ""), takesKey: id !== null && id !== "chatgpt" };
 }
 
 export function storeKey(profile: ModelProfile | undefined, key: unknown): void {

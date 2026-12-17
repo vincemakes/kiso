@@ -3,6 +3,7 @@ import type { SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import { KeyForm } from "../home/KeyForm.js";
 import { t } from "../i18n/index.js";
 import { ModelRows } from "../stream/ComposerMenus.js";
+import { shortModel, shownModels } from "../stream/channel.js";
 import { I } from "../stream/Icons.js";
 import { Menu, Row } from "../stream/Menu.js";
 import { Group, Ready, Row as Setting } from "./parts.js";
@@ -21,12 +22,11 @@ export function Models({ s, change, reread }: { readonly s: SettingsReply; reado
 	const current = s.profiles.find((p) => p.name === s.profile) ?? null;
 	const effort = s.effort === null ? "" : (s.effort.current ?? s.effort.default ?? "");
 	if (s.profiles.length === 0) return <Group title={t.settingsYourModels}><Setting label={t.noModel} note={t.settingsNoModel} /></Group>;
-	const twice = new Set(s.profiles.map((p) => p.model).filter((m, i, all) => all.indexOf(m) !== i));
 	return (
 		<>
 			<Group title={t.settingsNewWorks}>
 				<Setting label={t.settingsModel} note={t.settingsModelNote}>
-					<Menu act="profile" end label={pill(current?.model ?? "—", "profile")}>
+					<Menu act="profile" end label={pill(current === null ? "—" : shortModel(current.model), "profile")}>
 						{(close) => <ModelRows s={s} onPick={(profile) => (change({ profile }), close())} />}
 					</Menu>
 				</Setting>
@@ -43,11 +43,11 @@ export function Models({ s, change, reread }: { readonly s: SettingsReply; reado
 				</Setting>
 			</Group>
 			<Group title={t.settingsYourModels} note={t.settingsKeysNote}>
-				{s.profiles.map((p) => (
+				{shownModels(s).map(({ p, name, channel, alias }) => (
 					<div key={p.name} className="sitem" data-model={p.name}>
 						<Setting
-							label={<>{p.model}{p.images === true ? <span className="cm-tag">{t.readsImages}</span> : null}</>}
-							note={[t.providers[p.from] ?? p.from, ...(twice.has(p.model) ? [p.name] : []), ...(p.available ? [] : [p.from === "chatgpt" ? t.settingsTerminalSignIn : p.takesKey ? t.guideNotSignedIn : p.signIn])].filter((x) => x !== "").join(" · ")}
+							label={<><span title={p.model}>{name}</span>{p.images === true ? <span className="cm-tag">{t.readsImages}</span> : null}</>}
+							note={[channel, ...(alias ? [p.name] : []), ...(p.available ? [] : [p.from === "chatgpt" ? t.settingsTerminalSignIn : p.takesKey ? t.guideNotSignedIn : p.signIn])].filter((x) => x !== "").join(" · ")}
 							title={p.signIn}
 						>
 							{p.available ? (

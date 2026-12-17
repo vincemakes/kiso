@@ -29,8 +29,8 @@ export const settings = {
 	settingsSignedIn: "Signed in",
 	settingsTerminalSignIn: "not signed in: run kiso login chatgpt in a terminal",
 	settingsAddKey: "Add key",
-	/** a known provider by its id; any other is named by its host */
-	providers: { anthropic: "Anthropic", openai: "OpenAI", deepseek: "DeepSeek", zai: "Z.ai", chatgpt: "ChatGPT sign-in" } as Readonly<Record<string, string>>,
+	/** the channels with a name: by provider id, or by a domain that is plainly theirs (stream/channel.ts); any other is named by its host */
+	providers: { anthropic: "Anthropic", openai: "OpenAI", deepseek: "DeepSeek", zai: "Z.ai", chatgpt: "ChatGPT", "anthropic.com": "Anthropic", "openai.com": "OpenAI", "deepseek.com": "DeepSeek", "z.ai": "Z.ai", "chatgpt.com": "ChatGPT", "commandcode.ai": "Command Code", "moonshot.ai": "Moonshot", "moonshot.cn": "Moonshot", "openrouter.ai": "OpenRouter" } as Readonly<Record<string, string>>,
 	deviceAdd: "Add a device",
 	devicePair: "Use Kiso from your phone",
 	devicePairNote: "Make a link, then open it on the phone. It works once, for two minutes.",

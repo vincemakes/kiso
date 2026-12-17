@@ -220,7 +220,7 @@ const listed = await q("[...document.querySelectorAll('[data-kind=settings] [dat
 await sleep(400);
 await app.shot("settings-model");
 await app.click("[data-kind=settings] [data-profile=vision]");
-check(listed === "mock-text,claude-sonnet-5-5,glm-5.3" && (await waitUntil(async () => (await text("[data-kind=settings] [data-field=profile]")) === "claude-sonnet-5-5")), `Settings lists each profile's model in the composer's rows, and a pick shows in its pill (${listed})`);
+check(/^mock-text[^,]+,claude-sonnet-5-5[^,]+,glm-5\.3[^,]+$/.test(listed) && (await waitUntil(async () => (await text("[data-kind=settings] [data-field=profile]")) === "claude-sonnet-5-5")), `Settings lists each model with its channel in the composer's rows, and a pick shows in its pill (${listed})`);
 endpoint.close();
 await app.close();
 verdict();

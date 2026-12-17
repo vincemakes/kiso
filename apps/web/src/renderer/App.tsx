@@ -25,7 +25,7 @@ import { signIn } from "./state/auth.js";
 import { watchNotices } from "./state/notify.js";
 import { launchParams, openSession, type Session } from "./state/store.js";
 import { slotOf, workCache } from "./state/workcache.js";
-import { addFolderTo, askFolder, useBrowser } from "./state/folders.js";
+import { askFolder, useBrowser, workFolders } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
 import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
@@ -167,7 +167,7 @@ export function App(): ReactNode {
 			setModel: (patch) => saveSettings({ ...patch, session: target.sessionId }, target.key).then((r) => setSettings(r)),
 			atFiles: () => fetchAtFiles(target.key, target.sessionId).then((r) => r.files),
 			envVersion: settingsBump,
-			addFolder: () => addFolderTo(target.key, target.sessionId).then((m) => (setSettingsBump((n) => n + 1), m)),
+			folders: workFolders(target.key, target.sessionId, () => setSettingsBump((n) => n + 1)),
 		}),
 		[settings, target, settingsBump],
 	);
