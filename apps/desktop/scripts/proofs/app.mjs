@@ -98,14 +98,24 @@ const words = (under) => app.eval(`(() => {
 	const all = [...document.querySelectorAll(".side :is(.newbtn, .grp, .tt, .fn-h), .rail-h")].map((e) => light(read(getComputedStyle(e).color)));
 	return { a, n: all.length, low: Math.min(...all.map((w) => (Math.max(w, ground) + 0.05) / (Math.min(w, ground) + 0.05))) };
 })()`);
+// the Mac may ask for less transparency itself (a hosted runner's can): both answers are proved on every machine
+const reduced = () => app.eval("matchMedia('(prefers-reduced-transparency: reduce)').matches");
+const own = await reduced();
+console.log(`     this Mac asks for less transparency: ${own}; the window's tint before it is told anything: ${(await words(SEEN.dark)).a}`);
 await app.menu("Settings…");
 for (const look of ["light", "dark"]) {
 	await waitUntil(async () => (await app.eval(`(document.querySelector("[data-theme-choice=${look}]")?.click(), document.querySelector("[data-theme-choice=${look}]") !== null)`)));
 	await waitUntil(async () => (await app.eval("matchMedia('(prefers-color-scheme: dark)').matches")) === (look === "dark"));
 	await sleep(600);
-	const { a, n, low } = await words(SEEN[look]);
-	check(a < 0.65 && n >= 4 && low >= 4.5, `${look}: the desktop shows through the window, and its words keep 4.5 to 1 at the worst (${low.toFixed(2)}, ${n} words)`);
+	for (const less of ["no-preference", "reduce"]) {
+		await app.page.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: less }] });
+		check(await waitUntil(async () => (await reduced()) === (less === "reduce")), `${look}: the page is told "${less}"`);
+		const { a, n, low } = await words(SEEN[look]);
+		check((less === "reduce" ? a === 1 : a > 0.4 && a < 0.65) && n >= 4 && low >= 4.5, `${look}: ${less === "reduce" ? "asked for less transparency, the window is solid" : "the desktop shows through the window"} (${a}), and its words keep 4.5 to 1 at the worst (${low.toFixed(2)}, ${n} words)`);
+	}
 }
+await app.page.call("Emulation.setEmulatedMedia", { features: [] });
+check((await reduced()) === own, "and the Mac's own choice is back");
 await app.menu("New Conversation");
 check(JSON.parse(readFileSync(join(home, "web.json"), "utf8")).sessions.length === 1, "read again, the page is still the one signed-in device");
 check((await app.main("electron.webContents.getAllWebContents().length")) === 1, "still one page");
