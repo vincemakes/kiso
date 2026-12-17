@@ -3,6 +3,8 @@
 A window around [kiso web](../web): the same page and the same host, with a Mac app's menus, folder dialog, notifications and
 Dock icon. It works on the same conversations, settings and sign-ins as the terminal and `kiso web`, at the same time as them.
 
+How it looks, and why, is in [DESIGN.md](DESIGN.md); a change to the look changes that file too.
+
 Not released. Apple silicon only, signed ad hoc, so it is for the machine it was built on.
 
 ## Build the app
