@@ -1,5 +1,5 @@
 // The composer's menus (stream/Menu.tsx, stream/Effort.tsx) in a browser tab, with a real mouse and real keys: each opens 6 px from its own
-// button, down on home and up in a conversation, at the edge it lines up with; one press goes from one menu to another; the current
+// button, up, save the folder and the access level on home, at the edge it lines up with; one press goes from one menu to another; the current
 // choice is highlighted, with one highlight for the mouse and the keys; a model that cannot run is refused; the effort follows the hand and is
 // saved once, and goes back when the host refuses it. In light and in dark.
 import { writeFileSync } from "node:fs";
@@ -37,19 +37,35 @@ const places = async (acts, home) => {
 		for (const act of acts) {
 			await press(`[data-act=${act}]`); // the one before is still open: one press goes over to this one
 			const [b, c, sheet] = [await box(`[data-act=${act}]`), await box(".cmenu"), await box(".chat")];
-			const gap = home ? c.t - b.b : b.t - c.b;
+			const down = home && (act === "folder" || act === "tier");
+			const gap = down ? c.t - b.b : b.t - c.b;
 			const edge = home && act === "model" ? c.r - b.r : c.l - b.l;
 			const filled = await q(`(() => { const e = document.querySelector("[data-act=${act}]"); return e.ariaExpanded === "true" && getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"; })()`);
 			const seen = await q(`document.elementFromPoint(${c.x}, ${c.t + 8})?.closest(".cmenu") !== null && document.elementFromPoint(${c.x}, ${c.b - 8})?.closest(".cmenu") !== null`);
 			if ((await open()) !== act || Math.abs(gap - 6) > 0.6 || Math.abs(edge) > 0.6 || !filled || !seen || c.r > sheet.r) wrong.push(`${theme} ${act}: open ${await open()}, gap ${gap}, edge ${edge}, filled ${filled}, in front ${seen}`);
 			await app.shot(`menu-${home ? "home" : "talk"}-${act}-${theme}`);
+			if (act !== "model") continue;
+			await press("[data-act=models]");
+			const list = await box(".cmenu");
+			if ((await app.count(".cmenu .cm-i")) !== 5 || Math.abs(b.t - list.b - 6) > 0.6 || Math.abs(home ? list.r - b.r : list.l - b.l) > 0.6) wrong.push(`${theme} models: ${JSON.stringify([b, list])}`);
 		}
 		await press(`[data-act=${acts.at(-1)}]`);
 		if ((await open()) !== "") wrong.push(`${theme}: a second press leaves ${await open()} open`);
 	}
-	check(wrong.length === 0, `${home ? "home" : "a conversation"}: each menu opens 6 px ${home ? "below" : "above"} its own button, in front, lined up with it; its button is filled; one press goes to the next; a second press closes, in light and dark (${wrong.join("; ")})`);
+	check(wrong.length === 0, `${home ? "home" : "a conversation"}: each menu opens 6 px above its own button${home ? " (the folder and the access level below)" : ""}, the list of models too, in front, lined up with it; its button is filled; one press goes to the next; a second press closes, in light and dark (${wrong.join("; ")})`);
 };
 await places(["add", "model", "folder", "tier"], true);
+// no room above: the same two open down
+const rise = (px) => q(`document.querySelector(".comp").style.transform = ${JSON.stringify(px === 0 ? "" : `translateY(${px}px)`)}`);
+await rise(30 - (await box(".comp")).t);
+const turned = [];
+for (const act of ["add", "model"]) {
+	await press(`[data-act=${act}]`);
+	turned.push(Math.round((await box(".cmenu")).t - (await box(`[data-act=${act}]`)).b));
+	await press(`[data-act=${act}]`);
+}
+await rise(0);
+check(turned.join() === "6,6", `with no room above they open 6 px below (${turned})`);
 
 // the keyboard, on the access level and the folder
 await q("document.querySelector('[data-act=tier]').focus()");

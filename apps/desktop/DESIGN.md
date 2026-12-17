@@ -135,8 +135,9 @@ all its options with their notes instead of hiding them in a menu. Opening Setti
 - **One frame, one row.** A white card, radius 14, padding 5. A row is 30 high, 13.5 px: an icon, a name, a short grey note, an ink check on the
   choice in use. A row is 42 high only where a note needs a line of its own (the access level). A line parts what is not a choice. No header:
   the button already says what the menu is about.
-- **Beside its own button.** 6 px from the button, not from the box the button stands in; it may cover part of that box. Home's open down, a
-  conversation's up, and turn only where there is no room. Left edges line up; the model's on home and a field's in Settings line up at the right.
+- **Beside its own button.** 6 px from the button, not from the box the button stands in; it may cover part of that box. The
+  composer's open up, home's too; only the folder and the access level in the strip under home's box open down. They turn only where there is no
+  room. Left edges line up; the model's on home and a field's in Settings line up at the right.
 - **The button stays filled** while its menu is open. Pressing it again closes; pressing another goes straight to that one.
 - **One highlight,** for the mouse and the keyboard, starting on the choice in use. No ring stands round an open menu.
 - **What cannot be picked** stays in the list, grey, with the reason in a few words.

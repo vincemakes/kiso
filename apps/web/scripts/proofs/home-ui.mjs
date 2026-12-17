@@ -70,7 +70,7 @@ const opens = async (height) => {
 	return side;
 };
 const sides = [await opens(860), await opens(480)];
-check(sides.join() === "below,above", `on home a menu opens below its pill, away from the question; in a low window on the side with more room (${sides})`);
+check(sides.join() === "below,above", `on home the access level opens below its pill, away from the question; in a low window on the side with more room (${sides})`);
 await app.cdp("Emulation.clearDeviceMetricsOverride");
 await sleep(200);
 await app.click("[data-act=tier]");
