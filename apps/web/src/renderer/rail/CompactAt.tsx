@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ContextParts } from "../../shared/settings.js";
 import { fmt, t, windowLabel } from "../i18n/index.js";
 import { sizeOf, wholeSize } from "../state/sizes.js";
-import { Menu } from "../stream/ComposerMenus.js";
 import { I } from "../stream/Icons.js";
+import { Menu, Row } from "../stream/Menu.js";
 
 type At = "auto" | "max" | number;
 
@@ -43,15 +43,8 @@ function Choices({ c, used, onPick, close }: { readonly c: Compaction; readonly 
 		if (n === null || n < c.min || n > c.max) setErr(fmt(t.compactOut, range));
 		else pick(n);
 	};
-	const row = (id: "auto" | "max" | "custom", name: string, shown: string, checked: boolean, next: boolean, onClick: () => void): ReactNode => (
-		<button type="button" className="cm-i" role="menuitemradio" aria-checked={checked} data-compact={id} onClick={onClick}>
-			<span className="cm-t">
-				<b>{name}</b>
-				{next ? <small>{t.compactNext}</small> : null}
-			</span>
-			<em>{shown}</em>
-			<span className="cm-nock">{checked ? <I.check /> : null}</span>
-		</button>
+	const row = (id: "auto" | "max" | "custom", name: string, note: string, on: boolean, next: boolean, onPick: () => void): ReactNode => (
+		<Row name={name} note={note} {...(next ? { under: t.compactNext } : {})} on={on} data-compact={id} onPick={onPick} />
 	);
 	const own = typeof at === "number";
 	return (
@@ -83,7 +76,7 @@ export function CompactAt({ c, used, onPick }: { readonly c: Compaction; readonl
 	return (
 		<div className="r-at" data-field="compact-at">
 			<span>{t.compactAt}</span>
-			<Menu act="compact-at" down label={<><span>{name + windowLabel(wholeSize(c.trigger, c))}</span><I.chevron /></>}>
+			<Menu act="compact-at" end label={<><span>{name + windowLabel(wholeSize(c.trigger, c))}</span><I.chevron /></>}>
 				{(close) => <Choices c={c} used={used} onPick={onPick} close={close} />}
 			</Menu>
 			{typeof at === "number" && at !== c.trigger ? <small data-field="compact-moved">{fmt(at > c.trigger ? t.compactLowered : t.compactRaised, { n: windowLabel(Math.floor(at / 1_000) * 1_000) })}</small> : null}

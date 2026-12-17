@@ -22,8 +22,8 @@
 	.comp:not(.inline) .sline { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
-	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .r-atf label, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
-	.cm-i { align-items: center; }
+	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .eff-m, .r-atf label, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
+	.sl::after { content: ""; position: absolute; inset: -9px 0; }
 	/* a row of small icons looks as it does with a mouse; what takes the finger is a 44 px square around each, out into the empty side */
 	:is(.racts, .pend-acts) .ab { position: relative; display: grid; place-items: center; width: 26px; height: 26px; }
 	:is(.racts, .pend-acts, .cbox) .ab::after, .pend-now::after { content: ""; position: absolute; inset: -9px -18px -9px 0; }
@@ -70,9 +70,8 @@
 	.settings { padding: 64px 0 calc(24px + var(--sb)); }
 	.sfield, .sfield .cpill { min-width: 0; }
 	.sfield :is(.cm, .cpill) { max-width: 100%; }
-	/* a menu is a sheet at the bottom over a veil, whatever it opened from; a menu inside one opens in place */
-	.cmenu:not(.atp, .cm-sub), .menu, .pmenu, .uppop { position: fixed !important; inset: auto 8px calc(8px + var(--sb)) !important; z-index: 140 !important; width: auto !important; min-width: 0; max-width: none !important; max-height: calc(100% - 72px - var(--sb)) !important; overflow-y: auto; overscroll-behavior: contain; transform: none; animation: fade 0.15s ease-out both; box-shadow: 0 0 0 100vmax var(--veil); text-align: left; }
-	.cm .cmenu.cm-sub[data-menu] { position: static; width: auto; max-width: none; box-shadow: none; animation: none; padding: 0 0 0 12px; }
+	/* a menu is a sheet at the bottom over a veil, whatever it opened from */
+	.cmenu:not(.atp), .menu, .pmenu, .uppop { position: fixed !important; inset: auto 8px calc(8px + var(--sb)) !important; z-index: 140 !important; width: auto !important; min-width: 0; max-width: none !important; max-height: calc(100% - 72px - var(--sb)) !important; overflow-y: auto; overscroll-behavior: contain; transform: none; animation: fade 0.15s ease-out both; box-shadow: 0 0 0 100vmax var(--veil); text-align: left; }
 	.cm-list { max-height: none; }
 	.menu kbd { display: none; }
 	/* the file picker stays over the box, where the typing is */

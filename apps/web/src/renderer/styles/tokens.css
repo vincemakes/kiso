@@ -77,6 +77,10 @@
 	--tray-rim: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.2)), inset 0 -1px 0 light-dark(rgba(255, 255, 255, 0.75), transparent), inset 0 0 10px light-dark(rgba(255, 255, 255, 0.5), transparent), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.13), rgba(0, 0, 0, 0.5)), 0 14px 36px -10px light-dark(rgba(22, 26, 38, 0.18), rgba(0, 0, 0, 0.5));
 	--box: linear-gradient(light-dark(rgba(255, 255, 255, 0.9), rgba(42, 44, 50, 0.94)), light-dark(rgba(255, 255, 255, 0.78), rgba(38, 40, 45, 0.9)));
 	--box-rim: inset 0 1px 0 light-dark(#fff, rgba(255, 255, 255, 0.12)), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.13), rgba(0, 0, 0, 0.45)), 0 1px 2px light-dark(rgba(22, 26, 38, 0.06), transparent), 0 5px 14px -4px light-dark(rgba(22, 26, 38, 0.12), rgba(0, 0, 0, 0.4));
+	/* the effort slider's fill, and nothing else: the whole run of colour is as long as the track, so a higher level shows more of it */
+	--neon: linear-gradient(90deg, light-dark(#3f7bff, #4d86ff), light-dark(#7a5cff, #8b6bff) 48%, light-dark(#d255e0, #e066e8) 82%, light-dark(#ff5fa8, #ff70b0));
+	--glow: light-dark(rgba(150, 80, 240, 0.28), rgba(160, 100, 255, 0.42));
+	--thumb: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 4px rgba(0, 0, 0, 0.24);
 	--drop: 0 0 0 2px var(--blue), 0 8px 30px rgba(47, 107, 255, 0.15);
 	/* the sheet stands --gap in from the window; its header is --hd high, and the keys beside it share its middle: --top is the whole row */
 	--gap: 8px;

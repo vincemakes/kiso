@@ -1,0 +1,142 @@
+// The composer's menus (stream/Menu.tsx, stream/Effort.tsx) in a browser tab, with a real mouse and real keys: each opens 6 px from its own
+// button, down on home and up in a conversation, at the edge it lines up with; one press goes from one menu to another; the current
+// choice is highlighted, with one highlight for the mouse and the keys; a model that cannot run is refused; the effort follows the hand and is
+// saved once, and goes back when the host refuses it. In light and in dark.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
+
+const { check, verdict } = checker("menus-ui");
+const data = scratch("menus-data");
+const levels = ["none", "low", "medium", "high", "max"];
+const m = (model, more = {}) => ({ kind: "openai-compat", model, baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "MENU_KEY", ...more });
+const graded = { effort: { levels, default: "high" } };
+writeFileSync(join(data, "config.json"), JSON.stringify({ model: "a", models: { a: m("alpha-1", graded), plain: m("beta-1"), twin: m("gamma-1", graded), other: m("gamma-1", graded), keyless: m("delta-1", { apiKeyEnv: "NO_SUCH_KEY", baseUrl: "http://127.0.0.1:8/v1" }) } }));
+const app = await launchApp({ data, workspace: scratch("menus-ws"), env: { KISO_WEB_SESSION: "menus", KISO_WEB_MODE: "default", MENU_KEY: "k" }, fauxScript: [{ events: [{ type: "text_delta", text: "Done." }, { type: "stop", reason: "end_turn" }] }] });
+const q = (js) => app.evaluate(js);
+await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 860, deviceScaleFactor: 1, mobile: false });
+const box = (s) => q(`(() => { const r = document.querySelector(${JSON.stringify(s)})?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+const mouse = (type, x, y) => app.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+const press = async (s) => { const b = await box(s); await app.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: b.x, y: b.y }); await mouse("mousePressed", b.x, b.y); await mouse("mouseReleased", b.x, b.y); await sleep(220); };
+const CODE = { Enter: 13, " ": 32, Escape: 27, Tab: 9, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+const key = async (k, type) => { for (const t of type ? [type] : ["keyDown", "keyUp"]) await app.cdp("Input.dispatchKeyEvent", { type: t, key: k, code: k === " " ? "Space" : k, windowsVirtualKeyCode: CODE[k], ...(t === "keyDown" && (k === "Enter" || k === " ") ? { text: k === "Enter" ? "\r" : " " } : {}) }); await sleep(60); };
+const open = () => q("[...document.querySelectorAll('.cmenu')].map((e) => e.dataset.menu).join()");
+const lit = () => q("[...document.querySelectorAll('.cmenu [data-lit]')].map((e) => e.querySelector('b').textContent).join()");
+const on = () => q("document.activeElement?.dataset.act ?? document.activeElement?.tagName");
+const pill = () => q("document.querySelector('[data-act=model]').textContent");
+const effort = () => app.text(".eff-n");
+// what the page asks the host to save, counted, and refused when told to
+await q(`(() => { const real = window.fetch; window.__saves = []; window.fetch = (u, o) => { if (String(u).includes("/desk/settings") && o?.method === "POST") { window.__saves.push(JSON.parse(o.body)); if (window.__refuse) return Promise.resolve(new Response(JSON.stringify({ message: "not now" }), { status: 409 })); } return real(u, o); }; })()`);
+const saves = () => q("JSON.stringify(window.__saves.splice(0).map(({ session, ...p }) => p))");
+await waitUntil(async () => (await app.count("[data-act=model]:not(:disabled)")) === 1 && (await app.count("[data-act=folder]")) === 1, 20_000);
+
+const places = async (acts, home) => {
+	const wrong = [];
+	for (const theme of ["light", "dark"]) {
+		await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+		for (const act of acts) {
+			await press(`[data-act=${act}]`); // the one before is still open: one press goes over to this one
+			const [b, c, sheet] = [await box(`[data-act=${act}]`), await box(".cmenu"), await box(".chat")];
+			const gap = home ? c.t - b.b : b.t - c.b;
+			const edge = home && act === "model" ? c.r - b.r : c.l - b.l;
+			const filled = await q(`(() => { const e = document.querySelector("[data-act=${act}]"); return e.ariaExpanded === "true" && getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"; })()`);
+			const seen = await q(`document.elementFromPoint(${c.x}, ${c.t + 8})?.closest(".cmenu") !== null && document.elementFromPoint(${c.x}, ${c.b - 8})?.closest(".cmenu") !== null`);
+			if ((await open()) !== act || Math.abs(gap - 6) > 0.6 || Math.abs(edge) > 0.6 || !filled || !seen || c.r > sheet.r) wrong.push(`${theme} ${act}: open ${await open()}, gap ${gap}, edge ${edge}, filled ${filled}, in front ${seen}`);
+			await app.shot(`menu-${home ? "home" : "talk"}-${act}-${theme}`);
+		}
+		await press(`[data-act=${acts.at(-1)}]`);
+		if ((await open()) !== "") wrong.push(`${theme}: a second press leaves ${await open()} open`);
+	}
+	check(wrong.length === 0, `${home ? "home" : "a conversation"}: each menu opens 6 px ${home ? "below" : "above"} its own button, in front, lined up with it; its button is filled; one press goes to the next; a second press closes, in light and dark (${wrong.join("; ")})`);
+};
+await places(["add", "model", "folder", "tier"], true);
+
+// the keyboard, on the access level and the folder
+await q("document.querySelector('[data-act=tier]').focus()");
+await key("Enter");
+check((await open()) === "tier" && (await lit()) === "Asks each time", `it opens with the current choice highlighted (${await lit()})`);
+const walk = [];
+for (const k of ["ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"]) await key(k), walk.push(await lit());
+check(walk.join() === "Edits allowed,Full access,Read-only,Full access,Read-only", `the arrows go round, Home and End go to the ends (${walk})`);
+const row = await box("[data-tier=accept-edits]");
+await app.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y });
+await sleep(60);
+const byMouse = await lit();
+await key("ArrowDown");
+check(byMouse === "Edits allowed" && (await lit()) === "Full access", `the mouse and the keys move one highlight (${byMouse}, then ${await lit()})`);
+check((await q("getComputedStyle(document.querySelector('.cmenu')).outlineStyle + getComputedStyle(document.activeElement).outlineStyle")) === "nonenone", "and no focus ring stands round the menu or the row");
+await key("Escape");
+check((await open()) === "" && (await on()) === "tier" && (await app.text("[data-field=tier-pill]")) === "Asks each time", "Esc closes it, changes nothing and goes back to the button");
+await key(" ");
+await key("ArrowUp");
+await key(" ");
+check((await waitUntil(async () => (await app.text("[data-field=tier-pill]")) === "Read-only" && (await open()) === "", 5000, 50)) && (await on()) === "tier", "Space opens it and picks");
+await key("ArrowDown");
+await key("Tab");
+check((await open()) === "" && (await on()) !== "tier", "an arrow opens it too, and Tab closes it and goes on");
+
+// the effort: a drag, a click, the keys; each saved once
+await saves();
+await press("[data-act=model]");
+check((await effort()) === "Highdefault" && (await q("getComputedStyle(document.querySelector('.eff-n b')).color === getComputedStyle(document.querySelector('.cmenu')).color")) && (await app.count(".sl u")) === 5, `the model's button opens its effort: the name in plain ink, its default said, one stop a level (${await effort()})`);
+const track = await box(".sl");
+const stop = (n) => track.l + 14 + (n * (track.r - track.l - 28)) / 4;
+await mouse("mousePressed", stop(3), track.y);
+for (const at of [2.6, 2.1, 1.4, 0.8, 0.2, 0.1]) await mouse("mouseMoved", stop(at), track.y + 70);
+const stays = Math.abs((await box(".sl")).l - track.l) < 0.6;
+const during = [await effort(), await pill(), await saves()];
+await mouse("mouseReleased", stop(0.1), track.y);
+await waitUntil(async () => (await q("window.__saves.length")) > 0, 3000, 50);
+await sleep(300);
+const thumb = await box(".sl s");
+const once = await saves();
+check(stays && during.join() === "No thinking,alpha-1no thinking,[]" && once === '[{"effort":"none"}]' && Math.abs(thumb.x - stop(0)) < 1 && (await effort()) === "No thinking", `a drag is followed, off the track too, with the card in its place; it is saved once when let go, and comes to rest on the nearest level (${during}; then ${once})`);
+await mouse("mousePressed", stop(2.2), track.y), await mouse("mouseReleased", stop(2.2), track.y);
+await sleep(300);
+check((await saves()) === '[{"effort":"medium"}]' && (await effort()) === "Medium", "a click goes to the nearest level");
+for (let n = 0; n < 3; n++) await key("ArrowRight", "keyDown");
+const held = await saves();
+await key("ArrowRight", "keyUp");
+await sleep(300);
+check(held === "[]" && (await saves()) === '[{"effort":"max"}]' && (await effort()) === "Max", "an arrow moves one level; held down it is saved once, when let go");
+await q("window.__refuse = true");
+await key("Home");
+await waitUntil(async () => (await app.count("[data-kind=model-refused]")) === 1, 3000, 50);
+await sleep(200);
+check((await effort()) === "Max" && (await pill()) === "alpha-1max" && (await app.text("[data-kind=model-refused]")) === "not now", `refused, it goes back to the saved level and says why (${await effort()}: ${await app.text("[data-kind=model-refused]")})`);
+await q("window.__refuse = false");
+await saves();
+
+// the models, in the card's place
+await press("[data-act=models]");
+const rows = await q("[...document.querySelectorAll('.cmenu [data-profile]')].map((e) => [...e.querySelectorAll('b, small')].map((x) => x.textContent).join(':') + (e.disabled ? ' off' : '')).join()");
+check(rows === "alpha-1,beta-1,gamma-1:twin,gamma-1:other,delta-1:no key yet off" && (await lit()) === "alpha-1", `the list: a name where two share a model, the reason where one cannot run (${rows})`);
+await app.shot("menu-models");
+await press("[data-profile=keyless]");
+await key("End");
+check((await saves()) === "[]" && (await open()) === "model" && (await lit()) === "gamma-1", "one that cannot run is not picked by a press, and the keys pass it by");
+await key("Escape");
+check((await effort()) === "Max" && (await open()) === "model", "Esc goes back to the effort");
+await key("Escape");
+check((await open()) === "" && (await on()) === "model", "and a second Esc closes it");
+await press("[data-act=model]"), await press("[data-act=models]"), await press("[data-profile=twin]");
+check(await waitUntil(async () => (await app.text(".eff-m")) === "gamma-1" && (await open()) === "model", 5000, 50), "a model picked shows its own effort");
+await press("[data-act=models]"), await press("[data-profile=plain]");
+check((await waitUntil(async () => (await open()) === "", 5000, 50)) && (await pill()) === "beta-1", "one without levels closes the menu");
+await press("[data-act=model]");
+check((await lit()) === "beta-1", "and its button opens on the list");
+await press("[data-profile=a]");
+await waitUntil(async () => (await app.count(".eff")) === 1, 5000, 50);
+await key("Escape");
+
+await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+await press("[data-act=tier]");
+check((await q("getComputedStyle(document.querySelector('.cmenu')).animationName")) === "none", "with less motion asked for, a menu does not fade in");
+await key("Escape");
+
+await q(`void window.__kiso.send("Go on.")`);
+await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 20_000);
+await sleep(400);
+await places(["add", "model", "tier"], false);
+await app.close();
+verdict();

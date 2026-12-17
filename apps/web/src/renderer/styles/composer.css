@@ -38,14 +38,13 @@
 .inline .box.drag::before { box-shadow: var(--drop); }
 .inline .box textarea { min-height: 58px; padding: 0 8px; font-size: 16px; }
 .inline .sendb { width: 32px; height: 32px; margin-left: 6px; }
-.inline :is(.box, .sline) .cpill:not(.round), .sline .chip { height: 32px; padding: 0 9px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
-/* the model is at the box's right end: its menu, and the efforts beside it, open to the left */
-.inline .box > textarea ~ .cm > .cmenu { left: auto; right: 0; }
-.inline .box .cmenu.cm-sub[data-menu] { left: auto; right: calc(100% + 12px); }
+.inline :is(.box, .sline) .cpill:not(.round) { height: 32px; padding: 0 9px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
 .inline .sline { height: auto; width: calc(100% - 28px); margin: -18px auto 0; padding: 24px 10px 6px; border-radius: 0 0 20px 20px; background: var(--strip); box-shadow: var(--strip-rim); }
-.sline .chip { gap: 6px; background: none; }
-.sline .chip > .i16:last-child { width: 12px; height: 12px; color: var(--faint); }
-.sline .chip:hover { background: var(--on); }
+.sline [data-act="folder"] { gap: 6px; }
+.sline [data-act="folder"] .i16 { color: var(--mute); }
+.sline [data-act="folder"] .i16:last-child { width: 12px; height: 12px; color: var(--faint); }
+/* the button of an open menu */
+.comp .cm > .cpill[aria-expanded="true"] { color: var(--ink); }
 
 @media (prefers-reduced-transparency: reduce) {
 	.comp:not(.inline)::before { background: var(--track); backdrop-filter: none; }

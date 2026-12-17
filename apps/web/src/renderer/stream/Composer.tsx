@@ -4,7 +4,8 @@ import { fmt, t } from "../i18n/index.js";
 import { ArrowUp, I, Plus } from "./Icons.js";
 import { LinkLine, type Down } from "./LinkLine.js";
 import type { Attachment, View } from "../state/view.js";
-import { AtPicker, atHits, ControlsContext, Menu, ModelMenu, TierMenu } from "./ComposerMenus.js";
+import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./ComposerMenus.js";
+import { Menu, Row } from "./Menu.js";
 
 interface Props {
 	readonly running: boolean;
@@ -192,7 +193,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		setDrag(false);
 		void add(Array.from(e.dataTransfer.files));
 	};
-	const model = c !== null && (c.settings?.profiles.length ?? 0) > 0 ? <ModelMenu c={c} running={running} /> : null;
+	const model = c !== null && (c.settings?.profiles.length ?? 0) > 0 ? <ModelMenu c={c} running={running} end={inline} /> : null;
 	return (
 		<div ref={root} className={`comp${inline ? " inline" : ""}`} data-kind="composer">
 			{/* every note is one quiet line above the box */}
@@ -229,35 +230,10 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				<Menu act="add" className="round" label={<Plus />} title={t.addTitle}>
 					{(close) => (
 						<>
-							<button type="button" className="cm-i" data-add="image" onClick={() => (pick.current?.setAttribute("accept", "image/png,image/jpeg,image/webp,image/gif"), pick.current?.click(), close())}>
-								<I.image />
-								<span className="cm-t">
-									<b>{t.addImages}</b>
-									<small>{t.addImagesNote}</small>
-								</span>
-							</button>
-							<button type="button" className="cm-i" data-add="file" onClick={() => (pick.current?.removeAttribute("accept"), pick.current?.click(), close())}>
-								<I.file />
-								<span className="cm-t">
-									<b>{t.addFiles}</b>
-									<small>{t.addFilesNote}</small>
-								</span>
-							</button>
-							{c === null ? null : (
-								<button type="button" className="cm-i" data-add="folder" onClick={() => (close(), void c.addFolder().then(setNote))}>
-									<I.folder />
-									<span className="cm-t">
-										<b>{t.envAddFolder}</b>
-									</span>
-								</button>
-							)}
-							<button type="button" className="cm-i" data-add="at" onClick={() => (close(), setText(`${text}${text === "" || text.endsWith(" ") ? "" : " "}@`), requestAnimationFrame(() => box.current !== null && (box.current.focus(), watchAt(box.current))))}>
-								<span className="cm-at">@</span>
-								<span className="cm-t">
-									<b>{t.addAt}</b>
-									<small>{t.addAtNote}</small>
-								</span>
-							</button>
+							<Row icon={<I.image />} name={t.addImages} note={t.addImagesNote} data-add="image" onPick={() => (close(), pick.current?.setAttribute("accept", "image/png,image/jpeg,image/webp,image/gif"), pick.current?.click())} />
+							<Row icon={<I.file />} name={t.addFiles} note={t.addFilesNote} data-add="file" onPick={() => (close(), pick.current?.removeAttribute("accept"), pick.current?.click())} />
+							{c === null ? null : <Row icon={<I.folder />} name={t.envAddFolder} data-add="folder" onPick={() => (close(), void c.addFolder().then(setNote))} />}
+							<Row icon={<I.at />} name={t.addAt} note={t.addAtNote} data-add="at" onPick={() => (close(), setText(`${text}${text === "" || text.endsWith(" ") ? "" : " "}@`), requestAnimationFrame(() => box.current !== null && (box.current.focus(), watchAt(box.current))))} />
 						</>
 					)}
 				</Menu>
@@ -275,7 +251,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 					onPaste={paste}
 					onBlur={() => setAt(null)}
 				/>
-				{at !== null && files !== null ? <AtPicker query={at.query} files={files} active={at.active} onPick={choose} /> : null}
+				{at !== null && files !== null ? <AtPicker query={at.query} files={files} active={at.active} onActive={(active) => setAt({ ...at, active })} onPick={choose} /> : null}
 				{inline ? model : null}
 				{running && !ready ? (
 					<button className="sendb run" aria-label={t.stop} onClick={onStop} data-act="stop">

@@ -106,7 +106,7 @@ level. Behind them is a very light wash from blue to warm, so that the glass has
 is one quiet line that opens ("Edited a file, ran 2 commands"), never a card.
 
 **The conversation's composer.** A white box in a glass tray. The tray's lower edge holds the model, its effort and the access level. The text
-scrolls under it. A menu opens above the box, so that what is being written stays in sight; on home it opens down, away from the question. "↓ Latest" stands at the right end of the tray,
+scrolls under it. "↓ Latest" stands at the right end of the tray,
 where it covers no words.
 
 **Overview.** One card per subject: environment, context, background tasks, changes, outputs. A title folds its card. Up to four changed files are
@@ -126,9 +126,25 @@ all its options with their notes instead of hiding them in a menu. Opening Setti
 - **Switch** for on and off, a **menu** for one of many, **round marks** for one of a few that need explaining.
 - **Icons:** one line weight (1.75 on a 24 grid), 14 to 17 px, never filled. An icon without words has a name on hover.
 - **Chip:** a file or an output. A click opens it.
-- **Menu:** a white card, radius 12, that floats; rows as in the sidebar, a check at the chosen one, a short note under a name that needs one.
+- **Menu:** see below.
 - **Dialog:** a white card, radius 14, over a veil. Its buttons are at the bottom right, the one that goes on last.
 - **Approval and question:** a card in the column, since it waits for you. The command or the options first, then the buttons.
+
+## Menus
+
+- **One frame, one row.** A white card, radius 14, padding 5. A row is 30 high, 13.5 px: an icon, a name, a short grey note, an ink check on the
+  choice in use. A row is 42 high only where a note needs a line of its own (the access level). A line parts what is not a choice. No header:
+  the button already says what the menu is about.
+- **Beside its own button.** 6 px from the button, not from the box the button stands in; it may cover part of that box. Home's open down, a
+  conversation's up, and turn only where there is no room. Left edges line up; the model's on home and a field's in Settings line up at the right.
+- **The button stays filled** while its menu is open. Pressing it again closes; pressing another goes straight to that one.
+- **One highlight,** for the mouse and the keyboard, starting on the choice in use. No ring stands round an open menu.
+- **What cannot be picked** stays in the list, grey, with the reason in a few words.
+- **Model and effort** open on the effort: its name in plain ink, the model's name under it (it opens the list in the same place), and a slider
+  with one stop for each level. It follows the hand, rests on the nearest level and is saved when let go.
+- **The slider's colour,** blue through violet to pink with a faint glow, is the one place with more than one colour. The run of colour is as
+  long as the track, so a higher level shows more of it.
+- It fades in over 0.13 s. On a phone a menu is a sheet at the bottom, with rows of 44.
 
 ## Every state is drawn
 
@@ -161,8 +177,11 @@ Kept here so that they are not tried again:
 - a double-edged tray around home's box
 - bright patches of colour behind home
 - a logo beside the traffic lights
+- the effort's name in colour
+- a slider of one solid blue
+- menus placed by the input box, away from their own button
 - a mark on the Context bar: the row under it already says the number
 
 ## Not settled yet
 
-- **Menus, dialogs, approval and question cards, the diff view, phone width.** They follow the rules above, but nobody has drawn them.
+- **Dialogs, approval and question cards, the diff view, phone width.** They follow the rules above, but nobody has drawn them.
