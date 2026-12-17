@@ -18,9 +18,8 @@ em.minus { font-style: normal; color: var(--red); }
 
 /* thinking: one line that pages, open for the whole text */
 .th-h { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 13.5px; width: 100%; text-align: left; }
-/* the live label (Working, Thinking): a light passes over it */
-.ph .lab.shimmer, .th-h .lab.shimmer { background: linear-gradient(90deg, var(--mute) 20%, var(--ink) 50%, var(--mute) 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sh 1.8s linear infinite; }
-@keyframes sh { to { background-position: -200% 0; } }
+/* the live label (Working, Thinking): a light passes over it (beat.ts) */
+.ph .lab.shimmer, .th-h .lab.shimmer { background: linear-gradient(90deg, var(--mute) 20%, var(--ink) 50%, var(--mute) 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
 .th-h .t { font-variant-numeric: tabular-nums; }
 .th-full { display: grid; grid-template-rows: 0fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
 .think.open .th-full { grid-template-rows: 1fr; }
@@ -184,7 +183,7 @@ em.minus { font-style: normal; color: var(--red); }
 @keyframes sheen { to { background-position: -200% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-	.ph .lab.shimmer, .th-h .lab.shimmer { animation: none; color: var(--mute); background: none; }
+	.ph .lab.shimmer, .th-h .lab.shimmer { color: var(--mute); background: none; }
 	.ask { animation: none !important; }
 	.turn.fresh :is(.me, .proc, .think, .say, .step, .bgtag, .note, .ans, .acts, .run-end) { animation: none; }
 	.pw, .th-full, .chev { transition: none; }

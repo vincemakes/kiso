@@ -167,6 +167,8 @@ Things move to show where they came from or went: 0.12 to 0.2 s, easing out, no 
 - **The sidebar, Overview and the Workbench** open and close alike: 0.3 s on one curve that starts gently, so the eye can follow the edge. The
   Workbench slides in while the conversation gets narrower with it; its cards have their last width from the start. A second press turns the
   movement round where it is. Switching conversations moves nothing.
+- **What moves for as long as a run goes on** (the mark, the light over "Working", the sidebar's dot) shares one beat of 30 a second: every
+  frame costs the whole window, and more of them look no different at these sizes.
 
 ## For everyone
 

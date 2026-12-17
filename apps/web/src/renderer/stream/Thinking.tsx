@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { fmt, span, t } from "../i18n/index.js";
 import type { Thinking as ThinkingItem } from "../state/model.js";
 import { Chevron } from "./Icons.js";
+import { light } from "./beat.js";
 import { useNow } from "./useNow.js";
 
 /**
@@ -18,7 +19,7 @@ export function Thinking({ item }: { readonly item: ThinkingItem }): ReactNode {
 	return (
 		<div className={`think ${live ? "thinking" : "done"}${open ? " open" : ""}`} data-kind="thinking">
 			<button className="th-h" onClick={() => setOpen(!open)} aria-expanded={open}>
-				<span className={`lab${live ? " shimmer" : ""}`}>{live ? t.thinking : fmt(t.thought, { time: span(Math.max(1000, elapsed)) })}</span>
+				<span key={live ? "live" : "done"} ref={live ? light : null} className={`lab${live ? " shimmer" : ""}`}>{live ? t.thinking : fmt(t.thought, { time: span(Math.max(1000, elapsed)) })}</span>
 				{live ? <span className="t">{Math.round(elapsed / 1000)}s</span> : null}
 				<Chevron />
 			</button>

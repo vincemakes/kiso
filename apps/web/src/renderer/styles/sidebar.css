@@ -84,10 +84,8 @@
 .kids-line::before { content: ""; position: absolute; left: 16px; top: 3px; height: 12px; width: 8px; border-left: 1.5px solid var(--edge); border-bottom: 1.5px solid var(--edge); border-bottom-left-radius: 6px; }
 .kids-line:hover { color: var(--ink); }
 .kids-line em { font-style: normal; color: var(--link); }
-/* running: the same dot as waiting and unread, grey and breathing (owner 2026-11-27) */
-.dot.run { background: var(--faint); animation: breathe 2.4s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: 0.3; transform: scale(0.8); } }
-@media (prefers-reduced-motion: reduce) { .dot.run { animation: none; } }
+/* running: the same dot as waiting and unread, grey and breathing (stream/beat.ts; owner 2026-11-27) */
+.dot.run { background: var(--faint); }
 .fn { padding-top: 8px; }
 /* a row's ⋯ on hover (and while its menu is open), over the folder name; the menu is laid over the window at it */
 .row { position: relative; }

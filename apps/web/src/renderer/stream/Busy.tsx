@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { onBeat } from "./beat.js";
 
 // The running mark (owner 2026-11-27): the kiso mark's four lobes as four grey dots, in one loop of about 14 s. Every segment starts
-// and ends at rest (the dots on the lobes), so the joins do not show. ONE requestAnimationFrame ticker draws every mark on screen
-// and stops when the last one unmounts; each mark keeps a phase from its seed, so parallel steps are not in step. Reduced motion: rest.
+// and ends at rest (the dots on the lobes), so the joins do not show. One beat draws every mark on screen
+// (beat.ts) and stops when the last one unmounts; each mark keeps a phase from its seed, so parallel steps are not in step. Reduced motion: rest.
 type Dot = readonly [x: number, y: number, r: number, v: number];
 const LOBES: readonly (readonly [number, number])[] = [[28, 28], [72, 28], [72, 72], [28, 72]];
 const R = 14;
@@ -43,40 +44,12 @@ function draw(svg: SVGSVGElement, t: number): void {
 		dot.setAttribute("fill-opacity", (0.15 + 0.85 * v).toFixed(3));
 	});
 }
-const marks = new Map<SVGSVGElement, number>();
-let frame = 0;
-// read by the proofs: the ticker's frames, the time spent drawing them, whether a frame is pending, and the marks it draws
-const stats = { frames: 0, ms: 0, pending: false, mounted: 0 };
-(window as unknown as { __kisoBusy?: typeof stats }).__kisoBusy = stats;
-function tick(now: number): void {
-	const t0 = performance.now();
-	for (const [svg, phase] of marks) draw(svg, now + phase);
-	stats.frames++;
-	stats.ms += performance.now() - t0;
-	frame = marks.size > 0 ? requestAnimationFrame(tick) : 0;
-	stats.pending = frame !== 0;
-}
-
 export function Busy({ seed, size = 14 }: { readonly seed: string; readonly size?: number }): ReactNode {
 	const ref = useRef<SVGSVGElement>(null);
 	useEffect(() => {
 		const svg = ref.current!;
 		const phase = [...seed].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % LOOP, 0);
-		draw(svg, 0);
-		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-		marks.set(svg, phase);
-		stats.mounted = marks.size;
-		if (frame === 0) frame = requestAnimationFrame(tick);
-		stats.pending = true;
-		return () => {
-			marks.delete(svg);
-			stats.mounted = marks.size;
-			if (marks.size === 0 && frame !== 0) {
-				cancelAnimationFrame(frame);
-				frame = 0;
-				stats.pending = false;
-			}
-		};
+		return onBeat((now) => draw(svg, now === 0 ? 0 : now + phase));
 	}, [seed]);
 	return (
 		<svg ref={ref} className="busy" viewBox="0 0 100 100" style={{ width: size, height: size }} data-kind="busy" aria-hidden="true">
