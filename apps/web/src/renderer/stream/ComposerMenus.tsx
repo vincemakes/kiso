@@ -1,6 +1,6 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SettingsReply } from "../../shared/settings.js";
-import { t } from "../i18n/index.js";
+import { t, tiersInOrder } from "../i18n/index.js";
 import { I } from "./Icons.js";
 
 /** What the composer's pills read and change: this Work's settings, and the calls that change its tier, model and effort. */
@@ -54,7 +54,7 @@ export function TierMenu({ c }: { readonly c: Controls }): ReactNode {
 			{(close) => (
 				<>
 					<div className="cm-h">{t.tierHead}</div>
-					{(c.settings?.modes ?? []).map((m) => (
+					{tiersInOrder(c.settings?.modes ?? []).map((m) => (
 						<button type="button" key={m.value} className="cm-i" role="menuitemradio" aria-checked={m.value === mode} data-tier={m.value} onClick={() => void c.setTier(m.value).then(close)}>
 							<span className="cm-t">
 								<b>{t.tier[m.value] ?? m.label}</b>

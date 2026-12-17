@@ -5,6 +5,12 @@ export interface ProfileRow {
 	/** the model id the profile names */
 	readonly model: string;
 	readonly available: boolean;
+	/** who serves it: a known provider's id, else its endpoint's host ("" when the profile states none) */
+	readonly from: string;
+	/** where its sign-in comes from, or what is missing, in words; never a secret */
+	readonly signIn: string;
+	/** the page may store a key for it (`POST /desk/login`); a sign-in through a browser is the terminal's */
+	readonly takesKey: boolean;
 	/** the model table says this model reads images (null: unknown, a picture is sent with a quiet line saying so; false: the table says it does not, the picture is held) */
 	readonly images: boolean | null;
 }
@@ -21,8 +27,6 @@ export interface SettingsReply {
 	/** ready: a profile can run; signin: profiles exist but the chosen one has no sign-in; noprofile: none configured; demo: the scripted tour is on */
 	readonly setup: "ready" | "signin" | "noprofile" | "demo";
 	readonly modes: readonly { readonly value: string; readonly label: string }[];
-	/** the sign-in of the chosen profile, in words that name where it comes from and never carry a secret */
-	readonly signIn: { readonly ok: boolean; readonly text: string };
 }
 
 /** One folder row of a Work's Environment: where it came from decides what it grants (primary and added do; recent only records). */

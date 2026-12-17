@@ -116,7 +116,7 @@ terminal and files. The field at the top is a groove in the window, not a card.
 
 **Settings.** The sidebar turns into "Back to Kiso" and three pages: General, Models, Devices. Each page is groups of rows; a row says what it is
 on the left, with one line on what it does, and holds its control on the right. A choice with consequences, such as the access level, shows
-all its options with their notes instead of hiding them in a menu.
+all its options with their notes instead of hiding them in a menu. Opening Settings shows the sidebar; going back leaves it as it was.
 
 ## Parts
 

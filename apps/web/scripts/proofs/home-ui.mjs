@@ -98,7 +98,7 @@ await app.close();
 // the first-run guide: profiles but no sign-in
 const data2 = scratch("guide-data");
 const decoy = "sk-decoy-UI-NOT-IN-THE-PAGE-0123";
-writeFileSync(join(data2, "config.json"), JSON.stringify({ model: "ds", models: { ds: { kind: "openai-compat", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" } } }));
+writeFileSync(join(data2, "config.json"), JSON.stringify({ model: "ds", models: { ds: { kind: "openai-compat", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" }, other: { kind: "openai-compat", model: "n", baseUrl: "http://127.0.0.1:8/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" } } }));
 const env2 = { ...process.env, KISO_WEB_FAUX: "", KISO_WEB_SESSION: "g1" };
 delete env2.HOME_PROOF_KEY_NAME;
 const g = await launchApp({ data: data2, workspace: scratch("guide-ws"), fauxScript: [], env: env2 });
@@ -112,6 +112,14 @@ check(await waitUntil(async () => (await g.count(".pnote.warn")) === 1) && (awai
 await type(decoy);
 check(await waitUntil(async () => (await g.count("[data-kind=guide]")) === 0 && (await g.count("[data-kind=composer]")) === 1), "a key that is kept ends the guide: the input box is back");
 check(!(await gq("document.documentElement.outerHTML")).includes(decoy) && !(await gq("JSON.stringify([localStorage, sessionStorage])")).includes(decoy), "the key is nowhere in the page, its markup or its storage");
+// Settings, Models: every profile with its state, and a key for the one that has none, handled the same way
+await gq("document.querySelector('[data-act=settings]').click()");
+await g.click("[data-settings-page=models]");
+const stateOf = (name) => gq(`document.querySelector('[data-model=${name}]')?.textContent ?? ""`);
+check(await waitUntil(async () => /Ready/.test(await stateOf("ds")) && /127\.0\.0\.1:8 · no key yet.*Add key/.test(await stateOf("other"))), `Settings lists each model with its state (${await stateOf("ds")} | ${await stateOf("other")})`);
+await g.click("[data-act=add-key]");
+await type(decoy);
+check((await waitUntil(async () => /Ready/.test(await stateOf("other")))) && (await g.count("[data-field=key]")) === 0 && !(await gq("document.documentElement.outerHTML")).includes(decoy), "Add key there: the model is ready, and the key is nowhere in the page");
 await g.close();
 // the demo
 const d = await launchApp({ data: scratch("demo-data"), workspace: scratch("demo-ws"), fauxScript: [], env: { KISO_WEB_FAUX: "", KISO_WEB_SESSION: "d1" } });

@@ -229,7 +229,7 @@ em.minus { font-style: normal; color: var(--red); }
 .cm-t b { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-t small { color: var(--mute); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-at { width: 16px; text-align: center; color: var(--mute); font-weight: 600; }
-.cm-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; color: var(--mute); font-size: 11px; font-weight: 400; }
+.cm-tag { margin-left: 6px; padding: 1px 6px; border-radius: 5px; background: var(--sunk); color: var(--mute); font-size: 11px; font-weight: 400; }
 .cm-seg { display: flex; gap: 4px; padding: 2px 8px 8px; }
 .cm-seg button { flex: 1; padding: 4px 0; border-radius: 7px; background: var(--sunk); color: var(--mute); font-size: 12.5px; }
 .cm-seg button.on { background: var(--main); color: var(--on-main); }

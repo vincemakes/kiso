@@ -10,7 +10,7 @@ import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
 import { Loading, WorkView } from "./stream/WorkView.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
-import { Settings } from "./settings/Settings.js";
+import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
 import { Guide } from "./home/Guide.js";
 import { Tray } from "./home/Tray.js";
 import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
@@ -79,6 +79,7 @@ export function App(): ReactNode {
 	const narrow = useSyncExternalStore(onNarrow, isNarrow);
 	const [browsing, browse] = useBrowser();
 	const [view, setView] = useState<"work" | "settings">("work");
+	const [page, setPage] = useState<SettingsPage>("general");
 	const [target, setTarget] = useState<Target>(() => ({ key: null, sessionId: launch.sessionId ?? newWorkId() }));
 	const [opened, setOpened] = useState<{ readonly target: Target; readonly session: Session } | null>(null);
 	const session = opened !== null && opened.target === target ? opened.session : null;
@@ -307,7 +308,7 @@ export function App(): ReactNode {
 			<Sidebar
 				works={rows}
 				active={{ key: activeKey, id: target.sessionId }}
-				settingsOn={view === "settings"}
+				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (setView("work"), narrow || setOpen(sideSaved()))} /> : null}
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
@@ -331,11 +332,11 @@ export function App(): ReactNode {
 					setTarget({ key: null, sessionId: newWorkId() });
 				}}
 				onNewIn={(key) => goTo(key, newWorkId())}
-				onSettings={() => setView("settings")}
+				onSettings={() => (view !== "settings" && setPage("general"), setView("settings"), setOpen(true))} // its three pages are in the sidebar; the choice to keep it closed comes back with Back
 			/>
 			<main className="main">{signedIn === true ? <VersionLine /> : null}
 				{view === "settings" ? (
-					<Settings />
+					<Settings page={page} />
 				) : (
 					<div className={`work${railOn && side.open ? " paneled" : ""}`}>
 						<div className="chat">{header}{row?.unreadable !== undefined ? <Unreadable log={row.unreadable} /> : session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView

@@ -23,7 +23,7 @@ import type { CompactAt } from "@vincemakes/kiso-runtime";
 import type { ModelChoice, PermissionMode } from "./agent.js";
 import { fauxSkip } from "./faux.js";
 import { LockedFile, without } from "./locked-file.js";
-import { storeKey } from "./login.js";
+import { servedBy, storeKey } from "./login.js";
 import type { Pr } from "./prs.js";
 import type { SettingsPatch, SettingsReply } from "../shared/settings.js";
 
@@ -317,13 +317,12 @@ export class Settings {
 		const profile: ModelProfile | undefined = name === null ? undefined : models[name];
 		const levels = profile === undefined ? null : effortOptions(profile);
 		return {
-			profiles: Object.entries(models).map(([n, p]) => ({ name: n, model: p.model, available: profileAvailable(p), images: readsImages(p) })),
+			profiles: Object.entries(models).map(([n, p]) => ({ name: n, model: p.model, available: profileAvailable(p), images: readsImages(p), ...servedBy(p), signIn: signInOf(n, p) })),
 			profile: name,
 			effort: levels === null || name === null ? null : { ...levels, current: startingEffort(profile!, this.#effortOf(name, session)) },
 			mode: this.tierOf(session),
 			setup: this.#setup(config, name),
 			modes: OFFERED_MODES.map((value) => ({ value, label: MODE_LABEL[value] })),
-			signIn: name === null ? { ok: false, text: "No model is configured." } : signInOf(name, profile!),
 		};
 	}
 
@@ -363,15 +362,15 @@ export class Settings {
 }
 
 /** Where a profile's sign-in comes from, in words; the secret is never part of it. */
-function signInOf(name: string, profile: ModelProfile): { readonly ok: boolean; readonly text: string } {
+function signInOf(name: string, profile: ModelProfile): string {
 	try {
 		const auth = authForProfile(name, profile);
-		if (auth.type === "oauth") return { ok: true, text: `Signed in with ${auth.providerId} (shared with the terminal)` };
-		if (auth.source === "store") return { ok: true, text: "Signed in: a key stored by the terminal's login" };
-		if (auth.source === "env") return { ok: true, text: `Using the key in the environment variable ${profile.apiKeyEnv ?? ""}` };
-		return { ok: true, text: "This endpoint needs no key" };
+		if (auth.type === "oauth") return `Signed in with ${auth.providerId} (shared with the terminal)`;
+		if (auth.source === "store") return "Signed in: a key stored by the terminal's login";
+		if (auth.source === "env") return `Using the key in the environment variable ${profile.apiKeyEnv ?? ""}`;
+		return "This endpoint needs no key";
 	} catch (error) {
-		return { ok: false, text: error instanceof Error ? error.message : String(error) };
+		return error instanceof Error ? error.message : String(error);
 	}
 }
 

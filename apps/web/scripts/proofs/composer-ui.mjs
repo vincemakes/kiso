@@ -204,6 +204,7 @@ check(await waitUntil(async () => /\/ 1M$/.test(await ctxLine()), 15_000), `the 
 // Settings' model field is the composer's menu too (owner 2026-11-03): each profile's model over its name, opening below its pill
 if ((await q("document.querySelector('.win').dataset.side")) !== "1") await app.click("[data-act=sidebar]");
 await app.click("[data-act=settings]");
+await app.click("[data-settings-page=models]");
 await waitUntil(async () => (await app.count("[data-kind=settings] [data-act=profile]")) === 1, 15_000);
 await app.click("[data-kind=settings] [data-act=profile]");
 const listed = await q("[...document.querySelectorAll('[data-kind=settings] [data-menu=profile] .cm-i')].map((e) => e.querySelector('b').firstChild.textContent + '/' + e.querySelector('small').textContent).join()");

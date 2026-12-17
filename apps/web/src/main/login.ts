@@ -14,6 +14,12 @@ export function credentialIdFor(profile: Pick<ModelProfile, "kind" | "baseUrl">)
 	return providerIdOf(profile.kind, profile.baseUrl) ?? endpointCredentialId(profile.baseUrl);
 }
 
+/** Who serves a profile, as the page names it, and whether `storeKey` has a place for its key. */
+export function servedBy(profile: Pick<ModelProfile, "kind" | "baseUrl">): { readonly from: string; readonly takesKey: boolean } {
+	const id = credentialIdFor(profile);
+	return { from: id?.startsWith("endpoint:") === true ? new URL(id.slice("endpoint:".length)).host : (id ?? ""), takesKey: id !== null && id !== "chatgpt" };
+}
+
 export function storeKey(profile: ModelProfile | undefined, key: unknown): void {
 	if (profile === undefined) throw new Refusal(404, "no such profile");
 	if (typeof key !== "string" || key.length < MIN_KEY || key.length > MAX_KEY || !/^\S+$/.test(key)) throw new Refusal(400, "that does not look like a key");
