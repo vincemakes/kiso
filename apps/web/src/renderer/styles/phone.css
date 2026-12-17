@@ -36,7 +36,7 @@
 }
 
 @media (pointer: coarse) and (max-width: 863px) {
-	:root { --st: calc(env(safe-area-inset-top, 0px) + var(--vl, 0px)); --sb: env(safe-area-inset-bottom, 0px); }
+	:root { --gap: 0px; --hd: 54px; --st: calc(env(safe-area-inset-top, 0px) + var(--vl, 0px)); --sb: env(safe-area-inset-bottom, 0px); }
 	:root.keys { --sb: 0px; }
 	body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 	/* the window is the part in sight (state/viewport.ts), and what is fixed over the page is fixed to it */
@@ -48,7 +48,8 @@
 	.side-in { padding: calc(54px + var(--st)) 10px calc(10px + var(--sb)); }
 	.rail-h { height: calc(54px + var(--st)); padding-top: var(--st); }
 	.rail-b, .tabpane { padding-bottom: calc(12px + var(--sb)); }
-	.win .hdr { padding: 0 4px 0 54px; }
+	.win[data-side] .hdr { padding: 0 4px 0 54px; }
+	.win :is(.chat, .settings) { border-radius: 0; }
 	.hdr-title { max-width: none; }
 	/* the panel is the whole window: its title clears the sidebar's key */
 	.panel { animation: none; border-left: 0; }
@@ -56,7 +57,7 @@
 	.pv-h [data-act="panel-full"] { display: none; }
 	/* the composer, above the home indicator or the keyboard */
 	.comp:not(.inline) { left: 10px; right: 10px; bottom: calc(8px + var(--sb)); width: auto; transform: none; }
-	.scroll { bottom: calc(var(--comp-h, 88px) + 14px + var(--sb)); scrollbar-gutter: auto; }
+	.scroll { padding-bottom: calc(var(--comp-h, 90px) + 32px + var(--sb)); scrollbar-gutter: auto; }
 	.toast, .latest { bottom: calc(var(--comp-h, 88px) + 24px + var(--sb)); }
 	.col, .settings > * { max-width: calc(100% - 32px); }
 	/* an empty box is one row: at 16 px a longer placeholder would wrap and be measured as two */

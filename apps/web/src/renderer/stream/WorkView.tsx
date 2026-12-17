@@ -160,7 +160,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		const land = (): void => {
 			if (!at.isConnected) return; // answered, or gone, in between
 			const box = at.getBoundingClientRect();
-			el.scrollTop += box.top - el.getBoundingClientRect().top - (where === "center" ? (el.clientHeight - box.height) / 2 : where);
+			el.scrollTop += box.top - el.getBoundingClientRect().top - (where === "center" ? (el.clientHeight - parseFloat(getComputedStyle(el).scrollPaddingBottom) - box.height) / 2 : where);
 			remember();
 			pinned.current = gap(el) < 1;
 			if (pinned.current) session.view.pos = null;

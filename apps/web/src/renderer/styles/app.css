@@ -5,8 +5,8 @@
 @media (prefers-reduced-transparency: reduce) { :root[data-lights] { --ground: #e9ecf1; } }
 :root[data-lights] .brand { display: none; }
 :root[data-lights] .win .sidetoggle { left: 12px; }
-:root[data-lights="1"] .win .sidetoggle { left: 90px; }
-:root[data-lights="1"] .win[data-side="0"] .hdr { padding-left: 130px; }
-:root[data-lights="1"] .panel.full.clear .pv-h { padding-left: 134px; }
-:root[data-lights] .win::before { content: ""; position: absolute; inset: 0 0 auto; height: 54px; -webkit-app-region: drag; } /* first in the page: only what comes after it can take its place back */
+:root[data-lights="1"] .win .sidetoggle { left: 88px; }
+:root[data-lights="1"] .win[data-side="0"] .hdr { padding-left: 118px; }
+:root[data-lights="1"] .panel.full.clear .pv-h { padding-left: 126px; }
+:root[data-lights] .win::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--top); -webkit-app-region: drag; } /* first in the page: only what comes after it can take its place back */
 :root[data-lights] :is(.sidetoggle, .lightbox, .hdr :is(button, input), .pv-h :is(button, .ptab)) { -webkit-app-region: no-drag; }

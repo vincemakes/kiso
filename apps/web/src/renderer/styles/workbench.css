@@ -1,6 +1,4 @@
-/* the Workbench's look: a sunk ground, the tab in front and every content white on it, a hairline and 12 px corners */
-.panel { background: var(--sunk); }
-.panel .pv-h { border-bottom: 0; }
+/* the Workbench's look: it stands on the window; the tab in front and every content are white on it */
 .panel .ptab:hover:not(.on) { background: #ececef; }
 .tabpane, .tabpane.page { padding: 2px 12px 12px; }
 .card, .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"], .tabpane .browser, .tabpane .diff, .tabpane > .empty { background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }

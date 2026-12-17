@@ -4,12 +4,12 @@
 /* a chevron after its label, turned down while its row is open; on the process and thinking rows it always shows (owner 2026-11-24), so a folded row says it opens */
 .chev { flex: none; color: var(--faint); transition: transform 0.15s ease, opacity 0.12s; }
 .grp:not(.folded) > .ph .chev, .think.open .th-h .chev { transform: rotate(90deg); }
-.ph .lab { color: #555; font-weight: 500; }
+.ph .lab { font-weight: 400; }
 .ph .clk { font-variant-numeric: tabular-nums; }
 .delta { display: inline-flex; gap: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .delta .plus { font-style: normal; color: var(--green); }
 .delta .minus { font-style: normal; color: var(--red); }
-.delta.mod { color: var(--faint); }
+.delta.mod { color: var(--mute); }
 /* opening and folding animate the height of a clipped box (0fr to 1fr): nothing inside is drawn outside it, so no row ever lies over the header */
 .pw { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
 .grp.folded > .pw { grid-template-rows: 0fr; }
@@ -21,7 +21,7 @@
 /* the live label (Working, Thinking): a light passes over it */
 .ph .lab.shimmer, .th-h .lab.shimmer { background: linear-gradient(90deg, #8a8a8e 20%, #1c1c1e 50%, #8a8a8e 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sh 1.8s linear infinite; }
 @keyframes sh { to { background-position: -200% 0; } }
-.th-h .t { font-variant-numeric: tabular-nums; color: var(--faint); }
+.th-h .t { font-variant-numeric: tabular-nums; }
 .th-full { display: grid; grid-template-rows: 0fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
 .think.open .th-full { grid-template-rows: 1fr; }
 .th-full > div { overflow: clip; min-height: 0; min-width: 0; }
@@ -36,7 +36,7 @@
 .say blockquote > :first-child { margin-top: 0; }
 .say :is(h1, h2, h3, h4) { margin-bottom: 0; font-size: 14.5px; line-height: 1.6; font-weight: 600; }
 .say :is(blockquote, hr) { margin-bottom: 0; margin-inline: 0; }
-.say code { background: #f3f3f5; border-radius: 5px; padding: 1px 5px; font: 13px var(--mono); }
+:is(.ans, .say) code { background: #f2f3f6; border-radius: 6px; padding: 2px 6px; box-shadow: inset 0 0 0 0.5px rgba(22, 26, 38, 0.08); font: 12.8px var(--mono); }
 .say ul, .say ol { padding-left: 20px; margin-bottom: 0; }
 /* one caret, at the end of the last text released: after the last block, or inside the last item when that block is a list */
 .caret > :last-child:not(ul, ol, pre, hr, .tbl)::after, .caret > :is(ul, ol):last-child > li:last-child::after { content: ""; display: inline-block; width: 6px; height: 14px; background: var(--ink); margin-left: 2px; vertical-align: -2px; animation: bl 0.9s steps(1) infinite; }
@@ -48,9 +48,9 @@
 .pend-acts { display: flex; align-items: center; gap: 2px; }
 .pend-acts .ab { opacity: 0; transition: opacity 0.15s; }
 .pend:hover .pend-acts .ab, .pend:focus-within .pend-acts .ab { opacity: 1; }
-.read { align-self: flex-end; margin-top: -4px; font-size: 11.5px; color: var(--faint); }
+.read { align-self: flex-end; margin-top: -4px; font-size: 11.5px; color: var(--mute); }
 .pend-now { font-size: 12.5px; padding: 3px 10px; border-radius: 8px; background: var(--sunk); color: var(--ink); }
-.pend-note { font-size: 11.5px; color: var(--faint); }
+.pend-note { font-size: 11.5px; color: var(--mute); }
 
 /* a step: verb, object, time, the first lines of output */
 .s-row { display: flex; align-items: center; gap: 9px; min-height: 26px; }
@@ -64,12 +64,12 @@
 .s-time { font: 11px var(--mono); color: var(--mute); flex: none; font-variant-numeric: tabular-nums; }
 .step.failed .s-verb, .step.denied .s-verb { color: var(--red); }
 .step.interrupted .s-verb, .step.interrupted .s-time { color: var(--mute); }
-.bgtag { font-size: 11px; color: var(--blue); background: #eef3ff; border-radius: 8px; padding: 1px 8px; flex: none; }
+.bgtag { font-size: 11.5px; color: var(--link); background: #eef3ff; border-radius: 8px; padding: 1px 8px; flex: none; }
 .s-out { margin: 4px 0 0; background: var(--sunk); border-radius: 8px; padding: 7px 11px; font: 11.5px/1.6 var(--mono); color: #4a4a52; }
 /* lines are never wrapped (a diff, a table or a log keeps its columns); where one goes on past the edge, the edge fades */
 .s-lines { white-space: pre; overflow: hidden; }
 .s-lines[data-wide="true"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
-.s-out .more { margin-top: 3px; color: var(--blue); font: 11px var(--sans); }
+.s-out .more { margin-top: 3px; color: var(--link); font: 11px var(--sans); }
 .s-out .a { color: #176b3a; }
 .s-out .d { color: #a33636; }
 .s-req { margin: 3px 0 0; font: 11px var(--mono); color: var(--mute); font-variant-numeric: tabular-nums; }
@@ -115,16 +115,15 @@
 :is(.ans, .say) li > :is(p, pre, blockquote, .tbl) { margin: 6px 0 0; }
 :is(.ans, .say) li.tk { list-style: none; margin-left: -20px; }
 :is(.ans, .say) li.tk input { margin: 0 7px 0 0; vertical-align: -1px; }
-.ans code { background: #f3f3f5; border-radius: 5px; padding: 1px 5px; font: 13px var(--mono); }
 .ans pre { background: var(--sunk); border-radius: 10px; padding: 10px 14px; overflow: auto; font: 12.5px/1.6 var(--mono); }
-.ans pre code { background: none; padding: 0; }
+:is(.ans, .say) pre code { background: none; padding: 0; box-shadow: none; font: inherit; }
 .cbox { position: relative; }
 .cbox .ab { position: absolute; top: 0; right: 0; width: 40px; height: 36px; border-radius: 0 10px 0 10px; display: grid; place-items: center; color: var(--mute); background: var(--sunk); opacity: 0; transition: opacity 0.15s; }
 .cbox:hover .ab, .cbox .ab:focus-visible, .cbox:focus-within .ab { opacity: 1; }
 @media (hover: none) and (pointer: coarse) { .cbox .ab { opacity: 1; } }
 /* links and file chips in narration and the answer: a link's address shows on hover; a chip opens its file. Both are inline
    boxes, so their text sits on the line's baseline; icons drop a little below it. */
-.lk { position: relative; display: inline; color: var(--blue); text-decoration: none; border-bottom: 1px dashed transparent; cursor: pointer; }
+.lk { position: relative; display: inline; color: var(--link); text-decoration: none; border-bottom: 1px dashed transparent; cursor: pointer; }
 .lk:hover { border-bottom-color: var(--blue); }
 .lk.plain { cursor: default; color: inherit; text-decoration: underline; text-decoration-color: var(--line); border-bottom: 0; }
 .fic { display: inline; width: 14px; height: 14px; vertical-align: -0.15em; margin-right: 4px; }
@@ -134,17 +133,17 @@
 /* a chip moves to the next line whole (its icon with its text); only one wider than the column breaks inside */
 .fchip { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: baseline; padding: 1px 6px; border-radius: 6px; background: #f3f4f6; color: var(--ink); cursor: pointer; }
 .fchip:hover { background: #e9ebef; }
-.ans .tbl { margin: 10px 0; }
+.ans .tbl { margin: 16px 0; }
 /* the same elements in the answer and in narration: a wide table scrolls inside its own box, a header sits over its column's text */
-:is(.ans, .say) .tbl { max-width: 100%; overflow-x: auto; }
-:is(.ans, .say) table { border-collapse: collapse; font-size: 13.5px; line-height: 1.5; }
-:is(.ans, .say) th, :is(.ans, .say) td { border: 1px solid var(--line); padding: 5px 10px; vertical-align: top; }
-:is(.ans, .say) th { background: #f7f7f8; font-weight: 600; white-space: nowrap; text-align: left; }
+:is(.ans, .say) .tbl { max-width: 100%; overflow-x: auto; border-radius: 10px; box-shadow: var(--card); }
+:is(.ans, .say) table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; line-height: 1.6; }
+:is(.ans, .say) th, :is(.ans, .say) td { border-top: 0.5px solid var(--line); padding: 9px 14px; vertical-align: top; text-align: left; }
+:is(.ans, .say) th { border-top: 0; background: #f8f8fa; color: var(--ink2); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
 :is(.ans, .say) blockquote { padding: 2px 0 2px 14px; border-left: 3px solid var(--line); color: #555; }
 .ans blockquote { margin: 8px 0; }
 :is(.ans, .say) hr { border: 0; border-top: 1px solid var(--line); }
 .ans hr { margin: 14px 0; }
-.acts { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.acts { color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; }
 .run-end { margin: 6px 0 10px; padding: 8px 12px; border-radius: 10px; background: #fff7e6; color: #8a5300; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .run-end.bad { background: #fef3f2; color: #b42318; }
 /* a message's actions: on hover of its run, copy and fork and when it finished (the person's line: copy only) */
@@ -191,7 +190,7 @@
 .tn { display: inline-grid; place-items: center; width: 66px; height: 42px; border-radius: 7px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 1px 4px rgba(0, 0, 0, 0.08); cursor: zoom-in; flex: none; }
 .tn .fic { width: 18px; height: 18px; margin: 0; }
 .tn-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.tn-img.gone, .ip-img.gone { display: grid; place-items: center; font-size: 10.5px; color: var(--faint); text-align: center; line-height: 1.2; }
+.tn-img.gone, .ip-img.gone { display: grid; place-items: center; font-size: 10.5px; color: var(--mute); text-align: center; line-height: 1.2; }
 .tpage { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 4px; font-size: 10px; line-height: 1.2; color: var(--mute); text-align: center; overflow: hidden; }
 .tpage > span { max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-more { font-size: 12px; color: var(--mute); }
@@ -200,8 +199,8 @@
 .inplace { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; }
 .ip-img { display: block; width: 100%; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); cursor: zoom-in; }
 /* what a run made, after its answer: one chip each, opened the one way (an image in the lightbox, the rest in the Open panel) */
-.made { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
-.made-c { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; }
+.made { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.made-c { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; height: 32px; padding: 0 11px; border-radius: 9px; background: #fff; box-shadow: var(--card); color: var(--ink); font-size: 13px; }
 .made-c:hover { background: var(--sunk); }
 .made-c .i16 { color: var(--mute); }
 .made-c span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -249,7 +248,7 @@
 .cm-list { max-height: 264px; overflow-y: auto; scrollbar-width: thin; }
 .cm-i.one { align-items: center; gap: 8px; padding: 6px 10px; }
 .cm-i.one > b { font-weight: 450; font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cm-i.one > small { flex: 0 1 auto; max-width: 42%; color: var(--faint); font-size: 12.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-i.one > small { flex: 0 1 auto; max-width: 42%; color: var(--mute); font-size: 12.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-i.one > .i16, .cm-nock { flex: none; width: 16px; margin: 0; }
 .cm-i.one > .i16:last-child { color: var(--blue); }
 .cmenu .sep { height: 1px; background: var(--line); margin: 5px 4px; }
@@ -294,7 +293,7 @@
 .fv-text { margin: 0; padding: 12px 16px; overflow: auto; font: 12.5px/1.6 var(--mono); color: #333; white-space: pre; }
 /* the person's words fold past six lines, fading at the fold; "Show more" opens them */
 .me.clamp { max-height: calc(9.6em + 18px); overflow: hidden; position: relative; }
-.me.folded::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3.2em; background: linear-gradient(rgba(243, 243, 245, 0), #f3f3f5); pointer-events: none; }
+.me.folded::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3.2em; background: linear-gradient(rgba(240, 241, 245, 0), #f0f1f5); pointer-events: none; }
 .me-more { align-self: flex-end; margin: -2px 12px 0 0; font-size: 13px; color: #3a3a3e; }
 .me-more:hover { color: var(--ink); text-decoration: underline; }
 /* ADR-0062: a start_session call's card and lines, and a started Work's first line */
@@ -302,7 +301,7 @@
 .startnote .flink { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .startrow { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0; color: var(--mute); font-size: 13.5px; }
 .startrow b { color: var(--ink); font-weight: 500; }
-.startrow.expired, .startrow.expired span { color: var(--faint); }
+.startrow.expired, .startrow.expired span { color: var(--mute); }
 .startrow .chev { color: var(--faint); }
 .wcard { max-width: 460px; margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
 .wcard-top { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 6px 14px; background: #f5f5f5; color: var(--mute); font-size: 12.5px; }
@@ -326,7 +325,7 @@
 .prow-line { display: flex; align-items: flex-start; gap: 8px; }
 .held-drop, .held-admit { padding: 3px 10px; border-radius: 8px; font-size: 12.5px; background: var(--sunk); color: var(--ink); }
 .held-admit { background: #1a1a1a; color: #fff; }
-.pwait .prow-head { color: var(--faint); }
+.pwait .prow-head { color: var(--mute); }
 /* ADR-0062 § 10c: the question card (the Work card's frame), and the stream's "Needs your input" */
 .qcard { padding: 0; overflow: hidden; font-size: 13.5px; }
 .q-head { display: flex; justify-content: space-between; gap: 10px; padding: 9px 14px; background: #f5f5f5; font-weight: 600; }

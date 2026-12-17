@@ -1,6 +1,6 @@
 /* the window is one row of columns: the sidebar, the Work (the stream and, beside it, the panel) and the rail. No column is laid over another while the window can hold them (864 px and up); narrower, the Work is the whole window and the sidebar and the
    overview float over it as drawers, one at a time, behind a veil a tap closes (owner 2026-11-10, reversing the 2026-11-02 ruling below that width). */
-:root { --sw: 264px; }
+:root { --sw: 248px; }
 .win { position: fixed; inset: 0; overflow: clip; background: var(--ground); display: flex; }
 /* the page and its host are two releases: one line over the window, which starts under it */
 :root:has(.verline) { --vl: 30px; }
@@ -9,25 +9,34 @@
 .verline button { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .verline span { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.75; }
 .win { top: var(--vl, 0px); }
-/* in the installed app's own window (no browser bar above it) a hairline closes the page's top edge, as the sidebar's and the rail's close its sides */
-@media (display-mode: standalone) { .win::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--line); z-index: 200; pointer-events: none; } }
-.sidetoggle { position: absolute; left: 12px; top: 10px; z-index: 70; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--mute); transition: left 0.2s var(--ease); }
-.win[data-side="1"] .sidetoggle { left: calc(var(--sw) - 46px); }
+/* the keys of the top row: one size and one look, all on the row's centre line */
+.sidetoggle, .railtoggle, .morebtn, .sbtn { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--mute); }
+:is(.sidetoggle, .railtoggle, .morebtn, .sbtn):hover { background: var(--on); color: var(--ink); }
+:is(.railtoggle, .morebtn).on { background: rgba(22, 26, 38, 0.075); color: var(--ink); }
+:is(.sidetoggle, .railtoggle, .morebtn, .sbtn) > svg { width: 17px; height: 17px; }
+.sidetoggle { position: absolute; left: 16px; top: calc((var(--top) - 30px) / 2); z-index: 70; transition: left 0.2s var(--ease); }
+.win[data-side="1"] .sidetoggle { left: calc(var(--sw) - 40px); }
 /* the brand row, only at the top of the open sidebar: the toggle's height, mark and word on the left */
-.brand { position: absolute; top: 10px; left: 22px; height: 34px; z-index: 70; display: flex; align-items: center; gap: 10px; color: var(--ink); pointer-events: none; }
+.brand { position: absolute; top: calc((var(--top) - 34px) / 2); left: 20px; height: 34px; z-index: 70; display: flex; align-items: center; gap: 10px; color: var(--ink); pointer-events: none; }
 .brand .mark { flex: none; }
 .brand .word { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
-.sidetoggle:hover { background: rgba(0, 0, 0, 0.06); color: var(--ink); }
 .main { position: relative; flex: 1 1 0; min-width: 0; display: flex; container-type: inline-size; }
+/* the sheet: the conversation, home or a Settings page, on the window */
+.chat, .settings { margin: var(--gap) var(--gap) var(--gap) 0; border-radius: 12px; background: #fff; box-shadow: var(--sheet); overflow: clip; }
+.win[data-side="0"] :is(.chat, .settings) { margin-left: var(--gap); }
 
 .side { flex: none; width: 0; overflow: hidden; transition: width 0.2s var(--ease); }
 .win[data-side="1"] .side { width: var(--sw); }
-.side-in { width: var(--sw); height: 100%; display: flex; flex-direction: column; padding: 54px 10px 10px; border-right: 1px solid var(--line); }
-.newbtn { display: flex; align-items: center; gap: 8px; width: 100%; height: 38px; padding: 0 12px; margin-bottom: 8px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.07); transition: box-shadow 0.15s; }
-.newbtn:hover { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.side-in { width: var(--sw); height: 100%; display: flex; flex-direction: column; padding: calc(var(--top) + 2px) 10px 12px; }
+/* a row of the sidebar: New Conversation, a folder, a conversation, Settings */
+.newbtn, .item, .frow, .fn-h { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 8px; color: #2b2d33; font-size: 13.5px; text-align: left; transition: background 0.15s; }
+:is(.newbtn, .item, .frow, .fn-h):hover { background: rgba(22, 26, 38, 0.045); }
+:is(.newbtn, .item, .frow, .fn-h) > :is(.ico, .i16) { color: var(--mute); }
+.newbtn { margin-bottom: 14px; color: var(--ink); font-weight: 500; }
+.newbtn > svg { color: var(--ink) !important; }
 .hlist { flex: 1; overflow-y: auto; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; scrollbar-color: #cfcfcb transparent; }
 /* scoped to the sidebar: the stream's step groups are `.grp` too */
-.side .grp { font-size: 12.5px; font-weight: 500; color: var(--mute); padding: 12px 10px 4px; }
+.side .grp { font-size: 11.5px; font-weight: 600; color: var(--mute); padding: 0 10px 6px; }
 /* a group's head folds it: its chevron shows on hover (down while open) and stays, pointing right, while the group is folded */
 .hlist section + section { margin-top: 10px; }
 .side .grp.gh { display: flex; align-items: center; gap: 5px; width: 100%; text-align: left; }
@@ -35,17 +44,15 @@
 .side .grp.gh .chev { color: inherit; opacity: 0; transform: rotate(90deg); }
 .side .grp.gh:hover .chev, .side .grp.gh:focus-visible .chev, .side .shut > .grp.gh .chev { opacity: 1; }
 .side .shut > .grp.gh .chev { transform: none; }
-.item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; text-align: left; padding: 0 10px; border-radius: 8px; color: var(--ink); font-size: 14.5px; transition: background 0.15s; }
 /* a fork under its parent: a small elbow, one line down through its siblings, clear of the title and of the parent row's edge */
-.item.child { padding-left: 30px; position: relative; color: #3a3a3e; font-size: 14px; }
-.item.child::before { content: ""; position: absolute; left: 16px; top: 3px; height: 12px; width: 8px; border-left: 1.5px solid #d6d6d2; border-bottom: 1.5px solid #d6d6d2; border-bottom-left-radius: 6px; }
+.item.child { padding-left: 30px; position: relative; color: var(--ink2); }
+.item.child::before { content: ""; position: absolute; left: 16px; top: 3px; height: 12px; width: 8px; border-left: 1.5px solid #cdd0d8; border-bottom: 1.5px solid #cdd0d8; border-bottom-left-radius: 6px; }
 .item.child.more::before { display: none; }
-.item.child.more::after { content: ""; position: absolute; left: 16px; top: 3px; bottom: -4px; border-left: 1.5px solid #d6d6d2; }
-.item:hover { background: rgba(0, 0, 0, 0.045); }
+.item.child.more::after { content: ""; position: absolute; left: 16px; top: 3px; bottom: -4px; border-left: 1.5px solid #cdd0d8; }
 /* the open Work: one grey fill (no white card, no shadow) */
-.item.on { background: rgba(0, 0, 0, 0.065); }
+.item.on { background: var(--on); color: var(--ink); font-weight: 500; }
 .item .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
-.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 /* a row's dot is centred under its ⋯ (right 6 px + 13 px), so the hover swap does not jump (owner 2026-11-27) */
 .item .dot { margin-right: 6px; }
 .dot.amber { background: var(--amber); }
@@ -63,7 +70,7 @@
 .item:has(.pr-ico, .kid-fold) { position: relative; padding-right: 36px; }
 .item:has(.pr-ico, .kid-fold) .dot { position: absolute; right: 10px; }
 /* the words fade, not a paint over them: a cut title at its end, and on hover what runs under the ⋯ (--under: RowTip.tsx) */
-.row .tt[data-cut] { --fade: 24px; mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); }
+.row .tt[data-cut] { --fade: 22px; mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); }
 .row:hover .tt:is([data-cut], [data-covered]), .row.menu-open .tt:is([data-cut], [data-covered]) { mask-image: linear-gradient(to right, #000 calc(100% - var(--under, 0px) - var(--fade, 10px)), transparent calc(100% - var(--under, 0px))); }
 .item .kid-fold:hover { color: var(--ink); background: rgba(0, 0, 0, 0.06); }
 .item .kid-fold .chev { color: inherit; opacity: 0; transform: rotate(90deg); }
@@ -71,20 +78,19 @@
 .item .kid-fold.shut .chev { transform: none; }
 /* folded: one line under the row says what it holds, on the same elbow a nested row has (same gap, same length, its text centred
    where a nested row's is) */
-.kids-line { position: relative; display: block; width: 100%; text-align: left; padding: 8px 10px 8px 30px; font-size: 12.5px; line-height: 20px; color: var(--mute); border-radius: 8px; }
-.kids-line::before { content: ""; position: absolute; left: 16px; top: 3px; height: 12px; width: 8px; border-left: 1.5px solid #d6d6d2; border-bottom: 1.5px solid #d6d6d2; border-bottom-left-radius: 6px; }
+.kids-line { position: relative; display: block; width: 100%; text-align: left; padding: 6px 10px 6px 30px; font-size: 12.5px; line-height: 20px; color: var(--mute); border-radius: 8px; }
+.kids-line::before { content: ""; position: absolute; left: 16px; top: 3px; height: 12px; width: 8px; border-left: 1.5px solid #cdd0d8; border-bottom: 1.5px solid #cdd0d8; border-bottom-left-radius: 6px; }
 .kids-line:hover { color: var(--ink); }
-.kids-line em { font-style: normal; color: var(--blue); }
+.kids-line em { font-style: normal; color: var(--link); }
 /* running: the same dot as waiting and unread, grey and breathing (owner 2026-11-27) */
 .dot.run { background: #9a9aa0; animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.3; transform: scale(0.8); } }
 @media (prefers-reduced-motion: reduce) { .dot.run { animation: none; } }
-.fn { border-top: 1px solid rgba(0, 0, 0, 0.06); margin: 8px -4px 0; padding-top: 6px; }
-.fn-h { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; color: var(--mute); font-size: 14px; border-radius: 10px; }
-.fn-h:hover, .fn-h.on { color: var(--ink); background: rgba(0, 0, 0, 0.04); }
+.fn { padding-top: 8px; }
+.fn-h.on { background: var(--on); color: var(--ink); font-weight: 500; }
 /* a row's ⋯ on hover (and while its menu is open), over the folder name; the menu is laid over the window at it */
 .row { position: relative; }
-.row .dots { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 24px; border-radius: 7px; display: none; place-items: center; color: #555; }
+.row .dots { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 24px; border-radius: 7px; display: none; place-items: center; color: var(--ink2); }
 .row:hover .dots, .row.menu-open .dots { display: grid; }
 /* a row's state mark sits at its right end, under the ⋯ that shows on hover */
 .row:hover .item  .dot, .row.menu-open .item .dot { visibility: hidden; }
@@ -99,11 +105,10 @@
 .archived-h { display: block; width: 100%; text-align: left; }
 .archived-h:hover { color: var(--ink); }
 /* Recents by folder: a folder row (its icon open while expanded; on hover, a new task in it), its Works one step in */
-.frow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 8px; color: var(--ink); font-size: 14.5px; text-align: left; transition: background 0.15s; }
-.frow:hover { background: rgba(0, 0, 0, 0.045); }
-.frow .i16 { color: var(--mute); }
 .frow .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
-.fin .item { padding-left: 34px; }
+.fgrp + .fgrp { margin-top: 8px; }
+.fin .item { padding-left: 35px; color: var(--ink2); }
+.fin .item.on { color: var(--ink); }
 .fin .item.child, .fin .kids-line { padding-left: 54px; }
 .fin .item.child::before, .fin .item.child.more::after, .fin .kids-line::before { left: 40px; }
 .more-line { display: block; width: 100%; text-align: left; padding: 6px 10px 6px 34px; font-size: 12.5px; color: var(--mute); border-radius: 8px; }
@@ -111,7 +116,7 @@
 .more-line:hover { color: var(--ink); }
 /* the Recents head: its ⋯ on hover (and while its menu is open) organizes the sidebar */
 .ghead { position: relative; }
-.ghead .gmenu { position: absolute; right: 6px; bottom: 0; width: 26px; height: 24px; border-radius: 7px; display: none; place-items: center; color: #555; }
+.ghead .gmenu { position: absolute; right: 6px; bottom: 0; width: 26px; height: 24px; border-radius: 7px; display: none; place-items: center; color: var(--ink2); }
 .ghead:hover .gmenu, .ghead .gmenu.on { display: grid; }
 .ghead .gmenu:hover { background: rgba(0, 0, 0, 0.07); }
 .menu .mh { padding: 6px 10px 2px; font-size: 12px; color: var(--mute); }
@@ -124,7 +129,7 @@
 	.side { left: 0; }
 	.rail { right: 0; }
 	.win[data-side="1"] .side { width: min(var(--sw), 82vw); }
-	.win[data-rail="1"] .rail { width: min(280px, 82vw); }
+	.win[data-rail="1"] .rail { width: min(268px, 82vw); }
 	.win[data-side="1"]::after, .win[data-rail="1"]::after { content: ""; position: absolute; inset: 0; z-index: 75; background: rgba(20, 20, 24, 0.28); }
 	.sidetoggle, .brand { z-index: 90; }
 	.chat { min-width: 0; }
