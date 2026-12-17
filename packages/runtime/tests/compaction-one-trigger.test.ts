@@ -6,12 +6,12 @@
  * A 200K window with no stated output: Auto and Max are both 100K, one step
  * of growth is 10K. Bills move the context, so a script decides every fire.
  */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFauxProvider, type FauxScript } from "@vincemakes/kiso-evals";
-import { defineTool, type Adapter, type Message, type StreamOptions } from "@vincemakes/kiso-core";
+import { defineTool, type Adapter, type Event, type Message, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
 import { SUMMARY_IN_BAND, SUMMARY_PROMPT } from "../src/summarize.js";
 
@@ -26,17 +26,20 @@ const readFile = defineTool({
 	execute: async ({ path }: { path: string }) => ({ content: path.startsWith("half") ? BIG.slice(0, 20_000) : BIG, isError: false }),
 });
 
-async function seed(store: SessionStore, rounds: number, text = BIG): Promise<void> {
-	let seq = 0;
-	await store.append("s", "r1", { seq: seq++, type: "user_input", content: "work through the repo" });
+type Unnumbered<E> = E extends Event ? Omit<E, "seq"> : never;
+/** The log of a finished conversation, as the store writes it, put down in one write: one append an event is one disk flush each, which on a slow machine took most of a test's time. */
+function seed(dir: string, rounds: number, text = BIG): void {
+	const events: Event[] = [{ seq: 0, type: "user_input", content: "work through the repo" }];
+	const add = (event: Unnumbered<Event>): void => void events.push({ seq: events.length, ...event } as Event);
 	for (let i = 0; i < rounds; i++) {
-		await store.append("s", "r1", { seq: seq++, type: "tool_call_end", callId: `s${i}`, name: "read_file", input: { path: `f${i}.ts` } });
-		await store.append("s", "r1", { seq: seq++, type: "stop", reason: "tool_use" });
-		await store.append("s", "r1", { seq: seq++, type: "tool_result", callId: `s${i}`, content: text, isError: false });
+		add({ type: "tool_call_end", callId: `s${i}`, name: "read_file", input: { path: `f${i}.ts` } });
+		add({ type: "stop", reason: "tool_use" });
+		add({ type: "tool_result", callId: `s${i}`, content: text, isError: false });
 	}
-	await store.append("s", "r1", { seq: seq++, type: "text_delta", text: "read them all" });
-	await store.append("s", "r1", { seq: seq++, type: "stop", reason: "end_turn" });
-	await store.append("s", "r1", { seq: seq++, type: "terminal", outcome: { kind: "completed" } });
+	add({ type: "text_delta", text: "read them all" });
+	add({ type: "stop", reason: "end_turn" });
+	add({ type: "terminal", outcome: { kind: "completed" } });
+	writeFileSync(join(dir, "s.jsonl"), events.map((event) => `${JSON.stringify({ runId: "r1", ts: 1, event })}\n`).join(""));
 }
 
 const usage = (inputTokens: number) => ({ type: "usage" as const, inputTokens, outputTokens: 0, cacheRead: inputTokens, cacheWrite: null, known: true });
@@ -63,8 +66,8 @@ function recording(script: FauxScript): { adapter: Adapter; requests: StreamOpti
 
 async function open(script: FauxScript, o: Options = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-one-trigger-"));
+	seed(dir, o.rounds ?? 6, o.text);
 	const store = new SessionStore(dir);
-	await seed(store, o.rounds ?? 6, o.text);
 	const { adapter, requests } = recording(script);
 	const tiers = { windowTokens: o.windowTokens ?? 200_000, ...(o.compactAt !== undefined ? { compactAt: o.compactAt } : {}), ...(o.onDiscard !== undefined ? { onDiscard: o.onDiscard } : {}) };
 	const agent = createAgent({ model: "faux", store, tools: [readFile], adapter, systemPrompt: "you are a test agent", contextPolicy: { tiers } });
