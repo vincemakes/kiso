@@ -72,6 +72,12 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 	const url = /Debugger listening on (ws:\S+)/;
 	if (!(await waitUntil(() => url.test(said), 60_000))) throw new Error(`the app did not start:\n${said}`);
 	const inspector = await debug(url.exec(said)[1]);
+	// main's debugger listens a little before Electron's own module is in place, and then whole. Only this question is asked again: it changes nothing
+	const whole = `(() => { try { const { app, dialog } = process.getBuiltinModule("module").createRequire("/")("electron"); return typeof app?.quit === "function" && typeof dialog?.showMessageBox === "function"; } catch { return false; } })()`;
+	let gone = false;
+	void exited.then(() => (gone = true));
+	const there = () => Promise.race([inspector.evaluate(whole).catch(() => false), exited.then(() => false), sleep(5_000).then(() => false)]);
+	if (!(await waitUntil(async () => gone || (await there()), 30_000, 20)) || gone) throw new Error(`${gone ? "the app ended before its main process had Electron" : "the app's main process never had Electron"}:\n${said}`);
 	const main = (expression) => inspector.evaluate(`(async () => { const electron = process.getBuiltinModule("module").createRequire("/")("electron"); return (${expression}); })()`);
 	const app = { child, pid: child.pid, port, home, root, origin: `http://127.0.0.1:${port}`, main, exited, said: () => said, host: () => hostOf(child.pid) };
 	app.visible = () => main("electron.BaseWindow.getAllWindows()[0]?.isVisible() ?? false");
