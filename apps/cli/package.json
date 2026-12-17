@@ -1,6 +1,6 @@
 {
 	"name": "@vincemakes/kiso-code",
-	"version": "0.61.1",
+	"version": "0.62.0",
 	"description": "kiso-code \u2014 the coding agent on kiso, the durable runtime for AI agents: kiso to start in a project folder, kiso resume, kiso sessions.",
 	"type": "module",
 	"license": "MIT",
@@ -29,20 +29,20 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@vincemakes/kiso-ask-ext": "0.61.1",
-		"@vincemakes/kiso-core": "0.61.1",
-		"@vincemakes/kiso-evals": "0.61.1",
-		"@vincemakes/kiso-mcp-ext": "0.61.1",
-		"@vincemakes/kiso-provider-anthropic": "0.61.1",
-		"@vincemakes/kiso-provider-openai": "0.61.1",
-		"@vincemakes/kiso-provider-openai-responses": "0.61.1",
-		"@vincemakes/kiso-runtime": "0.61.1",
-		"@vincemakes/kiso-secrets": "0.61.1",
-		"@vincemakes/kiso-skills-ext": "0.61.1",
-		"@vincemakes/kiso-subagent-ext": "0.61.1",
-		"@vincemakes/kiso-tools-node": "0.61.1",
-		"@vincemakes/kiso-tui": "0.61.1",
-		"@vincemakes/kiso-tui-cells": "0.61.1"
+		"@vincemakes/kiso-ask-ext": "0.62.0",
+		"@vincemakes/kiso-core": "0.62.0",
+		"@vincemakes/kiso-evals": "0.62.0",
+		"@vincemakes/kiso-mcp-ext": "0.62.0",
+		"@vincemakes/kiso-provider-anthropic": "0.62.0",
+		"@vincemakes/kiso-provider-openai": "0.62.0",
+		"@vincemakes/kiso-provider-openai-responses": "0.62.0",
+		"@vincemakes/kiso-runtime": "0.62.0",
+		"@vincemakes/kiso-secrets": "0.62.0",
+		"@vincemakes/kiso-skills-ext": "0.62.0",
+		"@vincemakes/kiso-subagent-ext": "0.62.0",
+		"@vincemakes/kiso-tools-node": "0.62.0",
+		"@vincemakes/kiso-tui": "0.62.0",
+		"@vincemakes/kiso-tui-cells": "0.62.0"
 	},
 	"devDependencies": {
 		"@types/node": "^26.1.2",
