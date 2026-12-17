@@ -17,7 +17,7 @@ for (const [ws, id, text] of [[wsA, "work-a", "alpha task"], [wsB, "work-b", "be
 const app = await launchApp({ data, workspace: wsB, fauxScript: [say("Fresh answer."), say("Delta answer.")] });
 const q = (js) => app.evaluate(js);
 const left = () => q(`Math.round(document.querySelector('.main').getBoundingClientRect().left)`);
-check((await q(`document.querySelector('.win').dataset.side`)) === "1" && (await waitUntil(async () => (await left()) === 264)), "the sidebar is open at first, pushing the Work to the right (no overlay)");
+check((await q(`document.querySelector('.win').dataset.side`)) === "1" && (await waitUntil(async () => (await left()) === 248)), "the sidebar is open at first, pushing the Work to the right (no overlay)");
 check(await waitUntil(async () => (await q(`(() => { const b = document.querySelector('[data-kind=brand]'); return !!b && b.textContent === "Kiso" && !!b.querySelector('.mark') && getComputedStyle(b).opacity === "1" && b.getBoundingClientRect().right <= 264; })()`))), "open, the sidebar's top shows the mark and the word Kiso, inside the sidebar");
 await app.shot("sidebar-open-top");
 check(await waitUntil(async () => (await app.count(".item")) === 2), "the history lists the Works of both folders");
@@ -40,7 +40,7 @@ await app.click("[data-act=side-menu]");
 await app.click("[data-menu-act=by-folder]");
 await q(`document.querySelector('.item[data-work=work-a]').click()`);
 check(await waitUntil(async () => (await app.text("[data-kind=answer]"))?.includes("alpha task done.")), "a click opens a Work of the other folder and replays its log");
-check(await q(`(() => { const w = (e) => getComputedStyle(e).fontWeight, on = document.querySelector('.item.on'), off = document.querySelector('.item:not(.on)'); return !!on && !!off && w(on) === w(off); })()`), "the open Work's title is no bolder than the others");
+check(await q(`(() => { const w = (e) => getComputedStyle(e).fontWeight, on = document.querySelector('.item.on'), off = document.querySelector('.item:not(.on)'); return !!on && !!off && w(on) === '500' && w(off) === '400'; })()`), "the open Work's title is a little heavier than the others (500)");
 await app.click("[data-act=new]");
 check(await waitUntil(async () => (await app.count("[data-kind=answer]")) === 0), "New Conversation opens an empty Work");
 await q(`window.__kiso.send("gamma task")`);

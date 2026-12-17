@@ -166,10 +166,10 @@
 .ask.resume .btn { margin-top: 8px; }
 .verdict { margin-top: 8px; }
 .verdict pre { margin: 0 0 8px; }
-.toast { position: absolute; left: 50%; bottom: calc(var(--comp-h, 88px) + 28px); transform: translateX(-50%); background: rgba(28, 28, 30, 0.9); color: #fff; font-size: 12.5px; padding: 6px 14px; border-radius: 14px; animation: in 0.3s var(--ease) both; }
+.toast { position: absolute; left: 50%; bottom: calc(var(--comp-h, 90px) + 26px); transform: translateX(-50%); background: rgba(28, 28, 30, 0.9); color: #fff; font-size: 12.5px; padding: 6px 14px; border-radius: 14px; animation: in 0.3s var(--ease) both; }
 
 /* the "Latest" pill: the person scrolled up while the stream goes on */
-.latest { position: absolute; left: 50%; bottom: calc(var(--comp-h, 88px) + 32px); transform: translateX(-50%); background: #fff; color: var(--ink); font-size: 12.5px; padding: 5px 13px; border-radius: 15px; box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, 0.1); animation: in 0.25s var(--ease) both; }
+.latest { position: absolute; left: 50%; bottom: calc(var(--comp-h, 90px) + 28px); transform: translateX(-50%); background: #fff; color: var(--ink); font-size: 12.5px; padding: 5px 13px; border-radius: 15px; box-shadow: var(--float); animation: in 0.25s var(--ease) both; }
 /* a Work being opened: shown after a moment, so a quick one never flashes it */
 .loading { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; animation: in 0.3s var(--ease) 0.3s both; }
 .loading i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #f1f1f3 30%, #e7e7ea 50%, #f1f1f3 70%) 0 0 / 200% 100%; animation: sheen 1.4s linear infinite; }
@@ -211,22 +211,12 @@
 .lb-acts { position: absolute; top: 14px; right: 14px; display: flex; gap: 6px; }
 .lb-b { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.12); }
 .lb-b:hover { background: rgba(255, 255, 255, 0.22); }
-/* the settings line under the box: plain words (folder on home, model, mode), each opening its menu above itself */
-.box.drag { box-shadow: 0 0 0 2px var(--blue), 0 8px 30px rgba(47, 107, 255, 0.15); }
 .cm { position: relative; display: inline-flex; }
 .cpill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 999px; color: var(--mute); font-size: 13px; white-space: nowrap; }
-.sline { display: flex; align-items: center; gap: 2px; padding: 6px 0 0 6px; }
-.sline .hint { margin-left: auto; padding-right: 6px; color: var(--faint); font-size: 12px; }
-.sline .chip { height: 30px; padding: 0 10px; gap: 5px; border-radius: 999px; background: none; color: var(--mute); }
-.sline .chip:hover { background: var(--sunk); }
-.sline .chip .ico { width: 14px; height: 14px; }
-.sline > :is(.cm, .trayfold) + .cm::before { content: "·"; align-self: center; color: var(--faint); padding: 0 1px; }
-.sline.busy .cpill { opacity: 0.55; }
-.box .cpill.round { color: #3a3a3e; }
-.cpill:hover:not(:disabled) { background: var(--sunk); }
+.cpill:hover:not(:disabled) { background: var(--on); }
 .cpill:disabled { opacity: 0.55; cursor: default; }
 .cpill.round { width: 30px; padding: 0; justify-content: center; }
-.cpill .sub { color: var(--faint); }
+.cpill .sub { margin-left: 3px; color: var(--mute); }
 .cpill [data-field="model-pill"] { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .cmenu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 90; min-width: 260px; max-width: 340px; background: #fff; border-radius: 14px; box-shadow: 0 14px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--line); padding: 6px; animation: in 0.15s var(--ease) both; }
 .cm-h { padding: 6px 10px 4px; color: var(--mute); font-size: 12px; }
@@ -267,10 +257,10 @@
 .att.file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-x { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, 0.55); color: #fff; }
 .att-x .i16 { width: 11px; height: 11px; stroke-width: 2.2; }
-.cwarn { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 7px 10px; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 12.5px; }
-.cnote { color: var(--red); font-size: 12.5px; padding: 0 2px 6px; }
+.cwarn { display: flex; align-items: center; gap: 8px; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 12.5px; }
+.cnote { color: var(--red); font-size: 12.5px; }
 .vnote { color: var(--mute); font-size: 12.5px; margin: 2px 0 8px; }
-.cquiet { color: var(--mute); font-size: 12.5px; padding: 0 2px 6px; }
+.cquiet { color: var(--mute); font-size: 12.5px; }
 /* the person's pictures, above their line */
 /* everything the person attached is one height (owner 2026-11-03: a picture and a file card side by side read as one row) */
 .me-pics { --att: 64px; display: flex; justify-content: flex-end; align-items: stretch; flex-wrap: wrap; gap: 6px; margin: 18px 0 -12px; }

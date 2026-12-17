@@ -14,7 +14,7 @@ await app.click("[data-act=workbench]");
 await app.click("[data-open=changes]");
 await waitUntil(async () => (await app.count("[data-kind=panel]")) === 1);
 const COLUMNS = { side: ".side", chat: ".chat", panel: ".panel", rail: ".rail" };
-const measure = () => q(`(() => { const out = {}; for (const [k, s] of Object.entries(${JSON.stringify(COLUMNS)})) { const el = document.querySelector(s); if (!el) continue; const r = el.getBoundingClientRect(), c = getComputedStyle(el); out[k] = { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, pos: c.position, z: c.zIndex }; } const m = document.querySelector('.main').getBoundingClientRect(); out.main = { l: m.left, r: m.right, w: m.width }; return JSON.stringify(out); })()`).then(JSON.parse);
+const measure = () => q(`(() => { const out = {}; for (const [k, s] of Object.entries(${JSON.stringify(COLUMNS)})) { const el = document.querySelector(s); if (!el) continue; const r = el.getBoundingClientRect(), c = getComputedStyle(el), [ml, mr] = [parseFloat(c.marginLeft), parseFloat(c.marginRight)]; out[k] = { l: r.left - ml, r: r.right + mr, t: r.top, b: r.bottom, w: r.width + ml + mr, pos: c.position, z: c.zIndex }; } const m = document.querySelector('.main').getBoundingClientRect(); out.main = { l: m.left, r: m.right, w: m.width }; return JSON.stringify(out); })()`).then(JSON.parse);
 const settle = async (width, sideOpen) => {
 	await app.cdp("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
 	if ((await q(`document.querySelector('.win').dataset.side`)) !== (sideOpen ? "1" : "0")) await app.click("[data-act=sidebar]");
@@ -64,12 +64,9 @@ await app.click("[data-act=panel-full]");
 await app.click("[data-act=rail]");
 await sleep(800);
 m = await measure();
-check(Math.abs(m.rail.w - 280) < 1 && (await app.count("[data-kind=panel]")) === 0, "with a panel open, the rail's key closes the panel and the rail comes back at 280");
-check((await q(`[".side", ".rail", ".win"].map((s) => getComputedStyle(document.querySelector(s)).backgroundColor).join()`)) === "rgb(255, 255, 255),rgb(255, 255, 255),rgb(255, 255, 255)", "the sidebar and the rail are the stream's white: one page, no tinted strips beside it");
-check((await q(`getComputedStyle(document.querySelector(".side-in")).borderRightWidth + "," + getComputedStyle(document.querySelector(".rail-in")).borderLeftWidth`)) === "1px,1px", "the sidebar has a hairline on its right edge, as the rail has on its left");
-// Chrome cannot emulate display-mode, so the rule under (display-mode: standalone) is read from the stylesheet and applied on its own
-const top = await q(`(() => { const rule = [...document.styleSheets].flatMap((s) => [...s.cssRules]).find((r) => r.media?.mediaText === "(display-mode: standalone)")?.cssRules[0]; if (!rule) return "no rule"; const none = getComputedStyle(document.querySelector(".win"), "::before").content; const st = document.createElement("style"); st.textContent = rule.cssText; document.head.append(st); const h = getComputedStyle(document.querySelector(".win"), "::before").height; st.remove(); return none + "," + h; })()`);
-check(top === "none,1px", "in the installed app's window (display-mode: standalone) the page has a 1 px line along its top; in a browser tab it has none");
+check(Math.abs(m.rail.w - 268) < 1 && (await app.count("[data-kind=panel]")) === 0, "with a panel open, the rail's key closes the panel and the rail comes back at 268");
+const depths = await q(`(() => { const cs = (s) => getComputedStyle(document.querySelector(s)), r = document.querySelector(".chat").getBoundingClientRect(); return [cs(".side").backgroundColor, cs(".rail").backgroundColor, cs(".win").backgroundColor, cs(".side-in").borderRightWidth, cs(".rail-in").borderLeftWidth, cs(".chat").backgroundColor, cs(".chat").borderRadius, r.top, innerHeight - r.bottom].join("|"); })()`);
+check(depths === "rgba(0, 0, 0, 0)|rgba(0, 0, 0, 0)|rgb(233, 236, 241)|0px|0px|rgb(255, 255, 255)|12px|8|8", `two depths and no line between the columns: the sidebar and the rail stand on the window, the stream is a white sheet 8 px in from its edges (${depths})`);
 await app.click("[data-act=workbench]"); // it kept its Changes tab
 await sleep(800);
 m = await measure();
@@ -77,7 +74,7 @@ check(m.rail.w <= 1 && (await app.count("[data-kind=panel]")) === 1, "opening a 
 await app.click("[data-act=panel-close]");
 await sleep(800);
 m = await measure();
-check(Math.abs(m.rail.w - 280) < 1 && (await app.count("[data-kind=panel]")) === 0, "closing the panel gives the rail back");
+check(Math.abs(m.rail.w - 268) < 1 && (await app.count("[data-kind=panel]")) === 0, "closing the panel gives the rail back");
 await settle(700, false);
 await app.click("[data-act=rail]");
 await sleep(600);

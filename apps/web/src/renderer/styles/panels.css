@@ -59,10 +59,9 @@
 .browser iframe { border: 0; flex: 1; width: 100%; background: #fff; }
 .click { cursor: pointer; }
 
-/* the home screen: a title, the input box in the middle, the tray under it; the first-run guide takes the box's place */
-.homebox { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 20px 60px; gap: 28px; }
-.homebox h1 { margin: 0; font-size: 40px; font-weight: 300; letter-spacing: -0.02em; text-align: center; }
-.comp.inline { position: static; transform: none; width: min(680px, 100%); }
+/* home: one question and one box on a very light wash, so that the glass has something to show; the first-run guide takes the box's place */
+.homebox { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 20px 60px; gap: 30px; border-radius: inherit; background: radial-gradient(1100px 760px at 12% 18%, rgba(146, 176, 232, 0.3), transparent 78%), radial-gradient(1100px 760px at 92% 88%, rgba(238, 190, 164, 0.3), transparent 78%), #fbfbfd; }
+.homebox h1 { margin: 0; font-size: 38px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; text-align: center; }
 .trayfold { position: relative; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; background: #f3f3f5; color: #444; font-size: 13px; border: 0; }
 .chip:hover { background: #ebebee; }

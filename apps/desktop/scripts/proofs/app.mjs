@@ -50,7 +50,7 @@ check((await lights()) === "1" && (await region(".sidetoggle")) === "no-drag" &&
 const key = () => app.eval("[document.querySelector('.win').dataset.side, document.querySelector('.sidetoggle').offsetLeft, document.querySelector('.brand')?.offsetWidth ?? 0].join()");
 const places = [await key(), (await app.menu("Show or Hide the Sidebar"), await key())];
 await app.menu("Show or Hide the Sidebar");
-check(places.sort().join(" ") === "0,90,0 1,90,0", `there is no logo, and the sidebar's key has one place, open or closed: ${places.join(" ")}`);
+check(places.sort().join(" ") === "0,94,0 1,94,0", `there is no logo, and the sidebar's key has one place, open or closed: ${places.join(" ")}`);
 await app.menu("Zoom Out"), await app.menu("Zoom Out");
 check((await app.main("electron.BaseWindow.getAllWindows()[0].getWindowButtonPosition()")).y < 20, "they stay on the row when the page is zoomed");
 await app.menu("Actual Size");

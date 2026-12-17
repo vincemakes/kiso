@@ -53,13 +53,13 @@ const order = () => q("[...document.querySelectorAll('[data-kind=settings] > *')
 {
 	// the home box replaces the docked composer a moment after the page settles: wait for it, then take every rect from it in ONE
 	// read, so no clause is measured on the box that is leaving and nothing is replaced between two measurements
-	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && (await order()) === "folder,model,tier,hint", 5000, 50);
-	const g = await q(`(() => { const home = document.querySelector('[data-kind=home]'); const r = (sel) => { const b = home?.querySelector(sel)?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, b: b.bottom, c: (b.y + b.bottom) / 2 } : null; }; return { t: r('[data-kind=composer] textarea'), p: r('[data-act=add]'), sd: r('[data-act=send]'), bx: r('.box'), sl: r('.sline > *') }; })()`);
+	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && (await order()) === "folder,tier", 5000, 50);
+	const g = await q(`(() => { const home = document.querySelector('[data-kind=home]'); const r = (sel) => { const b = home?.querySelector(sel)?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, b: b.bottom, c: (b.y + b.bottom) / 2 } : null; }; return { t: r('[data-kind=composer] textarea'), p: r('[data-act=add]'), sd: r('[data-act=send]'), bx: r('.box'), sl: r('.sline > *'), m: r('[data-act=model]') }; })()`);
 	const same = (a, b) => Math.abs(a - b) < 4;
-	const clauses = { order: (await order()) === "folder,model,tier,hint", grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
-	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c), lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 24 });
+	const clauses = { order: (await order()) === "folder,tier", grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
+	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c) && same(g.m.c, g.sd.c), lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 30 });
 	const failed = Object.entries(clauses).filter(([, ok]) => !ok).map(([name]) => name);
-	check(failed.length === 0, `home: a tall box (text above, + and send below) with the settings line under it: ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
+	check(failed.length === 0, `home: a tall box (text above; +, the model and send below) with the folder and the tier in the strip under it: ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
 	check((await app.count("[data-act=tier] svg")) === 0 && (await q("getComputedStyle(document.querySelector('[data-act=tier]')).color === getComputedStyle(document.querySelector('[data-act=model]')).color")), "the mode is a word in the same plain colour as the model, no icon");
 	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder opens a menu and shows its chevron; the model shows its name (and effort), no chevron");
 }
@@ -122,16 +122,16 @@ check(await waitUntil(async () => (await app.count("[data-kind=file-viewer]")) =
 {
 	const row = async () => { const [t, p, sd] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]"), geo("[data-act=send]")]); return Math.abs(p.c - t.c) < 12 && Math.abs(sd.c - t.c) < 12; };
 	check((await order()) === "model,tier" && (await app.count(".box.grown")) === 0 && (await row()), `a Work: one row and the settings line without a folder: ${await order()}`);
-	const send = () => q("(() => { const b = document.querySelector('[data-act=send]'); return b.classList.contains('ready') + ':' + getComputedStyle(b).backgroundColor; })()");
-	check(await waitUntil(async () => (await send()).startsWith("false:rgba(0, 0, 0, 0)"), 3000, 50), `empty, Send is an outline (${await send()})`);
+	const send = () => q("(() => { const b = document.querySelector('[data-act=send]'); return b.classList.contains('ready') + ':' + (b.classList.contains('ready') ? getComputedStyle(b).backgroundImage : getComputedStyle(b).backgroundColor); })()");
+	check(await waitUntil(async () => (await send()).startsWith("false:rgba(22, 26, 38, 0.08)"), 3000, 50), `empty, Send is grey (${await send()})`);
 	await setLine("one line");
-	check((await app.count(".box.grown")) === 0 && (await waitUntil(async () => (await send()) === "true:rgb(28, 28, 30)", 3000, 50)), "a line typed: still one row, and Send is solid ink");
+	check((await app.count(".box.grown")) === 0 && (await waitUntil(async () => (await send()).startsWith("true:linear-gradient(rgb(59, 61, 69)"), 3000, 50)), "a line typed: still one row, and Send is black");
 	await setLine("one\ntwo\nthree");
 	const [t, p] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]")]);
 	check(await waitUntil(async () => (await app.count(".box.grown")) === 1) && p.y >= t.b - 4, "a second line grows the box: the text on top, + below it");
-	const clear = () => q("(() => { const s = document.querySelector('.scroll'), c = document.querySelector('.comp'); return s.getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1 && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()");
+	const clear = () => q("(() => { const s = document.querySelector('.scroll'), c = document.querySelector('.comp'); return document.querySelector('.col').getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1 && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()");
 	await setLine(Array.from({ length: 8 }, (_, i) => `line ${i}`).join("\n"));
-	check(await waitUntil(clear, 3000, 50), "a grown box never covers the stream: the stream ends above it and stays at its end");
+	check(await waitUntil(clear, 3000, 50), "a grown box never covers the stream: at its end the last line stands above the tray");
 	// a long Work at its end: the box shrinking back (a sent line) must not read as the person scrolling up
 	await q("(() => { const d = document.createElement('div'); d.style.height = '2400px'; d.id = 'tall'; document.querySelector('.col').prepend(d); const s = document.querySelector('.scroll'); s.scrollTop = s.scrollHeight; return true; })()");
 	await sleep(400);

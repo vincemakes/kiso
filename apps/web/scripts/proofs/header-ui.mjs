@@ -1,4 +1,4 @@
-// The conversation's header in a browser tab (design rev 6.3, owner 2026-11-02). One 54 px row across the main area: the stream's
+// The conversation's header in a browser tab (design rev 6.3, owner 2026-11-02). One 60 px row across the main area: the stream's
 // header, the rail's and an open panel's top bars end on one line; the overview key and ⋯ keep their place with the rail open, closed
 // or given way to a panel; the stream keeps its reading width with both sides closed. The title renames in place (its text selected,
 // no box): Enter keeps the name in the runtime's own name store (the sidebar shows it, through a reload and a host restart, and the
@@ -35,7 +35,7 @@ await app.click("[data-open=changes]");
 await waitUntil(async () => (await app.count("[data-kind=panel]")) === 1);
 await sleep(500);
 const panel = { pv: await box(".pv-h"), keys: await keys(), hdr: await box("[data-kind=header]") };
-check(railOpen.hdr.b === 54 && railOpen.rail.b === 54 && panel.pv.b === 54, `one header line: the stream's header, the rail's and the panel's top bars all end at 54 px (${railOpen.hdr.b}, ${railOpen.rail.b}, ${panel.pv.b})`);
+check(railOpen.hdr.b + 8 === 60 && railOpen.rail.b === 60 && panel.pv.b === 60, `one header line: the stream's header, on its sheet 8 px in, shares its middle with the rail's and the panel's 60 px top bars (${railOpen.hdr.b}, ${railOpen.rail.b}, ${panel.pv.b})`);
 const same = [railOpen.keys, railClosed, panel.keys].every((k) => k.order && k.at.every((d, i) => Math.abs(d - railOpen.keys.at[i]) <= 1 && d < 60));
 check(same && railClosed.h.r > railOpen.keys.h.r, `the overview key and ⋯ sit at the conversation's top right, in that order, at the same place with the rail open, closed, or given way to a panel (${JSON.stringify([railOpen.keys.at, railClosed.at, panel.keys.at])})`);
 await app.click("[data-act=panel-close]");

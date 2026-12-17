@@ -16,7 +16,9 @@
 	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button:not(.show)) { width: 44px; height: 44px; }
 	.show { min-height: 44px; }
 	.startfield { min-height: 44px; }
-	.cpill, .chip, .sline .chip, .newbtn, .made-c { height: 44px; }
+	.cpill, .chip, .comp :is(.box, .sline) :is(.cpill, .chip):not(.round), .newbtn, .made-c { height: 44px; }
+	.comp .sendb { width: 44px; height: 44px; }
+	.comp:not(.inline) .sline { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
 	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .r-atf label, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
@@ -62,8 +64,6 @@
 	.col, .settings > * { max-width: calc(100% - 32px); }
 	/* an empty box is one row: at 16 px a longer placeholder would wrap and be measured as two */
 	.box:not(.grown) textarea:placeholder-shown { height: 35px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.sline { padding-left: 0; }
-	.sline .hint { display: none; }
 	.sline :is(.cm, .cpill) { min-width: 0; }
 	.homebox { padding: 54px 10px calc(12px + var(--sb)); overflow-y: auto; justify-content: safe center; }
 	.homebox h1 { font-size: 30px; }
