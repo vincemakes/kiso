@@ -306,12 +306,12 @@ as the message has always said.
 
 ## kiso web switches
 
-kiso web reads the same `~/.kiso/config.json` and sign-ins. Two environment
+kiso web reads the same `~/.kiso/config.json` and sign-ins. Environment
 switches change what its Works carry:
 
 | variable | effect |
 |---|---|
-| `KISO_WEB_SESSIONS=on` | Every Work kiso web opens has the sessions tools (a Work follows the host that opens it) (`list_sessions`, `message`, `start_session`). Off by default; a preview. See [web-sessions.md](web-sessions.md). |
+| `KISO_WEB_SESSIONS=off` | The Works kiso web opens have no sessions tools (`list_sessions`, `message`, `start_session`). On by default; a Work follows the host that opens it. See [web-sessions.md](web-sessions.md). |
 | `KISO_WEB_ASK=off` | Works carry no `ask_user`. On by default. |
 | `KISO_NO_UPDATE_CHECK=1` | kiso web does not ask the npm registry whether a newer release exists. The terminal's own check honours the same variable. Settings also has a "Check for updates" switch (the variable wins, and locks it). |
 

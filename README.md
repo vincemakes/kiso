@@ -90,9 +90,9 @@ A session is not tied to the window it started in. Start it in the terminal, go 
 - **You see what happened first.** Turns made on the other side are shown before anything new is sent. A line you typed before seeing them comes back to the box.
 - **Both sides need this version.** An older kiso keeps a session until it exits.
 
-### Sessions and messages (preview)
+### Sessions and messages
 
-Off by default. With `KISO_WEB_SESSIONS=on kiso web`, Works created from then on can reach each other:
+On by default in kiso web (`KISO_WEB_SESSIONS=off` turns it off). Works can reach each other:
 
 - **`list_sessions` and `message`:** a Work finds the others and writes to one; the message wakes it, and its reply comes back to the sender's address.
 - **`start_session`:** a Work starts another, fresh or as a fork of itself. What you asked for starts at once; anything else is a card you start, do here, or dismiss. The new Work sits under its parent, and the parent hears when it finishes.

@@ -1,15 +1,15 @@
-# Sessions and messages in kiso web (preview)
+# Sessions and messages in kiso web
 
-Works in kiso web can find each other, write to each other, and start new Works. It is a preview and
-off by default. The decision record is [ADR-0062](adrs/0062-sessions-and-messages.md).
+Works in kiso web can find each other, write to each other, and start new Works. It is on by
+default. The decision record is [ADR-0062](adrs/0062-sessions-and-messages.md).
 
-## Turning it on
+## Turning it off
 
 ```bash
-KISO_WEB_SESSIONS=on kiso web
+KISO_WEB_SESSIONS=off kiso web
 ```
 
-A Work follows the host that opens it. With the switch on, every Work kiso web opens has the tools,
+A Work follows the host that opens it. Unless the switch is off, every Work kiso web opens has the tools,
 including one you started in the terminal; the terminal has none of them, so a Work opened there drops
 them again. Each change of host changes the tool table once, so the model's cache is rebuilt once per
 switch. The change is recorded as a new revision of the Work's profile, written once the Work's first
@@ -57,10 +57,8 @@ survives a restart.
 
 ## Limits
 
-- **A session started in the terminal and opened in the web has no sessions tools**, because its tool
-  table was fixed by its first run. Start a new Work from New Conversation to get them.
-- A Work with the sessions tools, opened in the terminal, keeps the three tool names, and each refuses
-  with a reason. Its messages wait in its inbox until kiso web opens it.
+- A Work opened in the terminal has no sessions tools there. Its messages wait in its inbox until kiso
+  web opens it.
 - The terminal's own sessions and requests are unchanged by the switch.
 
 ## Files

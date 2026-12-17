@@ -16,7 +16,7 @@ const done = async (s, text) => (await s.run(text), await waitUntil(async () => 
 const stop = async (h) => (h.child.kill("SIGTERM"), await new Promise((r) => (h.child.exitCode !== null || h.child.signalCode !== null ? r() : h.child.once("exit", r))));
 
 // the terminal-born Work: a host with the tools off
-let host = await launch({ data, workspace: ws, fauxScript: [say("One.")] });
+let host = await launch({ data, workspace: ws, env: { KISO_WEB_SESSIONS: "off" }, fauxScript: [say("One.")] });
 const key = (await fetch(`${host.origin}/desk/history`, { headers: { authorization: `Bearer ${host.token}` } }).then((r) => r.json())).current.key;
 const dir = join(data, "projects", key);
 const side = (id) => JSON.parse(readFileSync(join(dir, `${id}.meta.json`), "utf8"));
@@ -55,7 +55,7 @@ check(side("wb").profile.revision === 1 && side("wb").sessionsTools === true, "a
 await stop(host);
 
 // back in a host with the tools off: they are dropped, the next revision (monotone), unmarked; replay and a fork carry it
-host = await launch({ data, workspace: ws, fauxScript: [say("Back.")] });
+host = await launch({ data, workspace: ws, env: { KISO_WEB_SESSIONS: "off" }, fauxScript: [say("Back.")] });
 await done(clientFor(host).session("tb"), "and back");
 check(side("tb").sessionsTools !== true && side("tb").profile.revision === 3 && !side("tb").profile.tools.some((t) => t.name === "list_sessions"), "a host without the tools drops them: unmarked, revision 3");
 const replay = await clientFor(host).session("tb").state();

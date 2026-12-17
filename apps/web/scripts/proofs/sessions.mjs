@@ -1,5 +1,5 @@
-// ADR-0062 PR 1: list_sessions. With KISO_WEB_SESSIONS=on a new Work is marked and lists the others across folders, a query
-// narrows them; a Work made with it off (or in the terminal) gains it when a host that has it on opens it (Amendment 2: a Work
+// ADR-0062 PR 1: list_sessions. With nothing set (the tools are on by default) a new Work is marked and lists the others across folders, a query
+// narrows them; a Work made with it off (or in the terminal) gains it when a host that has it on opens it (Amendment 1: a Work
 // follows the host that opens it).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,12 +22,12 @@ const marked = (key, id) => {
 	}
 };
 
-const a = await launch({ data, workspace: wsA, fauxScript: [say("A done.")] });
+const a = await launch({ data, workspace: wsA, env: { KISO_WEB_SESSIONS: "off" }, fauxScript: [say("A done.")] });
 await done(clientFor(a).session("work-a"), "alpha task in folder A");
 a.child.kill("SIGTERM");
 await new Promise((r) => a.child.once("exit", r));
 
-const b = await launch({ data, workspace: wsB, env: { KISO_WEB_SESSIONS: "on" }, fauxScript: [list("l1", {}), say("Listed."), list("l2", { query: "ALPHA" }), say("Found."), list("l3", { query: "nothing like it" }), say("None."), list("l4", {}), say("Unknown.")] });
+const b = await launch({ data, workspace: wsB, fauxScript: [list("l1", {}), say("Listed."), list("l2", { query: "ALPHA" }), say("Found."), list("l3", { query: "nothing like it" }), say("None."), list("l4", {}), say("Unknown.")] });
 const hist = await fetch(`${b.origin}/desk/history`, { headers: { authorization: `Bearer ${b.token}` } }).then((r) => r.json());
 const wb = clientFor(b).session("work-b");
 await done(wb, "beta task in folder B");
