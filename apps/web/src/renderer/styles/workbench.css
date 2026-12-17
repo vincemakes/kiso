@@ -7,12 +7,12 @@
 .card, .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"], .tabpane .browser, .tabpane .diff, .tabpane > .empty { background: var(--raise); border-radius: 12px; box-shadow: var(--card); }
 .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"] { flex: 1 0 auto; padding: 10px; }
 .tabpane [data-panel-body="open"].served { flex: 1 1 0; min-height: 0; padding: 0; overflow: hidden; }
-.served > .modes { padding: 8px 10px; align-items: center; border-bottom: 1px solid var(--line); }
+.served > .modes { padding: 8px 10px; align-items: center; border-bottom: 0.5px solid var(--line); }
 .served .pageview { border-radius: 0; box-shadow: none; }
 .tabpane .browser { overflow: hidden; }
 .tabpane > .empty { padding: 14px; }
 .tabpane .diff { font-size: 12.5px; flex: none; }
-[data-panel-body="open"]:not(.served) > .modes { margin: -10px -10px 10px; padding: 8px 10px; align-items: center; border-bottom: 1px solid var(--line); }
+[data-panel-body="open"]:not(.served) > .modes { margin: -10px -10px 10px; padding: 8px 10px; align-items: center; border-bottom: 0.5px solid var(--line); }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 13px; border-radius: 15px; background: var(--main); box-shadow: var(--main-ring); color: var(--on-main); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .pill.plain { background: var(--button); color: var(--ink); box-shadow: var(--card); }
 .modes .pill.show, .urlbar .pill.show { display: inline-flex; width: auto; height: auto; margin-left: auto; padding: 5px 12px; border-radius: 999px; background: var(--main); color: var(--on-main); box-shadow: none; }
@@ -82,7 +82,7 @@
 /* nothing made yet: three empty sheets with the mark in the middle */
 .nothing { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 24px 30px; text-align: center; }
 .nothing > div { display: flex; align-items: flex-end; justify-content: center; margin-bottom: 14px; }
-.ghost { display: flex; width: 96px; height: 72px; padding: 12px; border-radius: 10px; background: var(--sunk); box-shadow: 0 0 0 1px var(--line); }
+.ghost { display: flex; width: 96px; height: 72px; padding: 12px; border-radius: 10px; background: var(--sunk); box-shadow: var(--card); }
 .ghost.front { z-index: 1; width: 108px; height: 84px; margin: 0 -14px; align-items: center; justify-content: center; background: var(--raise); box-shadow: var(--float); }
 .ghost.bars { align-items: flex-end; gap: 6px; transform: rotate(-6deg); }
 .ghost.bars i { flex: 1; border-radius: 3px; background: var(--track); }

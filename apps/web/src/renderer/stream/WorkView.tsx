@@ -328,11 +328,6 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{elsewhere !== null && live ? <ElsewhereCard pid={elsewhere} /> : uncertain ? <VerdictPanel state={session.state} onVerdict={(id, r) => session.verdict(id, r)} /> : interrupted ? <ResumeCard onResume={() => session.resume()} /> : null}
 				</div>
 			</div>
-			{behind && turns.length > 0 ? (
-				<button className="latest" data-act="latest" onClick={() => toBottom(true)}>
-					{t.latest}
-				</button>
-			) : null}
 			{message !== null ? (
 				<div className="toast" data-kind="message">
 					{message}
@@ -351,7 +346,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					)}
 				</div>
 			) : (
-				<Composer down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()} />
+				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()} />
 			)}
 		</PinnedContext.Provider>
 	);

@@ -106,7 +106,8 @@ level. Behind them is a very light wash from blue to warm, so that the glass has
 is one quiet line that opens ("Edited a file, ran 2 commands"), never a card.
 
 **The conversation's composer.** A white box in a glass tray. The tray's lower edge holds the model, its effort and the access level. The text
-scrolls under it.
+scrolls under it. A menu opens above the box, so that what is being written stays in sight. "↓ Latest" stands at the right end of the tray,
+where it covers no words.
 
 **Overview.** One card per subject: environment, context, background tasks, changes, outputs. A title folds its card. Up to four changed files are
 listed; more, or any that can be committed, fold under one row with its button. A count of zero is not shown.
@@ -125,6 +126,9 @@ all its options with their notes instead of hiding them in a menu. Opening Setti
 - **Switch** for on and off, a **menu** for one of many, **round marks** for one of a few that need explaining.
 - **Icons:** one line weight (1.75 on a 24 grid), 14 to 17 px, never filled. An icon without words has a name on hover.
 - **Chip:** a file or an output. A click opens it.
+- **Menu:** a white card, radius 12, that floats; rows as in the sidebar, a check at the chosen one, a short note under a name that needs one.
+- **Dialog:** a white card, radius 14, over a veil. Its buttons are at the bottom right, the one that goes on last.
+- **Approval and question:** a card in the column, since it waits for you. The command or the options first, then the buttons.
 
 ## Every state is drawn
 
@@ -157,6 +161,7 @@ Kept here so that they are not tried again:
 - a double-edged tray around home's box
 - bright patches of colour behind home
 - a logo beside the traffic lights
+- a mark on the Context bar: the row under it already says the number
 
 ## Not settled yet
 

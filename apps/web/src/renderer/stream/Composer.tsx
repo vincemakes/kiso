@@ -25,8 +25,9 @@ interface Props {
 	/** the home screen draws the box in the middle, with the tray under it */
 	readonly inline?: boolean;
 	readonly children?: ReactNode;
+	/** at the right end of the line under the box */
+	readonly end?: ReactNode;
 }
-
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const IMAGE_CAP = 5 * 1024 * 1024;
@@ -62,7 +63,7 @@ function lineOf(text: string, attached: readonly Attachment[]): WireInput {
  * by `+`; `@` names a file of the folder. The row under the box holds this Work's model, effort and tier. A picture
  * waits in the box, unsent, while the model in use is not known to read images.
  */
-export function Composer({ running, suggestion = null, onSend, onSteer, onStop, inline = false, down = null, held = null, hint = null, view, children }: Props): ReactNode {
+export function Composer({ running, suggestion = null, onSend, onSteer, onStop, inline = false, down = null, held = null, hint = null, view, children, end = null }: Props): ReactNode {
 	const c = useContext(ControlsContext);
 	const [text, setText] = useState(view?.draft?.text ?? "");
 	const [attached, setAttached] = useState<readonly Attachment[]>(view?.draft?.attached ?? []);
@@ -291,6 +292,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				{children}
 				{inline ? null : model}
 				{c !== null ? <TierMenu c={c} /> : null}
+				{end}
 			</div>
 		</div>
 	);

@@ -59,10 +59,10 @@ check(await waitUntil(async () => (await q("document.querySelector('[data-kind=s
 await app.shot("settings");
 const pages = [];
 for (const id of ["models", "devices"]) pages.push(await app.click(`[data-settings-page=${id}]`).then(() => q("document.querySelector('[data-kind=settings]').dataset.page + ' ' + document.querySelector('.settings h1').textContent + ' ' + document.querySelector('.setnav [aria-current=page]').textContent")));
-check(pages.join() === "models Models Models,devices Devices Devices" && (await q("getComputedStyle(document.querySelector('.side-in[inert]')).visibility")) === "hidden", `while Settings is open the sidebar is its three pages (${pages.join()})`);
+check(pages.join() === "models Models Models,devices Devices Devices" && (await q("getComputedStyle(document.querySelector('.side-in[inert]')).opacity")) === "0", `while Settings is open the sidebar is its three pages (${pages.join()})`);
 await app.click("[data-act=settings-back]");
-const back = () => q("[document.querySelectorAll('.settings, .setnav').length, document.querySelectorAll('.side-in').length, getComputedStyle(document.querySelector('.side-in')).visibility].join()");
-check(await waitUntil(async () => (await back()) === "0,1,visible", 3000), `(${await back()}) Back to Kiso: the conversation and the sidebar as they were left`);
+const back = () => q("[document.querySelectorAll('.settings, .setnav').length, document.querySelectorAll('.side-in').length, getComputedStyle(document.querySelector('.side-in')).opacity].join()");
+check(await waitUntil(async () => (await back()) === "0,1,1", 3000), `(${await back()}) Back to Kiso: the conversation and the sidebar as they were left`);
 await app.click("[data-act=sidebar]");
 check(await waitUntil(async () => (await left()) === 0) && (await app.count("[data-kind=brand]")) === 0, "closing it gives the width back, with the toggle alone at the top left: no logo");
 const reload = async () => (await app.evaluate("location.reload()").catch(() => 0), await sleep(1500), await waitUntil(() => app.evaluate("!!document.querySelector('.win')").catch(() => false), 10_000), app.evaluate("document.querySelector('.win').dataset.side"));

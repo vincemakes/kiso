@@ -18,18 +18,18 @@
 .pad { padding: 20px 16px !important; }
 
 .railtoggle, .morebtn { position: relative; }
-.menu { position: absolute; right: 12px; top: 50px; z-index: 120; min-width: 210px; background: var(--raise); border-radius: 14px; box-shadow: var(--float); padding: 6px; animation: in 0.2s var(--ease) both; }
-.menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 9px; text-align: left; font-size: 14px; }
+.menu { position: absolute; right: 12px; top: 50px; z-index: 120; min-width: 210px; background: var(--raise); border-radius: 12px; box-shadow: var(--float); padding: 5px; animation: in 0.12s var(--ease) both; }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; text-align: left; font-size: 13.5px; }
 .menu button:hover { background: var(--hover); }
 .menu .ico { color: var(--faint); }
 
-.diff { font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; border-radius: 10px; overflow: hidden; background: var(--sunk); border: 1px solid var(--line); margin-bottom: 10px; }
+.diff { font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; border-radius: 10px; overflow: hidden; background: var(--sunk); box-shadow: var(--card); margin-bottom: 10px; }
 .diff div { padding: 0 12px; white-space: pre-wrap; word-break: break-all; }
 .diff .a { background: var(--good-bg); color: var(--green); }
 .diff .d { background: var(--bad-bg); color: var(--red); }
 .diff .h { background: var(--sunk); color: var(--mute); padding: 4px 12px; }
 .log { font: 12.5px/1.7 ui-monospace, Menlo, monospace; background: var(--term); color: var(--term-ink); border-radius: 12px; padding: 14px; min-height: 120px; white-space: pre-wrap; word-break: break-all; }
-.log.txt { background: var(--sunk); color: var(--ink2); border: 1px solid var(--line); }
+.log.txt { background: var(--sunk); color: var(--ink2); box-shadow: var(--card); }
 .tmeta { padding: 4px 0 8px; }
 .tmeta b { font-weight: 600; }
 .tdet { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 12.5px; }
@@ -44,7 +44,7 @@
 .tree button:disabled { opacity: 0.6; cursor: default; }
 .tree span { color: var(--mute); flex: none; }
 .tree span.plus { color: var(--green); }
-.imgprev { max-width: 100%; background: var(--white); border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.imgprev { max-width: 100%; background: var(--white); border-radius: 10px; box-shadow: var(--card); }
 [data-panel-body="open"] .imgprev { cursor: zoom-in; }
 [data-panel-body="open"] .imgprev.actual { max-width: none; cursor: zoom-out; }
 .modes { display: flex; gap: 4px; padding: 0 0 10px; }
@@ -52,8 +52,8 @@
 .modes button:hover, .modes button.on { background: var(--hover); color: var(--ink); }
 .mdprev { padding: 4px 6px; }
 .browser { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.urlbar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: var(--sunk); border-bottom: 1px solid var(--line); }
-.urlbar .u { flex: 1; background: var(--raise); border: 0; outline: 0; border-radius: 8px; padding: 4px 10px; color: var(--ink2); font: inherit; font-size: 13px; box-shadow: 0 0 0 1px var(--line); }
+.urlbar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: var(--sunk); border-bottom: 0.5px solid var(--line); }
+.urlbar .u { flex: 1; background: var(--raise); border: 0; outline: 0; border-radius: 8px; padding: 4px 10px; color: var(--ink2); font: inherit; font-size: 13px; box-shadow: var(--card); }
 .chips { display: flex; gap: 6px; padding: 6px 10px; flex-wrap: wrap; }
 .chips button { padding: 2px 10px; border-radius: 10px; background: var(--sunk); font-size: 12px; }
 .browser iframe { border: 0; flex: 1; width: 100%; background: var(--white); }
@@ -78,7 +78,7 @@ select.chip { appearance: none; padding-right: 14px; cursor: pointer; font: inhe
 .gdemo { align-self: flex-start; margin-top: 4px; color: var(--link); }
 .grow-row { display: flex; gap: 8px; }
 [data-panel-body="open"].served { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.pageview { flex: 1; width: 100%; min-height: 60vh; border: 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); background: var(--white); }
+.pageview { flex: 1; width: 100%; min-height: 60vh; border: 0; border-radius: 8px; box-shadow: var(--card); background: var(--white); }
 .mediaview { width: 100%; }
 
 /* the conversation's header: on the sheet, level with the panel's and the rail's own top rows, so the three
@@ -109,7 +109,7 @@ input.hdr-title.edit:hover { background: transparent; }
 .tabpane { flex: 1; min-height: 0; flex-direction: column; overflow: auto; padding: 12px; }
 .tabpane.page { padding: 0; }
 .tree b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
-.show { font-size: 12.5px; white-space: nowrap; padding: 3px 10px; border-radius: 7px; box-shadow: 0 0 0 1px var(--line); }
+.show { font-size: 12.5px; white-space: nowrap; padding: 3px 10px; border-radius: 7px; }
 .modes .show { margin-left: auto; color: var(--ink); }
 .urlbar a, .urlbar button { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--ink2); }
 .urlbar a:hover, .urlbar button:hover { background: var(--track); }
@@ -118,7 +118,7 @@ input.hdr-title.edit:hover { background: transparent; }
 .pfin { position: relative; flex: none; }
 .pmenu { position: absolute; top: 38px; right: 0; z-index: 40; width: 260px; max-height: 320px; overflow-y: auto; background: var(--raise); border-radius: 12px; box-shadow: var(--float); padding: 4px; }
 .pmenu button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; }
-.pmenu button:hover { background: var(--sunk); }
+.pmenu button:hover { background: var(--hover); }
 .pmenu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pmenu button small { flex: none; color: var(--mute); font-size: 12px; }
 .uppill { position: relative; display: flex; flex-direction: column; align-items: center; }

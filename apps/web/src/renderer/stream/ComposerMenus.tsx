@@ -1,4 +1,4 @@
-import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { SettingsReply } from "../../shared/settings.js";
 import { t, tiersInOrder } from "../i18n/index.js";
 import { I } from "./Icons.js";
@@ -21,6 +21,13 @@ export const ControlsContext = createContext<Controls | null>(null);
 export function Menu({ label, className, act, disabled, title, down, children }: { readonly label: ReactNode; readonly className?: string; readonly act: string; readonly disabled?: boolean; readonly title?: string; readonly down?: boolean; readonly children: (close: () => void) => ReactNode }): ReactNode {
 	const [open, setOpen] = useState(false);
 	const box = useRef<HTMLSpanElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
+	// a composer's menu stands above its box, so that what is being written stays in sight; where there is no room for it, right above its pill
+	useLayoutEffect(() => {
+		const field = box.current?.closest(".comp")?.querySelector(".box")?.getBoundingClientRect().top;
+		if (menu.current === null || field === undefined || down === true || field - menu.current.offsetHeight < 60) return;
+		menu.current.style.bottom = `calc(100% + ${box.current!.getBoundingClientRect().top - field + 8}px)`;
+	}, [open, down]);
 	useEffect(() => {
 		if (!open) return;
 		const away = (e: MouseEvent): void => void (box.current?.contains(e.target as Node) === false && setOpen(false));
@@ -35,7 +42,7 @@ export function Menu({ label, className, act, disabled, title, down, children }:
 				{label}
 			</button>
 			{open ? (
-				<div className={down === true ? "cmenu down" : "cmenu"} role="menu" data-menu={act}>
+				<div ref={menu} className={down === true ? "cmenu down" : "cmenu"} role="menu" data-menu={act}>
 					{children(() => setOpen(false))}
 				</div>
 			) : null}

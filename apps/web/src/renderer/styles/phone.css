@@ -7,6 +7,7 @@
 	.row .dots, .ghead .gmenu { display: grid !important; width: 44px; height: 44px; right: 0; }
 	.ghead .gmenu { bottom: -8px; }
 	.row .item, .row .item:has(.pr-ico, .kid-fold) { padding-right: 44px; }
+	.row .frow { padding-right: 44px; }
 	.row .item .dot { visibility: visible !important; margin-right: 0; }
 	.item:has(.pr-ico, .kid-fold) .dot { position: static; }
 	/* a row's whole title and a link's address are hover's alone: the header names the open Work, a long press shows the address */
@@ -60,7 +61,7 @@
 	/* the composer, above the home indicator or the keyboard */
 	.comp:not(.inline) { left: 10px; right: 10px; bottom: calc(8px + var(--sb)); width: auto; transform: none; }
 	.scroll { padding-bottom: calc(var(--comp-h, 90px) + 32px + var(--sb)); scrollbar-gutter: auto; }
-	.toast, .latest { bottom: calc(var(--comp-h, 88px) + 24px + var(--sb)); }
+	.toast { bottom: calc(var(--comp-h, 88px) + 24px + var(--sb)); }
 	.col, .settings > * { max-width: calc(100% - 32px); }
 	/* an empty box is one row: at 16 px a longer placeholder would wrap and be measured as two */
 	.box:not(.grown) textarea:placeholder-shown { height: 35px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -68,6 +68,14 @@ for (const [width, height] of [[390, 844], [430, 932]]) {
 	check(keyed.join() === "true,true", `${at}: with a keyboard up, and the page slid under it, the header is at the top, the composer and a menu above the keys (${keyed})`);
 	const panel = await q(`P.keys(${height}, 0).then(() => P.open("[data-act=workbench]", ".panel")).then(() => P.open("[data-open=changes]", ".panel")).then((p) => p + "," + (P.box(".ptabs").l >= P.box("[data-act=sidebar]").r))`);
 	const settings = await q(`(document.querySelector("[data-act=sidebar]").click(), P.open("[data-act=settings]", ".settings").then((p) => p + "," + document.querySelector(".settings").scrollWidth))`);
+	await app.shot(`phone-${width}-settings-pages`);
+	await app.click("[data-settings-page=models]");
+	await sleep(300);
+	await app.shot(`phone-${width}-settings-models`);
+	await app.click("[data-act=sidebar]");
+	await app.click("[data-settings-page=general]");
+	await sleep(300);
+	await app.shot(`phone-${width}-settings`);
 	check(panel === ".panel,true" && settings === `.settings,${width}`, `${at}: the Workbench's tabs clear the sidebar's key, Settings does not scroll sideways (${panel} ${settings})`);
 }
 await load(390, 844, false);
