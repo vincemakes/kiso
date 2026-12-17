@@ -52,9 +52,13 @@
 	--tip: light-dark(#1f1f22, #3c3e45);
 	--tip-note: light-dark(#a9a9b0, #c3c5cd);
 	/* the next thing to do: one in a view */
+	--button: linear-gradient(light-dark(#fff, #3d3f46), light-dark(#f7f7f9, #37393f));
 	--main: linear-gradient(light-dark(#3b3d45, #fff), light-dark(#1b1c20, #dfe0e5));
 	--on-main: light-dark(#fff, #17181b);
 	--main-ring: inset 0 0.5px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.28);
+	/* a groove in the window: a field */
+	--well: light-dark(rgba(22, 26, 38, 0.032), rgba(0, 0, 0, 0.2));
+	--well-rim: inset 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.06), rgba(255, 255, 255, 0.09)), inset 0 1px 1.5px light-dark(rgba(22, 26, 38, 0.05), transparent);
 	/* three shadows. In dark a shadow hardly shows: the ring is white, with a slightly brighter top edge */
 	--ring: light-dark(rgba(22, 26, 38, 0.13), rgba(255, 255, 255, 0.1));
 	--lit: inset 0 0.5px 0 light-dark(transparent, rgba(255, 255, 255, 0.09));

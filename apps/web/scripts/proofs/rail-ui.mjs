@@ -1,6 +1,6 @@
 // The rail in a browser tab (rev 3 of the design, owner 2026-11-02): every number it shows equals the same number recomputed from the
 // durable log by this script (a call is its latest report, a run the sum of its calls). Context folds to one row and opens to the
-// detail; a background task has its row, its last output in the hover, and a stop that ends it; Changes names the branch and the
+// detail; a background task has its row, its last output in the hover, and a stop that ends it; Changes names the
 // file the run edited; Outputs lists what it made and opens it the one way; there is no state of the run itself (no steps, no "Done");
 // the footer names the folder, branch and tier; and the rail takes width from the Work (in a window under 864 px it floats over the
 // Work as a drawer instead). Screenshots go outside the repository.
@@ -58,9 +58,7 @@ check(!tip.includes("hello-from-task") && tip.includes("this long-named backgrou
 await q(`document.querySelector('[data-field=task]').dispatchEvent(new MouseEvent('mouseleave'))`);
 await app.click("[data-act=task-stop]");
 check(await waitUntil(async () => (await app.count("[data-act=task-stop]")) === 0 && /stopped/.test((await app.text("[data-field=task]")) ?? ""), 15_000) && (await app.count("[data-act=finished]")) === 0 && (await app.count("[data-field=task]")) === 1, "stop ends the task: its row stays in the one list, now stopped, with no group folding the ended ones");
-check((await field("changes-row")) === `${workspace.split("/").pop()} · feature-rail+2 −3` && (await app.count("[data-field=change]")) === 0, "Changes is one row: the folder, the branch, the run's lines added and removed; no file row until it is opened");
-await app.click("[data-field=changes-row]");
-check((await app.count("[data-field=change]")) === 1 && /README\.md\s*\+2\s*−3/.test(await field("change")), "opened, it lists the file the run edited with its lines");
+check((await app.count("[data-field=changes-row]")) === 0 && (await app.text("[data-section=changes] .r-sh")) === "Changes1+2 −3" && (await app.count("[data-field=change]")) === 1 && /README\.md\s*\+2\s*−3/.test(await field("change")), "Changes, with few files and nothing to do about them: the lines added and removed in its title, and the file the run edited listed outright");
 await app.click("[data-act=fold-changes]");
 check((await app.count("[data-field=change]")) === 0, "a section folds from its header");
 await app.click("[data-act=fold-changes]");
@@ -68,7 +66,7 @@ check((await app.count("[data-field=output]")) === 1 && (await q("document.query
 const first = await q("document.querySelector('[data-kind=rail] .rail-b section')?.dataset.section");
 check(first === "env" && (await field("env-where")) === "This computer" && (await app.text("[data-env-row=f0]")).startsWith(workspace.split("/").pop()) && (await app.text("[data-env-row=b0]")) === "feature-rail" && (await app.count("[data-field=tier]")) === 0, "Environment comes first: this computer, the folder with its parent, the branch; no tier chip (the composer's pill has it)");
 const icons = await q("JSON.stringify([...document.querySelectorAll('[data-kind=rail] svg')].map((e) => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.width)), c.strokeWidth]; }))").then(JSON.parse);
-check(icons.length >= 6 && icons.every(([w, sw]) => w === 18 && sw === "1.75px"), `every icon in the rail is one size and one stroke (${icons.length} icons, 18 px, 1.75)`);
+check(icons.length >= 6 && icons.every(([w, sw]) => w === 15 && sw === "1.75px"), `every icon in the rail is one size and one stroke (${icons.length} icons, 15 px, 1.75)`);
 await app.click("[data-field=output]");
 check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel]')?.dataset.panel")) === "file" && (await app.count("[data-kind=lightbox]")) === 0 && (await q("document.querySelector('.rail').getBoundingClientRect().width")) <= 1), "an output that is not a picture opens in its own tab, which takes the rail's place");
 await app.click("[data-act=panel-close]");

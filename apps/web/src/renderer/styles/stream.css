@@ -7,8 +7,8 @@
 .ph .lab { font-weight: 400; }
 .ph .clk { font-variant-numeric: tabular-nums; }
 .delta { display: inline-flex; gap: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.delta .plus { font-style: normal; color: var(--green); }
-.delta .minus { font-style: normal; color: var(--red); }
+em.plus { font-style: normal; color: var(--green); }
+em.minus { font-style: normal; color: var(--red); }
 .delta.mod { color: var(--mute); }
 /* opening and folding animate the height of a clipped box (0fr to 1fr): nothing inside is drawn outside it, so no row ever lies over the header */
 .pw { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }

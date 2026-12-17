@@ -108,10 +108,11 @@ is one quiet line that opens ("Edited a file, ran 2 commands"), never a card.
 **The conversation's composer.** A white box in a glass tray. The tray's lower edge holds the model, its effort and the access level. The text
 scrolls under it.
 
-**Overview.** One card per subject: environment, context, background tasks, changes.
+**Overview.** One card per subject: environment, context, background tasks, changes, outputs. A title folds its card. Up to four changed files are
+listed; more, or any that can be committed, fold under one row with its button. A count of zero is not shown.
 
 **Workbench.** What was made, shown as pictures of itself: the running page first and large, then the outputs, then the ways into changes, the
-terminal and files.
+terminal and files. The field at the top is a groove in the window, not a card.
 
 **Settings.** The sidebar turns into "Back to Kiso" and three pages: General, Models, Devices. Each page is groups of rows; a row says what it is
 on the left, with one line on what it does, and holds its control on the right. A choice with consequences, such as the access level, shows

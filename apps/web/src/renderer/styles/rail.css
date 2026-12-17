@@ -1,57 +1,54 @@
-/* the rail: one slim column, glanceable; hover for detail. A column of the window row, shown only by the overview key. */
+/* the rail: one slim column of cards on the window, one per subject; hover for detail. A column of the window row, shown only by the overview key. */
 
 .rail { flex: none; width: 0; overflow: hidden; transition: width 0.2s var(--ease); }
 .win[data-rail="1"] .rail { width: 268px; }
 .rail-in { width: 268px; height: 100%; display: flex; flex-direction: column; min-width: 0; }
 .rail-h { height: var(--top); flex: none; display: flex; align-items: center; padding: 0 6px; color: var(--ink); font-weight: 600; }
-.rail-b { flex: 1; overflow-y: auto; scrollbar-width: thin; }
+.rail-b { flex: 1; overflow-y: auto; scrollbar-width: none; padding: 1px 10px 2px 1px; }
 .grow { flex: 1; }
 .mono { font: 11.5px ui-monospace, Menlo, monospace; color: var(--mute); }
-/* one column of hairline sections inset 20 px from the edges: titles and rows start 20 px in, 34 px rows with a rounded hover, 18 px icons, no cards */
-.r-sec { position: relative; padding: 4px 0 10px; }
-.r-sec::after { content: ""; position: absolute; left: 20px; right: 20px; bottom: 0; height: 1px; background: var(--line); }
-.r-sec.closed { padding-bottom: 4px; }
-.r-sh { width: 100%; display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 20px; text-align: left; color: var(--ink); font-size: 14.5px; }
-.r-sh b { font-weight: 500; }
-.r-cnt { color: var(--mute); font-size: 13.5px; font-variant-numeric: tabular-nums; }
-.r-ic { width: 18px; height: 18px; flex: none; display: grid; place-items: center; color: var(--mute); }
-.rail .i16 { width: 18px; height: 18px; }
-/* the chevron after the title, as in the stream and the sidebar: on hover, and at rest while the section is folded */
-.r-chev { flex: none; display: grid; place-items: center; color: var(--mute); opacity: 0; transition: transform 0.15s var(--ease), opacity 0.12s; }
-.r-sh:hover .r-chev, .r-sh:focus-visible .r-chev, .closed > .r-sh .r-chev, .r-row .r-chev { opacity: 1; }
+/* a card: its title, then rows 30 px high whose hover reaches out to the card's edge */
+.r-sec { margin-bottom: 10px; padding: 5px 14px 9px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
+.r-sec.closed { padding-bottom: 5px; }
+.r-sh { width: 100%; display: flex; align-items: center; gap: 6px; height: 32px; text-align: left; color: var(--ink); font-size: 13px; }
+.r-sh b { font-weight: 600; }
+.r-cnt { color: var(--mute); font-variant-numeric: tabular-nums; }
+.r-ic { width: 15px; height: 15px; flex: none; display: grid; place-items: center; color: var(--faint); }
+.rail .i16 { width: 15px; height: 15px; }
+/* the chevron after the title, as in the stream and the sidebar: on hover, and at rest while the section is folded (the context keeps its bar) */
+.r-chev { flex: none; display: grid; place-items: center; color: var(--faint); opacity: 0; transition: transform 0.15s var(--ease), opacity 0.12s; }
+.r-sh:hover .r-chev, .r-sh:focus-visible .r-chev, .closed:not(.r-ctx) > .r-sh .r-chev, .r-row .r-chev { opacity: 1; }
 .closed > .r-sh .r-chev, .r-chev.turned { transform: rotate(-90deg); }
-.r-row { width: calc(100% - 16px); margin: 0 8px; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border-radius: 8px; font-size: 14.5px; color: var(--ink); text-align: left; cursor: pointer; }
+.r-row { width: calc(100% + 16px); margin: 0 -8px; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer; }
 .r-row:hover { background: var(--hover); }
 .r-row.dim { color: var(--mute); }
 .r-row.r-st { cursor: default; }
 /* the Changes summary row: the name (folder · faint branch) is cut first; the lines and the action never are */
 .r-row.r-un { gap: 8px; }
 .r-row.r-st:hover { background: none; }
-.r-grp { margin-top: 6px; }
-.r-gh { margin: 4px 20px 2px; font-size: 12px; color: var(--mute); }
-.r-more { display: block; margin: 0 20px; padding: 4px 12px; font-size: 12.5px; color: var(--mute); }
+.r-grp + .r-grp, .r-gh { margin-top: 6px; }
+.r-gh { margin-bottom: 2px; font-size: 12px; color: var(--mute); }
+.r-more { display: block; padding: 4px 0 4px 24px; font-size: 12.5px; color: var(--mute); }
 .r-more:hover { color: var(--ink); }
-.r-note { margin: 4px 20px; font-size: 12.5px; color: var(--mute); }
+.r-note { margin: 4px 0; font-size: 12.5px; color: var(--mute); }
 .r-note.err { color: var(--warn); }
 .r-nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .r-nm.wrap { white-space: normal; }
-.r-nm.mono { font-size: 13px; color: inherit; }
+.r-nm.mono { font-size: 12.5px; color: inherit; }
 .r-sub { color: var(--mute); }
-.r-mt { flex: none; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }
-.r-mt .add, .r-sh .add { color: var(--green); }
-.r-mt .del, .r-sh .del { color: var(--red); }
+.r-mt { flex: none; color: var(--mute); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .r-stop { width: 20px; height: 20px; flex: none; border-radius: 6px; display: grid; place-items: center; opacity: 0.7; }
 .r-stop:hover { background: var(--track); opacity: 1; }
 .r-stop i { width: 8px; height: 8px; border-radius: 2px; background: var(--ink); }
-.r-ctxv { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--mute); white-space: nowrap; }
+.r-ctxv { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--mute); white-space: nowrap; }
 .r-ctxv b { color: var(--ink); font-weight: 600; }
-.r-meter { position: relative; display: flex; height: 6px; margin: 0 20px 6px; border-radius: 999px; background: var(--track); }
+.r-meter { position: relative; display: flex; height: 6px; margin: 3px 0 7px; border-radius: 999px; background: var(--track); }
 .r-meter b { flex: none; display: block; height: 100%; background: var(--blue); transition: width 0.8s var(--ease); }
 .r-meter b:first-of-type { border-radius: 999px 0 0 999px; }
 .r-meter b:last-of-type { border-radius: 0 999px 999px 0; }
 .r-meter b:only-of-type { border-radius: 999px; }
 /* where the context is compacted: the row under the bar, with its menu */
-.r-at { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin: 4px 20px 6px; font-size: 13.5px; color: var(--ink); }
+.r-at { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; margin: 4px 0 6px; font-size: 13px; color: var(--ink); }
 .r-at > small { grid-column: 1 / -1; color: var(--mute); font-size: 12.5px; }
 .r-at .cpill { height: 26px; padding: 0 9px; border: 1px solid var(--edge); border-radius: 7px; background: var(--raise); color: var(--ink); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .r-at .cpill .ico { width: 13px; height: 13px; color: var(--mute); }
@@ -83,7 +80,7 @@
 .r-act { flex: none; margin-left: 4px; padding: 2px 9px; border: 1px solid var(--edge); border-radius: 7px; background: var(--raise); color: var(--ink); font-size: 12px; white-space: nowrap; }
 .r-act:hover { background: var(--sunk); }
 .r-pr { text-decoration: none; }
-.r-ci { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--green); }
+.r-ci { flex: none; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--green); }
 .r-ci.run { color: var(--warn); }
 .r-ci.bad { color: var(--red); }
 /* the commit and pull request dialogs: over the window, nothing done before the confirm */
@@ -101,7 +98,8 @@
 .dlg-btns button { padding: 6px 14px; border: 1px solid var(--edge); border-radius: 9px; background: var(--raise); font-size: 13px; }
 .dlg-btns .go { background: var(--main); border-color: var(--ink); color: var(--on-main); }
 .dlg-btns button:disabled { opacity: 0.6; }
-.r-kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 4px 20px 6px; font-size: 13.5px; color: var(--ink); }
+.r-kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 4px 0 6px; font-size: 13px; color: var(--ink); }
+.r-kv span { white-space: nowrap; }
 .r-kv b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
 .r-kv small { grid-column: 1 / -1; color: var(--mute); font-size: 12.5px; margin-top: 4px; }
 .tip { position: fixed; z-index: 150; right: calc(268px + 10px); width: 260px; max-height: calc(100vh - 16px); overflow: hidden; background: var(--tip); color: var(--on-scrim); border-radius: 10px; box-shadow: var(--float); padding: 8px 11px; font-size: 12.5px; line-height: 1.4; pointer-events: none; animation: in 0.18s var(--ease) both; }

@@ -7,6 +7,7 @@ import type { What } from "../state/sides.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { atHits, ControlsContext } from "../stream/ComposerMenus.js";
 import { I, Mark } from "../stream/Icons.js";
+import { Lines } from "../stream/Step.js";
 import { useOpenTab } from "./context.js";
 import { Outputs } from "./Outputs.js";
 import { foundUrls, here } from "./Preview.js";
@@ -56,13 +57,13 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 	const running = state.tasks.filter(isRunning).length;
 	const sum = (of: "added" | "removed"): number => changes.reduce((n, c) => n + c[of], 0);
 	const row: readonly (readonly [What, string, ReactNode, ReactNode])[] = [
-		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <span className="plus">+{sum("added")}</span> <span className="minus">−{sum("removed")}</span></>],
-		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length === 0 ? t.start.nothingRun : fmt(t.start.tasks, { r: running, f: state.tasks.length - running })],
+		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <Lines added={sum("added")} removed={sum("removed")} /></>],
+		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length === 0 ? t.start.nothingRun : [running > 0 ? fmt(t.start.running, { n: running }) : "", state.tasks.length > running ? fmt(t.start.finished, { n: state.tasks.length - running }) : ""].filter((x) => x !== "").join(", ")],
 		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder })],
 	];
 	return (
 		<div data-panel-body="start">
-			<label className="card startfield">
+			<label className="startfield">
 				<I.search />
 				<input
 					value={text}

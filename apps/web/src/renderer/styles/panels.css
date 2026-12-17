@@ -102,7 +102,7 @@ input.hdr-title.edit:hover { background: transparent; }
 .ptab { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 200px; height: 32px; padding: 0 6px 0 10px; border-radius: 9px; color: var(--ink2); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .ptab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ptab:hover { background: var(--sunk); }
-.ptab.on { background: var(--raise); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.ptab.on { background: var(--raise); color: var(--ink); box-shadow: var(--card); font-weight: 500; }
 .ptab .i16 { color: var(--mute); }
 .ptab-x { width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; color: var(--faint); }
 .ptab-x:hover { background: var(--track); color: var(--ink); }
