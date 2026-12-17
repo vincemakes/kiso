@@ -71,6 +71,24 @@ await app.attach();
 check((await app.eval("localStorage.getItem('kiso.notify')")) === null, "notifications turned off stay off when the page is read again");
 await app.eval("localStorage.setItem('kiso.notify', '1')");
 check((await theme()) === "dark,true" && (await app.eval("getComputedStyle(document.querySelector('.chat')).backgroundColor")) === "rgb(33, 34, 38)", "and the page is still dark");
+// what stands on the window is read through the tint: the material ("popover") was measured over a black desktop in light and a white one in dark, the worst of each
+const SEEN = { light: [144, 147, 148], dark: [124, 126, 127] };
+const words = (under) => app.eval(`(() => {
+	const read = (c) => c.match(/[\\d.]+/g).map(Number), lin = (c) => (c / 255 <= 0.04045 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+	const light = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]), [r, g, b, a = 1] = read(getComputedStyle(document.querySelector(".win")).backgroundColor);
+	const ground = light([r, g, b].map((c, i) => c * a + ${JSON.stringify(under)}[i] * (1 - a)));
+	const all = [...document.querySelectorAll(".side :is(.newbtn, .grp, .tt, .fn-h), .rail-h")].map((e) => light(read(getComputedStyle(e).color)));
+	return { a, n: all.length, low: Math.min(...all.map((w) => (Math.max(w, ground) + 0.05) / (Math.min(w, ground) + 0.05))) };
+})()`);
+await app.menu("Settings…");
+for (const look of ["light", "dark"]) {
+	await waitUntil(async () => (await app.eval(`(document.querySelector("[data-theme-choice=${look}]")?.click(), document.querySelector("[data-theme-choice=${look}]") !== null)`)));
+	await waitUntil(async () => (await app.eval("matchMedia('(prefers-color-scheme: dark)').matches")) === (look === "dark"));
+	await sleep(600);
+	const { a, n, low } = await words(SEEN[look]);
+	check(a < 0.65 && n >= 4 && low >= 4.5, `${look}: the desktop shows through the window, and its words keep 4.5 to 1 at the worst (${low.toFixed(2)}, ${n} words)`);
+}
+await app.menu("New Conversation");
 check(JSON.parse(readFileSync(join(home, "web.json"), "utf8")).sessions.length === 1, "read again, the page is still the one signed-in device");
 check((await app.main("electron.webContents.getAllWebContents().length")) === 1, "still one page");
 

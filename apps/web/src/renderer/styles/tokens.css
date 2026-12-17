@@ -91,5 +91,9 @@
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 	--sans: system-ui, -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
 }
-/* in the desktop app the ground is a tint over the window's own material, unless the person asked for less transparency */
-@media not (prefers-reduced-transparency: reduce) { :root[data-lights] { --ground: light-dark(rgba(240, 241, 245, 0.8), rgba(14, 15, 18, 0.74)); } }
+/* in the desktop app the ground is a tint over the window's own material (apps/desktop/src/window.ts: the pair was measured together), unless the
+   person asked for less transparency. A wallpaper of any colour comes through it, so grey words that stand on it are the darker grey */
+@media not (prefers-reduced-transparency: reduce) {
+	:root[data-lights] { --ground: light-dark(rgba(241, 239, 245, 0.6), rgba(21, 19, 23, 0.53)); }
+	:root[data-lights] :is(.side, .pv-h, .mhead, .startfield, .nothing) { --mute: var(--ink2); }
+}

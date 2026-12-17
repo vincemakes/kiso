@@ -19,11 +19,17 @@ Dark keeps all three: the window is the darkest, the sheet a step lighter, a car
 
 | Depth | What stands on it | Made of |
 |---|---|---|
-| 1. Window | sidebar, Overview, Workbench | the Mac's translucent material, lightly tinted (**app only**); solid `#e9ecf1` in a browser |
+| 1. Window | sidebar, Overview, Workbench | the Mac's translucent material, tinted (**app only**); solid `#e9ecf1` in a browser |
 | 2. Sheet | the conversation, home, a Settings page | white, in dark `#212226`; 8 px in from the window's edges, radius 12 |
 | 3. Card | Overview sections, outputs, tables, file chips, settings groups | white, in dark `#2a2b30`; radius 12, a hairline ring and a small shadow |
 
-In dark the window's material is tinted `rgb(14 15 18)` at about 74%, so that it stays darker than the sheet over a light wallpaper too, and a browser shows a solid `#18191d`. Nothing is pure black.
+The window's material is `popover` with a tint over it: `rgb(241 239 245)` at 60% in light, `rgb(21 19 23)` at 53% in dark. The two belong together.
+`sidebar`, `under-window` and `tooltip` are nearly opaque greys, and no tint brings the desktop's colour back through them; `popover` lets it through, so
+the top and the foot of the sidebar take the colour behind them. The material stays active when another window is in front: the system's inactive one is a
+flat grey for every material. A browser shows a solid `#e9ecf1`, in dark `#18191d`. Nothing is pure black.
+
+Grey words that stand on the window itself (a group's name, a tab's icon) are the second grey, not the third: over a black or a white desktop the third
+falls to about 3.5 to 1. The third grey is for cards and the sheet.
 
 A card never holds another card.
 
