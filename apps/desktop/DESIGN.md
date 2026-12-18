@@ -23,7 +23,9 @@ Dark keeps all three: the window is the darkest, the sheet a step lighter, a car
 | 2. Sheet | the conversation, home, a Settings page | white, in dark `#212226`; 8 px in from the window's edges, radius 12 |
 | 3. Card | Overview sections, outputs, tables, file chips, settings groups | white, in dark `#2a2b30`; radius 12, a hairline ring and a small shadow |
 
-The window's material is `popover` with a tint over it: `rgb(241 239 245)` at 60% in light, `rgb(21 19 23)` at 53% in dark. The two belong together.
+The window's material is `popover` with a tint over it: `rgb(241 239 245)` at 40% in light, `rgb(21 19 23)` at 38% in dark. The two belong together.
+Grey words that stand on it are `#45474f` in light and `#caccd4` in dark, a step further from the ground than on a sheet: with them they keep 4.5 to 1
+over a vivid, a light and a dark wallpaper, a white window behind, and a black desktop, in both looks.
 `sidebar`, `under-window` and `tooltip` are nearly opaque greys, and no tint brings the desktop's colour back through them; `popover` lets it through, so
 the top and the foot of the sidebar take the colour behind them. The material stays active when another window is in front: the system's inactive one is a
 flat grey for every material. A browser shows a solid `#e9ecf1`, in dark `#18191d`. Nothing is pure black.

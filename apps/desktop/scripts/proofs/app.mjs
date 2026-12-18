@@ -111,7 +111,7 @@ for (const look of ["light", "dark"]) {
 		await app.page.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: less }] });
 		check(await waitUntil(async () => (await reduced()) === (less === "reduce")), `${look}: the page is told "${less}"`);
 		const { a, n, low } = await words(SEEN[look]);
-		check((less === "reduce" ? a === 1 : a > 0.4 && a < 0.65) && n >= 4 && low >= 4.5, `${look}: ${less === "reduce" ? "asked for less transparency, the window is solid" : "the desktop shows through the window"} (${a}), and its words keep 4.5 to 1 at the worst (${low.toFixed(2)}, ${n} words)`);
+		check((less === "reduce" ? a === 1 : a === (look === "light" ? 0.4 : 0.38)) && n >= 4 && low >= 4.5, `${look}: ${less === "reduce" ? "asked for less transparency, the window is solid" : "the desktop shows through the window"} (${a}), and its words keep 4.5 to 1 at the worst (${low.toFixed(2)}, ${n} words)`);
 	}
 }
 await app.page.call("Emulation.setEmulatedMedia", { features: [] });

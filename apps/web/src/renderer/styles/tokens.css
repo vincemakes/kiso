@@ -95,8 +95,9 @@
 }
 @media (prefers-reduced-motion: reduce) { :root { --move: 0s; } }
 /* in the desktop app the ground is a tint over the window's own material (apps/desktop/src/window.ts: the pair was measured together), unless the
-   person asked for less transparency. A wallpaper of any colour comes through it, so grey words that stand on it are the darker grey */
+   person asked for less transparency. A wallpaper of any colour comes through it, so grey words that stand on it are the darker grey, and that
+   grey a step further from the ground, to keep 4.5 to 1 over a dark wallpaper in light and a white window in dark (owner 2026-12-18: tint B) */
 @media not (prefers-reduced-transparency: reduce) {
-	:root[data-lights] { --ground: light-dark(rgba(241, 239, 245, 0.6), rgba(21, 19, 23, 0.53)); }
-	:root[data-lights] :is(.side, .pv-h, .mhead, .startfield, .nothing) { --mute: var(--ink2); }
+	:root[data-lights] { --ground: light-dark(rgba(241, 239, 245, 0.4), rgba(21, 19, 23, 0.38)); }
+	:root[data-lights] :is(.side, .rail-h, .pv-h, .mhead, .startfield, .nothing) { --ink2: light-dark(#45474f, #caccd4); --mute: var(--ink2); }
 }
