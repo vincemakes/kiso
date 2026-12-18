@@ -334,6 +334,8 @@ export const en = {
 	reload: "Reload",
 	homeTitle: "What should we work on?",
 	folderChoose: "Choose…",
+	whereLocal: "Local",
+	whereLocalTip: "Runs on this computer",
 	folderTip: "The folder this Work runs in (\u2318K)",
 	guideTitle: "Set up a model",
 	guideNoProfile: "No model is set up yet. Add a profile to the terminal's configuration (~/.kiso/config.json), or watch a short demo first.",

@@ -24,7 +24,7 @@ export const ControlsContext = createContext<Controls | null>(null);
 export function TierMenu({ c }: { readonly c: Controls }): ReactNode {
 	const mode = c.settings?.mode ?? "default";
 	return (
-		<Menu act="tier" label={<span data-field="tier-pill">{t.tier[mode] ?? mode}</span>}>
+		<Menu act="tier" end label={<span data-field="tier-pill">{t.tier[mode] ?? mode}</span>}>
 			{(close) =>
 				tiersInOrder(c.settings?.modes ?? []).map((m) => (
 					<Row key={m.value} icon={TIER_ICON[m.value]} name={t.tier[m.value] ?? m.label} under={t.tierNote[m.value] ?? ""} on={m.value === mode} data-tier={m.value} onPick={() => void c.setTier(m.value).then(close)} />

@@ -40,8 +40,31 @@
 .inline .sendb { width: 32px; height: 32px; margin-left: 6px; }
 .inline :is(.box, .sline) .cpill:not(.round) { height: 32px; padding: 0 9px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
 .inline .sline { height: auto; width: calc(100% - 28px); margin: -18px auto 0; padding: 24px 10px 6px; border-radius: 0 0 20px 20px; background: var(--strip); box-shadow: var(--strip-rim); }
-.sline [data-act="folder"] { gap: 6px; }
-.sline [data-act="folder"] .i16 { color: var(--mute); }
+/* left, where the Work is (home/Where.tsx); right, the tier and the model. Narrower, the folder and the branch are cut and "Local" is its icon */
+.sline > .sgap { flex: 1; }
+.sline :is([data-act="folder"], [data-act="branch"], .where) { gap: 6px; min-width: 0; }
+.sline :is([data-act="folder"], [data-act="branch"]) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sline [data-act="folder"] > span { max-width: 160px; }
+.sline [data-act="branch"] > span { max-width: 180px; font-size: 12px; }
+.sline :is([data-act="folder"], [data-act="branch"]) .i16, .sline .where .i16 { flex: none; color: var(--mute); }
+.sline .where { display: inline-flex; align-items: center; cursor: default; }
+.sline > .cm { min-width: 0; }
+.sline [data-act="model"] { max-width: 100%; }
+.sline [data-act="model"] > [data-field="model-pill"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* by the conversation's own width (a wide Workbench leaves it as little as 240 px): Local, then the branch, become icons */
+.chat { container-type: inline-size; }
+@container (max-width: 760px) {
+	.sline .where > span { display: none; }
+	.sline [data-act="branch"] > span { max-width: 96px; }
+}
+@container (max-width: 520px) {
+	.sline :is([data-act="folder"], [data-act="branch"]) > span { display: none; }
+	.sline .cpill { padding: 0 6px; }
+	.sline [data-act="tier"] { margin-right: 2px; }
+}
+@container (max-width: 360px) {
+	.sline .where { display: none; }
+}
 /* the button of an open menu */
 .comp .cm > .cpill[aria-expanded="true"] { color: var(--ink); }
 

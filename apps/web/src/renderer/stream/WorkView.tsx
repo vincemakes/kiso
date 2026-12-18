@@ -23,7 +23,7 @@ interface Props {
 	readonly session: Session;
 	readonly auto: string | null;
 	/** what an empty Work shows under its title: the tray under the input box, or the first-run guide in its place */
-	readonly home?: { readonly tray: ReactNode; readonly guide: ReactNode | null; readonly update?: ReactNode };
+	readonly home?: { readonly tray: ReactNode; readonly where: ReactNode; readonly guide: ReactNode | null; readonly update?: ReactNode };
 	/** an approval a notification pointed at: scrolled to and focused once its card is there */
 	readonly focusDecision?: string | null;
 	readonly onFocused?: () => void;
@@ -346,7 +346,9 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					)}
 				</div>
 			) : (
-				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()} />
+				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()}>
+					{home?.where}
+				</Composer>
 			)}
 		</PinnedContext.Provider>
 	);

@@ -64,6 +64,11 @@
 	/* an empty box is one row: at 16 px a longer placeholder would wrap and be measured as two */
 	.box:not(.grown) textarea:placeholder-shown { height: 35px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.sline :is(.cm, .cpill) { min-width: 0; }
+	/* the row under the box: the folder and "Local" are their icons; the jump to the latest line stands over the box, not in the row */
+	.sline :is([data-act="folder"], .where) > span { display: none; }
+	.sline [data-act="branch"] > span { max-width: 72px; }
+	.comp:not(.inline) > .sline { position: static; } /* so Latest stands over the whole composer */
+	.comp:not(.inline) .latest { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--raise); box-shadow: var(--float); }
 	.homebox { padding: 54px 10px calc(12px + var(--sb)); overflow-y: auto; justify-content: safe center; }
 	.homebox h1 { font-size: 30px; }
 	.settings { padding: 64px 0 calc(24px + var(--sb)); }

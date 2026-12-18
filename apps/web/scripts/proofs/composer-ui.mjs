@@ -53,13 +53,13 @@ const order = () => q("[...document.querySelectorAll('[data-kind=settings] > *')
 {
 	// the home box replaces the docked composer a moment after the page settles: wait for it, then take every rect from it in ONE
 	// read, so no clause is measured on the box that is leaving and nothing is replaced between two measurements
-	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && (await order()) === "folder,tier", 5000, 50);
+	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && /^folder,cpill where,(branch,)?sgap,tier,model$/.test(await order()), 5000, 50);
 	const g = await q(`(() => { const home = document.querySelector('[data-kind=home]'); const r = (sel) => { const b = home?.querySelector(sel)?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, b: b.bottom, c: (b.y + b.bottom) / 2 } : null; }; return { t: r('[data-kind=composer] textarea'), p: r('[data-act=add]'), sd: r('[data-act=send]'), bx: r('.box'), sl: r('.sline > *'), m: r('[data-act=model]') }; })()`);
 	const same = (a, b) => Math.abs(a - b) < 4;
-	const clauses = { order: (await order()) === "folder,tier", grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
-	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c) && same(g.m.c, g.sd.c), lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 30 });
+	const clauses = { order: /^folder,cpill where,(branch,)?sgap,tier,model$/.test(await order()), grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
+	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c), modelInLine: g.m.y > g.bx.b, lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 30 });
 	const failed = Object.entries(clauses).filter(([, ok]) => !ok).map(([name]) => name);
-	check(failed.length === 0, `home: a tall box (text above; +, the model and send below) with the folder and the tier in the strip under it: ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
+	check(failed.length === 0, `home: a tall box (text above; + and send below) with the folder, where it runs, the tier and the model in the strip under it (owner 2026-12-18): ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
 	check((await app.count("[data-act=tier] svg")) === 0 && (await q("getComputedStyle(document.querySelector('[data-act=tier]')).color === getComputedStyle(document.querySelector('[data-act=model]')).color")), "the mode is a word in the same plain colour as the model, no icon");
 	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder shows its icon and the model its name (and effort); no pill has a chevron");
 }
@@ -125,10 +125,10 @@ await app.click('[data-file="errors.log"]');
 check(await waitUntil(async () => (await text("[data-kind=file-viewer] .fv-text")) === "line one\nline two\n"), "a click on the card shows its text in the viewer");
 await q("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true");
 check(await waitUntil(async () => (await app.count("[data-kind=file-viewer]")) === 0), "Esc closes it");
-// a Work: one row (+ · text · send), no folder in the settings line; a second line grows it, text on top and + / send at the bottom corners, and an empty box folds back
+// a Work: one row (+ · text · send), and under it the same line as home's; a second line grows it, text on top and + / send at the bottom corners, and an empty box folds back
 {
 	const row = async () => { const [t, p, sd] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]"), geo("[data-act=send]")]); return Math.abs(p.c - t.c) < 12 && Math.abs(sd.c - t.c) < 12; };
-	check((await order()) === "model,tier" && (await app.count(".box.grown")) === 0 && (await row()), `a Work: one row and the settings line without a folder: ${await order()}`);
+	check(/^folder,cpill where,(branch,)?sgap,(latest,)?tier,model$/.test(await order()) && (await app.count(".box.grown")) === 0 && (await row()), `a Work: one row, and the line under it as home's: ${await order()}`);
 	const send = () => q("(() => { const b = document.querySelector('[data-act=send]'); return b.classList.contains('ready') + ':' + (b.classList.contains('ready') ? getComputedStyle(b).backgroundImage : getComputedStyle(b).backgroundColor); })()");
 	check(await waitUntil(async () => (await send()).startsWith("false:rgba(22, 26, 38, 0.067)"), 3000, 50), `empty, Send is grey (${await send()})`);
 	await setLine("one line");

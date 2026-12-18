@@ -38,7 +38,7 @@ const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 /**
  * The input. Idle: Enter sends. While a run is live the same box adds a line to it (a steer), and Esc or the button stops it.
  * Shift+Enter is a newline; Enter during IME composition is not a send. Pictures and files come in by paste, by drop, or
- * by `+` (state/attach.ts); `@` names a file of the folder. The row under the box holds this Work's model, effort and tier. A picture
+ * by `+` (state/attach.ts); `@` names a file of the folder. The row under the box holds where the Work is, its tier, model and effort. A picture
  * waits in the box, unsent, while the model in use is not known to read images.
  */
 export function Composer({ running, suggestion = null, onSend, onSteer, onStop, inline = false, down = null, held = null, hint = null, view, children, end = null }: Props): ReactNode {
@@ -171,7 +171,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		setDrag(false);
 		void add(Array.from(e.dataTransfer.files));
 	};
-	const model = c !== null && (c.settings?.profiles.length ?? 0) > 0 ? <ModelMenu c={c} running={running} end={inline} /> : null;
+	const model = c !== null && (c.settings?.profiles.length ?? 0) > 0 ? <ModelMenu c={c} running={running} end /> : null;
 	return (
 		<div ref={root} className={`comp${inline ? " inline" : ""}`} data-kind="composer">
 			{/* every note is one quiet line above the box */}
@@ -237,7 +237,6 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 					onBlur={() => setAt(null)}
 				/>
 				{at !== null && files !== null ? <AtPicker query={at.query} files={files} active={at.active} onActive={(active) => setAt({ ...at, active })} onPick={choose} /> : null}
-				{inline ? model : null}
 				{running && !ready ? (
 					<button className="sendb run" aria-label={t.stop} onClick={onStop} data-act="stop">
 						<i />
@@ -248,12 +247,13 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 					</button>
 				)}
 			</div>
-			{/* settings: plain words under the box; on home the folder is here and the model in the box */}
+			{/* under the box, in plain words (owner 2026-12-18): where the Work is on the left (home/Where.tsx); the tier, the model and its effort on the right */}
 			<div className={`sline${running ? " busy" : ""}`} data-kind="settings">
 				{children}
-				{inline ? null : model}
-				{c !== null ? <TierMenu c={c} /> : null}
+				<i className="sgap" />
 				{end}
+				{c !== null ? <TierMenu c={c} /> : null}
+				{model}
 			</div>
 		</div>
 	);

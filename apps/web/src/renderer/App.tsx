@@ -14,7 +14,7 @@ import { Loading, WorkView } from "./stream/WorkView.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
 import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
 import { Guide } from "./home/Guide.js";
-import { Tray } from "./home/Tray.js";
+import { Where } from "./home/Where.js";
 import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
 import { Folders } from "./home/Folders.js";
 import { actOnWork, forkWork, renameWork, chooseFolder, fetchAtFiles, fetchContext, fetchGit, fetchPrDraft, fetchSettings, postCommit, linkPr, postPr, saveSettings, sendPresence, stopTask, type OpenWork } from "./state/desk.js";
@@ -340,12 +340,8 @@ export function App(): ReactNode {
 								session={session}
 								auto={launch.auto}
 								home={{
-									tray: (
-										<Tray
-											env={env}
-											onOpen={openFolder}
-										/>
-									),
+									tray: <Where env={env} onOpen={openFolder} />,
+									where: <Where env={env} at={{ key: target.key, session: target.sessionId }} />,
 									update: <UpdatePill />,
 									guide: settings !== null && (settings.setup === "signin" || settings.setup === "noprofile") ? <Guide settings={settings} onChanged={() => setSettingsBump((n) => n + 1)} /> : null,
 								}}

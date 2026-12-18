@@ -38,7 +38,7 @@ const places = async (acts, home) => {
 			await press(`[data-act=${act}]`); // the one before is still open: one press goes over to this one
 			const [b, c, sheet] = [await box(`[data-act=${act}]`), await box(".cmenu"), await box(".chat")];
 			const gap = b.t - c.b;
-			const edge = home && act === "model" ? c.r - b.r : c.l - b.l;
+			const edge = act === "model" || act === "tier" ? c.r - b.r : c.l - b.l; // the tier and the model are at the right end of the line (owner 2026-12-18)
 			const filled = await q(`(() => { const e = document.querySelector("[data-act=${act}]"); return e.ariaExpanded === "true" && getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"; })()`);
 			const seen = await q(`document.elementFromPoint(${c.x}, ${c.t + 8})?.closest(".cmenu") !== null && document.elementFromPoint(${c.x}, ${c.b - 8})?.closest(".cmenu") !== null`);
 			if ((await open()) !== act || Math.abs(gap - 6) > 0.6 || Math.abs(edge) > 0.6 || !filled || !seen || c.r > sheet.r) wrong.push(`${theme} ${act}: open ${await open()}, gap ${gap}, edge ${edge}, filled ${filled}, in front ${seen}`);
@@ -46,7 +46,7 @@ const places = async (acts, home) => {
 			if (act !== "model") continue;
 			await press("[data-act=models]");
 			const list = await box(".cmenu");
-			if ((await app.count(".cmenu .cm-i")) !== 8 || Math.abs(b.t - list.b - 6) > 0.6 || Math.abs(home ? list.r - b.r : list.l - b.l) > 0.6) wrong.push(`${theme} models: ${JSON.stringify([b, list])}`);
+			if ((await app.count(".cmenu .cm-i")) !== 8 || Math.abs(b.t - list.b - 6) > 0.6 || Math.abs(list.r - b.r) > 0.6) wrong.push(`${theme} models: ${JSON.stringify([b, list])}`);
 		}
 		await press(`[data-act=${acts.at(-1)}]`);
 		if ((await open()) !== "") wrong.push(`${theme}: a second press leaves ${await open()} open`);
