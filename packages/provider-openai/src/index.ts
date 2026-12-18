@@ -107,7 +107,7 @@ export function createOpenAICompatAdapter(client: OpenAI, adapterOpts: OpenAICom
 			// create() call as the NON-streaming variant (TS2504).
 			const body: OpenAI.Chat.ChatCompletionCreateParamsStreaming = {
 				model: options.model,
-				messages: toOpenAIMessages(options.messages, options.systemPrompt, options.model, ownScope),
+				messages: toOpenAIMessages(options.messages, options.systemPrompt, options.model, ownScope, toolMessagesTakePictures(client.baseURL)),
 				// XP-1: the resolved setting, DeepSeek V4 shape (the
 				// thinking-mode guide, read 2026-08-26): top-level
 				// thinking:{type} + reasoning_effort. Absent adds NO key.
@@ -503,20 +503,20 @@ function toOpenAIContent(
 	);
 }
 
-/**
- * round 6: OpenAI tool results accept TEXT ONLY — an image block is converted to
- * an explicit, honest text note (what kind of image was omitted and why),
- * never silently dropped.
- */
-function toOpenAIToolResultContent(content: string | readonly ContentBlock[]): string {
-	if (typeof content === "string") return content;
-	return content
-		.map((b) =>
-			b.type === "text"
-				? b.text
-				: `[image omitted — OpenAI tool results accept text only: ${b.sourceType === "base64" ? `${b.mediaType ?? "image"} (${b.data?.length ?? 0} base64 chars)` : `url ${b.url ?? ""}`}]`,
-		)
-		.join("");
+/** The routes whose `tool` messages take pictures (DeepSeek documents it). Every other route gets them in one user message
+ *  after the batch of results: where a picture goes depends only on the route and its place in the history, so a past request
+ *  keeps its bytes (ADR-0025 Amendment 2 of the runtime). */
+function toolMessagesTakePictures(baseUrl: string | undefined): boolean {
+	try {
+		return baseUrl !== undefined && new URL(baseUrl).origin === "https://api.deepseek.com";
+	} catch {
+		return false;
+	}
+}
+
+/** A tool result's text: all a `tool` message holds on a route that takes no pictures there. */
+function toolText(content: string | readonly ContentBlock[]): string {
+	return typeof content === "string" ? content : content.map((b) => (b.type === "text" ? b.text : "")).join("");
 }
 
 /** A5: the reasoning text replays ONLY when the turn's envelope matches
@@ -546,6 +546,7 @@ function toOpenAIMessages(
 	systemPrompt?: string,
 	model = "",
 	ownScope?: OpenAICompatScope,
+	picturesInTool = false,
 ): OpenAI.Chat.ChatCompletionMessageParam[] {
 	const out: OpenAI.Chat.ChatCompletionMessageParam[] = [];
 	// The OpenAI API takes the system prompt as a system-role message; compat
@@ -569,7 +570,14 @@ function toOpenAIMessages(
 	// cache bills at 0.1× only — the "repassing wastes tokens" premise does not hold under cache economics.
 	// the "" field is accepted on old rounds too (real API verification: 200 + 2560 cached tokens).
 	const hasReasoning = messages.some((m) => m.role === "assistant" && m.reasoning !== undefined);
+	// the pictures of the current batch of results, waiting for the batch to end
+	let pending: OpenAI.Chat.ChatCompletionContentPart[] = [];
+	const flush = (): void => {
+		if (pending.length > 0) out.push({ role: "user", content: pending });
+		pending = [];
+	};
 	for (const msg of messages) {
+		if (msg.role !== "tool") flush();
 		if (msg.role === "user") {
 			out.push({ role: "user", content: toOpenAIContent(msg.content) });
 		} else if (msg.role === "assistant") {
@@ -603,16 +611,17 @@ function toOpenAIMessages(
 				...(hasReasoning ? { reasoning_content: reasoningFor(msg, model, ownScope) } : {}),
 			});
 		} else {
-			// tool messages accept text only — images are converted to an
-			// EXPLICIT text note (toOpenAIToolResultContent), never dropped
-			// (round 6).
-			out.push({
-				role: "tool",
-				tool_call_id: msg.callId,
-				content: toOpenAIToolResultContent(msg.content),
-			});
+			const images = typeof msg.content === "string" ? [] : msg.content.filter((b) => b.type === "image");
+			if (picturesInTool && images.length > 0) {
+				// the SDK types a tool message's parts as text only; this route takes pictures there
+				out.push({ role: "tool", tool_call_id: msg.callId, content: toOpenAIContent(msg.content) as OpenAI.Chat.ChatCompletionContentPartText[] });
+				continue;
+			}
+			out.push({ role: "tool", tool_call_id: msg.callId, content: toolText(msg.content) });
+			if (images.length > 0) pending.push({ type: "text", text: `Picture from tool call ${msg.callId}:` }, ...toOpenAIContent(images));
 		}
 	}
+	flush();
 	return out;
 }
 

@@ -20,6 +20,7 @@ export * from "./compose.js";
 export * from "./compaction-policy.js";
 export * from "./summarize.js";
 export * from "./store.js";
+export * from "./pictures.js";
 export * from "./lock-adapter.js";
 export { withOwnedDirLockSync } from "./dir-lock.js";
 export * from "./ledger.js";

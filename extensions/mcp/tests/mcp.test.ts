@@ -108,6 +108,12 @@ describe("③ MCP bridge: tools", () => {
 		expect(r).toEqual({ content: "hello mcp", isError: false });
 	}, 30_000);
 
+	it("a picture is handed to the runtime as bytes; other media stays a marker line", async () => {
+		const ext = await extWith({ mcpServers: { fake: fakeConfig() } });
+		const r = await tool(ext, "mcp__fake__snap").execute({}, ctx);
+		expect(r).toEqual({ content: "captured[MCP audio content: audio/wav]", isError: false, pictures: [{ bytes: Buffer.from("iVBORw0KGgo=", "base64") }] });
+	}, 30_000);
+
 	it("③ an MCP isError result maps to kiso isError: true", async () => {
 		const ext = await extWith({ mcpServers: { fake: fakeConfig() } });
 		const r = await tool(ext, "mcp__fake__fail").execute({}, ctx);

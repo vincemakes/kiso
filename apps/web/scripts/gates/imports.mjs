@@ -30,6 +30,8 @@ const INTERNAL_ALLOWED = {
 	"src/main/start-session-tool.ts": ["@vincemakes/kiso-runtime/internal"],
 	// the session store's lock (ADR-0050), for the sign-ins file (no root export carries it)
 	"src/main/auth.ts": ["@vincemakes/kiso-runtime/internal"],
+	// a picture kept beside the log: its tag and its path (no root export carries them)
+	"src/main/artifacts.ts": ["@vincemakes/kiso-runtime/internal"],
 };
 
 /** workspace package name → its `exports` keys (null: no exports map). */

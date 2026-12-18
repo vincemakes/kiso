@@ -84,6 +84,7 @@ import { join } from "node:path";
 import { estimateTokens } from "./estimate-tokens.js";
 import { claimSession, holdsSession, StaleWriterError, type SessionStore, type StoreRecord } from "./store.js";
 import { LockedError } from "./lock-adapter.js";
+import { keepPictures, withPictures } from "./pictures.js";
 import { composeHooks, composeSystemPrompt, runBasePrompt } from "./compose.js";
 import { checkpointBoundarySeq } from "./checkpoint.js";
 import { ABORTED_BEFORE_EXECUTION, unansweredAbortedCalls } from "./aborted-calls.js";
@@ -444,7 +445,15 @@ export class AgentSession {
 			}
 		}
 		const composedHooks = composeHooks(config.hooks, config.extensions ?? []);
-		this.#config = composedHooks === undefined ? config : { ...config, hooks: composedHooks };
+		// ADR-0025 Amendment 2: a tool's pictures are stored after every post-tool hook, on the live and the recovery path alike
+		const posted = composedHooks?.onPostTool;
+		this.#config = {
+			...config,
+			hooks: {
+				...composedHooks,
+				onPostTool: async (call, result, ctx) => keepPictures(store.root, id, call.name, posted === undefined ? result : await posted(call, result, ctx), this.#model, this.#baseUrl),
+			},
+		};
 		// 0.51.0: validate and snapshot the host's checkpoint sections here, at
 		// construction (a direct `new AgentSession` included); an invalid list throws.
 		const sections = snapshotCheckpointSections(config.contextPolicy?.checkpointSections);
@@ -1101,7 +1110,7 @@ export class AgentSession {
 	 *  this adapter belongs to (a /model mid-run must not receive it). */
 	#learning(adapter: Adapter): Adapter {
 		const at = { model: this.#model, baseUrl: this.#baseUrl };
-		return windowLearner(adapter, (tokens) => this.#learnWindow(tokens, at));
+		return windowLearner(withPictures(adapter, this.#store.root, this.id, this.#baseUrl), (tokens) => this.#learnWindow(tokens, at));
 	}
 
 	/** CW-1 batch 2: a route stated its cap. In-run compaction takes it at once
@@ -1479,7 +1488,7 @@ export class AgentSession {
 			rentParts: { base: last.systemPrompt ?? "", appends: [] },
 		});
 		tracer.init();
-		const guarded = traceGuard(tracer, idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
+		const guarded = traceGuard(tracer, idleGuard(withPictures(this.#adapter, this.#store.root, this.id, this.#baseUrl), this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS));
 		// The built-in line asks for no thinking where the model table says how, as the title does: half of the measured
 		// follow-ups spent 80-200 output tokens thinking about one line, and some were cut off by the budget. Not on the
 		// anthropic route, where changing the thinking setting drops the cached prefix this request exists to reuse. A model

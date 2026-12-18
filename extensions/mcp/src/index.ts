@@ -262,7 +262,7 @@ function mapCachedTool(
 					undefined,
 					{ signal: ctx.signal as AbortSignal, timeout: CALL_TIMEOUT_MS },
 				);
-				return { content: renderResult(result.content as readonly unknown[]), isError: result.isError === true };
+				return { ...renderResult(result.content as readonly unknown[]), isError: result.isError === true };
 			} catch (err) {
 				return { content: err instanceof Error ? err.message : String(err), isError: true, errorKind: "fatal" };
 			}
@@ -417,7 +417,7 @@ function mapTool(server: string, client: Client, mcpTool: { name: string; descri
 					undefined,
 					{ signal: ctx.signal as AbortSignal, timeout: CALL_TIMEOUT_MS },
 				);
-				return { content: renderResult(result.content as readonly unknown[]), isError: result.isError === true };
+				return { ...renderResult(result.content as readonly unknown[]), isError: result.isError === true };
 			} catch (err) {
 				return { content: err instanceof Error ? err.message : String(err), isError: true, errorKind: "fatal" };
 			}
@@ -425,15 +425,20 @@ function mapTool(server: string, client: Client, mcpTool: { name: string; descri
 	};
 }
 
-/** MCP content blocks → text: text passes through VERBATIM; anything else
- *  becomes an explicit marker line — an honest conversion, never a silent
- *  drop. */
-function renderResult(content: readonly unknown[]): string {
-	return content
+/** MCP content blocks → text: text passes through VERBATIM; a picture is handed to the runtime, which stores it and attaches it
+ *  to the request (ADR-0025 Amendment 2); anything else becomes an explicit marker line — never a silent drop. */
+function renderResult(content: readonly unknown[]): { content: string; pictures?: readonly { bytes: Uint8Array }[] } {
+	const pictures: { bytes: Uint8Array }[] = [];
+	const text = content
 		.map((block) => {
-			const b = block as { type?: string; text?: string; mimeType?: string; kind?: string };
+			const b = block as { type?: string; text?: string; data?: string; mimeType?: string; kind?: string };
 			if (b.type === "text") return b.text ?? "";
+			if (b.type === "image" && typeof b.data === "string") {
+				pictures.push({ bytes: Buffer.from(b.data, "base64") });
+				return "";
+			}
 			return `[MCP ${b.type ?? "unknown"} content: ${b.mimeType ?? b.kind ?? "?"}]`;
 		})
 		.join("");
+	return { content: text, ...(pictures.length > 0 ? { pictures } : {}) };
 }

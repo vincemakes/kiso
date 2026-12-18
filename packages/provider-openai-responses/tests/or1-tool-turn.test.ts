@@ -68,17 +68,16 @@ describe("OR-1 tool turn — the id survives the round trip", () => {
 		expect(rig.requests[1]!.body).not.toContain('"id"');
 	});
 
-	it("an image in a tool result becomes an EXPLICIT note, never a silent drop", async () => {
+	it("a picture in a tool result goes in the function output, as input parts", async () => {
 		const adapter = createOpenAIResponsesProvider({ apiKey: "sk-rig", baseUrl: rig.baseUrl });
 		rig.reply = sseReply(TURN_TWO);
 		const messages: Message[] = [
 			{ role: "user", content: "go" },
 			{ role: "assistant", blocks: [{ type: "tool_use", callId: "c1", name: "shot", input: {} }] },
-			{ role: "tool", callId: "c1", content: [{ type: "image", sourceType: "base64", mediaType: "image/png", data: "AAAA" }], isError: false },
+			{ role: "tool", callId: "c1", content: [{ type: "text", text: "the page" }, { type: "image", sourceType: "base64", mediaType: "image/png", data: "AAAA" }], isError: false },
 		];
 		for await (const _ of adapter.stream({ model: "gpt-5.5", messages })) void _;
-		const input = JSON.parse(rig.requests[0]!.body).input as { output?: string }[];
-		expect(input[2]!.output).toContain("image omitted");
-		expect(input[2]!.output).toContain("image/png");
+		const input = JSON.parse(rig.requests[0]!.body).input as { output?: unknown }[];
+		expect(input[2]!.output).toEqual([{ type: "input_text", text: "the page" }, { type: "input_image", detail: "auto", image_url: "data:image/png;base64,AAAA" }]);
 	});
 });
