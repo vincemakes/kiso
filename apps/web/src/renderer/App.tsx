@@ -4,6 +4,7 @@ import { Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
 import { OpenContext } from "./panels/context.js";
 import { Bench } from "./panels/Bench.js";
+import { Edge } from "./panels/Edge.js";
 import { Workbench } from "./panels/Workbench.js";
 import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, toggled, widened, withSide, type Side, type Sides, type What } from "./state/sides.js";
 import { isLive } from "./state/live.js";
@@ -299,6 +300,7 @@ export function App(): ReactNode {
 			<button className="sidetoggle" onClick={() => (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open))} aria-label={open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
 				<SidebarIcon />
 			</button>
+			<Edge which="side" />
 			<Sidebar
 				works={rows}
 				active={{ key: activeKey, id: target.sessionId }}

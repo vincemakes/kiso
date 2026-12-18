@@ -1,8 +1,9 @@
 /* the window is one row of columns: the sidebar, the Work (the stream and, beside it, the panel) and the rail. No column is laid over another while the window can hold them (864 px and up); narrower, the Work is the whole window and the sidebar and the
    overview float over it as drawers, one at a time, behind a veil a tap closes (owner 2026-11-10, reversing the 2026-11-02 ruling below that width). */
-:root { --sw: 248px; }
 /* --in: the sheet's own gap at the left, with the sidebar closed; --all: what the sidebar leaves, the width the Workbench shares (it has the rail's) */
-.win { --in: var(--gap); --all: 100vw; }
+/* --m: the narrowest the sidebar, the Workbench and the conversation may be (panels/Edge.tsx); --sw: the sidebar's width, as dragged, at most
+   400 px and never more than leaves M to the conversation and M to a Workbench */
+.win { --m: 240px; --sw: clamp(var(--m), var(--pick-s, 248px), min(400px, 100vw - 2 * var(--m) - 4 * var(--gap))); --in: var(--gap); --all: 100vw; }
 .win[data-side="1"] { --in: 0px; --all: calc(100vw - var(--sw)); }
 .win { position: fixed; inset: 0; overflow: clip; background: var(--ground); display: flex; }
 /* the page and its host are two releases: one line over the window, which starts under it */
@@ -123,6 +124,7 @@
 .menu .ck .ico { color: var(--ink); }
 
 @media (max-width: 863px) {
+	.win { --sw: 248px; } /* a drawer: the width dragged is the side-by-side one */
 	.side, .rail { position: absolute; top: 0; bottom: 0; z-index: 80; background: var(--solid); }
 	.win[data-side="1"] .side, .win[data-rail="1"] .rail { box-shadow: 0 0 40px var(--veil); }
 	.side { left: 0; }

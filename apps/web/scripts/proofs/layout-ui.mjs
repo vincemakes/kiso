@@ -1,7 +1,7 @@
 // The window is one row of columns (the sidebar, the stream, the panel, the rail), at any width: measured at a wide, a middle and a
 // narrow width, with the sidebar closed and open. The columns run in order (sidebar, stream, panel, rail) and no two overlap, none is
 // laid over another (no positioning, no z-index), an open panel takes the rail's place (owner ruling 2026-11-02; the rail was 244 px beside it before)
-// and the rail's key brings the rail back by closing the panel, the stream gives way first (to 320 px) and then
+// and the rail's key brings the rail back by closing the panel, the stream gives way first (to 240 px, panels/Edge.tsx) and then
 // the panel takes its place at width 0 for the stream, and full screen does the same.
 import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
 
@@ -41,11 +41,11 @@ for (const width of [1500, 1000, 700]) {
 		if (m.rail.w > 0.5) problems.push(`${here}: with a panel open the rail should give its place, it is ${m.rail.w} wide`);
 		const room = m.main.w;
 		if (room >= 640) {
-			if (m.chat.w < 319 || m.panel.w < 319 || Math.abs(m.chat.w + m.panel.w - room) > 2) problems.push(`${here}: stream ${m.chat.w} and panel ${m.panel.w} in ${room}`);
+			if (m.chat.w < 239 || m.panel.w < 239 || Math.abs(m.chat.w + m.panel.w - room) > 2) problems.push(`${here}: stream ${m.chat.w} and panel ${m.panel.w} in ${room}`);
 		} else if (m.chat.w > 1 || Math.abs(m.panel.w - room) > 2) problems.push(`${here}: short of room (${room}) the panel should take the stream's place, got stream ${m.chat.w} panel ${m.panel.w}`);
 	}
 }
-check(problems.length === 0, `${configs} layouts (3 widths, sidebar closed and open): no overlap, no positioning or z-index on a column, the panel in the rail's place, the stream down to 320 then the panel in its place${problems.length ? ` — ${problems.join("; ")}` : ""}`);
+check(problems.length === 0, `${configs} layouts (3 widths, sidebar closed and open): no overlap, no positioning or z-index on a column, the panel in the rail's place, the stream down to 240 then the panel in its place${problems.length ? ` — ${problems.join("; ")}` : ""}`);
 let m = await settle(1500, false);
 check(m.chat.w >= 319 && Math.abs(m.chat.w - m.panel.w) < 2, "wide: the panel is half the Work, the stream the other half");
 await app.shot("layout-wide");

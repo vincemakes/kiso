@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Edge } from "./Edge.js";
 
 /**
  * The Workbench's place beside the conversation, 0 wide while it is closed. Opening, closing and widening move it on the sidebar's clock
@@ -7,8 +8,8 @@ import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, t
  * window that changes size drags nothing behind it. One per Work (its key), so a switch moves nothing.
  */
 export function Bench({ open, wide, sidebar, children }: { readonly open: boolean; readonly wide: boolean; readonly sidebar: boolean; readonly children: ReactNode }): ReactNode {
-	// with under 640 px for the two, it takes the conversation's place as full screen does (from 864 px up the sidebar has its 248 px of the window)
-	const tight = `(max-width: 639px)${sidebar ? ", (min-width: 864px) and (max-width: 887px)" : ""}`;
+	// with under 640 px for the two, it takes the conversation's place as full screen does (from 864 px up the sidebar leaves room for both: Edge.tsx)
+	const tight = "(max-width: 639px)";
 	const isTight = useSyncExternalStore(useCallback((cb) => ((m) => (m.addEventListener("change", cb), () => m.removeEventListener("change", cb)))(matchMedia(tight)), [tight]), () => matchMedia(tight).matches);
 	const full = isTight ? "tight" : wide ? "wide" : undefined;
 	const box = useRef<HTMLDivElement>(null);
@@ -30,6 +31,7 @@ export function Bench({ open, wide, sidebar, children }: { readonly open: boolea
 	}, [at]);
 	return (
 		<div ref={box} className="bench" data-open={open || undefined} data-full={full} data-moving={at.moving ?? undefined} inert={!open}>
+			<Edge which="bench" />
 			{open || at.moving !== null ? last.current : null}
 		</div>
 	);
