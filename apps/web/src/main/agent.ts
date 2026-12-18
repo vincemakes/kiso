@@ -141,6 +141,8 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		// the terminal's chain, in its order: the guards that deny speak first
 		// ADR-0062 Amendment 1: the Work follows this host's table
 		sessionsTools: options.sessions !== undefined,
+		// finding 64: a person is at the page; a line sent in a Work a command line run made lists it
+		attended: true,
 		extensions: [
 			protectedShellExtension({ files: protectedFiles, workspaceRoot: root, env: () => ({ home: homedir(), kisoHome: kisoHome() }) }),
 			floorExtension(() => true, root, undefined, () => readEnvironment(store.root, options.sessionId).added),

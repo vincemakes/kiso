@@ -1,5 +1,5 @@
-import { appendFileSync, createReadStream, realpathSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { appendFileSync, createReadStream, readFileSync, realpathSync, statSync } from "node:fs";
+import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, extname, join, sep } from "node:path";
 
@@ -10,7 +10,11 @@ import { basename, dirname, extname, join, sep } from "node:path";
  * another origin. Its root is the entry file's own directory. It refuses anything outside it, every dot-file and dot-directory,
  * key-like names and node_modules; GET and HEAD only, no listings. Every response carries a CSP sandbox (an opaque origin that
  * may run scripts) that lets the page load https and its own files and reach no http address. It closes ten minutes after its
- * last request, or when the panel closes it. The panel frames it with sandbox="allow-scripts" only.
+ * last request, or when its last view closes. The panel frames it with sandbox="allow-scripts" only.
+ *
+ * A thumbnail is drawn without a click, so it has a server of its own per folder whose answers allow no script and no https:
+ * nothing the page holds can be sent anywhere. The policy is the server's, so no address the page loads can drop it. A policy
+ * does not stop the browser opening a connection for a resource hint or a frame, so those tags are renamed in what it serves.
  */
 
 const IDLE_MS = 10 * 60_000;
@@ -29,6 +33,18 @@ interface Preview {
 	readonly server: Server;
 	port: number;
 	timer: NodeJS.Timeout | null;
+	/** the views open on it: two tabs may show files of one folder */
+	users: number;
+}
+
+// a tag is only ever made from its name after "<", and no script runs here, so renaming each one is complete; the one link kept
+// is a plain stylesheet of the folder's own
+const OPENS = /<(?!link\s+rel=["']stylesheet["']\s+href=["'](?!\/\/)[\w./-]+["']\s*\/?>)(?=(?:link|iframe|frame|object|embed|fencedframe|portal)(?![\w-]))/gi;
+
+/** A page as its thumbnail gets it. A UTF-16 page would hide its tags from this, so it gets nothing. */
+function quiet(page: Buffer): Buffer {
+	const bom = page.length > 1 && ((page[0] === 0xff && page[1] === 0xfe) || (page[0] === 0xfe && page[1] === 0xff));
+	return bom ? Buffer.alloc(0) : Buffer.from(page.toString("latin1").replace(OPENS, "<x-"), "latin1");
 }
 
 /** Why a path inside the root is refused, or null. */
@@ -40,6 +56,22 @@ export function refusedName(rel: string): string | null {
 	return null;
 }
 
+/** Whether the dev server at `address` lets the page frame it: one HEAD, to this computer only, that follows nothing. */
+export function framable(address: string): Promise<boolean> {
+	const url = URL.canParse(address) ? new URL(address) : null;
+	if (url === null || url.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(url.hostname)) return Promise.resolve(false);
+	return new Promise((resolve) => {
+		const req = request(url, { method: "HEAD", timeout: 2000 }, (res) => {
+			res.resume();
+			const ancestors = /frame-ancestors(?![^;,]*\s\*)/i.test(String(res.headers["content-security-policy"] ?? ""));
+			resolve(res.statusCode! < 300 && res.headers["x-frame-options"] === undefined && !ancestors);
+		});
+		req.on("timeout", () => req.destroy(new Error("timeout")));
+		req.on("error", () => resolve(false));
+		req.end();
+	});
+}
+
 export class Previews {
 	readonly #open = new Map<string, Preview>();
 	/** a file each request is written to, with its answer (the proofs read it) */
@@ -49,19 +81,20 @@ export class Previews {
 		this.#log = log;
 	}
 
-	/** The address of `entry` (a file's real path) on its directory's preview server, started if there is none. `ancestor`: the page's origin, the one that may frame it. */
-	async open(entry: string, pageHost: string, ancestor: string): Promise<string> {
+	/** The address of `entry` (a file's real path) on its directory's preview server, started if there is none. `ancestor`: the page's origin, the one that may frame it; `thumb`: for a thumbnail. */
+	async open(entry: string, pageHost: string, ancestor: string, thumb = false): Promise<string> {
 		const name = pageHost.startsWith("localhost") ? "127.0.0.1" : "localhost";
 		const root = dirname(entry);
-		const key = `${name} ${ancestor} ${root}`;
-		const preview = this.#open.get(key) ?? (await this.#start(key, root, name, ancestor));
+		const key = `${name} ${ancestor} ${thumb} ${root}`;
+		const preview = this.#open.get(key) ?? (await this.#start(key, root, name, ancestor, thumb));
 		this.#touch(key, preview);
+		preview.users += 1;
 		return `http://${name}:${preview.port}/${encodeURIComponent(basename(entry))}`;
 	}
 
-	/** Close the preview that serves `url` (its panel closed). */
+	/** A view of `url` closed; the last one closes its preview. */
 	close(url: string): void {
-		for (const [key, p] of this.#open) if (url.startsWith(`http://${p.name}:${p.port}/`)) this.#stop(key, p);
+		for (const [key, p] of this.#open) if (url.startsWith(`http://${p.name}:${p.port}/`) && --p.users <= 0) this.#stop(key, p);
 	}
 
 	closeAll(): void {
@@ -81,9 +114,11 @@ export class Previews {
 		p.timer.unref();
 	}
 
-	async #start(key: string, root: string, name: string, ancestor: string): Promise<Preview> {
+	async #start(key: string, root: string, name: string, ancestor: string, thumb: boolean): Promise<Preview> {
+		const policy = thumb ? "sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self' data: blob:; form-action 'self'" : "sandbox allow-scripts; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:";
 		const headers = {
-			"content-security-policy": `sandbox allow-scripts; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; frame-ancestors ${ancestor}`,
+			"content-security-policy": `${policy}; frame-ancestors ${ancestor}`,
+			...(thumb ? { "x-dns-prefetch-control": "off" } : {}),
 			"x-content-type-options": "nosniff",
 			"access-control-allow-origin": "*",
 			"cache-control": "no-store",
@@ -120,6 +155,12 @@ export class Previews {
 			const stat = statSync(real);
 			if (!stat.isFile()) return end(404, "no listing");
 			const type = TYPES[extname(real).toLowerCase()] ?? "application/octet-stream";
+			if (thumb && type.startsWith("text/html")) {
+				const body = quiet(readFileSync(real));
+				if (this.#log !== undefined) appendFileSync(this.#log, `${req.method} ${req.url} 200 served\n`);
+				res.writeHead(200, { ...headers, "content-type": type, "content-length": String(body.length) });
+				return void res.end(req.method === "HEAD" ? undefined : body);
+			}
 			// a range, for media (Safari plays video only by ranges)
 			const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
 			const first = range === null ? 0 : range[1] === "" ? Math.max(0, stat.size - Number(range[2])) : Number(range[1]);
@@ -129,7 +170,7 @@ export class Previews {
 			if (req.method === "HEAD" || last < first) return void res.end();
 			createReadStream(real, { start: first, end: last }).pipe(res);
 		});
-		const preview: Preview = { root, name, server, port: 0, timer: null };
+		const preview: Preview = { root, name, server, port: 0, timer: null, users: 0 };
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);
 			server.listen(0, name, resolve);

@@ -6,8 +6,8 @@ import { messageTool } from "./message-tool.js";
 import { startSessionTool, type WorkStart } from "./start-session-tool.js";
 
 /**
- * ADR-0062 PR 1: the sessions extension, the web host's half. Every Work this host opens gets it when the host runs with it on
- * (KISO_WEB_SESSIONS=on). Amendment 2 (owner, 2026-11-20): a Work follows the host that opens it, so a Work the terminal made
+ * ADR-0062 PR 1: the sessions extension, the web host's half. Every Work this host opens gets it unless the host runs with it off
+ * (KISO_WEB_SESSIONS=off). Amendment 1 (owner, 2026-11-20): a Work follows the host that opens it, so a Work the terminal made
  * has the tools here, and the terminal drops them again.
  */
 

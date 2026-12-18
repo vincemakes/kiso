@@ -1,6 +1,6 @@
 // Chips and links in the answer, drawn: a path in prose or inline code becomes a chip only when the host says the file
 // exists (one POST /desk/exists for the finished block, never about a code block), a missing one stays text; an outside link
-// opens a new tab, a localhost link the Browser preview; a chip opens the Open panel (markdown Rendered and Source, an image
+// opens a new tab, a localhost link a page tab; a chip opens its file's tab (markdown Rendered and Source, an image
 // at fit width or 100%). The exists door answers only for files inside the folder. Screenshots go outside the repository.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,16 +33,16 @@ await app.shot("chips-line");
 const out = await q("JSON.stringify((({ href, target, rel }) => ({ href, target, rel }))(document.querySelector('[data-link=out]')))").then(JSON.parse);
 check(out.href === "https://github.com/vincemakes/kiso" && out.target === "_blank" && /noopener/.test(out.rel) && /noreferrer/.test(out.rel), "an outside link opens a new browser tab, without an opener or a referrer");
 await app.click("[data-link=local]");
-check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel] iframe')?.dataset.frame")) === "http://localhost:5173/"), "a localhost link opens the Browser preview on its address");
+check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel] iframe')?.dataset.frame")) === "http://localhost:5173/"), "a localhost link opens a page tab on its address");
 await app.click("[data-chip='notes/plan.md']");
 const body = (s) => q(`document.querySelector('[data-panel-body=open] ${s}')?.textContent ?? null`);
-check(await waitUntil(async () => (await body("h1")) === "Plan" && (await q("document.querySelector('[data-kind=panel]').dataset.panel")) === "open"), "a chip opens its file in the Open panel: markdown, Rendered");
+check(await waitUntil(async () => (await body("h1")) === "Plan" && (await q("document.querySelector('[data-kind=panel]').dataset.panel")) === "file"), "a chip opens its file in its own tab: markdown, Rendered");
 await sleep(600);
 await app.shot("chips-panel-md-rendered");
 await app.click("[data-mode=source]");
 check(await waitUntil(async () => (await body("pre"))?.startsWith("# Plan\n")), "Source shows the file's text");
 await app.click("[data-chip='pics/dot.png']");
-check(await waitUntil(async () => (await q("document.querySelector('[data-panel-body=open]')?.dataset.mode")) === "image" && (await app.count("[data-panel-body=open] img")) === 1), "another chip replaces it: an image, fitted to the width");
+check(await waitUntil(async () => (await q("document.querySelector('[data-panel-body=open]')?.dataset.mode")) === "image" && (await app.count("[data-panel-body=open] img")) === 1), "another chip opens its own tab: an image, fitted to the width");
 await app.click("[data-panel-body=open] img");
 check(await q("document.querySelector('[data-panel-body=open] img').classList.contains('actual')"), "a click shows the image at 100%");
 const door = await q(`fetch("/desk/exists", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ paths: ["../chips-data/web.json", "/etc/hosts", ".git/config", "notes", "notes/plan.md"] }) }).then((r) => r.json()).then((r) => r.found.join())`);

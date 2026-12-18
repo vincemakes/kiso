@@ -2,14 +2,10 @@ import type { State, Step } from "./model.js";
 import { editDiff, type DiffLine } from "./diff.js";
 
 /**
- * What the panels need that is not drawing: which panel is open, the one
+ * What the Workbench needs that is not drawing: the one
  * address the preview may load, the addresses a dev server prints, and the
  * files the latest run changed (from the edit and write calls on the log).
  */
-
-/** `open`: one file of the folder, opened from a chip (its path is the focus) */
-export type PanelKind = "term" | "diff" | "web" | "files" | "open";
-export type PanelMode = "closed" | "half" | "full";
 
 /**
  * The preview loads only a page on this computer: http on `localhost` or
@@ -59,6 +55,10 @@ export interface Change {
 export function relativeTo(root: string | null, path: string): string {
 	return root !== null && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path.replace(/^\.\//, "");
 }
+
+/** How often the model has written `path` in this Work: a view of it is read again when this grows. */
+export const writesOf = (state: State, root: string | null, path: string): number =>
+	state.turns.flatMap((x) => x.items).filter((i) => i.kind === "step" && i.status === "done" && (i.name === "edit_file" || i.name === "write_file") && typeof i.input?.["path"] === "string" && relativeTo(root, i.input["path"]) === path).length;
 
 /** The files the latest run changed, in the order it first touched them; a file edited twice shows both edits. */
 export function changesOf(state: State, root: string | null): Change[] {

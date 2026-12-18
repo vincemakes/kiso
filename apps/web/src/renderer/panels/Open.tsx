@@ -3,12 +3,12 @@ import type { FileReply } from "../../shared/files.js";
 import { fmt, t } from "../i18n/index.js";
 import { fetchFile, Refused } from "../state/api.js";
 import type { State } from "../state/model.js";
-import { changesOf } from "../state/panels.js";
+import { changesOf, writesOf } from "../state/panels.js";
+import type { Mode } from "../state/sides.js";
 import { Markdown } from "../stream/Answer.js";
+import { I } from "../stream/Icons.js";
 import { useImageSrc } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
-
-type Mode = "rendered" | "source" | "changes" | "image" | "page" | "pdf" | "video" | "audio";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -16,19 +16,21 @@ const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "p
 const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modeRendered, source: t.modeSource, changes: t.modeChanges, page: t.modePage, image: "", pdf: "", video: "", audio: "" };
 
 /** The address of `path` on its own preview server (main/preview.ts), closed again with the view. */
-function usePreview(wkey: string | null, path: string, on: boolean): { readonly url: string | null; readonly why: string | null } {
+export function usePreview(wkey: string | null, path: string, on: boolean, thumb = false): { readonly url: string | null; readonly why: string | null } {
 	const [got, setGot] = useState<{ readonly url: string | null; readonly why: string | null }>({ url: null, why: null });
 	useEffect(() => {
 		if (!on) return;
 		let url: string | null = null;
+		let gone = false;
 		const post = (door: string, body: unknown): Promise<Response> => fetch(`${door}${wkey === null ? "" : `?key=${encodeURIComponent(wkey)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-		void post("/desk/preview", { path })
+		void post("/desk/preview", { path, thumb })
 			.then(async (r) => ((await r.json()) as { url?: string; message?: string }))
-			.then((r) => (r.url === undefined ? setGot({ url: null, why: r.message ?? "refused" }) : setGot({ url: (url = r.url), why: null })), () => setGot({ url: null, why: "unreachable" }));
+			.then((r) => (r.url === undefined ? setGot({ url: null, why: r.message ?? "refused" }) : gone ? void post("/desk/preview-close", { url: r.url }) : setGot({ url: (url = r.url), why: null })), () => setGot({ url: null, why: "unreachable" }));
 		return () => {
+			gone = true;
 			if (url !== null) void post("/desk/preview-close", { url });
 		};
-	}, [wkey, path, on]);
+	}, [wkey, path, on, thumb]);
 	return got;
 }
 
@@ -38,17 +40,33 @@ function usePreview(wkey: string | null, path: string, on: boolean): { readonly 
  * from the same kind of server; an image fitted to the width (a click shows it at 100%), an image a tool returned included
  * (`log:<work>/<seq>/<n>`); code and other text as its Changes when the run changed it, else its Source.
  */
-export function Open({ state, wkey, root, path }: { readonly state: State; readonly wkey: string | null; readonly root: string | null; readonly path: string }): ReactNode {
+interface Props {
+	readonly state: State;
+	readonly wkey: string | null;
+	readonly root: string | null;
+	readonly path: string;
+	/** the mode chosen in its tab, or null */
+	readonly chosen: Mode | null;
+	readonly onMode: (mode: Mode) => void;
+	readonly onShow: () => void;
+}
+
+export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props): ReactNode {
 	const change = changesOf(state, root).find((c) => c.path === path) ?? null;
 	const served = SERVED.find(([re]) => re.test(path))?.[1];
 	const modes: Mode[] = path.startsWith("log:") || IMAGE.test(path) ? ["image"] : MARKDOWN.test(path) ? ["rendered", "source"] : served === "page" ? ["page", "source"] : served !== undefined ? [served] : ["source"];
 	if (change !== null && ["rendered", "source", "page"].includes(modes[0]!)) modes.push("changes");
-	const [mode, setMode] = useState<Mode>(modes[0] === "source" && change !== null ? "changes" : modes[0]!);
+	const mode: Mode = chosen !== null && modes.includes(chosen) ? chosen : modes[0] === "source" && change !== null ? "changes" : modes[0]!;
 	const [file, setFile] = useState<{ readonly reply: FileReply | null; readonly why: string | null }>({ reply: null, why: null });
 	const [actual, setActual] = useState(false);
-	const reads = modes.includes("source");
+	// what is shown is the file as read when its tab last came to the front, and again when the model writes it; a picture of the
+	// folder is read the same way, so one that is gone says so
+	const writes = writesOf(state, root, path);
+	const picture = mode === "image" && !path.startsWith("log:");
+	const reads = modes.includes("source") || picture;
 	const preview = usePreview(wkey, path, served !== undefined && mode !== "source" && mode !== "changes");
-	const src = useImageSrc(mode === "image" ? path : "");
+	const logged = useImageSrc(path.startsWith("log:") ? path : "");
+	const src = picture ? (file.reply?.dataUrl ?? null) : logged;
 	useEffect(() => {
 		if (!reads) return;
 		let alive = true;
@@ -59,19 +77,25 @@ export function Open({ state, wkey, root, path }: { readonly state: State; reado
 		return () => {
 			alive = false;
 		};
-	}, [wkey, path, reads]);
+	}, [wkey, path, reads, writes]);
 	const r = file.reply;
 	return (
 		<div data-panel-body="open" data-path={path} data-mode={mode} className={served !== undefined && mode !== "source" && mode !== "changes" ? "served" : ""}>
-			{modes.length > 1 ? (
-				<div className="modes">
-					{modes.map((m) => (
-						<button key={m} className={m === mode ? "on" : ""} onClick={() => setMode(m)} data-mode={m}>
-							{LABEL[m]}
-						</button>
-					))}
-				</div>
-			) : null}
+			<div className="modes">
+				{modes.length > 1
+					? modes.map((m) => (
+							<button key={m} className={m === mode ? "on" : ""} onClick={() => onMode(m)} data-mode={m}>
+								{LABEL[m]}
+							</button>
+						))
+					: null}
+				{file.why === null ? (
+					<button className="pill show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
+						<I.eye />
+						{t.show.model}
+					</button>
+				) : null}
+			</div>
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
 			{preview.why !== null ? <div className="empty">{fmt(t.previewFailed, { why: preview.why })}</div> : null}
 			{mode === "changes" && change !== null ? <ChangeView c={change} /> : null}
@@ -83,7 +107,7 @@ export function Open({ state, wkey, root, path }: { readonly state: State; reado
 			{mode === "source" && r?.text !== undefined ? <pre className="log txt">{r.text}</pre> : null}
 			{mode === "image" && src !== null ? <img className={`imgprev${actual ? " actual" : ""}`} src={src} alt={path} onClick={() => setActual(!actual)} /> : null}
 			{/* scripts may run, in an opaque origin: no same-origin, forms, popups or top navigation */}
-			{(mode === "page" || mode === "pdf") && preview.url !== null ? <iframe className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
+			{(mode === "page" || mode === "pdf") && preview.url !== null ? <iframe key={writes} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
 			{mode === "video" && preview.url !== null ? <video className="mediaview" src={preview.url} controls /> : null}
 			{mode === "audio" && preview.url !== null ? <audio className="mediaview" src={preview.url} controls /> : null}
 			{r?.kind === "binary" && reads ? <div className="empty">{t.binaryFile.replace("{size}", `${r.size} B`)}</div> : null}

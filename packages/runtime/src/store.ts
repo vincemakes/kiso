@@ -66,7 +66,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isKisoEvent, type Event } from "@vincemakes/kiso-core";
-import { readForkOrigin, readSessionName, readStartedBy, type ForkOrigin } from "./profile.js";
+import { readForkOrigin, readOneOff, readSessionName, readStartedBy, type ForkOrigin } from "./profile.js";
 import { forkSession } from "./fork.js";
 import {
 	LockedError,
@@ -138,6 +138,8 @@ export interface SessionMeta {
 	readonly forkedFrom?: string;
 	/** ADR-0062: the session that started this one (its id; start_session makes it in the starter's own folder) */
 	readonly startedBy?: string;
+	/** finding 64: started without a person at a terminal; saved and resumable by id, not listed */
+	readonly oneOff?: true;
 }
 
 /** Session ids become file names — keep them host-safe. */
@@ -830,6 +832,7 @@ export class SessionStore {
 				updatedAt: records.at(-1)?.ts ?? 0,
 				...((origin) => (origin === null ? {} : { forkedFrom: origin.session }))(readForkOrigin(this.root, id)),
 				...((by) => (by === null ? {} : { startedBy: by.slice(by.lastIndexOf("/") + 1) }))(readStartedBy(this.root, id)),
+				...(readOneOff(this.root, id) ? { oneOff: true as const } : {}),
 			});
 		}
 		return metas.sort((a, b) => a.id.localeCompare(b.id));

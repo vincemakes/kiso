@@ -50,7 +50,7 @@ import { executionLedger } from "./ledger.js";
 import { overflowBelt, type OverflowMeasure } from "./overflow-belt.js";
 import { windowLearner } from "./window-learner.js";
 import { denialResult, isRuntimeInput, type ContinuationScope } from "@vincemakes/kiso-core";
-import { buildProfile, hasSessionsTools, readForkOrigin, readProfile, writeProfile, writeSessionsTools, writeSummary } from "./profile.js";
+import { buildProfile, hasSessionsTools, readForkOrigin, readOneOff, readProfile, writeOneOff, writeProfile, writeSessionsTools, writeSummary } from "./profile.js";
 import { forkNote } from "./fork.js";
 import { truncateTitle } from "./title.js";
 import { summarizeEvents } from "./session-summary.js";
@@ -365,6 +365,10 @@ export class AgentSession {
 	#pendingProfile: (() => void) | undefined;
 	/** ADR-0062 Amendment 1: the host's table, to be followed once the first event is written (the lock is held) */
 	#followHost: { readonly sessionsTools: boolean } | undefined;
+	/** finding 64: whether a person is at this host (absent: it does not say), and whether the log was empty when this session opened */
+	readonly #attended: boolean | undefined;
+	readonly #openedEmpty: boolean;
+	#attendance: "done" | undefined;
 	/** 0.40.0: the config profile name of the live binding (configuration:
 	 *  each revision records the name in force when it is written). */
 	#profileName: string | null;
@@ -463,6 +467,8 @@ export class AgentSession {
 		this.#newSession = config.newSession;
 		this.#pendingProfile = config.pendingProfile;
 		this.#followHost = config.followHost;
+		this.#attended = config.attended;
+		this.#openedEmpty = this.log.all.length === 0;
 		this.#profileName = config.profileName ?? null;
 		this.driftAcknowledgement = config.driftAcknowledgement ?? null;
 	}
@@ -533,6 +539,7 @@ export class AgentSession {
 			await this.#store.append(this.id, runId, event);
 			if (event.type === "usage" && event.known) this.#lastUsageAt = Date.now();
 			this.#followTheHost();
+			this.#markAttendance();
 		} catch (err) {
 			// round 4: ANY rejected write poisons — not only the typed
 			// stale/corruption errors. A live external writer's lock error
@@ -557,6 +564,19 @@ export class AgentSession {
 			this.#followHost = undefined;
 		} catch (err) {
 			process.stderr.write(`kiso: the host's tool table was not recorded (${err instanceof Error ? err.message : String(err)}); it is tried again\n`);
+		}
+	}
+
+	/** Finding 64: once an event is written (the lock is ours), a session born without a person is marked one-off, and a person's
+	 *  line in a marked session clears the mark. A failed write never fails the run; it is tried again with the next event. */
+	#markAttendance(): void {
+		if (this.#attended === undefined || this.#attendance === "done" || !holdsSession(this.#store, this.id)) return;
+		try {
+			const marked = readOneOff(this.#store.root, this.id);
+			if (this.#attended ? marked : this.#openedEmpty && !marked) writeOneOff(this.#store.root, this.id, !this.#attended);
+			this.#attendance = "done";
+		} catch {
+			// the next event tries again
 		}
 	}
 
@@ -1973,6 +1993,9 @@ export interface SessionConfig {
 	readonly newSession?: { readonly workspace: string | null };
 	/** ADR-0062 Amendment 1: the host's table, followed once the first event is written. */
 	readonly followHost?: { readonly sessionsTools: boolean };
+	/** finding 64: true when a person is at the host's terminal or page (their line clears a one-off mark), false when the run was
+	 *  started without one (a new session is marked one-off); absent: the host does not say, and the mark is left alone. */
+	readonly attended?: boolean;
 	/** 0.40.0: the config profile name in force — recorded per revision. */
 	readonly profileName?: string;
 	/** 0.40.0: set when this open acknowledged material drift. */

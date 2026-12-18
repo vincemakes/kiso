@@ -23,15 +23,15 @@ const box = (sel) => q(`(() => { const r = document.querySelector(${JSON.stringi
 
 // one header line, and the two keys in one place whatever the right column holds
 // each key's distance from the header's right edge, the overview key before ⋯
-const keys = async () => { const h = await box("[data-kind=header]"), r = await box("[data-act=rail]"), m = await box("[data-act=panel-menu]"); return { h, at: [h.r - r.r, h.r - m.r], order: r.r <= m.l + 1 }; };
+const keys = async () => { const h = await box("[data-kind=header]"), r = await box("[data-act=rail]"), m = await box("[data-act=workbench]"); return { h, at: [h.r - r.r, h.r - m.r], order: r.r <= m.l + 1 }; };
 const railOpen = { hdr: await box("[data-kind=header]"), rail: await box(".rail-h"), keys: await keys() };
 await app.click("[data-act=rail]");
 await sleep(700);
 const railClosed = await keys();
 await app.click("[data-act=rail]");
 await sleep(700);
-await app.click("[data-act=panel-menu]");
-await app.click("[data-open=diff]");
+await app.click("[data-act=workbench]");
+await app.click("[data-open=changes]");
 await waitUntil(async () => (await app.count("[data-kind=panel]")) === 1);
 await sleep(500);
 const panel = { pv: await box(".pv-h"), keys: await keys(), hdr: await box("[data-kind=header]") };

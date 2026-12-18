@@ -13,7 +13,9 @@
 	.row-tip, .lk .hov { display: none !important; }
 	/* a finger's size; Allow and Deny a thumb apart */
 	.btn { min-width: 88px; height: 44px; margin-right: 16px; }
-	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button) { width: 44px; height: 44px; }
+	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button:not(.show)) { width: 44px; height: 44px; }
+	.show { min-height: 44px; }
+	.startfield { min-height: 44px; }
 	.cpill, .chip, .sline .chip, .newbtn, .made-c { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
@@ -45,7 +47,7 @@
 	.brand { top: calc(10px + var(--st)); }
 	.side-in { padding: calc(54px + var(--st)) 10px calc(10px + var(--sb)); }
 	.rail-h { height: calc(54px + var(--st)); padding-top: var(--st); }
-	.rail-b, .pv-b { padding-bottom: calc(12px + var(--sb)); }
+	.rail-b, .tabpane { padding-bottom: calc(12px + var(--sb)); }
 	.win .hdr { padding: 0 4px 0 54px; }
 	.hdr-title { max-width: none; }
 	/* the panel is the whole window: its title clears the sidebar's key */

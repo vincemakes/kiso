@@ -63,6 +63,7 @@ let printRun = false;
 export function setPrintRun(): void {
 	printRun = true;
 }
+export const isPrintRun = (): boolean => printRun;
 
 /** ADR-0058 Amendment 19: the same list the web reads, per call; a delegate child gets none of it.
  *  #31: reads reach anywhere in every mode (the secret deny and $KISO_HOME still refuse), for a child exactly as for its parent;

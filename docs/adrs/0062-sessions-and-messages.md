@@ -1,8 +1,7 @@
 # ADR-0062: Sessions and messages — Works that find, start and talk to each other, and the person's line into a running Work
 
-- **Status:** Accepted (the owner, 2026-11-19). Shipped in 0.55.0, with the sessions extension
-  off by default (`KISO_WEB_SESSIONS=on` turns it on; § 15's ship gate holds it there until the
-  choice eval passes). Built 2026-11-16..17 through PRs #469–#481 into the integration branch
+- **Status:** Accepted (the owner, 2026-11-19). Shipped in 0.55.0 with the sessions extension
+  off by default; on by default in kiso web and the desktop app since Amendment 2 (§ 18). Built 2026-11-16..17 through PRs #469–#481 into the integration branch
   `feat/messages`, with the follow-ups #484–#502, and merged into `main` once by #500. § 16 is the
   record of what was built. Drafted 2026-11-16 from the sessions design draft, adding the three
   runtime bounds an outside review of that draft asked for and the steer (§ 10), which the owner put
@@ -1077,3 +1076,21 @@ tool hash equal to a web-born Work's; back to a host without the tools: unmarked
 `apps/cli/tests/sessions-follow-cli.test.ts` (test 14, rewritten: the three tools are unknown in the terminal, the mark is
 cleared, nothing they would have made exists); the `sessions` proof (a Work made with the tools off has them when a host with
 them opens it).
+
+## 18. Amendment 2 — on by default in kiso web and the desktop app (owner, 2026-12-17)
+
+**Decision (owner, 2026-12-17).** The sessions tools are on in every host built on kiso web, the desktop app included.
+`KISO_WEB_SESSIONS=off` turns them off; `on` is still accepted and is now what happens without it. This **reverses** the ship
+gate of § 15, which held them off until the choice eval passed.
+
+**Why.** The switch lived only in the command that starts the host. A restart dropped it without a word, and a person who then
+asked for a child session was told that Kiso cannot open one (finding 62).
+
+**What is known and accepted.** The choice eval did not pass: its third round scored 79 of 96 against a line of 82, with 9
+edits made before the person had chosen. It was closed on 2026-12-14 without a later result, so no claim is made that the
+choice has improved. The bounds that do not depend on the model's choice stay as they were: a turn another session started
+cannot start a Work, a Work the person did not ask for is a card, and a causal chain has 20 wakes.
+
+**Cost.** Every web request carries three more tool definitions. A Work last run without them misses the prefix cache once.
+
+**Not changed.** The terminal has none of the three tools, and its requests are as they were.

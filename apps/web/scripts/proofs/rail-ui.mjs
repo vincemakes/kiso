@@ -46,7 +46,7 @@ const lastCall = calls.at(-1).last;
 check((await app.count("[data-field=context-detail]")) === 0 && /^\d+%$/.test(await field("context-pct")) && /\/ 200k$/.test(await app.text("[data-field=context-pct]").then(() => app.evaluate("document.querySelector('[data-field=context-pct]').parentElement.textContent.trim()"))), "Context is one folded row; with no stated window it is drawn against 200k (owner 2026-11-02: a number, not ?)");
 await app.click("[data-act=fold-context]");
 check((await app.evaluate(`[...document.querySelectorAll(".r-meter b")].map((b, i, all) => (i === 0 || i === all.length - 1 ? "" : getComputedStyle(b).borderTopLeftRadius + getComputedStyle(b).borderTopRightRadius)).join("")`)).replace(/0px/g, "") === "", "the Context bar: the segments between the two ends are square, so no rounded end leaves a gap against its neighbour");
-check((await app.count(".r-meter i")) === 1 && (await app.count("[data-field=compact-at]")) === 1, "the Context bar carries one tick, where the context is compacted, and the row under it says the number (owner, 2026-12-16)");
+check((await app.count(".r-meter i")) === 0 && (await app.count("[data-field=compact-at]")) === 1, "the Context bar holds no mark (owner, 2026-11-11 and 2026-12-17); the row under it says where the context is compacted");
 const n = (name) => field(name).then((v) => (v ?? "").replace(/,/g, ""));
 check((await n("usage-fresh")) === String(fresh) && (await n("usage-output")) === String(output) && (await field("usage-cache")) === `${Math.round((cacheRead / (fresh + cacheRead)) * 100)}%` && (await field("usage-calls")) === String(calls.length) && (await field("context-detail")).includes((lastCall.input + lastCall.cacheRead).toLocaleString()), "unfolded, Context holds the log's fresh, output, cache rate, request count and the last request's size");
 const hover = async (name) => {
@@ -70,7 +70,7 @@ check(first === "env" && (await field("env-where")) === "This computer" && (awai
 const icons = await q("JSON.stringify([...document.querySelectorAll('[data-kind=rail] svg')].map((e) => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.width)), c.strokeWidth]; }))").then(JSON.parse);
 check(icons.length >= 6 && icons.every(([w, sw]) => w === 18 && sw === "1.75px"), `every icon in the rail is one size and one stroke (${icons.length} icons, 18 px, 1.75)`);
 await app.click("[data-field=output]");
-check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel]')?.dataset.panel")) === "open" && (await app.count("[data-kind=lightbox]")) === 0 && (await q("document.querySelector('.rail').getBoundingClientRect().width")) <= 1), "an output that is not a picture opens in the Open panel, which takes the rail's place");
+check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel]')?.dataset.panel")) === "file" && (await app.count("[data-kind=lightbox]")) === 0 && (await q("document.querySelector('.rail').getBoundingClientRect().width")) <= 1), "an output that is not a picture opens in its own tab, which takes the rail's place");
 await app.click("[data-act=panel-close]");
 await waitUntil(async () => (await q("document.querySelector('.rail').getBoundingClientRect().width")) === 280);
 await app.shot("rail-open");

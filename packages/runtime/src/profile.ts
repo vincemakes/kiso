@@ -189,6 +189,21 @@ export function writeSessionsTools(root: string, sessionId: string, on: boolean)
 	});
 }
 
+/** Finding 64: the session's first run was started without a person at a terminal (`kiso -p`, a piped line, a subagent child),
+ *  so it is saved and can be resumed by id but is not listed. The sidecar's sixth tenant; session metadata, not an event. A fork
+ *  does not carry it, and a person's line in the session clears it. */
+export function readOneOff(root: string, sessionId: string): boolean {
+	return currentTenants(root, sessionId).oneOff === true;
+}
+
+export function writeOneOff(root: string, sessionId: string, on: boolean): void {
+	updateTenants(root, sessionId, (t) => {
+		const tenants = { ...t };
+		delete tenants.oneOff;
+		return on ? { ...tenants, oneOff: true } : tenants;
+	});
+}
+
 /** ADR-0062 § 7: the session that started this one with start_session (its address, `<folder key>/<session id>`), or null.
  *  The completion wake follows this link; nothing else does (any session may message any session). */
 export function readStartedBy(root: string, sessionId: string): string | null {

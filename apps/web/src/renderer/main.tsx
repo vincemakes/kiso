@@ -8,6 +8,7 @@ import "./styles/sidebar.css";
 import "./styles/settings.css";
 import "./styles/rail.css";
 import "./styles/panels.css";
+import "./styles/workbench.css";
 import "./styles/phone.css";
 import { fitPhone } from "./state/viewport.js";
 

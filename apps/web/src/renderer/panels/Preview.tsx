@@ -1,82 +1,55 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n/index.js";
-import { I } from "../stream/Icons.js";
 import type { State, Step } from "../state/model.js";
 import { discoverUrls, previewUrl } from "../state/panels.js";
+import { isRunning } from "../state/taskname.js";
+import { I } from "../stream/Icons.js";
+
+/** The page is open on this computer: previews and local frames work nowhere else. */
+export const here = (): boolean => /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+
+/** A dev server's address, found in the tasks' output (the running ones' first) and the latest run's commands. */
+export const foundUrls = (state: State): readonly string[] =>
+	discoverUrls([...[...state.tasks].sort((a, b) => Number(isRunning(b)) - Number(isRunning(a))).flatMap((x) => x.tail), ...(state.turns.at(-1)?.items ?? []).filter((i): i is Step => i.kind === "step" && i.name === "shell").flatMap((s) => s.output?.head ?? [])], location.port);
 
 /**
- * A page on this computer, in a sandboxed frame. Not a browser: only http on
- * localhost or 127.0.0.1 (previewUrl), never this app's own host, no
- * navigation controls beyond reload. A dev server's address is found in the
- * output of the latest run's commands and the tasks' output.
+ * A page on this computer, in a sandboxed frame: only http on localhost or 127.0.0.1 (previewUrl), never this app's own host.
+ * The frame is another origin, so its history cannot be read or walked from here: there is reload, but no back or forward, and
+ * the address is the one opened. `onNav`: an address typed in the bar.
  */
-/** One browser tab. `focus`: the address it opens with (a link in the stream, or a tab's own); `auto`: the first tab also takes the
- *  first address a dev server printed; `onNav`: the address it now shows, for the tab's label. */
-export function Preview({ state, focus = null, auto = true, onNav }: { readonly state: State; readonly focus?: string | null; readonly auto?: boolean; readonly onNav?: (url: string) => void }): ReactNode {
-	const own = location.port;
-	const [input, setInput] = useState("");
-	const [url, setUrl] = useState<string | null>(null);
+export function Preview({ url, running, onNav, onShow }: { readonly url: string; readonly running: boolean; readonly onNav: (url: string) => void; readonly onShow: () => void }): ReactNode {
+	const [input, setInput] = useState(url);
 	const [bad, setBad] = useState(false);
 	const frame = useRef<HTMLIFrameElement>(null);
-	const lines = [
-		...state.tasks.flatMap((x) => x.tail),
-		...(state.turns.at(-1)?.items ?? []).filter((i): i is Step => i.kind === "step" && i.name === "shell").flatMap((s) => s.output?.head ?? []),
-	];
-	const found = discoverUrls(lines, own);
-	useEffect(() => {
-		if (auto && url === null && found[0] !== undefined) {
-			setUrl(found[0]);
-			setInput(found[0]);
-			onNav?.(found[0]);
-		}
-	}, [url, found[0]]);
-	useEffect(() => {
-		if (focus !== null) go(focus);
-	}, [focus]);
-	const go = (raw: string): void => {
-		const next = previewUrl(raw, own);
+	useEffect(() => setInput(url), [url]);
+	const go = (): void => {
+		const next = previewUrl(input, location.port);
 		setBad(next === null);
 		if (next !== null) {
-			setUrl(next);
 			setInput(next);
-			onNav?.(next);
+			onNav(next);
 		}
 	};
 	return (
 		<div className="browser" data-panel-body="web">
 			<div className="urlbar">
-				<input
-					className="u"
-					value={input}
-					placeholder={t.previewHint}
-					onChange={(e) => setInput(e.target.value)}
-					onKeyDown={(e) => e.key === "Enter" && go(input)}
-					data-field="url"
-				/>
-				<button title={t.reload} aria-label={t.reload} onClick={() => frame.current !== null && url !== null && (frame.current.src = url)} data-act="reload">
+				<button title={t.reload} aria-label={t.reload} onClick={() => frame.current !== null && (frame.current.src = url)} data-act="reload">
 					<I.refresh />
 				</button>
-				{url === null ? null : (
-					<a href={url} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
-						<I.external />
-					</a>
-				)}
+				<span className="u">
+					{running ? <i className="dot" /> : null}
+					<input value={input} aria-label={t.address} title={t.addressNote} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
+				</span>
+				<a href={url} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
+					<I.external />
+				</a>
+				<button className="pill show" title={t.show.address} onClick={onShow} data-act="show-model">
+					<I.eye />
+					{t.show.model}
+				</button>
 			</div>
 			{bad ? <div className="pnote warn">{t.previewRefused}</div> : null}
-			{found.length > 1 ? (
-				<div className="chips">
-					{found.map((f) => (
-						<button key={f} onClick={() => go(f)}>
-							{f}
-						</button>
-					))}
-				</div>
-			) : null}
-			{url === null ? (
-				<div className="empty pad">{t.previewNone}</div>
-			) : (
-				<iframe ref={frame} title="preview" src={url} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" data-frame={url} />
-			)}
+			<iframe ref={frame} title="preview" src={url} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" data-frame={url} />
 		</div>
 	);
 }

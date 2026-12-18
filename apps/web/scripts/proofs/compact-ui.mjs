@@ -1,6 +1,6 @@
 // The Context section's "Compact at" row in a browser (ADR-0055 Amendment 4): the button names the choice and the number, its menu
-// offers Auto, Max and a size of one's own within the model's range, a choice under what is used says when it takes effect, and the
-// bar carries a tick there, folded too. On a phone the menu is a sheet and what a finger presses is 44 px. A local endpoint bills
+// offers Auto, Max and a size of one's own within the model's range, a choice under what is used says when it takes effect. The
+// bar holds no mark. On a phone the menu is a sheet and what a finger presses is 44 px. A local endpoint bills
 // 352,000 tokens on a model of 1M; the second model states no window.
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
@@ -21,10 +21,9 @@ const app = await launchApp({ data, workspace: scratch("compact-ui-ws"), env: { 
 const q = (js) => app.evaluate(js);
 const text = (s) => q(`document.querySelector(${JSON.stringify(s)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
 const becomes = (s, want) => waitUntil(async () => (await text(s)) === want, 10_000);
-const tick = () => q(`document.querySelector(".r-meter .r-tick")?.style.left ?? null`);
 
 await q(`void window.__kiso.send("Go on.")`);
-check(await waitUntil(async () => /^35%/.test((await text(".r-ctxv")) ?? "") && (await tick()) === "40%", 20_000), `folded, the bar carries a tick at 400k of 1M (${await text(".r-ctxv")}, ${await tick()})`);
+check(await waitUntil(async () => /^35%/.test((await text(".r-ctxv")) ?? ""), 20_000) && (await app.count(".r-meter i")) === 0, `folded, the row says how full it is and the bar holds no mark (${await text(".r-ctxv")})`);
 await app.click("[data-act=fold-context]");
 check(await becomes("[data-act=compact-at]", "Auto · 400k") && (await app.count("[data-field=compact-next]")) === 0 && (await app.count("[data-act=compact-at] svg")) === 1, `the row's button names the choice and the number, with a menu's chevron (${await text("[data-act=compact-at]")})`);
 await app.click("[data-act=compact-at]");
@@ -41,19 +40,19 @@ check((await field()) === "400,400,k,decimal,true" && (await text("[data-field=c
 await app.shot("compact-field");
 await type("50"); // replaces what is selected
 await press("Enter");
-check((await becomes("[data-field=compact-err]", "Between 100k and 836k.")) && (await tick()) === "40%", `a number out of the range says the range and changes nothing (${await field()})`);
+check((await becomes("[data-field=compact-err]", "Between 100k and 836k.")) && (await app.evaluate(`document.querySelector("[data-act=compact-at]").innerText.trim()`)) === "Auto · 400k", `a number out of the range says the range and changes nothing (${await field()})`);
 await press("Escape");
 check((await waitUntil(async () => (await field()) === "none", 5_000)) && (await app.count("[data-compact=custom]")) === 1 && (await app.count("[data-field=compact-err]")) === 0, "Esc goes back to the menu");
 await press("Escape");
 check(await waitUntil(async () => (await app.count("[data-menu=compact-at]")) === 0, 5_000), "and a second Esc closes it");
-for (const [typed, shown, at] of [["0.5m", "500k", "50%"], ["600,000", "600k", "60%"], ["700k", "700k", "70%"], ["300", "300k", "30%"]]) {
+for (const [typed, shown] of [["0.5m", "500k"], ["600,000", "600k"], ["700k", "700k"], ["300", "300k"]]) {
 	await app.click("[data-act=compact-at]");
 	await app.click("[data-compact=custom]");
 	await waitUntil(async () => (await field()) !== "none", 5_000);
 	await q(all);
 	await type(typed);
 	await press("Enter");
-	check((await becomes("[data-act=compact-at]", shown)) && (await tick()) === at && (await app.count("[data-menu=compact-at]")) === 0, `${typed} is ${shown}, set by Enter (${await text("[data-act=compact-at]")})`);
+	check((await becomes("[data-act=compact-at]", shown)) && (await app.count("[data-menu=compact-at]")) === 0, `${typed} is ${shown}, set by Enter (${await text("[data-act=compact-at]")})`);
 }
 check((await text("[data-field=compact-next]")) === "Compacts with your next message", "a size under what is used says when it takes effect");
 await app.click("[data-act=compact-at]");

@@ -86,7 +86,8 @@ export class History {
 			if (due) this.#enqueue(folder.dir, folder.dir === current.dir);
 			if (read === undefined) continue;
 			const key = basename(folder.dir);
-			for (const meta of read.metas) {
+			// finding 64: a session made without a person at a terminal is in no row; a person's line in it lists it
+			for (const meta of read.metas.filter((m) => m.oneOff !== true)) {
 				rows.push({
 					// a fork's parent: the store's own record (any app made it), else the host's (forks it made before)
 					...(meta.forkedFrom !== undefined ? { parent: meta.forkedFrom } : meta.startedBy !== undefined ? { parent: meta.startedBy } : {}),

@@ -21,7 +21,9 @@ import { readFileSync, statSync } from "node:fs";
 // scripts/proofs 8,000 from 2026-12-15 (owner: whichever of the two remote-and-long-session changes first passes 7,200 sets it; relayed by the leader); it was 7,200.
 // scripts/proofs 8,000 from 2026-12-15 (owner ruling 2026-12-15, relayed by the leader; the first to need it is finding #60's equality proof); it was 7,200.
 // src/main 5,200 from 2026-12-16 (owner ruling 2026-12-16, relayed by the leader: the host reads only the logs it needs, beside ADR-0067 stage 2); it was 4,800.
-const BUDGETS = { "src/main": 5200, "src/shared": 400, "src/renderer": 9200, "scripts/gates": 800, "scripts/proofs": 8000 };
+// src/renderer 9,450 from 2026-12-16 (owner, for the Workbench: one strip of tabs in place of the panel menu); it was 9,200.
+// src/renderer 10,500 and scripts/proofs 9,000 from 2026-12-17 (owner approval 2026-12-17, relayed by the leader: the Workbench's new look and its thumbnail proofs, with room for the desktop look and the settings pages that follow); they were 9,450 and 8,000. src/main stays 5,200.
+const BUDGETS = { "src/main": 5200, "src/shared": 400, "src/renderer": 10500, "scripts/gates": 800, "scripts/proofs": 9000 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;

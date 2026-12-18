@@ -640,6 +640,13 @@ export function sessionListUnknownLine(unknown: number, W: number): string {
 	return `${p.dim}${widthCut(`${unknown} older session${unknown === 1 ? "" : "s"} without a workspace \u00b7 --all`, W)}${p.reset}`;
 }
 
+/** Finding 64: the sessions a one-off command line run made are saved and resumable by id, and not listed: one counted line says how many. */
+export function sessionListOneOffLine(n: number, W: number): string {
+	if (n === 0) return "";
+	const p = palette();
+	return `${p.dim}${widthCut(`${n} one-off session${n === 1 ? "" : "s"} not listed \u00b7 kiso resume <id> opens one`, W)}${p.reset}`;
+}
+
 /** 0.40.0 — the `kiso sessions` TTY listing's FIRST line: which sessions
  *  follow, and both counts. The listing never falls back the way the
  *  picker does: a listing that says "0 of 5 from this workspace" and how
