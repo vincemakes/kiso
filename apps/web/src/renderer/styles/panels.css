@@ -19,7 +19,7 @@
 .panel.full.clear .pv-h { padding-left: 56px; }
 /* the edges a mouse drags (panels/Edge.tsx), where the columns stand side by side: a line after a moment's hover, darker while dragged */
 .edge { display: none; }
-@media (min-width: 864px) and (pointer: fine) {
+@media (min-width: 864px) and (not (pointer: coarse)) {
 	.win[data-side="1"] > .edge-side, .bench[data-open]:not([data-full]) > .edge { display: block; position: absolute; top: 0; bottom: 0; z-index: 60; width: 8px; cursor: col-resize; touch-action: none; outline: 0; }
 	.edge-side { left: calc(var(--sw) - 4px); }
 	.bench > .edge { left: 0; }
