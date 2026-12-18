@@ -347,7 +347,8 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 				</div>
 			) : (
 				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()}>
-					{home?.where}
+					{/* not while it loads: an empty Work becomes home, with its own row, and until then its folder is not known */}
+					{session.loaded() ? home?.where : null}
 				</Composer>
 			)}
 		</PinnedContext.Provider>
