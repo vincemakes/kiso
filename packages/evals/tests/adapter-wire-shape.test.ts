@@ -3,8 +3,8 @@
  *
  * 1. OpenAI base64 image blocks become REAL data URLs — never an empty
  *    string URL.
- * 2. OpenAI tool-result images are converted to an EXPLICIT text note —
- *    never silently dropped.
+ * 2. OpenAI tool-result images reach the model: in the tool message on
+ *    DeepSeek's API, else in one user message after the batch.
  * 3. A tool call whose id arrives late keeps ONE identity from start
  *    through delta to end; a call whose id never arrives gets the index
  *    fallback exactly once, at its end.
@@ -17,7 +17,7 @@
 import { describe, expect, it } from "vitest";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import type { Adapter, StreamOptions } from "@vincemakes/kiso-core";
+import type { Adapter, Message, StreamOptions } from "@vincemakes/kiso-core";
 import { createAnthropicAdapter } from "@vincemakes/kiso-provider-anthropic";
 import { createOpenAICompatAdapter } from "@vincemakes/kiso-provider-openai";
 
@@ -107,36 +107,35 @@ describe("round 6: OpenAI images", () => {
 		expect(urls).toEqual(["https://x/y.png"]);
 	});
 
-	it("a tool-result image becomes an EXPLICIT text note — never silently dropped", async () => {
+	const BATCH: Message[] = [
+		{ role: "assistant", blocks: [{ type: "tool_use", callId: "c1", name: "render", input: {} }, { type: "tool_use", callId: "c2", name: "note", input: {} }] },
+		{ role: "tool", callId: "c1", isError: false, content: [{ type: "text", text: "chart:" }, { type: "image", sourceType: "base64", data: "cG5n", mediaType: "image/png" }] },
+		{ role: "tool", callId: "c2", isError: false, content: "noted" },
+		{ role: "user", content: "and?" },
+	];
+	const sent = async (baseURL: string | undefined): Promise<{ role: string; content: unknown }[]> => {
 		let seen: unknown;
-		const adapter = createOpenAICompatAdapter(
-			fakeOpenAI({
-				chunks: [CHUNK("stop")],
-				onCreate: (p) => {
-					seen = p;
-				},
-			}),
-		);
-		await drain(adapter, {
-			model: "m",
-			messages: [
-				{ role: "assistant", blocks: [{ type: "tool_use", callId: "c1", name: "render", input: {} }] },
-				{
-					role: "tool",
-					callId: "c1",
-					isError: false,
-					content: [
-						{ type: "text", text: "chart:" },
-						{ type: "image", sourceType: "base64", data: "cG5n", mediaType: "image/png" },
-					],
-				},
-			],
-		});
-		const messages = (seen as { messages: { role: string; content: string }[] }).messages;
-		const tool = messages.find((m) => m.role === "tool");
-		expect(tool?.content).toContain("chart:");
-		expect(tool?.content).toContain("[image omitted — OpenAI tool results accept text only");
-		expect(tool?.content).toContain("image/png");
+		const client = fakeOpenAI({ chunks: [CHUNK("stop")], onCreate: (p) => (seen = p) });
+		await drain(createOpenAICompatAdapter(Object.assign(client, { baseURL })), { model: "m", messages: BATCH });
+		return (seen as { messages: { role: string; content: unknown }[] }).messages;
+	};
+	const image = { type: "image_url", image_url: { url: "data:image/png;base64,cG5n" } };
+
+	it("DeepSeek's own API takes a picture in the tool message", async () => {
+		const messages = await sent("https://api.deepseek.com/v1");
+		expect(messages.map((m) => m.role)).toEqual(["assistant", "tool", "tool", "user"]);
+		expect(messages[1]!.content).toEqual([{ type: "text", text: "chart:" }, image]);
+		expect(messages[2]!.content).toBe("noted");
+	});
+
+	it("every other route gets the pictures in one user message after the batch, naming the call", async () => {
+		for (const baseURL of [undefined, "https://api.openai.com/v1", "https://api.commandcode.ai/provider/v1"]) {
+			const messages = await sent(baseURL);
+			expect(messages.map((m) => m.role)).toEqual(["assistant", "tool", "tool", "user", "user"]);
+			expect(messages[1]!.content).toBe("chart:");
+			expect(messages[3]!.content).toEqual([{ type: "text", text: "Picture from tool call c1:" }, image]);
+			expect(messages[4]!.content).toEqual([{ type: "text", text: "and?" }]);
+		}
 	});
 });
 

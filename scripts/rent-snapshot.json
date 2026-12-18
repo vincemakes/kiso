@@ -12,7 +12,7 @@
 		},
 		{
 			"surface": "tool:read_file",
-			"chars": 611
+			"chars": 605
 		},
 		{
 			"surface": "tool:list_dir",
@@ -52,8 +52,8 @@
 		}
 	],
 	"total": {
-		"chars": 11527,
-		"estTokens": 2888
+		"chars": 11521,
+		"estTokens": 2887
 	},
 	"history": [
 		{
@@ -133,6 +133,12 @@
 			"chars": 11527,
 			"estTokens": 2888,
 			"why": "kiso-doc kit-project-memory-pr2-gate-2026-12-14.md (set B, first round): three saves of six went through the shell after write_file refused a workspace-relative path, and one no-save case ended on an offer to save. The save rule gains 'do not offer to' and 'written with write_file alone (it makes the folder: no shell, no looking first)' and loses the forget line: 670 -> 699 chars, system:base +29. Same owner approval as the previous step; the PR still does not merge before its gate"
+		},
+		{
+			"date": "2026-12-16",
+			"chars": 11521,
+			"estTokens": 2887,
+			"why": "kiso-doc plan-browser-and-outputs-2026-12-16.md section 6, PR A (owner approved the start of PR A 2026-12-16): read_file returns a picture, said in its description, the rest of which is tightened to stay under the 220-char cap; the paired bench is pending"
 		}
 	]
 }

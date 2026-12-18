@@ -233,18 +233,11 @@ function toInputContent(content: string | readonly ContentBlock[]): Record<strin
 	);
 }
 
-/** A tool result is text on this dialect. An image is turned into an
- *  EXPLICIT note saying what was omitted and why — never dropped in
- *  silence (the same honesty the compat adapter keeps). */
-function toToolResultOutput(content: string | readonly ContentBlock[]): string {
+/** A tool result's output: its text, or with a picture, the list of input parts this dialect takes there. */
+function toToolResultOutput(content: string | readonly ContentBlock[]): string | Record<string, unknown>[] {
 	if (typeof content === "string") return content;
-	return content
-		.map((b) =>
-			b.type === "text"
-				? b.text
-				: `[image omitted — Responses tool results carry text only: ${b.sourceType === "base64" ? `${b.mediaType ?? "image"} (${b.data?.length ?? 0} base64 chars)` : `url ${b.url ?? ""}`}]`,
-		)
-		.join("");
+	if (content.some((b) => b.type === "image")) return toInputContent(content);
+	return content.map((b) => (b.type === "text" ? b.text : "")).join("");
 }
 
 function toOutputItem(block: AssistantBlock): Record<string, unknown> {

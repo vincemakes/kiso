@@ -25,7 +25,8 @@ that has not finished speaking.
   eligibility/window split, the FIFO fence, the post-commit ask, which
   supersedes Amendment 1's decisions #1, #2, #3, #5 — see 0052)
 - 0025 — executionId identity, crash-safe storage, and real
-  cross-process resume — Accepted (supersedes 0024 in part)
+  cross-process resume — Accepted (supersedes 0024 in part; Amendment 2:
+  a tool's picture lives beside the log and reaches the model)
 - 0026 — The byte-stable projection contract — Accepted
 - 0027 — MicroCompact — context relief as a persisted decision —
   Accepted (decision #1 superseded in part by bootstrapping #3, 2026-08-04)

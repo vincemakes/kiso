@@ -104,6 +104,7 @@ describe("the folder of a project", () => {
 
 	it("a session's log moves LAST", () => {
 		expect(sessionFiles("s").at(-1)).toBe("s.jsonl");
+		expect(sessionFiles("s")).toContain("s.files"); // the pictures move with it
 	});
 });
 

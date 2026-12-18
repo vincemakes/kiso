@@ -1,6 +1,7 @@
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Event } from "@vincemakes/kiso-core";
+import { picturePath, picturesOf } from "@vincemakes/kiso-runtime/internal";
 import type { ArtifactRef } from "../shared/frames.js";
 import { resolveInside } from "./files.js";
 
@@ -56,6 +57,11 @@ export function artifactsOf(event: ToolResultEvent, workId: string, call: CallIn
 			ref(n, "image", `log:${event.seq}/${n}`, b.mediaType, `${call?.name ?? "image"}-${event.seq}${blocks > 1 ? `-${(k += 1)}` : ""}.${ext}`);
 		});
 	}
+	// a picture kept beside the log (ADR-0025 Amendment 2 of the runtime): `p<n>`, the n-th of the result's
+	picturesOf(event).forEach((p, k, all) => {
+		const ext = p.mediaType.slice(p.mediaType.indexOf("/") + 1).replace("jpeg", "jpg");
+		ref(`p${k}`, "image", `log:${event.seq}/p${k}`, p.mediaType, `${call?.name ?? "image"}-${event.seq}${all.length > 1 ? `-${k + 1}` : ""}.${ext}`);
+	});
 	if (event.isError || call === null) return out;
 	let kept = 0;
 	const outside = (full: string, since: number): void => {
@@ -114,7 +120,7 @@ export class LogImages {
 	/** The n-th block of the result or the line at `seq`: its bytes, an https address to pass on, or null; `k<n>`: the n-th
 	 *  picture of that result kept from outside the folder. */
 	block(sessionId: string, seq: number, n: number | string): { readonly type: string; readonly bytes: Buffer } | { readonly url: string } | null {
-		if (typeof n === "string") {
+		if (typeof n === "string" && n.startsWith("k")) {
 			const name = (() => {
 				try {
 					return readdirSync(keptDir(this.#dir, sessionId)).find((f) => f.startsWith(`${seq}-${n}.`));
@@ -130,6 +136,15 @@ export class LogImages {
 		if (at === undefined) return null;
 		// a tool's result, or the person's own line (a picture pasted into the composer)
 		const event = (JSON.parse(read(file, at[0], at[1]).toString("utf8")) as { event: ToolResultEvent | Extract<Event, { type: "user_input" }> }).event;
+		if (typeof n === "string") {
+			const picture = event.type === "tool_result" ? picturesOf(event)[Number(n.slice(1))] : undefined;
+			if (picture === undefined) return null;
+			try {
+				return { type: picture.mediaType, bytes: readFileSync(picturePath(this.#dir, sessionId, picture)) };
+			} catch {
+				return null;
+			}
+		}
 		const b = (event.type === "tool_result" || event.type === "user_input") && Array.isArray(event.content) ? event.content[n] : undefined;
 		if (b?.type !== "image") return null;
 		if (b.sourceType === "base64" && b.data !== undefined) return { type: b.mediaType ?? "image/png", bytes: Buffer.from(b.data, "base64") };
