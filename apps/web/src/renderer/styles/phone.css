@@ -7,6 +7,7 @@
 	.row .dots, .ghead .gmenu { display: grid !important; width: 44px; height: 44px; right: 0; }
 	.ghead .gmenu { bottom: -8px; }
 	.row .item, .row .item:has(.pr-ico, .kid-fold) { padding-right: 44px; }
+	.row .frow { padding-right: 44px; }
 	.row .item .dot { visibility: visible !important; margin-right: 0; }
 	.item:has(.pr-ico, .kid-fold) .dot { position: static; }
 	/* a row's whole title and a link's address are hover's alone: the header names the open Work, a long press shows the address */
@@ -16,11 +17,13 @@
 	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button:not(.show)) { width: 44px; height: 44px; }
 	.show { min-height: 44px; }
 	.startfield { min-height: 44px; }
-	.cpill, .chip, .sline .chip, .newbtn, .made-c { height: 44px; }
+	.cpill, .chip, .comp :is(.box, .sline) :is(.cpill, .chip):not(.round), .newbtn, .made-c { height: 44px; }
+	.comp .sendb { width: 44px; height: 44px; }
+	.comp:not(.inline) .sline { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
-	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .cm-seg button, .r-atf label, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
-	.cm-i { align-items: center; }
+	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .eff-m, .r-atf label, .tree button, .modes button, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
+	.sl::after { content: ""; position: absolute; inset: -9px 0; }
 	/* a row of small icons looks as it does with a mouse; what takes the finger is a 44 px square around each, out into the empty side */
 	:is(.racts, .pend-acts) .ab { position: relative; display: grid; place-items: center; width: 26px; height: 26px; }
 	:is(.racts, .pend-acts, .cbox) .ab::after, .pend-now::after { content: ""; position: absolute; inset: -9px -18px -9px 0; }
@@ -36,7 +39,7 @@
 }
 
 @media (pointer: coarse) and (max-width: 863px) {
-	:root { --st: calc(env(safe-area-inset-top, 0px) + var(--vl, 0px)); --sb: env(safe-area-inset-bottom, 0px); }
+	:root { --gap: 0px; --hd: 54px; --st: calc(env(safe-area-inset-top, 0px) + var(--vl, 0px)); --sb: env(safe-area-inset-bottom, 0px); }
 	:root.keys { --sb: 0px; }
 	body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 	/* the window is the part in sight (state/viewport.ts), and what is fixed over the page is fixed to it */
@@ -48,30 +51,31 @@
 	.side-in { padding: calc(54px + var(--st)) 10px calc(10px + var(--sb)); }
 	.rail-h { height: calc(54px + var(--st)); padding-top: var(--st); }
 	.rail-b, .tabpane { padding-bottom: calc(12px + var(--sb)); }
-	.win .hdr { padding: 0 4px 0 54px; }
-	.hdr-title { max-width: none; }
+	.win[data-side] .hdr { padding: 0 4px 0 54px; }
+	.win :is(.chat, .settings) { border-radius: 0; }
 	/* the panel is the whole window: its title clears the sidebar's key */
-	.panel { animation: none; border-left: 0; }
 	.panel .pv-h { padding: 0 4px 0 56px; }
 	.pv-h [data-act="panel-full"] { display: none; }
 	/* the composer, above the home indicator or the keyboard */
 	.comp:not(.inline) { left: 10px; right: 10px; bottom: calc(8px + var(--sb)); width: auto; transform: none; }
-	.scroll { bottom: calc(var(--comp-h, 88px) + 14px + var(--sb)); scrollbar-gutter: auto; }
-	.toast, .latest { bottom: calc(var(--comp-h, 88px) + 24px + var(--sb)); }
+	.scroll { padding-bottom: calc(var(--comp-h, 90px) + 32px + var(--sb)); scrollbar-gutter: auto; }
+	.toast { bottom: calc(var(--comp-h, 88px) + 24px + var(--sb)); }
 	.col, .settings > * { max-width: calc(100% - 32px); }
 	/* an empty box is one row: at 16 px a longer placeholder would wrap and be measured as two */
 	.box:not(.grown) textarea:placeholder-shown { height: 35px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.sline { padding-left: 0; }
-	.sline .hint { display: none; }
 	.sline :is(.cm, .cpill) { min-width: 0; }
+	/* the row under the box: the folder and "Local" are their icons; the jump to the latest line stands over the box, not in the row */
+	.sline :is([data-act="folder"], .where) > span { display: none; }
+	.sline [data-act="branch"] > span { max-width: 72px; }
+	.comp:not(.inline) > .sline { position: static; } /* so Latest stands over the whole composer */
+	.comp:not(.inline) .latest { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--raise); box-shadow: var(--float); }
 	.homebox { padding: 54px 10px calc(12px + var(--sb)); overflow-y: auto; justify-content: safe center; }
 	.homebox h1 { font-size: 30px; }
 	.settings { padding: 64px 0 calc(24px + var(--sb)); }
 	.sfield, .sfield .cpill { min-width: 0; }
 	.sfield :is(.cm, .cpill) { max-width: 100%; }
-	/* a menu is a sheet at the bottom over a veil, whatever it opened from; a menu inside one opens in place */
-	.cmenu:not(.atp, .cm-sub), .menu, .pmenu, .uppop { position: fixed !important; inset: auto 8px calc(8px + var(--sb)) !important; z-index: 140 !important; width: auto !important; min-width: 0; max-width: none !important; max-height: calc(100% - 72px - var(--sb)) !important; overflow-y: auto; overscroll-behavior: contain; transform: none; animation: fade 0.15s ease-out both; box-shadow: 0 0 0 100vmax rgba(20, 20, 24, 0.28); text-align: left; }
-	.cm .cmenu.cm-sub[data-menu] { position: static; width: auto; max-width: none; box-shadow: none; animation: none; padding: 0 0 0 12px; }
+	/* a menu is a sheet at the bottom over a veil, whatever it opened from */
+	.cmenu:not(.atp), .menu, .pmenu, .uppop { position: fixed !important; inset: auto 8px calc(8px + var(--sb)) !important; z-index: 140 !important; width: auto !important; min-width: 0; max-width: none !important; max-height: calc(100% - 72px - var(--sb)) !important; overflow-y: auto; overscroll-behavior: contain; transform: none; animation: fade 0.15s ease-out both; box-shadow: 0 0 0 100vmax var(--veil); text-align: left; }
 	.cm-list { max-height: none; }
 	.menu kbd { display: none; }
 	/* the file picker stays over the box, where the typing is */

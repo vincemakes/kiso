@@ -13,10 +13,15 @@
  * Three rules, and the version is whatever the workspace packages agree
  * on (they are the published artifacts — the root and the READMEs are
  * downstream of them, so a disagreement there is theirs to fix):
- *   1. all 15 manifests carry the same "version";
+ *   1. all the manifests carry the same "version";
  *   2. every @vincemakes/* dependency, devDependency and peerDependency
  *      pin equals it EXACTLY — no range, no caret;
  *   3. README.md and README.zh.md name it on the banner line.
+ *
+ * One manifest is outside the lockstep: apps/desktop, the Mac app, has a
+ * version of its own (owner, 2026-12-17). It is not published to npm, is no
+ * workspace of the root, and a release of the agent does not bump it; here
+ * it only has to be a valid version. Its pins, if any, are still rule 2's.
  *
  * The manifest set comes from the root "workspaces" globs plus the root
  * itself, which is what makes it exact: the bench fixtures carry their
@@ -38,6 +43,10 @@ const PIN_KINDS = ["dependencies", "devDependencies", "peerDependencies"];
 // meta line; a head with no version line at all is still a failure, never a
 // silent pass.
 const README_HEAD = 12; // lines searched, 1-based
+
+/** The manifests with a version of their own. */
+const OWN = new Set(["apps/desktop/package.json"]);
+const VALID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
 
 const read = (p) => JSON.parse(readFileSync(p, "utf8"));
 
@@ -61,13 +70,14 @@ function manifestPaths() {
 }
 
 const manifests = manifestPaths();
+const own = manifests.filter(({ rel }) => OWN.has(rel));
 const problems = [];
 
 // the version the WORKSPACE packages agree on — the published artifacts
 // are the source of truth; the root manifest and the READMEs follow.
 const tally = new Map();
 for (const { rel, pkg } of manifests) {
-	if (rel === "package.json") continue;
+	if (rel === "package.json" || OWN.has(rel)) continue;
 	tally.set(pkg.version, (tally.get(pkg.version) ?? 0) + 1);
 }
 const expected = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -78,7 +88,9 @@ if (expected === undefined) {
 
 // 1. one version across all manifests
 for (const { rel, pkg } of manifests) {
-	if (pkg.version !== expected) {
+	if (OWN.has(rel)) {
+		if (!VALID.test(pkg.version ?? "")) problems.push(`${rel}: version "${pkg.version}" is not a version`);
+	} else if (pkg.version !== expected) {
 		problems.push(`${rel}: version "${pkg.version}" — the lockstep is "${expected}"`);
 	}
 }
@@ -117,4 +129,4 @@ if (problems.length > 0) {
 	for (const p of problems) console.error(`  ${p}`);
 	process.exit(1);
 }
-console.log(`[check-versions] OK — ${manifests.length} manifests, every @vincemakes/* pin, and both README banners at ${expected}`);
+console.log(`[check-versions] OK — ${manifests.length - own.length} manifests, every @vincemakes/* pin, and both README banners at ${expected}${own.map(({ rel, pkg }) => `; ${rel} at its own ${pkg.version}`).join("")}`);

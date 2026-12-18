@@ -121,7 +121,7 @@ await app2.shot("pr-h-4-newer-again");
 await app2.evaluate(`[...document.querySelectorAll("button")].find((b) => /Settings/.test(b.textContent))?.click()`);
 await waitUntil(async () => (await app2.count("[data-field=version]")) === 1, 10_000);
 const row = (await app2.text("[data-field=version]")) ?? "";
-check(row.includes(`running ${current}`) && row.includes("latest 9.9.10") && row.includes("Check now"), "Settings: the running version, the latest known, Check now");
+check(row.includes(current) && row.includes("9.9.10 is available") && (await app2.text("[data-act=update-check]")) === "Check now", "Settings: the running version, the latest known, Check now");
 await app2.shot("pr-h-5-settings");
 await app2.click("[data-act=update-switch]");
 await waitUntil(async () => (await get(hh())).enabled === false, 5000);

@@ -86,6 +86,6 @@ check(await waitUntil(async () => (await app.count("[data-kind=me]")) === 2 && (
 const rows = await app.evaluate("JSON.stringify([...document.querySelectorAll('[data-kind=me]')].map(d => d.textContent))");
 check(rows === '["start it","what happened?"]' && /sleep 1\.5; echo done finished/.test(await app.evaluate("document.body.textContent")), "the task notice is not a message of the person's; it reads Task t1 finished inside the run");
 const note = await app.evaluate("(() => { const s = getComputedStyle(document.querySelector('[data-kind=notice]')); return s.color + ' ' + s.fontSize; })()");
-check(note === "rgb(28, 28, 30) 14px", `the notice is in the streamed text's colour and 14px, not grey (${note})`);
+check(note === "rgb(27, 28, 32) 14px", `the notice is in the streamed text's colour and 14px, not grey (${note})`);
 await app.close();
 verdict();

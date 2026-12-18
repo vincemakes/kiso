@@ -49,7 +49,7 @@ check(s.kind === "term" && s.mode === "full" && s.tab === "commands", `back to A
 await app.click("[data-act=rail]");
 await settled({ rail: "1", mode: "closed" });
 await app.click("[data-act=rail]");
-s = await settled({ title: "alpha", rail: "0", mode: "closed" });
+s = await settled({ title: "alpha", rail: "0", mode: "closed", kind: null });
 check(s.rail === "0" && s.kind === null, "in A the overview key gives the rail back, then closes it");
 await open("beta");
 s = await settled({ title: "beta", kind: "changes" });

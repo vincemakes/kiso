@@ -32,8 +32,8 @@ export interface TaskHub {
 }
 
 export function createTaskHub(storeRoot: string): TaskHub {
-	// the runner is started with process.execPath: the host is plain node, so the runner is too
-	const backend = processTaskBackend();
+	// the runner is started with process.execPath: plain node, or the app's own program (apps/desktop), which this makes a plain node process that is no application of its own
+	const backend = processTaskBackend(process.versions["electron"] === undefined ? {} : { runnerEnv: { ELECTRON_RUN_AS_NODE: "1" } });
 	const managers = new Map<string, TaskManager>();
 	const readers = new Map<string, TaskManager>();
 	const managerFor = (sessionId: string): TaskManager => {

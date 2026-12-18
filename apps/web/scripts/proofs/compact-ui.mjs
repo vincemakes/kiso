@@ -5,7 +5,7 @@
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, checker, launchApp, waitUntil } from "./lib.mjs";
+import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
 
 const { check, verdict } = checker("compact-ui");
 const chunk = (delta, finish = null, usage) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "mock-1", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
@@ -29,6 +29,9 @@ check(await becomes("[data-act=compact-at]", "Auto · 400k") && (await app.count
 await app.click("[data-act=compact-at]");
 const menu = await text("[data-menu=compact-at]");
 check(menu === "Auto 400k Max 836k Custom… 100k – 836k Lower costs less; higher keeps more word for word. Applies to all conversations.", `the menu: Auto, Max, a size of one's own, and two lines (${menu})`);
+await sleep(200);
+const cut = await q(`document.querySelector(".rail").getBoundingClientRect().left - document.querySelector("[data-menu=compact-at]").getBoundingClientRect().left`);
+check(cut <= 0, `it stands whole in the Overview (${cut})`);
 await app.shot("compact-menu");
 const press = async (k) => { for (const type of ["keyDown", "keyUp"]) await app.cdp("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : 27, ...(k === "Enter" && type === "keyDown" ? { text: "\r" } : {}) }); };
 const type = (v) => app.cdp("Input.insertText", { text: v });

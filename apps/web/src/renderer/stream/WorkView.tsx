@@ -23,7 +23,7 @@ interface Props {
 	readonly session: Session;
 	readonly auto: string | null;
 	/** what an empty Work shows under its title: the tray under the input box, or the first-run guide in its place */
-	readonly home?: { readonly tray: ReactNode; readonly guide: ReactNode | null; readonly update?: ReactNode };
+	readonly home?: { readonly tray: ReactNode; readonly where: ReactNode; readonly guide: ReactNode | null; readonly update?: ReactNode };
 	/** an approval a notification pointed at: scrolled to and focused once its card is there */
 	readonly focusDecision?: string | null;
 	readonly onFocused?: () => void;
@@ -160,7 +160,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		const land = (): void => {
 			if (!at.isConnected) return; // answered, or gone, in between
 			const box = at.getBoundingClientRect();
-			el.scrollTop += box.top - el.getBoundingClientRect().top - (where === "center" ? (el.clientHeight - box.height) / 2 : where);
+			el.scrollTop += box.top - el.getBoundingClientRect().top - (where === "center" ? (el.clientHeight - parseFloat(getComputedStyle(el).scrollPaddingBottom) - box.height) / 2 : where);
 			remember();
 			pinned.current = gap(el) < 1;
 			if (pinned.current) session.view.pos = null;
@@ -328,11 +328,6 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{elsewhere !== null && live ? <ElsewhereCard pid={elsewhere} /> : uncertain ? <VerdictPanel state={session.state} onVerdict={(id, r) => session.verdict(id, r)} /> : interrupted ? <ResumeCard onResume={() => session.resume()} /> : null}
 				</div>
 			</div>
-			{behind && turns.length > 0 ? (
-				<button className="latest" data-act="latest" onClick={() => toBottom(true)}>
-					{t.latest}
-				</button>
-			) : null}
 			{message !== null ? (
 				<div className="toast" data-kind="message">
 					{message}
@@ -351,7 +346,10 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					)}
 				</div>
 			) : (
-				<Composer down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()} />
+				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()}>
+					{/* not while it loads: an empty Work becomes home, with its own row, and until then its folder is not known */}
+					{session.loaded() ? home?.where : null}
+				</Composer>
 			)}
 		</PinnedContext.Provider>
 	);

@@ -36,3 +36,7 @@ export const tokens = (n: number | null): string =>
 
 /** A context window as the terminal's windowLabel writes it: 1M, 1.05M, 200k; a figure that is not round by tokens(). */
 export const windowLabel = (n: number): string => (n >= 1_000_000 && n % 10_000 === 0 ? `${n / 1_000_000}M` : n % 1000 === 0 ? `${n / 1000}k` : tokens(n));
+
+/** The permission levels from the one that does least to the one that does most, wherever they are listed. */
+const TIERS = ["plan", "default", "accept-edits", "full-access"];
+export const tiersInOrder = <M extends { readonly value: string }>(modes: readonly M[]): readonly M[] => [...modes].sort((a, b) => TIERS.indexOf(a.value) - TIERS.indexOf(b.value));

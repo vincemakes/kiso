@@ -160,6 +160,7 @@ export async function startChrome() {
 	const open = async (url) => {
 		const tab = browser ? (await browser.cdp("Target.createTarget", { url, browserContextId: context })).targetId : (await http(`/json/new?${encodeURIComponent(url)}`)).id;
 		const { ws, cdp } = await socket(`ws://127.0.0.1:${port}/devtools/page/${tab}`);
+		await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }); // whatever this machine is set to
 		const evaluate = async (expression) => (await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
 		/** A PNG of the tab, written outside the repository (KISO_WEB_SHOTS, else the temporary directory). */
 		const shot = async (name) => {

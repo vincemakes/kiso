@@ -124,11 +124,15 @@ export async function exchangeCode(code: string, verifier: string, redirectUri: 
 	return readTokenResponse(response, "exchange");
 }
 
+/** How long a renewal may take: it holds the renewal lock (auth/refresh.ts), and the other kiso processes wait for it. */
+const RENEWAL_LIMIT_MS = 30_000;
+
 export async function refreshTokens(refresh: string, tokenUrl: string = CHATGPT.tokenUrl): Promise<TokenSet> {
 	const response = await fetch(tokenUrl, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({ grant_type: "refresh_token", client_id: CHATGPT.clientId, refresh_token: refresh }),
+		signal: AbortSignal.timeout(RENEWAL_LIMIT_MS),
 	});
 	return readTokenResponse(response, "refresh");
 }

@@ -1,3 +1,4 @@
+import { spoken } from "./attached.js";
 import { realpathSync } from "node:fs";
 import { isEnvironmentNote, SessionStore, type Agent } from "@vincemakes/kiso-runtime";
 import { named, titleIfUnnamed, untitle } from "./names.js";
@@ -117,7 +118,7 @@ export function createSpace(options: SpaceOptions): Space {
 		const events = store.load(sessionId).map((r) => r.event);
 		const first = ((v) => events.find((e) => e.type === "user_input" && !v.has(e.seq)))(vetoed(events));
 		if (first === undefined || first.type !== "user_input") return "";
-		const parts = typeof first.content === "string" ? [first.content] : first.content.map((b) => (b.type === "text" ? b.text : ""));
+		const parts = typeof first.content === "string" ? [first.content] : spoken(first.content).map((b) => (b.type === "text" ? b.text : ""));
 		return parts.filter((p) => !isEnvironmentNote(p) && !p.startsWith("This session was forked from the session ")).join(" ").trim(); // the one note filter is the runtime's
 	};
 	const ensureTitle = (sessionId: string): void => {
@@ -156,8 +157,8 @@ export function createSpace(options: SpaceOptions): Space {
 		if (options.titles !== true || session === undefined || titled.has(sessionId) || Date.now() - times.at(sessionId, event.seq) > 60_000) return;
 		if (((v) => service.events(sessionId).some((e) => e.type === "user_input" && e.seq < event.seq && !v.has(e.seq)))(vetoed(service.events(sessionId))) || named(options.dir, sessionId)) return;
 		titled.add(sessionId);
-		const text = typeof event.content === "string" ? event.content : event.content.map((b) => (b.type === "text" && !isEnvironmentNote(b.text) ? b.text : "")).join(" ").trim();
-		ask(sessionId, text);
+		const text = typeof event.content === "string" ? event.content : spoken(event.content).map((b) => (b.type === "text" && !isEnvironmentNote(b.text) ? b.text : "")).join(" ").trim();
+		if (text !== "" || typeof event.content === "string" || spoken(event.content).length === event.content.length) ask(sessionId, text);
 	};
 	const followUp = (sessionId: string, seq: number): Promise<string> => {
 		const session = sessions.get(sessionId);
@@ -338,6 +339,7 @@ export function createSpace(options: SpaceOptions): Space {
 	};
 
 	const handler = createHttpHandler(service, {
+		bodyLimit: 32 * 1024 * 1024, // a line with its pictures, each up to 5 MB and a third more as base64: the server's 1 MB refused one of 800 KB
 		prefix: options.prefix,
 		// the host's guard has already run: bearer token, Host and Origin
 		authorize: () => true,

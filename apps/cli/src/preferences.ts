@@ -14,7 +14,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { lookupModelMetadata, resolveReasoning, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
+import { lookupModelMetadata, resolveReasoning, withOwnedDirLockSync, type ReasoningSetting } from "@vincemakes/kiso-runtime/internal";
 import type { ModelProfile } from "./config.js";
 import { kisoHome, type CompactAt } from "@vincemakes/kiso-runtime";
 
@@ -70,18 +70,23 @@ export function preferences(): Preferences {
 	return prefs ?? {};
 }
 
-/** Remember a choice. Returns false when no file was named. The file is
- *  re-read before the write, so another process's choice is kept. */
-export function setPreference<K extends keyof Preferences>(key: K, value: NonNullable<Preferences[K]>): boolean {
+/** Remember a choice, or a change of it. Returns false when no file was named. The change is made to what the file holds NOW, under
+ *  a lock beside it: another process choosing at the same moment keeps its choice. */
+export function setPreference<K extends keyof Preferences>(key: K, value: NonNullable<Preferences[K]> | ((now: Preferences) => NonNullable<Preferences[K]>)): boolean {
 	const path = prefsPath;
 	if (path === null) return false;
-	const next: Preferences = { ...read(path), [key]: value };
-	prefs = next;
+	const chosen = (now: Preferences): NonNullable<Preferences[K]> => (typeof value === "function" ? value(now) : value);
+	prefs = { ...read(path), [key]: chosen(preferences()) };
 	try {
 		mkdirSync(dirname(path), { recursive: true });
-		const tmp = `${path}.${process.pid}.tmp`;
-		writeFileSync(tmp, `${JSON.stringify({ ...all(path), ...next }, null, 2)}\n`, { mode: 0o600 });
-		renameSync(tmp, path);
+		withOwnedDirLockSync(`${path}.lock`, () => {
+			const now = read(path);
+			const next: Preferences = { ...now, [key]: chosen(now) };
+			const tmp = `${path}.${process.pid}.tmp`;
+			writeFileSync(tmp, `${JSON.stringify({ ...all(path), ...next }, null, 2)}\n`, { mode: 0o600 });
+			renameSync(tmp, path);
+			prefs = next;
+		}, () => new Error("the remembered choices are being changed elsewhere"));
 	} catch {
 		// an unwritable home: the choice still holds for this process
 	}
@@ -96,7 +101,7 @@ export function compactAt(): CompactAt {
 
 /** B1: remember an explicit effort pick for a profile. */
 export function rememberEffort(profile: string, effort: string): boolean {
-	return setPreference("effort", { ...(preferences().effort ?? {}), [profile]: effort });
+	return setPreference("effort", (now) => ({ ...now.effort, [profile]: effort }));
 }
 
 /**

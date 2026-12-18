@@ -20,7 +20,7 @@ export function Dialog({ kind = "git", danger = false, title, sub, busy, error, 
 					<button type="button" onClick={onCancel} disabled={busy} data-act={`${kind}-cancel`}>
 						{t.cancel}
 					</button>
-					{alt === undefined ? null : <button type="button" onClick={alt.onClick} disabled={busy} data-act={`${kind}-alt`}>{alt.label}</button>}
+					{alt === undefined ? null : <button type="button" className={danger ? "danger" : undefined} onClick={alt.onClick} disabled={busy} data-act={`${kind}-alt`}>{alt.label}</button>}
 					<button type="button" className={danger ? "go danger" : "go"} onClick={onConfirm} disabled={busy} data-act={`${kind}-confirm`}>
 						{busy ? t.working : confirm}
 					</button>

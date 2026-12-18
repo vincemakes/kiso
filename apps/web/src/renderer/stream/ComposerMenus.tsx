@@ -1,7 +1,11 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { SettingsReply } from "../../shared/settings.js";
-import { t } from "../i18n/index.js";
+import type { WorkFolders } from "../state/folders.js";
+import { t, tiersInOrder } from "../i18n/index.js";
+import { channelOf, shortModel, shownModels } from "./channel.js";
+import { Effort } from "./Effort.js";
 import { I } from "./Icons.js";
+import { Menu, Row } from "./Menu.js";
 
 /** What the composer's pills read and change: this Work's settings, and the calls that change its tier, model and effort. */
 export interface Controls {
@@ -10,157 +14,116 @@ export interface Controls {
 	readonly setModel: (patch: { readonly profile?: string; readonly effort?: string }) => Promise<void>;
 	/** the files `@` can name in this Work's folder (fetched when the picker first opens) */
 	readonly atFiles: () => Promise<readonly string[]>;
-	/** choose a folder and add it to this Work (the host's refusal in words, or null) */
-	readonly addFolder: () => Promise<string | null>;
+	readonly folders: WorkFolders;
 	/** changes when the Work's folders do: the `@` list is read again */
 	readonly envVersion: number;
 }
 export const ControlsContext = createContext<Controls | null>(null);
 
-/** A pill and the menu it opens above itself (below it, `down`); a click outside or Esc closes it. */
-export function Menu({ label, className, act, disabled, title, down, children }: { readonly label: ReactNode; readonly className?: string; readonly act: string; readonly disabled?: boolean; readonly title?: string; readonly down?: boolean; readonly children: (close: () => void) => ReactNode }): ReactNode {
-	const [open, setOpen] = useState(false);
-	const box = useRef<HTMLSpanElement>(null);
-	useEffect(() => {
-		if (!open) return;
-		const away = (e: MouseEvent): void => void (box.current?.contains(e.target as Node) === false && setOpen(false));
-		const key = (e: KeyboardEvent): void => void (e.key === "Escape" && setOpen(false));
-		addEventListener("mousedown", away);
-		addEventListener("keydown", key);
-		return () => (removeEventListener("mousedown", away), removeEventListener("keydown", key));
-	}, [open]);
-	return (
-		<span className="cm" ref={box}>
-			<button type="button" className={`cpill${className === undefined ? "" : ` ${className}`}`} onClick={() => setOpen(!open)} aria-expanded={open} disabled={disabled} title={title} data-act={act}>
-				{label}
-			</button>
-			{open ? (
-				<div className={down === true ? "cmenu down" : "cmenu"} role="menu" data-menu={act}>
-					{children(() => setOpen(false))}
-				</div>
-			) : null}
-		</span>
-	);
-}
-
-/** The Work's permission tier: read-only, ask, edits allowed, full access; a change reaches this Work only. */
+/** The Work's access level: read-only, ask, edits allowed, full access; a change reaches this Work only. */
 export function TierMenu({ c }: { readonly c: Controls }): ReactNode {
 	const mode = c.settings?.mode ?? "default";
 	return (
-		<Menu
-			act="tier"
-			label={<span data-field="tier-pill">{t.tier[mode] ?? mode}</span>}
-		>
-			{(close) => (
-				<>
-					<div className="cm-h">{t.tierHead}</div>
-					{(c.settings?.modes ?? []).map((m) => (
-						<button type="button" key={m.value} className="cm-i" role="menuitemradio" aria-checked={m.value === mode} data-tier={m.value} onClick={() => void c.setTier(m.value).then(close)}>
-							<span className="cm-t">
-								<b>{t.tier[m.value] ?? m.label}</b>
-								<small>{t.tierNote[m.value] ?? ""}</small>
-							</span>
-							{m.value === mode ? <I.check /> : null}
-						</button>
-					))}
-				</>
-			)}
+		<Menu act="tier" end label={<span data-field="tier-pill">{t.tier[mode] ?? mode}</span>}>
+			{(close) =>
+				tiersInOrder(c.settings?.modes ?? []).map((m) => (
+					<Row key={m.value} icon={TIER_ICON[m.value]} name={t.tier[m.value] ?? m.label} under={t.tierNote[m.value] ?? ""} on={m.value === mode} data-tier={m.value} onPick={() => void c.setTier(m.value).then(close)} />
+				))
+			}
 		</Menu>
 	);
 }
+const TIER_ICON: Readonly<Record<string, ReactNode>> = { plan: <I.eye />, default: <I.hand />, "accept-edits": <I.pen />, "full-access": <I.shield /> };
 
-/** The Work's model and effort: the profiles of the shared configuration, and the levels the chosen one's route accepts. */
-export function ModelMenu({ c, running }: { readonly c: Controls; readonly running: boolean }): ReactNode {
+/** The models of the shared configuration, one row each with its channel at the end: grey with the reason when it cannot run. */
+export function ModelRows({ s, onPick }: { readonly s: SettingsReply; readonly onPick: (profile: string) => void }): ReactNode {
+	return shownModels(s).map(({ p, name, channel, alias }) => {
+		const why = p.available ? null : p.from === "chatgpt" ? t.settingsNotSignedIn : t.guideNotSignedIn;
+		const note = [alias ? p.name : "", channel, why ?? ""].filter((x) => x !== "").join(" · ");
+		return <Row key={p.name} name={name} {...(note === "" ? {} : { note })} on={p.name === s.profile} off={!p.available} title={p.model} data-profile={p.name} onPick={() => onPick(p.name)} />;
+	});
+}
+
+/** The Work's model and effort: a card with the effort's slider, whose model name opens the list of models in its place. */
+export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly running: boolean; readonly end: boolean }): ReactNode {
 	const s = c.settings;
 	const current = s?.profiles.find((p) => p.name === s.profile) ?? null;
-	const effort = s?.effort?.current ?? null;
-	// the line names the effort that will be used: the one chosen, else the route's preset
-	const shown = effort ?? s?.effort?.default ?? null;
+	const name = current === null ? t.noModel : shortModel(current.model);
+	const full = current === null ? name : [name, channelOf(current.from)].filter((x) => x !== "").join(" · ");
+	const levels = s?.effort?.levels ?? [];
+	// the effort that will be used: the one chosen, else the route's preset; null where the route states none
+	const saved = s?.effort?.current ?? s?.effort?.default ?? null;
+	const card = levels.length > 1;
+	const [list, setList] = useState(false);
+	const [moved, setMoved] = useState<string | null>(null);
 	const [err, setErr] = useState<string | null>(null);
-	// a refusal (a run in flight) is said in the menu, never swallowed
-	const change = (patch: { readonly profile?: string; readonly effort?: string }, close?: () => void): void =>
-		void c.setModel(patch).then(
-			() => (setErr(null), close?.()),
-			(e: unknown) => setErr(e instanceof Error ? e.message : String(e)),
-		);
+	const shown = moved ?? saved;
+	// a refusal is said in the menu, never swallowed
+	const refused = (e: unknown): void => setErr(e instanceof Error ? e.message : String(e));
+	const asked = useRef<string | null>(null);
+	const save = (effort: string): void => {
+		if (effort === (asked.current ?? saved)) return setMoved(asked.current);
+		asked.current = effort;
+		setMoved(effort);
+		// saved, or put back: either way what the host answered is shown, unless a later choice is on its way
+		void c.setModel({ effort }).then(() => setErr(null), refused).then(() => void (asked.current === effort && ((asked.current = null), setMoved(null))));
+	};
+	// a model picked: back to its effort once the host has answered, or done when it has none
+	const picked = useRef<(() => void) | null>(null);
+	const done = (close: () => void): void => (card ? setList(false) : close());
+	useEffect(() => {
+		const close = picked.current;
+		picked.current = null;
+		if (close !== null) done(close);
+	}, [s]);
+	const pick = (profile: string, close: () => void): void => {
+		if (profile === s?.profile) return done(close);
+		picked.current = close;
+		void c.setModel({ profile }).then(() => setErr(null), (e: unknown) => ((picked.current = null), refused(e)));
+	};
+	const onCard = card && !list;
 	return (
 		<Menu
 			act="model"
+			end={end}
+			view={onCard ? "effort" : "models"}
+			onOpen={() => (setList(false), setErr(null))}
+			onBack={() => list && card && (setList(false), true)}
 			disabled={s === null || s.profiles.length === 0}
 			{...(running ? { title: t.modelNextRun } : {})}
 			label={
 				<>
-					<span data-field="model-pill" title={current?.model}>{current === null ? t.noModel : (current.model.split("/").pop() ?? current.model)}</span>
+					<span data-field="model-pill" title={current === null ? undefined : `${full}\n${current.model}`}>{name}</span>
 					{shown !== null ? <span className="sub" data-field="effort-pill">{t.effort[shown] ?? shown}</span> : null}
 				</>
 			}
 		>
 			{(close) => (
 				<>
-					<div className="cm-h">{t.modelHead}</div>
-					{/* one line a model, a few lines high: the list scrolls, opened at the one in use */}
-					<div className="cm-list" ref={(el) => el?.querySelector("[aria-checked=true]")?.scrollIntoView({ block: "nearest" })}>
-						{(s?.profiles ?? []).map((p) => (
-							<button type="button" key={p.name} className="cm-i one" role="menuitemradio" aria-checked={p.name === s?.profile} disabled={!p.available} data-profile={p.name} title={p.available ? `${p.model} · ${p.name}` : t.notSignedIn} onClick={() => change({ profile: p.name }, close)}>
-								<b>{p.model}</b>
-								{p.images === true ? <span className="cm-tag">{t.readsImages}</span> : null}
-								<small>{p.available ? p.name : t.notSignedIn}</small>
-								{p.name === s?.profile ? <I.check /> : <span className="cm-nock" />}
-							</button>
-						))}
-					</div>
-					{s?.effort !== null && s?.effort !== undefined && s.effort.levels.length > 1 ? (
-						<>
-							<div className="sep" />
-							{/* the effort is one row: its level, and a side list of the levels the route accepts */}
-							<EffortRow levels={s.effort.levels} current={effort ?? s.effort.default} preset={s.effort.default} onPick={(l) => change({ effort: l })} />
-						</>
-					) : null}
-					{err !== null ? <div className="cm-err" data-kind="model-refused">{err}</div> : null}
+					{onCard ? (
+						<Effort model={full} levels={levels} at={shown} preset={s?.effort?.default ?? null} onMove={setMoved} onSave={save} onModels={() => setList(true)} close={close} />
+					) : (
+						<div className="cm-list">{s === null ? null : <ModelRows s={s} onPick={(p) => pick(p, close)} />}</div>
+					)}
+					{err !== null ? <div className="cm-err" data-kind="model-refused" role="alert">{err}</div> : null}
 				</>
 			)}
 		</Menu>
 	);
 }
 
-/** The effort as one row (its level, then a chevron) and the levels in a list beside the menu; it lives as long as the menu. */
-function EffortRow({ levels, current, preset, onPick }: { readonly levels: readonly string[]; readonly current: string | null; readonly preset: string | null; readonly onPick: (level: string) => void }): ReactNode {
-	const [open, setOpen] = useState(false);
-	return (
-		<div className="cm-fly">
-			<button type="button" className={`cm-i one cm-row${open ? " on" : ""}`} aria-expanded={open} data-act="effort" onClick={() => setOpen(!open)}>
-				<b>{t.effortRow}</b>
-				<small className="cm-v">{current === null ? "" : (t.effort[current] ?? current)}</small>
-				<I.chevron />
-			</button>
-			{open ? (
-				<div className="cmenu cm-sub" role="menu" data-menu="effort">
-					{levels.map((l) => (
-						<button type="button" key={l} className="cm-i one" role="menuitemradio" aria-checked={l === current} data-effort={l} onClick={() => (onPick(l), setOpen(false))}>
-							<b>{t.effort[l] ?? l}</b>
-							<small>{l === preset ? t.settingsDefault : ""}</small>
-							{l === current ? <I.check /> : <span className="cm-nock" />}
-						</button>
-					))}
-				</div>
-			) : null}
-		</div>
-	);
-}
-
-/** `@`: the folder's files whose path holds what was typed after it, at most eight; arrows and Enter or a click pick one. */
-export function AtPicker({ query, files, active, onPick }: { readonly query: string; readonly files: readonly string[]; readonly active: number; readonly onPick: (path: string) => void }): ReactNode {
+/** `@`: the folder's files whose path holds what was typed after it, at most eight; arrows and Enter or a click pick one. The typing goes on in
+ *  the box, so the rows take no focus; the mouse and the arrows move the one highlight. */
+export function AtPicker({ query, files, active, onActive, onPick }: { readonly query: string; readonly files: readonly string[]; readonly active: number; readonly onActive: (n: number) => void; readonly onPick: (path: string) => void }): ReactNode {
 	const hits = atHits(files, query);
 	return (
 		<div className="cmenu atp" role="listbox" data-kind="at-picker">
 			{hits.length === 0 ? <div className="cm-h">{t.atNone}</div> : null}
 			{hits.map((path, i) => (
-				<button type="button" key={path} className={`cm-i${i === active ? " on" : ""}`} role="option" aria-selected={i === active} data-at={path} onMouseDown={(e) => (e.preventDefault(), onPick(path))}>
+				<button type="button" tabIndex={-1} key={path} className="cm-i" role="option" aria-selected={i === active} {...(i === active ? { "data-lit": "" } : {})} data-at={path} title={path} onPointerMove={() => void (i !== active && onActive(i))} onMouseDown={(e) => (e.preventDefault(), onPick(path))}>
 					<I.file />
-					<span className="cm-t">
-						<b>{path.split("/").pop()}</b>
-						<small>{path}</small>
-					</span>
+					<span className="cm-t"><b>{path.split("/").pop()}</b></span>
+					<small>{path}</small>
 				</button>
 			))}
 		</div>

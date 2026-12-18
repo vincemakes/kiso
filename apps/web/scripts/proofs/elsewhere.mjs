@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { listing } from "../../dist/main/sessions-tool.js";
 import { checker, clientFor, launch, launchApp, pageUrl, scratch, sleep, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("elsewhere");
@@ -67,15 +68,47 @@ writer.child.kill("SIGTERM");
 await gone(writer);
 writeFileSync(script, JSON.stringify(slow));
 
+// 1c. the sidebar says it too, for a Work this page never opened: a run elsewhere breathes, one that waits for the person there is amber, and
+// a Work only held (its background command) says no more than that its run is over. To the model of a Work here it is "open elsewhere", as before
+writeFileSync(script, JSON.stringify([...slow, { events: [{ type: "tool_call_end", callId: "a", name: "shell", input: { command: "echo asked" } }, { type: "stop", reason: "tool_use" }] }, say("done"), { events: [{ type: "tool_call_end", callId: "b", name: "shell", input: { command: "sleep 15", background: true } }, { type: "stop", reason: "tool_use" }] }, say("left running")]));
+writer = await other();
+const row = (id) => app.evaluate(`(() => { const r = document.querySelector('.item[data-work="${id}"]'), d = r?.querySelector(".dot"); return r === null ? "no row" : d === null ? "none" : d.className + " " + getComputedStyle(d).backgroundColor + " " + d.offsetWidth; })()`);
+const model = async (id) => listing(await fetch(`${app.host().origin}/desk/history`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json()), { key, sessionId: "ext" }, id, () => project).split("\n").slice(1).join();
+const theme = (value) => app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+await clientFor(writer).session("row1").run("seen from here");
+for (const [value, grey] of [["light", "rgb(125, 128, 138)"], ["dark", "rgb(162, 165, 176)"]]) {
+	await theme(value);
+	check(await waitUntil(async () => (await row("row1")) === `dot run ${grey} 7`, 8_000), `${value}: a run in another process shows its dot in the sidebar, with the Work never opened here (${await row("row1")})`);
+	await app.shot(`42-5-row-elsewhere-${value}`);
+}
+check((await model("row1")).includes("open elsewhere (the terminal)"), `what a model here reads of it has not changed (${await model("row1")})`);
+check(await waitUntil(async () => (await row("row1")).startsWith("dot blue"), 20_000), `its run over, it says finished and unread (${await row("row1")})`);
+await fetch(`${writer.origin}/desk/settings`, { method: "POST", headers: { authorization: `Bearer ${writer.token}` }, body: JSON.stringify({ session: "row2", mode: "default" }) });
+await clientFor(writer).session("row2").run("ask me there");
+check(await waitUntil(async () => (await row("row2")).startsWith("dot amber"), 10_000), `a run that waits for an answer there waits here too (${await row("row2")})`);
+check((await model("row2")).includes("open elsewhere (the terminal)"), "and to a model it is still open elsewhere");
+const there = clientFor(writer).session("row2");
+await there.approve((await there.state()).pendingApprovals[0].decisionId, true);
+check(await waitUntil(async () => (await row("row2")).startsWith("dot blue"), 10_000), `answered there and done, it says finished (${await row("row2")})`);
+await clientFor(writer).session("row3").run("leave a command");
+await waitUntil(async () => !(await clientFor(writer).session("row3").state()).running);
+check(await waitUntil(async () => (await row("row3")).startsWith("dot blue") && readFileSync(join(project, "row3.lock"), "utf8") !== "", 8_000) && (await sleep(3_500), (await row("row3")).startsWith("dot blue")), `held there with no run open, it is not said to be running (${await row("row3")})`);
+await theme("light");
+writer.child.kill("SIGTERM");
+await gone(writer);
+writeFileSync(script, JSON.stringify(slow));
+
 // 2. the other process is killed mid-run
 writer = await other();
 await clientFor(writer).session("ext2").run("go");
 const tab = await app.chrome.open(pageUrl(app.host(), { session: "ext2" }));
 check(await waitUntil(async () => (await tab.count("[data-kind=elsewhere]")) === 1), "a second Work, running elsewhere");
+check(await waitUntil(async () => (await row("ext2")).startsWith("dot run"), 8_000), "and it is so in the other page's sidebar");
 writer.child.kill("SIGKILL");
 await gone(writer);
 await tab.front();
 check(await waitUntil(async () => (await tab.count("[data-kind=resume]")) === 1 && (await tab.count("[data-kind=elsewhere]")) === 0), "killed: within a few seconds it reads as interrupted, with Resume");
+check(await waitUntil(async () => (await row("ext2")) === "none", 8_000), "and the sidebar's dot is gone: a lock left by a dead process holds nothing");
 await tab.shot("42-3-killed-resume");
 await tab.evaluate(`window.__refuse = 1; const f = window.fetch; window.fetch = (u, o) => (o?.method === "POST" && /\\/resume(\\?|$)/.test(String(u)) && window.__refuse-- > 0 ? Promise.resolve(new Response(JSON.stringify({ code: "locked", message: "This session is running in another kiso process (pid 4242). You can continue here when that process is idle." }), { status: 409 })) : f(u, o)); true`);
 await tab.click("[data-act=resume]");

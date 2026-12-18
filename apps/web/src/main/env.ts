@@ -6,6 +6,7 @@ import { kisoHome } from "@vincemakes/kiso-runtime";
 import { fauxSkip } from "./faux.js";
 import { startHost, type Host } from "./host.js";
 import type { ModelChoice, PermissionMode } from "./agent.js";
+import type { PickFolder } from "./pick-folder.js";
 import type { Remote } from "./remote.js";
 import { Settings } from "./settings.js";
 import type { Notice } from "./approvals.js";
@@ -89,7 +90,7 @@ function noticeLog(): ((n: Notice) => void) | undefined {
 	return log === undefined || log === "" ? undefined : (n) => appendFileSync(log, `${JSON.stringify(n)}\n`);
 }
 
-export async function startFromEnv(options: { readonly port?: number; readonly remote?: Remote | undefined } = {}): Promise<Host> {
+export async function startFromEnv(options: { readonly port?: number; readonly remote?: Remote | undefined; readonly pickFolder?: PickFolder } = {}): Promise<Host> {
 	const home = process.env["KISO_WEB_DATA"] ?? kisoHome();
 	// the terminal's configuration and sign-in are read from the one root the terminal uses
 	process.env["KISO_HOME"] ??= home;
@@ -112,6 +113,7 @@ export async function startFromEnv(options: { readonly port?: number; readonly r
 		previewLog: process.env["KISO_WEB_PREVIEW_LOG"] || undefined,
 		...(options.port !== undefined ? { port: options.port } : {}),
 		remote: options.remote,
+		...(options.pickFolder !== undefined ? { pickFolder: options.pickFolder } : {}),
 		...(process.env["KISO_WEB_TOKEN"] !== undefined ? { token: process.env["KISO_WEB_TOKEN"] } : {}),
 		sanitizer: process.env["KISO_WEB_SANITIZER"] === "default" ? "default" : "web",
 		followUps: process.env["KISO_WEB_FOLLOWUP"] !== "off",

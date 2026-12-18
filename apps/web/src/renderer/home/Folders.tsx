@@ -50,11 +50,11 @@ export function Folders({ add, onChoose, onClose }: Props): ReactNode {
 					if (typed.trim() !== "") go(typed.trim(), "");
 				}}
 			>
-				<button type="button" className={`chip${root === null ? " on" : ""}`} onClick={() => go(null, "")} data-act="home">
+				<button type="button" className={`btn${root === null ? " on" : ""}`} onClick={() => go(null, "")} data-act="home">
 					{t.foldersHome}
 				</button>
 				<input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t.foldersType} data-field="root" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-				<button type="submit" className="chip" data-act="root">
+				<button type="submit" className="btn" data-act="root">
 					{t.foldersAdd}
 				</button>
 			</form>
@@ -85,10 +85,10 @@ export function Folders({ add, onChoose, onClose }: Props): ReactNode {
 				<span className="muted full" data-field="full" title={reply?.full}>
 					{reply?.full ?? ""}
 				</span>
-				<button className="chip" onClick={() => dialog.current?.close()} data-act="cancel">
+				<button className="btn" onClick={() => dialog.current?.close()} data-act="cancel">
 					{t.foldersCancel}
 				</button>
-				<button className="chip primary" disabled={reply === null || error !== null} onClick={() => reply !== null && (onChoose(reply.full), dialog.current?.close())} data-act="choose">
+				<button className="btn pri" disabled={reply === null || error !== null} onClick={() => reply !== null && (onChoose(reply.full), dialog.current?.close())} data-act="choose">
 					{add ? t.foldersAddThis : t.foldersOpen}
 				</button>
 			</div>

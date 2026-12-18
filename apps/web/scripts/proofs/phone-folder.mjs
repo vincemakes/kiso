@@ -33,7 +33,7 @@ const chrome = await startChrome();
 const page = await chrome.open(`http://127.0.0.1:${proxy.address().port}/`);
 await page.cdp("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
 const browser = "dialog[data-kind=folders][open]";
-await waitUntil(async () => (await page.count("[data-act=folder]")) === 1);
+await waitUntil(async () => (await page.count("[data-kind=home] [data-act=folder]")) === 1); // the home screen's, not a loading Work's
 await page.click("[data-act=folder]");
 await page.click("[data-act=pick]");
 check(await waitUntil(async () => (await page.count(`${browser} [data-dir=projects]`)) === 1), "Choose... on a phone opens the page's own folder browser, on the computer's home folder");

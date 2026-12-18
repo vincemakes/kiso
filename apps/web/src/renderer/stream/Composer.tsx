@@ -1,10 +1,13 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { WireContentBlock, WireInput } from "@vincemakes/kiso-protocol";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import type { WireInput } from "@vincemakes/kiso-protocol";
 import { fmt, t } from "../i18n/index.js";
 import { ArrowUp, I, Plus } from "./Icons.js";
 import { LinkLine, type Down } from "./LinkLine.js";
+import { attach, lineOf, refusal } from "../state/attach.js";
+import { watchFolders } from "../state/envnote.js";
 import type { Attachment, View } from "../state/view.js";
-import { AtPicker, atHits, ControlsContext, Menu, ModelMenu, TierMenu } from "./ComposerMenus.js";
+import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./ComposerMenus.js";
+import { Menu, Row } from "./Menu.js";
 
 interface Props {
 	readonly running: boolean;
@@ -25,49 +28,27 @@ interface Props {
 	/** the home screen draws the box in the middle, with the tray under it */
 	readonly inline?: boolean;
 	readonly children?: ReactNode;
+	/** at the right end of the line under the box */
+	readonly end?: ReactNode;
 }
 
-
-const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-const IMAGE_CAP = 5 * 1024 * 1024;
-const TEXT_CAP = 256 * 1024;
-
-/** Read a dropped, pasted or chosen file: a picture as base64, a text file as UTF-8 text; anything else is refused in words. */
-export async function attach(file: File): Promise<Attachment | string> {
-	if (IMAGE_TYPES.has(file.type)) {
-		if (file.size > IMAGE_CAP) return fmt(t.attachTooBig, { name: file.name, cap: "5 MB" });
-		const bytes = new Uint8Array(await file.arrayBuffer());
-		let bin = "";
-		for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-		return { kind: "image", name: file.name || "pasted.png", mediaType: file.type as Extract<Attachment, { kind: "image" }>["mediaType"], data: btoa(bin) };
-	}
-	if (file.size > TEXT_CAP) return fmt(t.attachTooBig, { name: file.name, cap: "256 KB" });
-	const text = await file.text();
-	// a NUL, or the decoder's replacement character, says the bytes are not UTF-8 text
-	if (text.includes("\u0000") || text.includes("�")) return fmt(t.attachNotText, { name: file.name });
-	return { kind: "file", name: file.name, text };
-}
-
-/** The line as the wire takes it: plain text when nothing is attached, else its blocks (the words, the pictures, each file's text). */
-function lineOf(text: string, attached: readonly Attachment[]): WireInput {
-	if (attached.length === 0) return text;
-	const blocks: WireContentBlock[] = text === "" ? [] : [{ type: "text", text }];
-	for (const a of attached) blocks.push(a.kind === "image" ? { type: "image", sourceType: "base64", data: a.data, mediaType: a.mediaType } : { type: "text", text: `${a.name}:\n\`\`\`\n${a.text}\n\`\`\`` });
-	return blocks;
-}
+const NONE: readonly string[] = [];
+const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path;
 
 /**
  * The input. Idle: Enter sends. While a run is live the same box adds a line to it (a steer), and Esc or the button stops it.
- * Shift+Enter is a newline; Enter during IME composition is not a send. Pictures and text files come in by paste, by drop, or
- * by `+`; `@` names a file of the folder. The bar under the box holds `+`, this Work's tier, and its model and effort. A picture
+ * Shift+Enter is a newline; Enter during IME composition is not a send. Pictures and files come in by paste, by drop, or
+ * by `+` (state/attach.ts); `@` names a file of the folder. The row under the box holds where the Work is, its tier, model and effort. A picture
  * waits in the box, unsent, while the model in use is not known to read images.
  */
-export function Composer({ running, suggestion = null, onSend, onSteer, onStop, inline = false, down = null, held = null, hint = null, view, children }: Props): ReactNode {
+export function Composer({ running, suggestion = null, onSend, onSteer, onStop, inline = false, down = null, held = null, hint = null, view, children, end = null }: Props): ReactNode {
 	const c = useContext(ControlsContext);
 	const [text, setText] = useState(view?.draft?.text ?? "");
 	const [attached, setAttached] = useState<readonly Attachment[]>(view?.draft?.attached ?? []);
 	useEffect(() => void (view !== undefined && (view.draft = text === "" && attached.length === 0 ? null : { text, attached })), [view, text, attached]);
 	const [note, setNote] = useState<string | null>(null);
+	// folders added since the last message: a view of what has happened already, so they alone are nothing to send
+	const fresh = useSyncExternalStore(watchFolders, () => c?.folders.fresh() ?? NONE);
 	const [drag, setDrag] = useState(false);
 	const [at, setAt] = useState<{ readonly query: string; readonly from: number; readonly active: number } | null>(null);
 	const [files, setFiles] = useState<readonly string[] | null>(null);
@@ -125,12 +106,11 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	const add = async (list: readonly File[]): Promise<void> => {
 		const got = await Promise.all(list.map(attach));
 		setAttached((was) => [...was, ...got.filter((g): g is Attachment => typeof g !== "string")]);
-		const refused = got.filter((g): g is string => typeof g === "string");
-		setNote(refused.length === 0 ? null : refused.join(" "));
+		setNote(refusal(got.filter((g): g is string => typeof g === "string")));
 	};
 	// one row until the line wraps (or something is attached); once grown it stays so until the box is empty, so the wrap cannot flicker
 	const [wrapped, setWrapped] = useState(false);
-	const grown = inline || wrapped || attached.length > 0;
+	const grown = inline || wrapped || attached.length > 0 || fresh.length > 0;
 	useLayoutEffect(() => {
 		const el = box.current;
 		if (el === null) return;
@@ -191,6 +171,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		setDrag(false);
 		void add(Array.from(e.dataTransfer.files));
 	};
+	const model = c !== null && (c.settings?.profiles.length ?? 0) > 0 ? <ModelMenu c={c} running={running} end /> : null;
 	return (
 		<div ref={root} className={`comp${inline ? " inline" : ""}`} data-kind="composer">
 			{/* every note is one quiet line above the box */}
@@ -211,12 +192,20 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 			) : null}
 			{note !== null ? <div className="cnote" data-kind="attach-note">{note}</div> : null}
 			<div className={`box${grown ? " grown" : ""}${drag ? " drag" : ""}`} onDragOver={over} onDragLeave={() => setDrag(false)} onDrop={drop} data-drag={drag ? "1" : "0"} data-grown={grown ? "1" : "0"}>
-				{attached.length > 0 ? (
+				{attached.length > 0 || fresh.length > 0 ? (
 					<div className="atts" data-kind="attachments">
 						{attached.map((a, i) => (
-							<span key={`${a.name}-${i}`} className={`att ${a.kind}`} data-attachment={a.kind} title={a.name}>
+							<span key={`${a.name}-${i}`} className={`att ${a.kind === "image" ? "image" : "file"}`} data-attachment={a.kind} title={a.kind === "file" ? a.name : (a.path ?? a.name)}>
 								{a.kind === "image" ? <img src={`data:${a.mediaType};base64,${a.data}`} alt="" /> : <><I.file /><span>{a.name}</span></>}
 								<button type="button" className="att-x" aria-label={fmt(t.attachRemove, { name: a.name })} onClick={() => setAttached(attached.filter((_, j) => j !== i))}>
+									<I.close />
+								</button>
+							</span>
+						))}
+						{fresh.map((path) => (
+							<span key={path} className="att folder" data-attachment="folder" title={path}>
+								<I.folder /><span>{nameOf(path)}</span>
+								<button type="button" className="att-x" aria-label={fmt(t.attachRemove, { name: nameOf(path) })} onClick={() => void c?.folders.drop(path).then(setNote)}>
 									<I.close />
 								</button>
 							</span>
@@ -227,35 +216,9 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				<Menu act="add" className="round" label={<Plus />} title={t.addTitle}>
 					{(close) => (
 						<>
-							<button type="button" className="cm-i" data-add="image" onClick={() => (pick.current?.setAttribute("accept", "image/png,image/jpeg,image/webp,image/gif"), pick.current?.click(), close())}>
-								<I.image />
-								<span className="cm-t">
-									<b>{t.addImages}</b>
-									<small>{t.addImagesNote}</small>
-								</span>
-							</button>
-							<button type="button" className="cm-i" data-add="file" onClick={() => (pick.current?.removeAttribute("accept"), pick.current?.click(), close())}>
-								<I.file />
-								<span className="cm-t">
-									<b>{t.addFiles}</b>
-									<small>{t.addFilesNote}</small>
-								</span>
-							</button>
-							{c === null ? null : (
-								<button type="button" className="cm-i" data-add="folder" onClick={() => (close(), void c.addFolder().then(setNote))}>
-									<I.folder />
-									<span className="cm-t">
-										<b>{t.envAddFolder}</b>
-									</span>
-								</button>
-							)}
-							<button type="button" className="cm-i" data-add="at" onClick={() => (close(), setText(`${text}${text === "" || text.endsWith(" ") ? "" : " "}@`), requestAnimationFrame(() => box.current !== null && (box.current.focus(), watchAt(box.current))))}>
-								<span className="cm-at">@</span>
-								<span className="cm-t">
-									<b>{t.addAt}</b>
-									<small>{t.addAtNote}</small>
-								</span>
-							</button>
+							<Row icon={<I.clip />} name={t.addFiles} data-add="file" onPick={() => (close(), pick.current?.click())} />
+							{c === null ? null : <Row icon={<I.folder />} name={t.envAddFolder} data-add="folder" onPick={() => (close(), void c.folders.add().then(setNote))} />}
+							<Row icon={<I.at />} name={t.addAt} note={t.addAtNote} data-add="at" onPick={() => (close(), setText(`${text}${text === "" || text.endsWith(" ") ? "" : " "}@`), requestAnimationFrame(() => box.current !== null && (box.current.focus(), watchAt(box.current))))} />
 						</>
 					)}
 				</Menu>
@@ -273,7 +236,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 					onPaste={paste}
 					onBlur={() => setAt(null)}
 				/>
-				{at !== null && files !== null ? <AtPicker query={at.query} files={files} active={at.active} onPick={choose} /> : null}
+				{at !== null && files !== null ? <AtPicker query={at.query} files={files} active={at.active} onActive={(active) => setAt({ ...at, active })} onPick={choose} /> : null}
 				{running && !ready ? (
 					<button className="sendb run" aria-label={t.stop} onClick={onStop} data-act="stop">
 						<i />
@@ -284,12 +247,13 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 					</button>
 				)}
 			</div>
-			{/* settings: plain words under the box; the folder (home only) first, the hint last */}
+			{/* under the box, in plain words (owner 2026-12-18): where the Work is on the left (home/Where.tsx); the tier, the model and its effort on the right */}
 			<div className={`sline${running ? " busy" : ""}`} data-kind="settings">
 				{children}
-				{c !== null && (c.settings?.profiles.length ?? 0) > 0 ? <ModelMenu c={c} running={running} /> : null}
+				<i className="sgap" />
+				{end}
 				{c !== null ? <TierMenu c={c} /> : null}
-				{inline ? <span className="hint">{"⌘K"}</span> : null}
+				{model}
 			</div>
 		</div>
 	);

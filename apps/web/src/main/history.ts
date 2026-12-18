@@ -2,7 +2,7 @@ import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { sessionFolders } from "@vincemakes/kiso-code/config";
-import type { HistoryReply, WorkRow, WorkState } from "../shared/history.js";
+import type { HistoryReply, WorkRow } from "../shared/history.js";
 import type { LogMeta } from "./history-worker.js";
 import { tellUnreadable } from "./logs.js";
 
@@ -25,8 +25,8 @@ interface Read {
 	readonly at: number;
 }
 
-/** What the host knows about a Work it holds open: a run live, or waiting for an answer. */
-export type LiveState = (key: string, sessionId: string) => Promise<WorkState>;
+/** What a Work is doing now: a run live, here or in another process, or waiting for an answer. */
+export type LiveState = (key: string, sessionId: string) => Promise<Pick<WorkRow, "state" | "elsewhere">>;
 
 /** The folder's files as one string: it changes when a log is added or written, or a Work's name file (`<id>.meta.json`, the
  *  runtime's titles read it) is written by a rename. */
@@ -106,7 +106,7 @@ export class History {
 			}
 		}
 		rows.sort((a, b) => b.updatedAt - a.updatedAt);
-		const works = await Promise.all(rows.slice(0, MAX_ROWS).map(async (row) => ({ ...row, state: await this.#live(row.key, row.id) })));
+		const works = await Promise.all(rows.slice(0, MAX_ROWS).map(async (row) => ({ ...row, ...(await this.#live(row.key, row.id)) })));
 		return { current: { key: current.key, folder: basename(current.dir) }, works, scanning: this.#inflight !== null || this.#queue.length > 0 };
 	}
 

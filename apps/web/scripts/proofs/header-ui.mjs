@@ -1,4 +1,4 @@
-// The conversation's header in a browser tab (design rev 6.3, owner 2026-11-02). One 54 px row across the main area: the stream's
+// The conversation's header in a browser tab (design rev 6.3, owner 2026-11-02). One 60 px row across the main area: the stream's
 // header, the rail's and an open panel's top bars end on one line; the overview key and ⋯ keep their place with the rail open, closed
 // or given way to a panel; the stream keeps its reading width with both sides closed. The title renames in place (its text selected,
 // no box): Enter keeps the name in the runtime's own name store (the sidebar shows it, through a reload and a host restart, and the
@@ -35,7 +35,7 @@ await app.click("[data-open=changes]");
 await waitUntil(async () => (await app.count("[data-kind=panel]")) === 1);
 await sleep(500);
 const panel = { pv: await box(".pv-h"), keys: await keys(), hdr: await box("[data-kind=header]") };
-check(railOpen.hdr.b === 54 && railOpen.rail.b === 54 && panel.pv.b === 54, `one header line: the stream's header, the rail's and the panel's top bars all end at 54 px (${railOpen.hdr.b}, ${railOpen.rail.b}, ${panel.pv.b})`);
+check(railOpen.hdr.b + 8 === 60 && railOpen.rail.b === 60 && panel.pv.b === 60, `one header line: the stream's header, on its sheet 8 px in, shares its middle with the rail's and the panel's 60 px top bars (${railOpen.hdr.b}, ${railOpen.rail.b}, ${panel.pv.b})`);
 const same = [railOpen.keys, railClosed, panel.keys].every((k) => k.order && k.at.every((d, i) => Math.abs(d - railOpen.keys.at[i]) <= 1 && d < 60));
 check(same && railClosed.h.r > railOpen.keys.h.r, `the overview key and ⋯ sit at the conversation's top right, in that order, at the same place with the rail open, closed, or given way to a panel (${JSON.stringify([railOpen.keys.at, railClosed.at, panel.keys.at])})`);
 await app.click("[data-act=panel-close]");
@@ -55,6 +55,10 @@ await app.shot("header-1");
 
 // the title renames in place
 const first = await text("[data-field=title]");
+const room = await q("(() => { const el = document.querySelector('[data-field=title]'), next = [...document.querySelectorAll('.hdr button')].find((b) => b !== el), r = (e) => e.getBoundingClientRect(); const was = el.textContent; el.textContent = was + ' and a good deal more'.repeat(9); const left = Math.round(r(next).left - r(el).right); el.textContent = was; return left; })()");
+check(room >= 0 && room <= 12, `a long title is cut only where the buttons begin (${room} px before them)`);
+const under = await q("(() => { const me = document.querySelector('.me'), next = me.closest('.asked').nextElementSibling; return Math.round(next.getBoundingClientRect().top - me.getBoundingClientRect().bottom); })()");
+check(under >= 23 && under <= 27, `between the person's words and the first line of the turn there is one gap, not a row (${under} px)`);
 check((await app.count("[data-field=title-sub]")) === 0, "the header has the title alone: the folder and branch are in the overview");
 const logFile = () => join(data, "projects", readdirSync(join(data, "projects"))[0], "hdr.jsonl");
 const logSha = () => createHash("sha256").update(readFileSync(logFile())).digest("hex");

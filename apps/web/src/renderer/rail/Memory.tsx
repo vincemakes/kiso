@@ -111,7 +111,7 @@ export function Memory({ wkey, version }: { readonly wkey: string | null; readon
 									<>
 										<div className="dlg-btns">
 											<button onClick={() => setEdit({ file: note.file, was: note.text, text: note.text, refused: null })} data-act="memory-edit">{t.mem.edit}</button>
-											<button onClick={() => setDeleting(note.file)} data-act="memory-delete">{t.mem.delete}</button>
+											<button className="danger" onClick={() => setDeleting(note.file)} data-act="memory-delete">{t.mem.delete}</button>
 										</div>
 										<div className="mem-body" data-field="memory-body">{note.body}</div>
 									</>

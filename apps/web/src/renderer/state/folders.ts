@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { changeWorkFolders, pickFolder, Refusal } from "./desk.js";
-import { noteFolders } from "./envnote.js";
+import { newFolders, noteFolders, unnoteFolder } from "./envnote.js";
 
 interface Browsing {
 	/** the folder is added to a Work, not opened */
@@ -36,9 +36,27 @@ export async function askFolder(add: boolean): Promise<string | null> {
 export async function addFolderTo(key: string | null, session: string): Promise<string | null> {
 	try {
 		const path = await askFolder(true);
-		if (path !== null) (await changeWorkFolders(key, session, { add: path }), noteFolders(key, session, `added ${path}. Use absolute paths there.`));
+		if (path !== null) noteFolders(key, session, true, path, (await changeWorkFolders(key, session, { add: path })).added.at(-1)?.path);
 		return null;
 	} catch (e) {
 		return e instanceof Refusal ? e.message : null;
 	}
 }
+
+/** What the composer does with a Work's folders. */
+export interface WorkFolders {
+	/** choose a folder and add it (the host's refusal in words, or null) */
+	readonly add: () => Promise<string | null>;
+	/** the real paths of those added since the last message */
+	readonly fresh: () => readonly string[];
+	/** take one of them out again, before the model is told of it */
+	readonly drop: (real: string) => Promise<string | null>;
+}
+export const workFolders = (key: string | null, session: string, changed: () => void): WorkFolders => ({
+	add: () => addFolderTo(key, session).finally(changed),
+	fresh: () => newFolders(key, session),
+	drop: (real) => {
+		const back = unnoteFolder(key, session, real);
+		return changeWorkFolders(key, session, { remove: real }).then(() => null, (e: unknown) => (back(), e instanceof Refusal ? e.message : String(e))).finally(changed);
+	},
+});

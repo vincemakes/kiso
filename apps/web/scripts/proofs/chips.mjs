@@ -12,7 +12,7 @@ for (const d of ["notes", "pics", ".git"]) mkdirSync(join(workspace, d));
 writeFileSync(join(workspace, "notes", "plan.md"), "# Plan\n\n- one\n- **two**\n");
 writeFileSync(join(workspace, ".git", "config"), "[core]\n");
 writeFileSync(join(workspace, "pics", "dot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
-const ANSWER = "See notes/plan.md and missing/gone.md, the picture `pics/dot.png`, [the repo](https://github.com/vincemakes/kiso) and [the dev server](http://localhost:5173/).\n\n```\nnotes/plan.md missing/gone.md\n```";
+const ANSWER = "See notes/plan.md and missing/gone.md, `pics/dot.png`, [the repo](https://github.com/vincemakes/kiso) and [the dev server](http://localhost:5173/).\n\n```\nnotes/plan.md missing/gone.md\n```";
 const app = await launchApp({ data: scratch("chips-data"), workspace, env: { KISO_WEB_SESSION: "chips" }, fauxScript: [{ events: [{ type: "text_delta", text: ANSWER }, { type: "stop", reason: "end_turn" }] }] });
 const q = (js) => app.evaluate(js);
 await app.click("[data-act=sidebar]"); // it opens at first: these lines were measured with it closed

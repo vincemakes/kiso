@@ -73,6 +73,7 @@ if (isMain(import.meta.url)) {
 	}
 	const deps = new Map();
 	for (const g of JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).workspaces ?? []) {
+		if (g.startsWith("!")) continue; // a folder npm is told to leave out (apps/desktop): nothing to expand
 		const dir = g.split("/")[0];
 		for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
 			const m = join(ROOT, dir, e.name, "package.json");

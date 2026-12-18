@@ -50,9 +50,9 @@ const row0 = environmentRows(a, "same", undefined).folders[0];
 check(row0.name === "w-x" && row0.parent === tmp, "a row's name and parent come from the host's path module");
 // a note told to one Work is not told to another of the same id in another folder
 const { noteFolders, withNote } = await import("../../src/renderer/state/envnote.ts");
-noteFolders("k1", "s", "added /a."); noteFolders("k2", "s", "added /b.");
+noteFolders("k1", "s", true, "/a"); noteFolders("k2", "s", true, "/b");
 const lead = (w) => withNote(w, "s", "hi")[0]?.text ?? "";
-check(lead("k1").endsWith("added /a.") && lead("k2").endsWith("added /b.") && withNote("k1", "s", "hi") === "hi" && withNote(null, "s", "hi") === "hi", "a pending update line is per folder and Work, and is told once");
+check(lead("k1").endsWith("added /a. Use absolute paths there.") && lead("k2").endsWith("added /b. Use absolute paths there.") && withNote("k1", "s", "hi") === "hi" && withNote(null, "s", "hi") === "hi", "a pending update line is per folder and Work, and is told once");
 check(scan(call("p", { command: "gh pr create && echo https://github.com/other/repo/pull/123" }, "https://github.com/a/b/pull/1\nhttps://github.com/other/repo/pull/123")).repos.length === 0, "a pull request counts only from a line that ends in gh pr create");
 // opening a Work with many runs reads its log once, not once per run (a replay sends a terminal per run)
 let loads = 0;
