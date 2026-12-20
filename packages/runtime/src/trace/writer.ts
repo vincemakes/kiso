@@ -121,8 +121,10 @@ export class TraceWriter {
 	}
 
 	/** True when the ledger already exists and its LAST line is neither
-	 *  run_end nor crash — an un-terminated run (killed mid-run), to be
-	 *  marked. A crash-marked ledger is not re-marked. */
+	 *  run_end nor crash nor the header — an un-terminated run (killed
+	 *  mid-run), to be marked. A crash-marked ledger is not re-marked, and
+	 *  a header alone is no run: a new conversation's title request and
+	 *  its first run open the ledger together. */
 	#crashDetect(): boolean {
 		if (!existsSync(this.#path)) return false;
 		let last: TraceLine | undefined;
@@ -135,7 +137,7 @@ export class TraceWriter {
 			return false; // unreadable ledger — do not compound the failure
 		}
 		if (last === undefined) return false;
-		return last.kind !== "run_end" && last.kind !== "crash";
+		return last.kind !== "run_end" && last.kind !== "crash" && last.kind !== "header";
 	}
 
 	#writeSync(lines: TraceLine[]): void {
