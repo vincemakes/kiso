@@ -64,6 +64,7 @@ a broken config file fails loudly with the file named.
       "baseUrl": "https://example.invalid/v1",
       "apiKeyEnv": "SLOW_KEY",
       "streamIdleMs": 300000,                // the stream watchdog: 5 min of silence before a retry (default 120 s; 0 off)
+      "firstEventIdleMs": 180000,            // the wait for the model's FIRST word on a request (default 120 s)
       "effort": {                            // optional: the effort levels this route accepts (see below)
         "levels": ["none", "low", "high"],
         "default": "high",                   // optional; omit or null when you do not know it
@@ -251,6 +252,17 @@ The bound is per EVENT, so a long think that keeps streaming is never touched. D
 120,000 ms; a profile may raise it for a backend that thinks silently at high effort,
 or set `0` to disable the watchdog for that profile. `KISO_STREAM_IDLE_MS` overrides
 every profile (the test rigs use it).
+
+**A model that sends nothing.** Before an attempt's first model output (no thinking,
+text or tool call yet) the bound is `firstEventIdleMs` (default 120,000 ms), apart from
+`streamIdleMs`; SSE keep-alives never extend it. The first such silence in a turn is
+resent as before. On the second in a row, a run with a person at the screen (the
+terminal, web, desktop) waits for their choice: retry, retry with 5 minutes for the
+first word (that one attempt only), or switch model; nothing is written to the log or
+added to the conversation. A run with nobody to ask (`kiso -p`, subagents, background
+tasks) gets three attempts and then ends with `the model sent nothing for …, 3 times in
+a row`; `kiso -p` exits 1. `KISO_FIRST_EVENT_MS` overrides every profile (the test rigs
+use it).
 
 ## Signing in
 

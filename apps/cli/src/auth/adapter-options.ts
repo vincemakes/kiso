@@ -26,7 +26,7 @@
  *     wire on both authentication paths — I traced the field as far as the
  *     provider's constructor and stopped one level short of the branch
  *     that drops it.
- *   - `streamIdleMs` is set at startup and not on `/model`. It is NOT an
+ *   - `streamIdleMs` (and `firstEventIdleMs` beside it) is set at startup and not on `/model`. It is NOT an
  *     adapter option — it is an agent-definition field the runtime reads —
  *     so it is out of this function's scope and stays where it is, noted
  *     here so the next reader does not think it was missed.

@@ -52,6 +52,7 @@ const PROFILE_SAMPLE: Record<string, unknown> = {
 	apiKeyEnv: "SOME_KEY",
 	promptCaching: true,
 	streamIdleMs: 30_000,
+	firstEventIdleMs: 45_000, // the stall policy: the bound before an attempt's first model output
 	contextWindow: 123_456,
 	upstream: "https://upstream.invalid/v1",
 	headers: { "x-gateway-session": "{session}" },
