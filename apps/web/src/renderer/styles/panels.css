@@ -80,8 +80,14 @@
 .chips { display: flex; gap: 6px; padding: 6px 10px; flex-wrap: wrap; }
 .chips button { padding: 2px 10px; border-radius: 10px; background: var(--sunk); font-size: 12px; }
 .browser iframe { border: 0; flex: 1; width: 100%; background: var(--white); }
-/* the desktop app's own view of the site is laid over this hole (state/siteview.ts) */
-.browser .siteview { flex: 1; min-height: 0; }
+/* the desktop app's own view of the site is laid over this hole (state/siteview.ts). While one is open, the window's ground is painted
+   around the holes rather than through them, and their cards have none, so that a menu of kiso's can stand over a site (the lift) and the
+   site still shows under it. The view has the card's corners: the hole's top ones, under the bar, are the bar's colour */
+.siteview { flex: 1; min-height: 0; --c: transparent 11.5px, var(--raise) 12px; background: radial-gradient(circle at 12px 12px, var(--c)) 0 0 / 12px 12px no-repeat, radial-gradient(circle at 0 12px, var(--c)) 100% 0 / 12px 12px no-repeat; }
+.tabpane .browser.site, .tabpane .served.site { background: none; }
+.browser.site .urlbar, .served.site .modes { background: var(--raise); border-radius: 12px 12px 0 0; }
+:root[data-holes] .win { background: none; }
+:root[data-holes] body::before { content: ""; position: fixed; inset: 0; background: var(--win-bg, var(--ground)); clip-path: var(--holes); }
 .click { cursor: pointer; }
 
 /* home: one question and one box on a very light wash, so that the glass has something to show; the first-run guide takes the box's place */
@@ -135,7 +141,8 @@ input.hdr-title.edit:hover { background: transparent; }
 .show { font-size: 12.5px; white-space: nowrap; padding: 3px 10px; border-radius: 7px; }
 .modes .show { margin-left: auto; color: var(--ink); }
 .urlbar a, .urlbar button { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--ink2); }
-.urlbar a:hover, .urlbar button:hover { background: var(--track); }
+.urlbar a:hover, .urlbar button:hover:enabled { background: var(--track); }
+.urlbar button:disabled { opacity: 0.35; cursor: default; }
 .urlbar button.show { width: auto; display: block; background: var(--raise); }
 /* finding #10: the finished tasks in one list beside the tabs */
 .pfin { position: relative; flex: none; }

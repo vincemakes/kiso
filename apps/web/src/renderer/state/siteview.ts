@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 /**
- * The desktop app's page tab: a real browser view that the app's main process lays over this page, where `hole` is
+ * The desktop app's site views: real browser views that the app's main process lays over this page, where a hole is
  * (apps/desktop/src/browser). Main checks every call (who sends it, from which frame and origin, its shape, the tab), so nothing
- * here is trusted there. A browser has no `kisoBrowser`, and `kiso web` keeps its frame (panels/Preview.tsx).
+ * here is trusted there. A browser has no `kisoBrowser`, and `kiso web` keeps its frames (panels/Preview.tsx, panels/Open.tsx).
+ *
+ * One watcher for every hole on the page places each view and lifts kiso's page over them while one of its menus, dialogs or toasts
+ * stands over a hole (the lift: the 12-16 spike). It runs only when something may have moved: a change in the page, a resize, a scroll;
+ * then each frame until the holes have stood still for a moment and no overlay is open. An idle page does no work per frame.
  */
 
 interface Bridge {
@@ -16,7 +20,8 @@ declare global {
 	}
 }
 
-type TabEvent = { type: "navigated"; tab: string; url: string } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string };
+type Go = "back" | "forward" | "reload" | "stop";
+type TabEvent = { type: "navigated"; tab: string; url: string; canBack: boolean; canForward: boolean } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string };
 
 export const hasSiteView = (): boolean => window.kisoBrowser !== undefined;
 
@@ -34,74 +39,163 @@ export function siteUrl(raw: string): string | null {
 	return url.href;
 }
 
-/** One listener for the page's life, handing each tab its own events. */
+/** kiso's own things that stand over the page: while one of them meets a hole, kiso's page is over the views. */
+const OVERLAY = '[role="menu"], [role="dialog"], [role="listbox"], dialog[open], .menu, .pmenu, .cmenu, .uppop, .toast, .tip.show, .row-tip, .edge-tip, [data-overlay]';
+/** frames a hole must stand still before the watcher sleeps (a transition may pause between steps) */
+const STILL = 12;
+
+interface Hole {
+	readonly el: HTMLElement;
+	readonly tab: string;
+	last: DOMRect | null;
+	front: boolean | null;
+}
+
+const holes = new Set<Hole>();
 const listeners = new Map<string, (event: TabEvent) => void>();
-let listening = false;
+let frame = 0;
+let still = 0;
+let lifted = false;
+let path = "";
+/** the watcher's runs, for the proofs: an idle page adds none */
+let runs = 0;
+let watching = false;
 
 const same = (a: DOMRect | null, b: DOMRect): boolean => a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const meets = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-/** The view for `url` while `hole` is on the page: placed where the hole is, in front while it can be seen, closed when it goes. */
-export function useSiteView(url: string, hole: RefObject<HTMLElement | null>): { readonly at: string; readonly loading: boolean; readonly failed: string | null; readonly reload: () => void } {
+/** The window, with each hole cut out of the ground; its bottom corners are the card's. */
+function holesPath(rects: readonly DOMRect[]): string {
+	if (rects.length === 0) return "";
+	const r = 12;
+	const cut = rects.map(({ x, y, right, bottom }) => `M${x} ${y}H${right}V${bottom - r}A${r} ${r} 0 0 1 ${right - r} ${bottom}H${x + r}A${r} ${r} 0 0 1 ${x} ${bottom - r}Z`);
+	return `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z${cut.join("")}")`;
+}
+
+function tick(): void {
+	frame = 0;
+	runs += 1;
+	const bridge = window.kisoBrowser;
+	if (bridge === undefined) return;
+	let moving = false;
+	const fronts: DOMRect[] = [];
+	for (const hole of holes) {
+		const rect = hole.el.getBoundingClientRect();
+		const seen = rect.width > 0 && rect.height > 0 && document.visibilityState === "visible";
+		if (seen && !same(hole.last, rect)) (moving = true, void bridge.call({ op: "bounds", tab: hole.tab, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } }));
+		if (seen !== hole.front) void bridge.call({ op: seen ? "front" : "back", tab: hole.tab });
+		hole.last = rect;
+		hole.front = seen;
+		if (seen) fronts.push(rect);
+	}
+	const open = Array.from(document.querySelectorAll(OVERLAY), (el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+	const over = open.some((r) => fronts.some((f) => meets(r, f)));
+	if (over !== lifted) void bridge.call({ op: "lift", on: (lifted = over) });
+	const next = holesPath(fronts);
+	if (next !== path) {
+		path = next;
+		document.documentElement.style.setProperty("--holes", next);
+		document.documentElement.toggleAttribute("data-holes", next !== "");
+	}
+	still = moving || open.length > 0 ? 0 : still + 1;
+	if (still < STILL && holes.size > 0) frame = requestAnimationFrame(tick);
+}
+
+/** Something may have moved: look each frame until all is still again. */
+function wake(): void {
+	still = 0;
+	if (frame === 0) frame = requestAnimationFrame(tick);
+}
+
+const resized = new ResizeObserver(wake);
+
+function changed(records: readonly MutationRecord[]): boolean {
+	const was = new Map<Node, Map<string, string | null>>();
+	for (const r of records) {
+		if (r.target === document.documentElement) continue;
+		if (r.type !== "attributes") return true;
+		const of = was.get(r.target) ?? new Map<string, string | null>();
+		if (!of.has(r.attributeName!)) of.set(r.attributeName!, r.oldValue);
+		was.set(r.target, of);
+	}
+	return [...was].some(([node, of]) => [...of].some(([name, old]) => (node as Element).getAttribute(name) !== old));
+}
+
+function watch(bridge: Bridge): void {
+	if (watching) return;
+	watching = true;
+	bridge.listen((event) => {
+		const e = event as TabEvent;
+		listeners.get(e.tab)?.(e);
+	});
+	// the page's own changes (a menu added, a tab hidden, a panel opened), but not the watcher's own mark on the root, nor an attribute
+	// taken away and given back the same (React does that to a form's fields at each render)
+	new MutationObserver((records) => changed(records) && wake()).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true });
+	for (const on of ["resize", "scroll"] as const) addEventListener(on, wake, { capture: true, passive: true });
+	document.addEventListener("visibilitychange", wake);
+	Object.defineProperty(window, "kisoSiteRuns", { get: () => runs });
+}
+
+export interface SiteView {
+	readonly at: string;
+	readonly loading: boolean;
+	readonly failed: string | null;
+	readonly canBack: boolean;
+	readonly canForward: boolean;
+	readonly go: (to: Go) => void;
+	readonly outside: () => void;
+}
+
+/**
+ * The view for `url` while `hole` is on the page: placed where the hole is, in front while it can be seen, closed when it goes. With
+ * `output` (a kiso session's key), a page the model made on its preview server, in the outputs' own partition, held to that server.
+ */
+export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, output?: string): SiteView {
 	const bridge = window.kisoBrowser;
 	const tab = useRef<string | null>(null);
 	const [at, setAt] = useState(url);
 	const [loading, setLoading] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
+	const [history, setHistory] = useState({ canBack: false, canForward: false });
 
 	useEffect(() => {
-		if (bridge === undefined) return;
-		if (!listening) {
-			listening = true;
-			bridge.listen((event) => {
-				const e = event as TabEvent;
-				listeners.get(e.tab)?.(e);
-			});
-		}
+		const el = hole.current;
+		if (bridge === undefined || el === null) return;
+		watch(bridge);
 		let gone = false;
-		let frame = 0;
-		let last: DOMRect | null = null;
-		let front: boolean | null = null;
-		const place = (): void => {
-			const id = tab.current;
-			const el = hole.current;
-			if (id !== null && el !== null) {
-				const rect = el.getBoundingClientRect();
-				const seen = rect.width > 0 && rect.height > 0 && document.visibilityState === "visible";
-				if (seen && !same(last, rect)) void bridge.call({ op: "bounds", tab: id, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } });
-				if (seen !== front) void bridge.call({ op: seen ? "front" : "back", tab: id });
-				last = rect;
-				front = seen;
-			}
-			frame = requestAnimationFrame(place);
-		};
-		void bridge.call({ op: "open", url }).then((answer) => {
+		let mine: Hole | null = null;
+		void bridge.call(output === undefined ? { op: "open", url } : { op: "output", url, key: output }).then((answer) => {
 			const id = (answer as { tab?: string }).tab;
 			if (id === undefined) return setFailed((answer as { error?: string }).error ?? "");
 			if (gone) return void bridge.call({ op: "close", tab: id });
 			tab.current = id;
 			listeners.set(id, (e) => {
-				if (e.type === "navigated") setAt(e.url);
+				if (e.type === "navigated") (setAt(e.url), setHistory({ canBack: e.canBack, canForward: e.canForward }));
 				else if (e.type === "loading") (setLoading(e.loading), e.loading && setFailed(null));
 				else if (e.type === "failed") setFailed(e.reason);
 				else if (e.type === "closed") tab.current = null;
 			});
-			frame = requestAnimationFrame(place);
+			holes.add((mine = { el, tab: id, last: null, front: null }));
+			resized.observe(el);
+			wake();
 		});
 		return () => {
 			gone = true;
-			cancelAnimationFrame(frame);
+			if (mine !== null) (holes.delete(mine), resized.unobserve(el));
 			const id = tab.current;
 			tab.current = null;
 			if (id !== null) (listeners.delete(id), void bridge.call({ op: "close", tab: id }));
+			wake();
 		};
 		// the tab lives as long as the hole: a new address is a navigation (below), not a new tab
 	}, [bridge]);
 
 	useEffect(() => {
-		if (tab.current !== null && url !== at) void bridge?.call({ op: "navigate", tab: tab.current, url });
+		if (tab.current !== null && output === undefined && url !== at) void bridge?.call({ op: "navigate", tab: tab.current, url });
 		// only an address the person typed navigates; one the view reached is already there
 	}, [url]);
 
-	const reload = (): void => void (tab.current !== null && bridge?.call({ op: "navigate", tab: tab.current, url: at }));
-	return { at, loading, failed, reload };
+	const go = (to: Go): void => void (tab.current !== null && bridge?.call({ op: "go", tab: tab.current, to }));
+	const outside = (): void => void (tab.current !== null && bridge?.call({ op: "outside", tab: tab.current }));
+	return { at, loading, failed, ...history, go, outside };
 }

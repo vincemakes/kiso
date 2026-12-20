@@ -60,6 +60,7 @@ export const I = {
 	laptop: i16(<><rect x="4" y="5" width="16" height="11" rx="2" /><path d="M2.5 19h19" /></>),
 	phone: i16(<><rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 18h2" /></>),
 	back: i16(<path d="M19 12H5M11 6l-6 6 6 6" />),
+	forward: i16(<path d="M5 12h14M13 6l6 6-6 6" />),
 	cube: i16(<path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />),
 	code: i16(<path d="m9 8-4 4 4 4M15 8l4 4-4 4" />),
 	globe: i16(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3" /></>),

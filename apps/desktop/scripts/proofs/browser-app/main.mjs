@@ -139,7 +139,7 @@ const pid = wc.getOSProcessId();
 tabs.close(id);
 check((await waitUntil(() => wc.isDestroyed(), 5_000)) && !window.contentView.children.some((v) => v.webContents === wc), "a closed tab's page is destroyed and out of the window");
 check(await waitUntil(() => { try { return !process.kill(pid, 0); } catch { return true; } }, 5_000), "and its process ended");
-tabs.closeAll("model", "the proof");
+tabs.closeAll(["model"], "the proof");
 check(window.contentView.children.length === 1, "every model tab closed");
 const again = await tabs.openModel("s1", `${A}/`);
 check((await tabs.modelPage(again.tab).executeJavaScript("localStorage.getItem('model') + document.cookie")) === "null", "the session's last tab took its storage with it");

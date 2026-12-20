@@ -7,13 +7,21 @@ export type Rect = { readonly x: number; readonly y: number; readonly width: num
 
 export type Call =
 	| { readonly op: "open"; readonly url: string }
+	/** a page the model made, on its preview server (a loopback address), in the outputs' partition of `key` */
+	| { readonly op: "output"; readonly url: string; readonly key: string }
+	| { readonly op: "go"; readonly tab: string; readonly to: Go }
+	/** kiso's page over every site view while one of its menus or dialogs stands over a tab (the lift), or not */
+	| { readonly op: "lift"; readonly on: boolean }
 	| { readonly op: "navigate"; readonly tab: string; readonly url: string }
 	| { readonly op: "bounds"; readonly tab: string; readonly rect: Rect }
-	| { readonly op: "close" | "front" | "back"; readonly tab: string };
+	| { readonly op: "close" | "front" | "back" | "outside"; readonly tab: string };
+
+export type Go = "back" | "forward" | "reload" | "stop";
+const GO: ReadonlySet<string> = new Set(["back", "forward", "reload", "stop"]);
 
 /** What the page hears of its tab. */
 export type TabEvent =
-	| { readonly type: "navigated"; readonly tab: string; readonly url: string; readonly title: string }
+	| { readonly type: "navigated"; readonly tab: string; readonly url: string; readonly title: string; readonly canBack: boolean; readonly canForward: boolean }
 	| { readonly type: "loading"; readonly tab: string; readonly loading: boolean }
 	| { readonly type: "failed"; readonly tab: string; readonly url: string; readonly reason: string }
 	| { readonly type: "closed"; readonly tab: string; readonly reason: string };
@@ -25,6 +33,10 @@ const TAB_ID = /^t[0-9a-f]{16}$/;
 
 const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	open: ["op", "url"],
+	output: ["op", "url", "key"],
+	go: ["op", "tab", "to"],
+	lift: ["op", "on"],
+	outside: ["op", "tab"],
 	navigate: ["op", "tab", "url"],
 	bounds: ["op", "tab", "rect"],
 	close: ["op", "tab"],
@@ -44,6 +56,9 @@ export function parseCall(payload: unknown): Call | null {
 	if (!exactly(payload, KEYS[op])) return null;
 	if ("tab" in payload && (typeof payload["tab"] !== "string" || !TAB_ID.test(payload["tab"]))) return null;
 	if ("url" in payload && !url(payload["url"])) return null;
+	if (op === "output" && (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(payload["url"] as string) || typeof payload["key"] !== "string" || payload["key"].length > 256)) return null;
+	if (op === "go" && (typeof payload["to"] !== "string" || !GO.has(payload["to"]))) return null;
+	if (op === "lift" && typeof payload["on"] !== "boolean") return null;
 	if (op === "bounds") {
 		const r = payload["rect"];
 		if (!isRecord(r) || !exactly(r, ["x", "y", "width", "height"]) || !side(r["x"], -MAX_SIDE) || !side(r["y"], -MAX_SIDE) || !side(r["width"], 0) || !side(r["height"], 0)) return null;
@@ -67,20 +82,23 @@ export interface Sender {
 
 export type Admitted = { readonly ok: true; readonly call: Call } | { readonly ok: false; readonly reason: string };
 
+export type Owner = "person" | "output" | "model";
+
 /**
- * The four checks, then the tab: `ownerOf` is main's registry, and only a tab it made for the person may be named.
- * A tab id the page invents, or one of the model's, is refused.
+ * The four checks, then the tab: `ownerOf` is main's registry, and only a tab it made for kiso's page (the person's, or an output's)
+ * may be named. A tab id the page invents, or one of the model's, is refused.
  */
-export function admit(from: Sender, payload: unknown, ownerOf: (tab: string) => "person" | "model" | undefined): Admitted {
+export function admit(from: Sender, payload: unknown, ownerOf: (tab: string) => Owner | undefined): Admitted {
 	if (from.sender !== from.mainUi || from.mainUi === undefined) return { ok: false, reason: "not kiso's page" };
 	if (from.frame === null || from.frame !== from.mainFrame) return { ok: false, reason: "not the page's main frame" };
 	if (from.hostOrigin === undefined || from.frameOrigin !== from.hostOrigin) return { ok: false, reason: "not the host's origin" };
 	const call = parseCall(payload);
 	if (call === null) return { ok: false, reason: "not a valid call" };
-	if (call.op !== "open") {
+	if ("tab" in call) {
 		const owner = ownerOf(call.tab);
 		if (owner === undefined) return { ok: false, reason: "no such tab" };
-		if (owner !== "person") return { ok: false, reason: "not the person's tab" };
+		if (owner === "model") return { ok: false, reason: "not the person's tab" };
+		if (owner === "output" && (call.op === "navigate" || call.op === "outside")) return { ok: false, reason: "an output stays on its page" };
 	}
 	return { ok: true, call };
 }
