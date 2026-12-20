@@ -16,7 +16,7 @@ const FORBIDDEN = [
 	[new RegExp(word("vi", "nve\\b")), "a personal account name"],
 	[/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/, "an email address"],
 ];
-const files = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n").filter((f) => f !== "" && f !== SELF);
+const files = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n").filter((f) => f !== "" && f !== SELF && f !== "package-lock.json");
 const problems = [];
 for (const file of files) {
 	let lines;

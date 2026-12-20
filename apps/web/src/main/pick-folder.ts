@@ -16,6 +16,9 @@ function command(): { readonly cmd: string; readonly args: readonly string[] } |
 	return null;
 }
 
+/** The path the person chose, or null when they cancelled. */
+export type PickFolder = () => Promise<string | null>;
+
 /** One picker at a time: every request would otherwise put another system window on screen. */
 let open = false;
 

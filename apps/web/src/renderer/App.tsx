@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Sidebar, subtree } from "./sidebar/Sidebar.js";
-import { Mark, Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
+import { Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
 import { OpenContext } from "./panels/context.js";
+import { Bench } from "./panels/Bench.js";
+import { Edge } from "./panels/Edge.js";
 import { Workbench } from "./panels/Workbench.js";
 import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, toggled, widened, withSide, type Side, type Sides, type What } from "./state/sides.js";
 import { isLive } from "./state/live.js";
@@ -10,9 +12,9 @@ import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
 import { Loading, WorkView } from "./stream/WorkView.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
-import { Settings } from "./settings/Settings.js";
+import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
 import { Guide } from "./home/Guide.js";
-import { Tray } from "./home/Tray.js";
+import { Where } from "./home/Where.js";
 import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
 import { Folders } from "./home/Folders.js";
 import { actOnWork, forkWork, renameWork, chooseFolder, fetchAtFiles, fetchContext, fetchGit, fetchPrDraft, fetchSettings, postCommit, linkPr, postPr, saveSettings, sendPresence, stopTask, type OpenWork } from "./state/desk.js";
@@ -25,7 +27,7 @@ import { signIn } from "./state/auth.js";
 import { watchNotices } from "./state/notify.js";
 import { launchParams, openSession, type Session } from "./state/store.js";
 import { slotOf, workCache } from "./state/workcache.js";
-import { addFolderTo, useBrowser } from "./state/folders.js";
+import { askFolder, useBrowser, workFolders } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
 import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
@@ -79,6 +81,7 @@ export function App(): ReactNode {
 	const narrow = useSyncExternalStore(onNarrow, isNarrow);
 	const [browsing, browse] = useBrowser();
 	const [view, setView] = useState<"work" | "settings">("work");
+	const [page, setPage] = useState<SettingsPage>("general");
 	const [target, setTarget] = useState<Target>(() => ({ key: null, sessionId: launch.sessionId ?? newWorkId() }));
 	const [opened, setOpened] = useState<{ readonly target: Target; readonly session: Session } | null>(null);
 	const session = opened !== null && opened.target === target ? opened.session : null;
@@ -166,7 +169,7 @@ export function App(): ReactNode {
 			setModel: (patch) => saveSettings({ ...patch, session: target.sessionId }, target.key).then((r) => setSettings(r)),
 			atFiles: () => fetchAtFiles(target.key, target.sessionId).then((r) => r.files),
 			envVersion: settingsBump,
-			addFolder: () => addFolderTo(target.key, target.sessionId).then((m) => (setSettingsBump((n) => n + 1), m)),
+			folders: workFolders(target.key, target.sessionId, () => setSettingsBump((n) => n + 1)),
 		}),
 		[settings, target, settingsBump],
 	);
@@ -189,7 +192,7 @@ export function App(): ReactNode {
 		},
 		[goTo],
 	);
-	const pick = useCallback((): void => void browse(false).then((path) => path !== null && openFolder(path)), [browse, openFolder]);
+	const pick = useCallback((): void => void (document.documentElement.dataset["lights"] === undefined ? browse(false) : askFolder(false)).then((path) => path !== null && openFolder(path)), [browse, openFolder]);
 	// ⌘K: another folder
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent): void => {
@@ -294,20 +297,14 @@ export function App(): ReactNode {
 		<ControlsContext.Provider value={controls}>
 		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && side.open ? side.width : "closed"}>
 			{browsing !== null ? <Folders add={browsing.add} onChoose={browsing.done} onClose={() => browsing.done(null)} /> : null}
-			{/* the brand: the mark and the word at the top of the open sidebar, nothing beside the toggle with it closed; a click does nothing (New Conversation is the button below it) */}
-			{open ? (
-				<div className="brand" data-kind="brand">
-					<Mark size={24} />
-					<span className="word">Kiso</span>
-				</div>
-			) : null}
 			<button className="sidetoggle" onClick={() => (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open))} aria-label={open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
 				<SidebarIcon />
 			</button>
+			<Edge which="side" />
 			<Sidebar
 				works={rows}
 				active={{ key: activeKey, id: target.sessionId }}
-				settingsOn={view === "settings"}
+				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (setView("work"), narrow || setOpen(sideSaved()))} /> : null}
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
@@ -331,24 +328,20 @@ export function App(): ReactNode {
 					setTarget({ key: null, sessionId: newWorkId() });
 				}}
 				onNewIn={(key) => goTo(key, newWorkId())}
-				onSettings={() => setView("settings")}
+				onSettings={() => (view !== "settings" && setPage("general"), setView("settings"), setOpen(true))} // its three pages are in the sidebar; the choice to keep it closed comes back with Back
 			/>
 			<main className="main">{signedIn === true ? <VersionLine /> : null}
 				{view === "settings" ? (
-					<Settings />
+					<Settings page={page} />
 				) : (
-					<div className={`work${railOn && side.open ? " paneled" : ""}`}>
+					<div className="work">
 						<div className="chat">{header}{row?.unreadable !== undefined ? <Unreadable log={row.unreadable} /> : session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView
 								key={`${target.key ?? ""}/${target.sessionId}`}
 								session={session}
 								auto={launch.auto}
 								home={{
-									tray: (
-										<Tray
-											env={env}
-											onOpen={openFolder}
-										/>
-									),
+									tray: <Where env={env} onOpen={openFolder} />,
+									where: <Where env={env} at={{ key: target.key, session: target.sessionId }} />,
 									update: <UpdatePill />,
 									guide: settings !== null && (settings.setup === "signin" || settings.setup === "noprofile") ? <Guide settings={settings} onChanged={() => setSettingsBump((n) => n + 1)} /> : null,
 								}}
@@ -356,9 +349,8 @@ export function App(): ReactNode {
 								onFocused={() => setFocusDecision(null)}
 								lead={lead}
 							/></CardsContext.Provider></ForkContext.Provider></WorkContext.Provider></KeyContext.Provider></RootContext.Provider>}</div>
-						{railOn && side.open && session !== null ? (
+						{railOn && session !== null ? <Bench key={slot} open={side.open} wide={side.width === "full"} sidebar={open}>
 							<Workbench
-								key={slot}
 								side={side}
 								state={session.state}
 								wkey={target.key}
@@ -369,7 +361,7 @@ export function App(): ReactNode {
 								onFull={() => setSide(widened)}
 								onClose={() => setSide(hidden)}
 							/>
-						) : null}
+						</Bench> : null}
 					</div>
 				)}
 			</main>

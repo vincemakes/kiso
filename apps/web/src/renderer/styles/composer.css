@@ -1,0 +1,75 @@
+/* the two composers, the only glass: a conversation's box in a tray the text scrolls under, and home's one box with a strip below. The glass is
+   a layer of its own (::before): on the box itself it would hold a phone's menus, which are fixed to the window */
+.comp { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(652px, calc(100% - 44px)); padding: 4px; }
+.comp > *, .box > :not(.cmenu) { position: relative; }
+.comp:not(.inline)::before, .inline .box::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.comp:not(.inline) { border-radius: 24px; }
+.comp:not(.inline)::before { background: var(--tray); backdrop-filter: blur(12px) saturate(1.8); box-shadow: var(--tray-rim); }
+.box { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "plus text send"; align-items: center; min-height: 50px; padding: 8px 8px 8px 7px; border-radius: 20px; background: var(--box); box-shadow: var(--box-rim); }
+.box.grown { grid-template-columns: auto 1fr auto; grid-template-areas: "atts atts atts" "text text text" "plus model send"; row-gap: 2px; }
+.box > .atts { grid-area: atts; padding: 4px 7px; }
+.box > .cm { grid-area: plus; justify-self: start; }
+.box > textarea ~ .cm { grid-area: model; justify-self: end; }
+.box > .sendb { grid-area: send; justify-self: end; }
+.box textarea { grid-area: text; width: 100%; min-width: 0; border: 0; outline: 0; resize: none; background: none; font-size: 14.5px; line-height: 1.5; max-height: 160px; padding: 6px 3px; }
+.box.grown textarea { padding: 4px 9px 6px; }
+.box textarea::placeholder { color: var(--mute); opacity: 1; }
+.box.drag { box-shadow: var(--drop); }
+/* send: grey while there is nothing to send or it must wait, black when there is, a square while a run can be stopped */
+.sendb { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--on); box-shadow: inset 0 0 0 0.5px var(--line); display: grid; place-items: center; color: var(--faint); transition: 0.2s; }
+.sendb.ready, .sendb.run { background: var(--main); box-shadow: var(--main-ring); color: var(--on-main); }
+.sendb i { display: block; width: 10px; height: 10px; background: var(--on-main); border-radius: 2px; }
+/* under the box: the settings in plain words, each opening its menu above itself */
+.sline { display: flex; align-items: center; height: 32px; padding: 0 5px; }
+.sline .cpill { height: 26px; padding: 0 8px; border-radius: 8px; color: var(--ink2); font-size: 12.5px; }
+.comp:not(.inline) .sline .sub { color: var(--ink2); } /* a picture may be scrolled under it */
+/* at the right end of the tray, so that it covers no words */
+.latest { flex: none; height: 26px; margin-left: auto; padding: 0 10px; border-radius: 8px; color: var(--ink); font-size: 12.5px; font-weight: 500; animation: fade 0.15s var(--ease) both; }
+.latest:hover { background: var(--on); }
+.sline.busy .cpill { opacity: 0.7; }
+/* what the box has to say stands above it, in the tray */
+.comp > :is(.cwarn, .cnote, .cquiet, .link) { margin: 4px 6px 6px; padding: 2px 8px; }
+.comp > .cwarn { padding: 7px 10px; }
+
+/* home: the box is the glass */
+.comp.inline { position: static; transform: none; width: min(680px, 100%); padding: 0; isolation: isolate; }
+.inline .box { z-index: 1; row-gap: 0; padding: 18px 12px 12px; border-radius: 26px; background: none; box-shadow: none; }
+.inline .box::before { background: var(--glass); backdrop-filter: blur(9px) saturate(1.9); box-shadow: var(--glass-rim); }
+.inline .box.drag::before { box-shadow: var(--drop); }
+.inline .box textarea { min-height: 58px; padding: 0 8px; font-size: 16px; }
+.inline .sendb { width: 32px; height: 32px; margin-left: 6px; }
+.inline :is(.box, .sline) .cpill:not(.round) { height: 32px; padding: 0 9px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
+.inline .sline { height: auto; width: calc(100% - 28px); margin: -18px auto 0; padding: 24px 10px 6px; border-radius: 0 0 20px 20px; background: var(--strip); box-shadow: var(--strip-rim); }
+/* left, where the Work is (home/Where.tsx); right, the tier and the model. Narrower, the folder and the branch are cut and "Local" is its icon */
+.sline > .sgap { flex: 1; }
+.sline :is([data-act="folder"], [data-act="branch"], .where) { gap: 6px; min-width: 0; }
+.sline :is([data-act="folder"], [data-act="branch"]) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sline [data-act="folder"] > span { max-width: 160px; }
+.sline [data-act="branch"] > span { max-width: 180px; font-size: 12px; }
+.sline :is([data-act="folder"], [data-act="branch"]) .i16, .sline .where .i16 { flex: none; color: var(--mute); }
+.sline .where { display: inline-flex; align-items: center; cursor: default; }
+.sline > .cm { min-width: 0; }
+.sline [data-act="model"] { max-width: 100%; }
+.sline [data-act="model"] > [data-field="model-pill"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* by the conversation's own width (a wide Workbench leaves it as little as 240 px): Local, then the branch, become icons */
+.chat { container-type: inline-size; }
+@container (max-width: 760px) {
+	.sline .where > span { display: none; }
+	.sline [data-act="branch"] > span { max-width: 96px; }
+}
+@container (max-width: 520px) {
+	.sline :is([data-act="folder"], [data-act="branch"]) > span { display: none; }
+	.sline .cpill { padding: 0 6px; }
+	.sline [data-act="tier"] { margin-right: 2px; }
+}
+@container (max-width: 360px) {
+	.sline .where { display: none; }
+}
+/* the button of an open menu */
+.comp .cm > .cpill[aria-expanded="true"] { color: var(--ink); }
+
+@media (prefers-reduced-transparency: reduce) {
+	.comp:not(.inline)::before { background: var(--track); backdrop-filter: none; }
+	.box, .inline .box::before { background: var(--raise); backdrop-filter: none; }
+	.inline .sline { background: var(--sunk); }
+}

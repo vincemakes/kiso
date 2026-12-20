@@ -1,15 +1,105 @@
+/* every colour of the page is here, and nowhere else (scripts/gates/colours.mjs): light first, then dark. The page follows the system, or the choice
+   made in Settings on this device (state/theme.ts). What each one is for: apps/desktop/DESIGN.md */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 :root {
-	--ink: #1c1c1e;
-	--mute: #8a8a8e;
-	--faint: #b4b4ba;
-	--line: #ececee;
-	--blue: #2f6bff;
-	--green: #1f9d57;
-	--red: #d94a4a;
-	--amber: #d98a1a;
-	--sunk: #f6f6f8;
+	/* words: ink, ink2 (rows, table heads), mute (notes, times, placeholders); faint is for icons and marks, never words */
+	--ink: light-dark(#1b1c20, #ececf0);
+	--ink2: light-dark(#4c4e56, #c3c5cd);
+	--mute: light-dark(#62656f, #a2a5b0);
+	--faint: light-dark(#7d808a, #a2a5b0);
+	--link: light-dark(#245be0, #8db0ff);
+	--green: light-dark(#13703e, #5cc98b);
+	--red: light-dark(#b83232, #f08a84);
+	--warn: light-dark(#8a4a0a, #ecb567);
+	--violet: light-dark(#7a4bd0, #b79af2);
+	/* marks */
+	--blue: light-dark(#2f6bff, #6b98ff);
+	--running: light-dark(#1f9d57, #2ba565);
+	--amber: light-dark(#d98a1a, #e0a03c);
+	--seg-system: #8b5cf6;
+	--seg-instructions: #14b8a6;
+	--seg-tools: #f97316;
+	/* surfaces: the window (in the app its own material shows through, app.css), the sheet, a card and what floats; a well is a tone off its card */
+	--solid: light-dark(#e9ecf1, #18191d);
+	--ground: var(--solid);
+	--paper: light-dark(#fff, #212226);
+	--raise: light-dark(#fff, #2a2b30);
+	--sunk: light-dark(#f4f5f8, #2f3036);
+	--track: light-dark(#e9ebef, #3c3e45);
+	--key: light-dark(#fff, #44464e);
+	--groove: light-dark(rgba(22, 26, 38, 0.07), rgba(0, 0, 0, 0.25)); /* what the key stands in */
+	--hover: light-dark(rgba(22, 26, 38, 0.045), rgba(255, 255, 255, 0.06));
+	--on: light-dark(rgba(22, 26, 38, 0.065), rgba(255, 255, 255, 0.1));
+	--line: light-dark(rgba(22, 26, 38, 0.085), rgba(255, 255, 255, 0.08));
+	--edge: light-dark(rgba(22, 26, 38, 0.17), rgba(255, 255, 255, 0.17));
+	--mine: linear-gradient(light-dark(#f4f5f8, #34363c), light-dark(#eeeff3, #2f3136));
+	--mine-end: light-dark(#eeeff3, #2f3136);
+	--good-bg: light-dark(#e8f6ec, #26382f);
+	--bad-bg: light-dark(#fcedec, #402c2d);
+	--warn-bg: light-dark(#fdf3df, #3a3224);
+	--info-bg: light-dark(#eef3ff, #2b3347);
+	--mark: light-dark(#cfe0ff, #3d5891);
+	--veil: light-dark(rgba(20, 20, 24, 0.3), rgba(0, 0, 0, 0.55));
+	/* the same in both: what was made is never recoloured and a clear picture stands on white; a picture opened large and a terminal are dark */
+	--white: #fff;
+	--scrim: rgba(17, 17, 19, 0.84);
+	--on-scrim: #f4f4f5;
+	--scrim-key: rgba(255, 255, 255, 0.14);
+	--scrim-hover: rgba(255, 255, 255, 0.24);
+	--term: #161618;
+	--term-ink: #d9d9dc;
+	--tip: light-dark(#1f1f22, #3c3e45);
+	--tip-note: light-dark(#a9a9b0, #c3c5cd);
+	/* the next thing to do: one in a view */
+	--button: linear-gradient(light-dark(#fff, #3d3f46), light-dark(#f7f7f9, #37393f));
+	--main: linear-gradient(light-dark(#3b3d45, #fff), light-dark(#1b1c20, #dfe0e5));
+	--on-main: light-dark(#fff, #17181b);
+	--main-ring: inset 0 0.5px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.28);
+	/* a groove in the window: a field */
+	--well: light-dark(rgba(22, 26, 38, 0.032), rgba(0, 0, 0, 0.2));
+	--well-rim: inset 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.06), rgba(255, 255, 255, 0.09)), inset 0 1px 1.5px light-dark(rgba(22, 26, 38, 0.05), transparent);
+	/* three shadows. In dark a shadow hardly shows: the ring is white, with a slightly brighter top edge */
+	--ring: light-dark(rgba(22, 26, 38, 0.13), rgba(255, 255, 255, 0.1));
+	--lit: inset 0 0.5px 0 light-dark(transparent, rgba(255, 255, 255, 0.09));
+	--sheet: var(--lit), 0 0 0 0.5px var(--ring), 0 1px 1.5px light-dark(rgba(22, 26, 38, 0.05), rgba(0, 0, 0, 0.25)), 0 6px 20px light-dark(rgba(22, 26, 38, 0.055), rgba(0, 0, 0, 0.25));
+	--card: var(--lit), 0 0 0 0.5px var(--ring), 0 1px 2px light-dark(rgba(22, 26, 38, 0.06), rgba(0, 0, 0, 0.25));
+	--float: var(--lit), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.15), rgba(255, 255, 255, 0.14)), 0 1px 2px light-dark(rgba(22, 26, 38, 0.06), rgba(0, 0, 0, 0.25)), 0 12px 36px light-dark(rgba(22, 26, 38, 0.15), rgba(0, 0, 0, 0.5));
+	/* home's wash, so that the glass has something to show */
+	--wash: radial-gradient(1100px 760px at 12% 18%, light-dark(rgba(146, 176, 232, 0.3), rgba(84, 116, 178, 0.26)), transparent 78%), radial-gradient(1100px 760px at 92% 88%, light-dark(rgba(238, 190, 164, 0.3), rgba(168, 108, 80, 0.22)), transparent 78%), light-dark(#fbfbfd, #1e1f23);
+	/* the glass: home's box with its strip; the conversation's tray with its box. The tray is solid enough for its words over a black or a white picture */
+	--glass: linear-gradient(light-dark(rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.13)), light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.07)));
+	--glass-rim: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.28)), inset 0 0 0 0.5px light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.13)), inset 0 0 14px light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.04)), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.16), rgba(0, 0, 0, 0.5)), 0 2px 4px rgba(22, 26, 38, 0.05), 0 18px 44px -8px light-dark(rgba(22, 26, 38, 0.2), rgba(0, 0, 0, 0.5));
+	--strip: light-dark(rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.05));
+	--strip-rim: inset 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.09), rgba(255, 255, 255, 0.1)), inset 0 -1px 0 light-dark(rgba(255, 255, 255, 0.7), transparent);
+	--tray: linear-gradient(light-dark(rgba(240, 242, 247, 0.82), rgba(54, 56, 64, 0.88)), light-dark(rgba(234, 237, 243, 0.84), rgba(48, 50, 57, 0.88)));
+	--tray-rim: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.2)), inset 0 -1px 0 light-dark(rgba(255, 255, 255, 0.75), transparent), inset 0 0 10px light-dark(rgba(255, 255, 255, 0.5), transparent), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.13), rgba(0, 0, 0, 0.5)), 0 14px 36px -10px light-dark(rgba(22, 26, 38, 0.18), rgba(0, 0, 0, 0.5));
+	--box: linear-gradient(light-dark(rgba(255, 255, 255, 0.9), rgba(42, 44, 50, 0.94)), light-dark(rgba(255, 255, 255, 0.78), rgba(38, 40, 45, 0.9)));
+	--box-rim: inset 0 1px 0 light-dark(#fff, rgba(255, 255, 255, 0.12)), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.13), rgba(0, 0, 0, 0.45)), 0 1px 2px light-dark(rgba(22, 26, 38, 0.06), transparent), 0 5px 14px -4px light-dark(rgba(22, 26, 38, 0.12), rgba(0, 0, 0, 0.4));
+	/* the effort slider's fill, and nothing else: the whole run of colour is as long as the track, so a higher level shows more of it */
+	--neon: linear-gradient(90deg, light-dark(#3f7bff, #4d86ff), light-dark(#7a5cff, #8b6bff) 48%, light-dark(#d255e0, #e066e8) 82%, light-dark(#ff5fa8, #ff70b0));
+	--glow: light-dark(rgba(150, 80, 240, 0.28), rgba(160, 100, 255, 0.42));
+	--thumb: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 4px rgba(0, 0, 0, 0.24);
+	--drop: 0 0 0 2px var(--blue), 0 8px 30px rgba(47, 107, 255, 0.15);
+	/* the sheet stands --gap in from the window; its header is --hd high, and the keys beside it share its middle: --top is the whole row */
+	--gap: 8px;
+	--hd: 44px;
+	--top: calc(var(--gap) * 2 + var(--hd));
 	--ease: cubic-bezier(0.22, 0.9, 0.24, 1);
+	/* the sidebar, the overview and the Workbench open and close alike: it starts gently, so that the eye can follow the edge */
+	--move: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 	--spring: cubic-bezier(0.34, 1.4, 0.5, 1);
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-	--sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+	--sans: system-ui, -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+}
+@media (prefers-reduced-motion: reduce) { :root { --move: 0s; } }
+/* in the desktop app the ground is a tint over the window's own material (apps/desktop/src/window.ts: the pair was measured together), unless the
+   person asked for less transparency. A wallpaper of any colour comes through it, so grey words that stand on it are the darker grey, and that
+   grey a step further from the ground, to keep 4.5 to 1 over a dark wallpaper in light and a white window in dark (owner 2026-12-18: tint B) */
+@media not (prefers-reduced-transparency: reduce) {
+	:root[data-lights] { --ground: light-dark(rgba(241, 239, 245, 0.4), rgba(21, 19, 23, 0.38)); }
+	/* a still grain, a level or two either way, breaks up the steps a slowly changing desktop leaves in the blurred material: 8-bit bands */
+	:root[data-lights] .win { background: url("data:image/png;base64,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") 0 0 / 32px, var(--ground); }
+	:root[data-lights] :is(.side, .rail-h, .pv-h, .mhead, .startfield, .nothing) { --ink2: light-dark(#45474f, #caccd4); --mute: var(--ink2); }
 }

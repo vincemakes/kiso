@@ -19,7 +19,7 @@
 		"build": "tsc -p tsconfig.build.json && vite build",
 		"typecheck": "tsc -p tsconfig.json",
 		"check": "npm run build && npm run typecheck && npm run gates && npm run proofs:fast",
-		"gates": "node scripts/gates/size.mjs && node scripts/gates/deps.mjs && node scripts/gates/imports.mjs && node scripts/gates/names.mjs && node scripts/gates/paths.mjs && node ../../scripts/check-cjk.mjs",
+		"gates": "node scripts/gates/size.mjs && node scripts/gates/deps.mjs && node scripts/gates/imports.mjs && node scripts/gates/names.mjs && node scripts/gates/colours.mjs && node scripts/gates/paths.mjs && node ../../scripts/check-cjk.mjs",
 		"proofs:fast": "node scripts/proofs/all.mjs fast",
 		"proofs:full": "node scripts/proofs/all.mjs full",
 		"check:full": "npm run build && npm run typecheck && npm run gates && npm run proofs:full",
@@ -33,6 +33,7 @@
 		"@vincemakes/kiso-protocol": "0.62.0",
 		"@vincemakes/kiso-provider-openai": "0.62.0",
 		"@vincemakes/kiso-runtime": "0.62.0",
+		"@vincemakes/kiso-secrets": "0.62.0",
 		"@vincemakes/kiso-server": "0.62.0",
 		"@vincemakes/kiso-tools-node": "0.62.0"
 	},

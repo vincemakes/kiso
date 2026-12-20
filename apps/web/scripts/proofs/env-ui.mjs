@@ -31,6 +31,7 @@ const app = await launchApp({ data: scratch("env-data"), workspace: ws, env: { K
 	{ events: [sh("c1", `cd ${docs} && ls`), sh("c4", `cd ${ws}/agent && ls`), sh("c2", "cd /nonexistent; echo hello"), sh("c3", "gh pr create --fill"), { type: "stop", reason: "tool_use" }] },
 	{ events: [{ type: "text_delta", text: "Done." }, { type: "stop", reason: "end_turn" }] },
 	{ events: [{ type: "text_delta", text: "Noted." }, { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "text_delta", text: "Understood." }, { type: "stop", reason: "end_turn" }] },
 	{ events: [{ type: "text_delta", text: "Over here." }, { type: "stop", reason: "end_turn" }] },
 ] });
 const q = (js) => app.evaluate(js);
@@ -61,11 +62,13 @@ await typeAt("@note");
 check(await waitUntil(async () => (await app.count("[data-at$='note.txt']")) === 1, 5000), "the @ list is read again after the folders changed: the added folder's file is there");
 await typeAt("");
 check(/Copy branch name/.test(await menu("rhttps://github.com/acme/site/pull/7")), "once gh has said the pull request's branch, its Repository row offers Copy branch name");
+const chip = () => q("[...document.querySelectorAll('.box [data-attachment=folder]')].map((e) => e.textContent + '|' + e.title).join()");
+check((await chip()) === `${basename(docs)}|${docs}` && (await app.count("[data-act=send].ready")) === 0, `a folder just added is a chip in the box, its path said on hover; alone it is nothing to send (${await chip()})`);
 await q(`window.__kiso.send("hi")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 30_000);
 const log = (await clientFor(app.host()).session("e1").replay()).events.filter((e) => e.type === "user_input").at(-1);
 check(Array.isArray(log.content) && log.content[0].text === `Environment update from kiso (a fact about this session, not a request from the person): added ${docs}. Use absolute paths there.` && log.content[1].text === "hi", "the model's next message carries one update line before it");
-check((await q("[...document.querySelectorAll('[data-kind=me]')].at(-1).textContent")) === "hi", "the bubble shows only what the person typed");
+check((await q("[...document.querySelectorAll('[data-kind=me]')].at(-1).textContent")) === "hi" && (await chip()) === "", "the bubble shows only what the person typed, and the chip is gone");
 await app.click("[data-act=add]");
 await app.click("[data-add=folder]");
 check(await waitUntil(async () => /already|added|duplicate|nested/i.test((await app.text("[data-kind=attach-note]")) ?? ""), 5_000), "adding the same folder again is refused in the host's words, in the composer");
@@ -77,6 +80,17 @@ check(await waitUntil(async () => opened() === `reveal ${ws}\n`, 3000) && stale 
 await app.click(`[data-env-row=f1]`);
 await app.click(`[data-menu-act="Remove from this Work"]`);
 check(await waitUntil(async () => (await app.count("[data-group=added] .r-row")) === 0 && (await app.count("[data-group=recent] .r-row")) === 2), "Remove: the folder goes back to Recent (the log still has the cd)");
+// added by + and taken out by the chip's x: the model hears only of the removal before
+await app.click("[data-act=add]");
+await app.click("[data-add=folder]");
+check(await waitUntil(async () => (await chip()) === `${basename(docs)}|${docs}` && (await app.count("[data-group=added] .r-row")) === 1, 5000), "Add folder in the + menu: it is added at once, and a chip");
+await app.shot("folder-chip");
+await app.click(".box [data-attachment=folder] .att-x");
+check(await waitUntil(async () => (await chip()) === "" && (await app.count("[data-group=added] .r-row")) === 0, 5000), "the chip's x takes the folder out again");
+await q(`window.__kiso.send("again")`);
+await waitUntil(async () => (await app.count("[data-kind=footer]")) === 3, 30_000);
+const told = (await clientFor(app.host()).session("e1").replay()).events.filter((e) => e.type === "user_input").at(-1).content;
+check(told.length === 2 && told[0].text.endsWith(`from the person): removed ${docs}.`) && told[1].text === "again", `of a folder that came and went the model is told nothing (${JSON.stringify(told)})`);
 // a Work of another project: the host's current folder is not its folder, and the card acts in the Work's own space (its folder's key)
 const other = realpathSync(scratch("env-b"));
 const { key } = await q(`fetch("/desk/folder", { method: "POST", body: JSON.stringify({ path: ${JSON.stringify(other)} }) }).then((r) => r.json())`);

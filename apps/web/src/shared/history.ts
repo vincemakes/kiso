@@ -3,7 +3,7 @@
  * answers. A Work is one session; it belongs to the folder it was started in.
  */
 
-/** idle: nothing to say; running: a run is live in this host; waiting: the run waits for the person's answer. */
+/** idle: nothing to say; running: a run is live; waiting: it waits for the person's answer. `elsewhere`: another process runs it. */
 export type WorkState = "idle" | "running" | "waiting";
 
 export interface WorkRow {
@@ -18,7 +18,7 @@ export interface WorkRow {
 	readonly updatedAt: number;
 	readonly events: number;
 	readonly runs: number;
-	readonly state: WorkState;
+	readonly state: WorkState; readonly elsewhere?: true;
 	/** its log cannot be read: why, and the file; the title is then its name or its id */
 	readonly unreadable?: { readonly why: string; readonly path: string };
 	/** the Work this one was forked from (the sidebar lists a fork after it, one step in) */

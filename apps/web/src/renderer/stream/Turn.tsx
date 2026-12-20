@@ -131,6 +131,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 		<RunContext.Provider value={turn.id}>
 			<div className={fresh.current ? "turn fresh" : "turn"} data-turn={turn.id} data-open={turn.phase === "running" ? "1" : undefined}>
 			<MeAttachments pictures={turn.pictures} files={turn.files} />
+			<div className="asked">
 			{turn.woke !== true && (turn.user !== "" || (turn.pictures.length === 0 && turn.files.length === 0)) ? <MeText text={turn.user} /> : null}
 			{turn.user !== "" ? (
 				<div className="racts me-acts" data-kind="me-acts">
@@ -138,6 +139,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 					{onRewind === undefined ? null : <button className="ab" disabled={onRewind === null} title={onRewind === null ? t.rewindBusy : t.rewind} aria-label={t.rewind} onClick={() => onRewind?.()} data-act="rewind"><I.refresh /></button>}
 				</div>
 			) : null}
+			</div>
 			{inProcess.length > 0 || live ? <Process turn={turn} items={inProcess} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} /> : null}
 			{openAsks.map((ask: Ask) => (
 				<Approval key={ask.id} ask={ask} onAnswer={interrupted ? null : onAnswer} />

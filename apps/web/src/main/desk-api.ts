@@ -3,6 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { canonicalPath, claimProjectDir, projectDirFor } from "@vincemakes/kiso-code/config";
 import { atFiles, deskRead, SAFE_ID } from "./fs-routes.js";
+import { attachable } from "./attached.js";
 import { contextParts } from "./context.js";
 import { changeMemory, memoryOf } from "./memory.js";
 import { rename } from "./names.js";
@@ -15,7 +16,7 @@ import { existing, Refusal, resolveInside } from "./files.js";
 import { artifactKind } from "./artifacts.js";
 import { framable, type Previews } from "./preview.js";
 import { listDirs, validateFolder } from "./folders.js";
-import { pickFolder } from "./pick-folder.js";
+import type { PickFolder } from "./pick-folder.js";
 import { folderInfo } from "./folder-info.js";
 import { changeFolders, foldersOf, stopRoots } from "./work-folders.js";
 import { environmentRows, openRow, workPrs } from "./environment.js";
@@ -47,6 +48,7 @@ export interface DeskContext {
 	readonly setPresence: (p: Presence) => void;
 	readonly notices: (seq: number) => { readonly seq: number; readonly notices: readonly Notice[] };
 	readonly previews: Previews;
+	readonly pickFolder: PickFolder;
 	/** ADR-0062 § 10c: ask_user's waiting questions */
 	readonly asks: AskBridge;
 	readonly updates: UpdateWatch;
@@ -338,8 +340,13 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			return opened === null ? json(500, {}) : json(200, { key: opened.key, folder: basename(workspace) });
 		}
 		if (path === "/desk/pick-folder" && post) {
-			const picked = await pickFolder();
+			const picked = await ctx.pickFolder();
 			return json(200, picked === null ? { cancelled: true } : { path: picked });
+		}
+		if (path === "/desk/attachable" && post) {
+			if (away) throw new Refusal(403, NOT_AWAY);
+			attachable((await readJson(req))["path"]);
+			return json(200, {});
 		}
 		if (path === "/desk/recent" && req.method === "GET") {
 			const rows = ctx.settings.recents().flatMap((p) => {

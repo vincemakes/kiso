@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { fmt, t } from "../i18n/index.js";
+import { inApp } from "../state/in-app.js";
 import { fetchUpdate } from "../state/update.js";
 import { apart } from "../../shared/update.js";
 
@@ -30,7 +31,7 @@ export function VersionLine(): ReactNode {
 		<div className="verline" data-kind="version-line" data-left={left} role="status">
 			<b>{left === "restart" ? t.hostBehind : t.pageBehind}</b>
 			{left === "reload" ? <button type="button" data-act="reload-page" onClick={() => location.reload()}>{t.reloadPage}</button> : null}
-			<span>{fmt(t.versionsApart, { host, page: PAGE })}</span>
+			<span>{fmt(inApp() ? t.versionsApartInApp : t.versionsApart, { host, page: PAGE })}</span>
 		</div>,
 		document.body,
 	);

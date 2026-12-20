@@ -47,9 +47,19 @@ export function Delta({ d }: { readonly d: ReturnType<typeof delta> }): ReactNod
 	if (d === "modified") return <span className="delta mod" data-field="delta">{t.deltaModified}</span>;
 	return (
 		<span className="delta" data-field="delta">
-			<em className="plus">+{d.added}</em>
-			{d.removed > 0 ? <em className="minus">−{d.removed}</em> : null}
+			<Lines {...d} />
 		</span>
+	);
+}
+
+/** Lines added and removed, the same everywhere; a count of zero is not shown (both zero: nothing is). */
+export function Lines({ added, removed }: { readonly added: number; readonly removed: number }): ReactNode {
+	return (
+		<>
+			{added > 0 ? <em className="plus">+{added}</em> : null}
+			{added > 0 && removed > 0 ? " " : null}
+			{removed > 0 ? <em className="minus">−{removed}</em> : null}
+		</>
 	);
 }
 

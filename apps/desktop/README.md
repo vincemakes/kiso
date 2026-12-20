@@ -1,0 +1,46 @@
+# Kiso for macOS
+
+A window around [kiso web](../web): the same page and the same host, with a Mac app's menus, folder dialog, notifications and
+Dock icon. It works on the same conversations, settings and sign-ins as the terminal and `kiso web`, at the same time as them.
+
+How it looks, and why, is in [DESIGN.md](DESIGN.md); a change to the look changes that file too.
+
+The app has a version of its own, from 0.1.0 (`package.json` here). It carries one exact agent, the kiso packages of the tree it was
+built from, which have the version all of kiso's npm packages share; an npm upgrade does not change it. About Kiso shows both. A
+release of the agent (`vX.Y.Z`) does not touch the app's number; a release of the app is tagged `desktop-vX.Y.Z`.
+
+Not released. Apple silicon only, signed ad hoc, so it is for the machine it was built on.
+
+## Build the app
+
+```sh
+npm ci && npm run build            # at the top of the repository
+cd apps/desktop && npm ci && npm run app
+open release/mac-arm64/Kiso.app
+```
+
+A copy that was downloaded or sent is stopped by macOS, since no Apple developer signed it: build it where it is used.
+
+## How it works
+
+| Process | What it does |
+|---|---|
+| main (`src/main.ts`) | the window, the menus, the dialogs; starts, restarts and stops the host |
+| host (`src/host-process.ts`) | the web app's host, imported from `apps/web`, at `http://127.0.0.1:4377` (`kiso web` has 4317). `KISO_DESKTOP_PORT` names another port; when it is taken, any free one is used |
+| page | sandboxed, with no Node, no preload script and no way to speak to main: it talks to the host over HTTP, like any browser |
+| background tasks | plain processes of their own. They go on when the app quits or is killed |
+
+- **Closing the window** hides it; runs go on. **Quitting** asks first while a run is going, then stops it as the page's Stop does.
+- **The host crashes:** it is started again at the same address and the page reconnects. After five times in a minute you are asked.
+- **Environment:** opened from Finder, the app asks your login shell for its environment once (five seconds at most), so that commands
+  see the `PATH` and the keys your terminal has. The values are never logged.
+- **Notifications** are on from the first launch; Settings turns them off. macOS asks once whether to allow them.
+- **Light and dark** follow the Mac, or the choice in the page's Settings. The app reads that choice from a cookie of the page's, the one
+  thing it learns from it.
+- What the host prints is in `~/Library/Logs/Kiso/host.log`.
+
+## Develop
+
+`npm run build && npm start` runs the app from the build. `npm run gates` checks the size (2,000 lines), the imports and that
+nothing outside this folder installs Electron. `npm run proofs` drives the real app; it opens windows, so run it on a machine nobody
+is using. `KISO_DESKTOP_APP=<path to Kiso.app>` proves a packaged one.

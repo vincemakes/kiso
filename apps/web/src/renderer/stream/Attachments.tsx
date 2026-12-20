@@ -4,6 +4,7 @@ import { fmt, t } from "../i18n/index.js";
 import type { Attached } from "../state/line.js";
 import { CopyButton } from "./Answer.js";
 import { Picture } from "./Artifacts.js";
+import { I } from "./Icons.js";
 import { LightboxContext } from "./Lightbox.js";
 import { WorkContext } from "./links.js";
 
@@ -26,7 +27,16 @@ export function MeAttachments({ pictures, files }: { readonly pictures: readonly
 					</button>
 				);
 			})}
-			{files.map((f, i) => (
+			{files.map((f, i) => f.path !== undefined ? (
+				// by its path: nothing of it is here to open
+				<span key={`${i}/${f.name}`} className="me-file by-path" data-file={f.name} data-path={f.path} title={f.path}>
+					<span className="me-ft"><I.file /></span>
+					<span className="me-fn">
+						<b>{f.name}</b>
+						<small>{f.path.slice(0, f.path.lastIndexOf("/")) || "/"}</small>
+					</span>
+				</span>
+			) : (
 				<button key={`${i}/${f.name}`} className="me-file" onClick={() => setOpen(f)} data-file={f.name} title={f.name}>
 					<span className="me-ft">{(f.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "TXT"}</span>
 					<span className="me-fn">

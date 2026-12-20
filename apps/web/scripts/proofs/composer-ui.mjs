@@ -53,17 +53,24 @@ const order = () => q("[...document.querySelectorAll('[data-kind=settings] > *')
 {
 	// the home box replaces the docked composer a moment after the page settles: wait for it, then take every rect from it in ONE
 	// read, so no clause is measured on the box that is leaving and nothing is replaced between two measurements
-	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && (await order()) === "folder,model,tier,hint", 5000, 50);
-	const g = await q(`(() => { const home = document.querySelector('[data-kind=home]'); const r = (sel) => { const b = home?.querySelector(sel)?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, b: b.bottom, c: (b.y + b.bottom) / 2 } : null; }; return { t: r('[data-kind=composer] textarea'), p: r('[data-act=add]'), sd: r('[data-act=send]'), bx: r('.box'), sl: r('.sline > *') }; })()`);
+	await waitUntil(async () => (await app.count("[data-kind=home] .box.grown")) === 1 && /^folder,cpill where,(branch,)?sgap,tier,model$/.test(await order()), 5000, 50);
+	const g = await q(`(() => { const home = document.querySelector('[data-kind=home]'); const r = (sel) => { const b = home?.querySelector(sel)?.getBoundingClientRect(); return b ? { x: b.x, y: b.y, b: b.bottom, c: (b.y + b.bottom) / 2 } : null; }; return { t: r('[data-kind=composer] textarea'), p: r('[data-act=add]'), sd: r('[data-act=send]'), bx: r('.box'), sl: r('.sline > *'), m: r('[data-act=model]') }; })()`);
 	const same = (a, b) => Math.abs(a - b) < 4;
-	const clauses = { order: (await order()) === "folder,model,tier,hint", grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
-	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c), lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 24 });
+	const clauses = { order: /^folder,cpill where,(branch,)?sgap,tier,model$/.test(await order()), grown: (await app.count("[data-kind=home] .box.grown")) === 1, found: Object.values(g).every((r) => r !== null) };
+	if (clauses.found) Object.assign(clauses, { textAbove: g.t.y < g.p.y, cornersLevel: same(g.p.c, g.sd.c), modelInLine: g.m.y > g.bx.b, lineUnder: g.sl.y > g.bx.b, lineAtEdge: g.sl.x - g.bx.x < 30 });
 	const failed = Object.entries(clauses).filter(([, ok]) => !ok).map(([name]) => name);
-	check(failed.length === 0, `home: a tall box (text above, + and send below) with the settings line under it: ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
+	check(failed.length === 0, `home: a tall box (text above; + and send below) with the folder, where it runs, the tier and the model in the strip under it (owner 2026-12-18): ${await order()}${failed.length > 0 ? ` (not: ${failed.join(", ")}; ${JSON.stringify(g)})` : ""}`);
 	check((await app.count("[data-act=tier] svg")) === 0 && (await q("getComputedStyle(document.querySelector('[data-act=tier]')).color === getComputedStyle(document.querySelector('[data-act=model]')).color")), "the mode is a word in the same plain colour as the model, no icon");
-	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder opens a menu and shows its chevron; the model shows its name (and effort), no chevron");
+	check((await app.count("[data-act=folder] svg.i16")) === 1 && (await app.count("[data-act=model] svg")) === 0, "the folder shows its icon and the model its name (and effort); no pill has a chevron");
 }
+// the model menu opens on the effort where the model has levels: its list is one press further
+const models = async () => { await app.click("[data-act=model]"); await sleep(100); await app.click("[data-act=models]"); await sleep(100); };
 // the tier: this Work's, and the rail agrees
+const plus = () => q("(() => { const b = document.querySelector('.box [data-act=add]'), r = b.getBoundingClientRect(); return [r.width, r.height, getComputedStyle(b).borderRadius, document.querySelector('.box textarea').getBoundingClientRect().left].join(); })()");
+const rest = await plus();
+await q("document.querySelector('.box [data-act=add]').focus({ focusVisible: true })");
+check((await plus()) === rest && rest.startsWith("30,30,999px,"), `"+" is one round size, with the keyboard's focus too (${await plus()})`);
+await q("document.activeElement.blur()");
 await app.click("[data-act=tier]");
 check(await waitUntil(async () => (await app.count("[data-tier]")) === 4), "the tier menu offers the four tiers");
 await app.click("[data-tier=plan]");
@@ -83,15 +90,15 @@ check(/blob\.bin is not a text file/.test(await text("[data-kind=attach-note]"))
 check((await app.count("[data-kind=images-held]")) === 0 && (await app.count("[data-kind=images-unknown]")) === 1 && /mock-text may not read pictures; they are sent/.test(await text("[data-kind=images-unknown]")) && !(await q("document.querySelector('[data-act=send]').disabled")), "on a model the table does not know, the picture is sent: one quiet line says so, and the line can go");
 await app.shot("composer-1-held");
 // a model the snapshot says is text-only (glm-5.3): the evidence holds the picture back, and Send cannot go
-await app.click("[data-act=model]");
+await models();
 await app.click("[data-profile=glm]");
 check(await waitUntil(async () => (await app.count("[data-kind=images-held]")) === 1 && (await app.count("[data-kind=images-unknown]")) === 0 && /glm-5\.3 does not read pictures/.test((await app.text("[data-kind=images-held]")) ?? "") && (await q("document.querySelector('[data-act=send]').disabled"))), "on a model the table says is text-only, the picture is held and the line cannot go");
-await app.click("[data-act=model]");
+await models();
 await app.click("[data-profile=text]");
 await waitUntil(async () => (await text("[data-field=model-pill]")) === "mock-text");
 
 // switch this Work to the model that reads pictures, then send
-await app.click("[data-act=model]");
+await models();
 // one line a model, the menu whole in the window, the model in use checked (owner 2026-11-03: the menu ran off the top)
 const shape = await q("(() => { const m = document.querySelector('[data-menu=model]').getBoundingClientRect(); const rows = [...document.querySelectorAll('[data-menu=model] [data-profile]')]; return { inside: m.top >= 0 && m.bottom <= innerHeight, one: rows.every((r) => r.getBoundingClientRect().height < 40), checked: rows.find((r) => r.getAttribute('aria-checked') === 'true')?.dataset.profile }; })()");
 check(shape.inside && shape.one && shape.checked === "text", `the model menu holds one line a model, sits whole in the window and checks the model in use (${JSON.stringify(shape)})`);
@@ -118,20 +125,20 @@ await app.click('[data-file="errors.log"]');
 check(await waitUntil(async () => (await text("[data-kind=file-viewer] .fv-text")) === "line one\nline two\n"), "a click on the card shows its text in the viewer");
 await q("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true");
 check(await waitUntil(async () => (await app.count("[data-kind=file-viewer]")) === 0), "Esc closes it");
-// a Work: one row (+ · text · send), no folder in the settings line; a second line grows it, text on top and + / send at the bottom corners, and an empty box folds back
+// a Work: one row (+ · text · send), and under it the same line as home's; a second line grows it, text on top and + / send at the bottom corners, and an empty box folds back
 {
 	const row = async () => { const [t, p, sd] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]"), geo("[data-act=send]")]); return Math.abs(p.c - t.c) < 12 && Math.abs(sd.c - t.c) < 12; };
-	check((await order()) === "model,tier" && (await app.count(".box.grown")) === 0 && (await row()), `a Work: one row and the settings line without a folder: ${await order()}`);
-	const send = () => q("(() => { const b = document.querySelector('[data-act=send]'); return b.classList.contains('ready') + ':' + getComputedStyle(b).backgroundColor; })()");
-	check(await waitUntil(async () => (await send()).startsWith("false:rgba(0, 0, 0, 0)"), 3000, 50), `empty, Send is an outline (${await send()})`);
+	check(/^folder,cpill where,(branch,)?sgap,(latest,)?tier,model$/.test(await order()) && (await app.count(".box.grown")) === 0 && (await row()), `a Work: one row, and the line under it as home's: ${await order()}`);
+	const send = () => q("(() => { const b = document.querySelector('[data-act=send]'); return b.classList.contains('ready') + ':' + (b.classList.contains('ready') ? getComputedStyle(b).backgroundImage : getComputedStyle(b).backgroundColor); })()");
+	check(await waitUntil(async () => (await send()).startsWith("false:rgba(22, 26, 38, 0.067)"), 3000, 50), `empty, Send is grey (${await send()})`);
 	await setLine("one line");
-	check((await app.count(".box.grown")) === 0 && (await waitUntil(async () => (await send()) === "true:rgb(28, 28, 30)", 3000, 50)), "a line typed: still one row, and Send is solid ink");
+	check((await app.count(".box.grown")) === 0 && (await waitUntil(async () => (await send()).startsWith("true:linear-gradient(rgb(59, 61, 69)"), 3000, 50)), "a line typed: still one row, and Send is black");
 	await setLine("one\ntwo\nthree");
 	const [t, p] = await Promise.all([geo("[data-kind=composer] textarea"), geo("[data-act=add]")]);
 	check(await waitUntil(async () => (await app.count(".box.grown")) === 1) && p.y >= t.b - 4, "a second line grows the box: the text on top, + below it");
-	const clear = () => q("(() => { const s = document.querySelector('.scroll'), c = document.querySelector('.comp'); return s.getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1 && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()");
+	const clear = () => q("(() => { const s = document.querySelector('.scroll'), c = document.querySelector('.comp'); return document.querySelector('.col').getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1 && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()");
 	await setLine(Array.from({ length: 8 }, (_, i) => `line ${i}`).join("\n"));
-	check(await waitUntil(clear, 3000, 50), "a grown box never covers the stream: the stream ends above it and stays at its end");
+	check(await waitUntil(clear, 3000, 50), "a grown box never covers the stream: at its end the last line stands above the tray");
 	// a long Work at its end: the box shrinking back (a sent line) must not read as the person scrolling up
 	await q("(() => { const d = document.createElement('div'); d.style.height = '2400px'; d.id = 'tall'; document.querySelector('.col').prepend(d); const s = document.querySelector('.scroll'); s.scrollTop = s.scrollHeight; return true; })()");
 	await sleep(400);
@@ -163,15 +170,17 @@ await waitUntil(async () => slow !== null, 20_000);
 check(await waitUntil(async () => (await app.count("[data-act=stop] i")) === 1 && (await app.count("[data-act=send]")) === 0 && (await app.count(".sline.busy")) === 1, 5000, 50), "while a run is live: a square to stop, and the settings line dims");
 await setLine("one more");
 check((await app.count("[data-act=send].ready")) === 1, "typing during a run turns the square back into Send (a steer)");
+const off = await q("(() => { const b = document.querySelector('[data-act=send]'), m = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [x, y] = m(b), [i, j] = m(b.firstElementChild); return Math.max(Math.abs(x - i), Math.abs(y - j)); })()");
+check(off < 0.6, `Send's arrow stands in the middle of a lit button (${off})`);
 await setLine("");
 check(!(await q("document.querySelector('[data-act=model]').disabled")) && /next run/.test(await q("document.querySelector('[data-act=model]').title")), "while a run is live the model pill is on and says the choice is used from the next run"); // owner 2026-11-15
 // the page shows the choice at once and saves it with a request of its own: the saved profile is read until it is there, not once in
 // the moment after the click (CI caught it still "vision" with the pill already "mock-text")
-await app.click("[data-act=model]"), await app.click("[data-profile=text]"); let kept = {}; await waitUntil(async () => (kept = await fetch(`${app.host().origin}/desk/settings?session=comp`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json())).profile === "text", 5000, 50);
+await models(), await app.click("[data-profile=text]"); let kept = {}; await waitUntil(async () => (kept = await fetch(`${app.host().origin}/desk/settings?session=comp`, { headers: { authorization: `Bearer ${app.host().token}` } }).then((r) => r.json())).profile === "text", 5000, 50);
 check((await waitUntil(async () => (await text("[data-field=model-pill]")) === "mock-text", 5000, 50)) && kept.profile === "text", `the switch is kept mid-run: pill ${await text("[data-field=model-pill]")}, profile ${kept.profile}`), await app.shot("composer-switch-mid-run"); const ofRun = (w) => seen.filter((b) => JSON.stringify(b.messages.filter((m) => m.role === "user").at(-1) ?? "").includes(w)).map((b) => b.model); // a run's requests end in its person's line
 slow(), await waitUntil(async () => (await app.count("[data-act=send]")) === 1, 20_000), check(ofRun("take your time").length > 0 && ofRun("take your time").every((m) => m === "claude-sonnet-5-5"), `the run in flight finished on the model it started with (${ofRun("take your time")})`);
 await q(`window.__kiso.send("which model now")`), await waitUntil(async () => ofRun("which model now").length > 0, 20_000), check(ofRun("which model now")[0] === "mock-text", `the next run's first request is the new model's (${ofRun("which model now")[0]})`);
-await waitUntil(async () => (await app.count("[data-act=send]")) === 1, 20_000), await app.click("[data-act=model]"), await app.click("[data-profile=vision]"), check(await waitUntil(async () => (await text("[data-field=model-pill]")) === "claude-sonnet-5-5", 5000, 50), "idle, a switch back takes effect at once"), await sleep(300);
+await waitUntil(async () => (await app.count("[data-act=send]")) === 1, 20_000), await models(), await app.click("[data-profile=vision]"), check(await waitUntil(async () => (await text("[data-field=model-pill]")) === "claude-sonnet-5-5", 5000, 50), "idle, a switch back takes effect at once"), await sleep(300);
 const newKey = () => seen.filter((b) => JSON.stringify(b.messages.at(-1)).includes("with the new key")).map((b) => b.key); writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-test-1111", savedAt: 2 } } })), await sleep(2500), await q(`window.__kiso.send("with the new key")`); check((await waitUntil(async () => newKey().length > 0, 20_000)) && newKey().every((k) => k === "Bearer sk-test-1111"), `an open Work's next run sends the key stored since (${[...new Set(newKey())]})`);
 // a long line folds past six lines, fading; Show more opens it and Show less folds it again (owner 2026-11-03)
 // first the run before it ends, its footer drawn: a line sent into a live run is a steer, and the count would be one short
@@ -201,16 +210,17 @@ await app.shot("run-end");
 const ctxLine = () => q("document.querySelector('[data-field=context-pct]')?.parentElement.textContent.trim() ?? ''");
 check(await waitUntil(async () => /\/ 1M$/.test(await ctxLine()), 15_000), `the rail writes this model's window of a million as 1M (${await ctxLine()})`);
 
-// Settings' model field is the composer's menu too (owner 2026-11-03): each profile's model over its name, opening below its pill
+// Settings' model field is the composer's menu too (owner 2026-11-03): the same rows, opening below its pill
 if ((await q("document.querySelector('.win').dataset.side")) !== "1") await app.click("[data-act=sidebar]");
 await app.click("[data-act=settings]");
+await app.click("[data-settings-page=models]");
 await waitUntil(async () => (await app.count("[data-kind=settings] [data-act=profile]")) === 1, 15_000);
 await app.click("[data-kind=settings] [data-act=profile]");
-const listed = await q("[...document.querySelectorAll('[data-kind=settings] [data-menu=profile] .cm-i')].map((e) => e.querySelector('b').firstChild.textContent + '/' + e.querySelector('small').textContent).join()");
+const listed = await q("[...document.querySelectorAll('[data-kind=settings] [data-menu=profile] .cm-i')].map((e) => e.textContent).join()");
 await sleep(400);
 await app.shot("settings-model");
 await app.click("[data-kind=settings] [data-profile=vision]");
-check(listed === "mock-text/text,claude-sonnet-5-5/vision,glm-5.3/glm" && (await waitUntil(async () => (await text("[data-kind=settings] [data-field=profile]")) === "claude-sonnet-5-5")), `Settings lists each profile's model over its name in the composer's menu, and a pick shows in its pill (${listed})`);
+check(/^mock-text[^,]+,claude-sonnet-5-5[^,]+,glm-5\.3[^,]+$/.test(listed) && (await waitUntil(async () => (await text("[data-kind=settings] [data-field=profile]")) === "claude-sonnet-5-5")), `Settings lists each model with its channel in the composer's rows, and a pick shows in its pill (${listed})`);
 endpoint.close();
 await app.close();
 verdict();

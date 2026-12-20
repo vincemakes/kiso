@@ -25,7 +25,7 @@ const name = (p) => p.split("/").pop();
 check(await waitUntil(async () => (await chip()) === name(wsA)) && (await app.count("[data-kind=home]")) === 1, "an empty Work is the home screen: the folder chip names the folder it runs in");
 await app.shot("home");
 await app.click("[data-act=folder]");
-check(await waitUntil(async () => (await app.count("[data-kind=folder-menu]")) === 1), "the chip opens a menu to choose another folder");
+check(await waitUntil(async () => (await app.count("[data-menu=folder]")) === 1), "the folder opens a menu to choose another folder");
 await app.click("[data-act=pick]");
 check(await waitUntil(async () => (await app.count("dialog[data-kind=folders][open] [data-dir=proj]")) === 1) && (await app.count("[data-dir]")) === 1, "with no system picker (it fails), Choose... opens the page's own folder browser on the home folder");
 await app.shot("folders");
@@ -35,7 +35,8 @@ await app.click("[data-act=choose]");
 check(await waitUntil(async () => (await chip()) === name(wsB)) && (await app.count("dialog[open]")) === 0, "opening it starts an empty Work in that folder and closes the browser");
 answer(wsA);
 await app.click("[data-act=folder]");
-check(await q("(() => { const b = [...document.querySelectorAll('[data-kind=folder-menu] button')]; return b.at(-1).dataset.act === 'pick' && b.slice(0, -1).every((x) => x.dataset.recent); })()"), "the menu lists the recent folders first and Choose... last");
+check(await q("(() => { const b = [...document.querySelectorAll('[data-menu=folder] button')]; return b.at(-1).dataset.act === 'pick' && b.slice(0, -1).every((x) => x.dataset.recent); })()"), "the menu lists the recent folders first and Choose... last");
+check((await q("[...document.querySelectorAll('[data-menu=folder] [aria-checked=true]')].map((e) => e.title).join()")) === realpathSync(wsB), "the folder in use is the one checked, its full path said on hover");
 await app.click("[data-act=pick]");
 check(await waitUntil(async () => (await chip()) === name(wsA)) && (await app.count("dialog[open]")) === 0, "the system picker's answer opens that folder, with no page browser");
 answer("CANCEL");
@@ -60,6 +61,18 @@ check(await waitUntil(async () => (await q("document.querySelector('[data-field=
 await q("document.querySelector('[data-act=new]').click(); document.querySelector('[data-act=sidebar]').click()");
 await waitUntil(async () => (await app.count("[data-kind=home]")) === 1);
 const pill = () => app.text("[data-field=tier-pill]");
+const opens = async (height) => {
+	await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height, deviceScaleFactor: 1, mobile: false });
+	await sleep(200);
+	await app.click("[data-act=tier]");
+	const side = await q("(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), m = r('.cmenu'), p = r('[data-act=tier]'); return m.top >= p.bottom ? 'below' : m.bottom <= p.top && m.top >= 0 ? 'above' : 'over'; })()");
+	await app.click("[data-act=tier]");
+	return side;
+};
+const sides = [await opens(860), await opens(480)];
+check(sides.join() === "above,above", `on home the access level opens above its pill, in a low window too (${sides})`);
+await app.cdp("Emulation.clearDeviceMetricsOverride");
+await sleep(200);
 await app.click("[data-act=tier]");
 await app.click("[data-tier=plan]");
 check(await waitUntil(async () => (await pill()) === "Read-only"), "the composer's tier pill changes this Work's tier through the host");
@@ -98,7 +111,7 @@ await app.close();
 // the first-run guide: profiles but no sign-in
 const data2 = scratch("guide-data");
 const decoy = "sk-decoy-UI-NOT-IN-THE-PAGE-0123";
-writeFileSync(join(data2, "config.json"), JSON.stringify({ model: "ds", models: { ds: { kind: "openai-compat", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" } } }));
+writeFileSync(join(data2, "config.json"), JSON.stringify({ model: "ds", models: { ds: { kind: "openai-compat", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" }, other: { kind: "openai-compat", model: "n", baseUrl: "http://127.0.0.1:8/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" } } }));
 const env2 = { ...process.env, KISO_WEB_FAUX: "", KISO_WEB_SESSION: "g1" };
 delete env2.HOME_PROOF_KEY_NAME;
 const g = await launchApp({ data: data2, workspace: scratch("guide-ws"), fauxScript: [], env: env2 });
@@ -112,6 +125,17 @@ check(await waitUntil(async () => (await g.count(".pnote.warn")) === 1) && (awai
 await type(decoy);
 check(await waitUntil(async () => (await g.count("[data-kind=guide]")) === 0 && (await g.count("[data-kind=composer]")) === 1), "a key that is kept ends the guide: the input box is back");
 check(!(await gq("document.documentElement.outerHTML")).includes(decoy) && !(await gq("JSON.stringify([localStorage, sessionStorage])")).includes(decoy), "the key is nowhere in the page, its markup or its storage");
+// Settings, Models: every profile with its state, and a key for the one that has none, handled the same way
+await gq("document.querySelector('[data-act=settings]').click()");
+await g.click("[data-settings-page=models]");
+const stateOf = (name) => gq(`document.querySelector('[data-model=${name}]')?.textContent ?? ""`);
+check(await waitUntil(async () => /Ready/.test(await stateOf("ds")) && /127\.0\.0\.1:8 · no key yet.*Add key/.test(await stateOf("other"))), `Settings lists each model with its state (${await stateOf("ds")} | ${await stateOf("other")})`);
+await g.click("[data-act=profile]");
+check(((await g.text("[data-menu=profile] [data-profile=other]")) ?? "").endsWith("127.0.0.1:8 · no key yet"), "the Model menu says the same of it: no key yet");
+await g.click("[data-act=profile]");
+await g.click("[data-act=add-key]");
+await type(decoy);
+check((await waitUntil(async () => /Ready/.test(await stateOf("other")))) && (await g.count("[data-field=key]")) === 0 && !(await gq("document.documentElement.outerHTML")).includes(decoy), "Add key there: the model is ready, and the key is nowhere in the page");
 await g.close();
 // the demo
 const d = await launchApp({ data: scratch("demo-data"), workspace: scratch("demo-ws"), fauxScript: [], env: { KISO_WEB_FAUX: "", KISO_WEB_SESSION: "d1" } });

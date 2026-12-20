@@ -8,7 +8,7 @@ import { canonicalPath, claimProjectDir, projectDirFor, sessionFolders } from "@
 import { kisoHome, readEnvironment, type SessionStore } from "@vincemakes/kiso-runtime";
 import { protectedFiles } from "./agent.js";
 import { chainIn, holdsHeld, notifyParent, readable } from "./message-tool.js";
-import { chainBudget, type SessionsHost } from "./sessions-tool.js";
+import { elsewhere, chainBudget, type SessionsHost } from "./sessions-tool.js";
 import { beginWork, type WorkStart } from "./start-session-tool.js";
 import type { SessionService } from "@vincemakes/kiso-server";
 import type { Settings } from "./settings.js";
@@ -18,11 +18,12 @@ import { ApprovalWatch, type Notice, type Presence } from "./approvals.js";
 import { deskApi, type DeskContext } from "./desk-api.js";
 import { Refusal } from "./files.js";
 import { History } from "./history.js";
+import { pickFolder, type PickFolder } from "./pick-folder.js";
 import { Previews } from "./preview.js";
 import { PrStates, prOfEvents } from "./prs.js";
 import { createSpace, type Space } from "./space.js";
 import type { TaskHub } from "./tasks.js";
-import type { WorkState } from "../shared/history.js";
+import type { WorkRow } from "../shared/history.js";
 import { AskBridge } from "./ask-bridge.js";
 import { UpdateWatch } from "./update-check.js";
 import { sweepBuried } from "./works.js";
@@ -67,6 +68,8 @@ export interface HostOptions {
 	readonly token?: string;
 	/** The one remote address and the login that may use it (ADR-0066); none: this computer only. */
 	readonly remote?: Remote | undefined;
+	/** The app's own folder dialog (apps/desktop); none: the system's, through a program (pick-folder.ts). */
+	readonly pickFolder?: PickFolder;
 	/** Project thinking text on the wire (default true: the page shows it). */
 	readonly exposeThinking?: boolean;
 	/** "default": the server's sanitizer; "web": ours. */
@@ -93,6 +96,10 @@ export interface Host {
 	readonly connectCode: () => string;
 	/** The address that signs one device in at the remote address, once, within two minutes; null with no remote address. */
 	readonly pairLink: () => string | null;
+	/** How many Works, in any folder, have a run going: what the app asks before it quits. */
+	readonly running: () => number;
+	/** Stop them, as the page's Stop does; one that waits for the person is left as it is. `close` alone leaves a command a run was in going. */
+	readonly stopRuns: () => Promise<void>;
 	/** The service, store and tasks of the folder in use. */
 	readonly service: SessionService;
 	readonly store: SessionStore;
@@ -179,11 +186,12 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	};
 
 	const prStates = new PrStates();
-	const history = new History(home, async (key, sessionId): Promise<WorkState> => {
+	const history = new History(home, async (key, sessionId): Promise<Pick<WorkRow, "state" | "elsewhere">> => {
 		const space = spaces.get(key);
 		const held = space !== undefined && holdsHeld(space.dir, sessionId); // ADR-0062 § 8: a held message waits on the person
-		if (space === undefined || !space.service.isRunning(sessionId)) return held ? "waiting" : "idle";
-		return held || asks.waiting(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running";
+		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
+		const other = held ? "idle" : elsewhere(join(dirname(currentDir), key), sessionId); // kiso web beside the app, or a terminal
+		return other === "idle" ? { state: held ? "waiting" : "idle" } : { state: other, elsewhere: true };
 	}, (id) => {
 		const marks = options.settings.marksOf(id);
 		const state = marks.pr === undefined ? undefined : prStates.stateOf(marks.pr.url);
@@ -207,7 +215,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
 	const updates = new UpdateWatch({ home, version: VERSION ?? "0.0.0", installed: versionOnDisk, choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
 	updates.start();
-	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }) };
+	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, pickFolder: options.pickFolder ?? pickFolder, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }) };
 
 	let origins: ReadonlySet<string> = new Set();
 	let hosts: ReadonlySet<string> = new Set();
@@ -353,6 +361,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	watchFile(join(kisoHome(), "auth.json"), { interval: 1000 }, () => [...spaces.values()].forEach((space) => [...space.opened()].forEach((id) => void space.reopen(id).catch(() => {})))); // a key stored meanwhile reaches open Works (a running one once it settles)
 	const cutting = setInterval(() => opened.size > 0 && cutRevoked(), 1_000);
 	cutting.unref();
+	const going = (): readonly { readonly service: SessionService; readonly id: string }[] => [...spaces.values()].flatMap(({ service, opened }) => [...opened()].filter((id) => service.isRunning(id)).map((id) => ({ service, id })));
+	const stopRuns = async (): Promise<void> => void (await Promise.all(going().map(async ({ service, id }) => ((stop) => stop.kind === "stopped" && stop.settled)(await service.abort(id)))));
 	let closed = false;
 	const close = async (graceMs = 5_000): Promise<void> => {
 		if (closed) return;
@@ -367,5 +377,5 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		for (const space of spaces.values()) await space.close();
 	};
 
-	return { origin: `http://127.0.0.1:${port}`, port, token, connectCode: () => auth!.code(), pairLink, service: current.service, store: current.store, tasks: current.tasks, current: { key: current.key, workspace }, close };
+	return { origin: `http://127.0.0.1:${port}`, port, token, connectCode: () => auth!.code(), pairLink, running: () => going().length, stopRuns, service: current.service, store: current.store, tasks: current.tasks, current: { key: current.key, workspace }, close };
 }

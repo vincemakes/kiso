@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { fmt, t } from "../i18n/index.js";
 import { byFolder, groupWorks, type FolderGroup } from "../state/works.js";
 import type { WorkRow } from "../../shared/history.js";
-import { Chevron, Gear, I, Plus, PullRequest } from "../stream/Icons.js";
+import { breathe } from "../stream/beat.js"; import { Chevron, Gear, I, Mark, Plus, PullRequest } from "../stream/Icons.js";
 import { Dialog } from "../rail/GitDialogs.js";
 import { byPerson } from "../rail/blur.js";
 import { SideMenu, viewRead, VIEW, type View } from "./SideMenu.js";
@@ -14,7 +14,8 @@ interface Props {
 	readonly works: readonly WorkRow[];
 	/** the open Work: row identity is the folder's key (null: the folder in use) and the session id */
 	readonly active: { readonly key: string; readonly id: string } | null;
-	readonly settingsOn: boolean;
+	/** the sidebar of Settings, while it is open: this one waits under it as it was left */
+	readonly settings: ReactNode;
 	readonly onOpen: (row: WorkRow) => void;
 	readonly onNew: () => void;
 	/** a new task in that folder (a folder row's compose button) */
@@ -118,11 +119,11 @@ const RANK: Readonly<Record<Dot, number>> = { waiting: 3, running: 2, unread: 1,
 const stateOf = (row: WorkRow): Dot => (row.state === "idle" && row.unread === true ? "unread" : row.state);
 const dotOf = (row: WorkRow): ReactNode => {
 	const state = stateOf(row);
-	return state === "running" ? <span className="dot run" title={t.runningNow} /> : state === "waiting" ? <span className="dot amber" title={t.waitingForYou} /> : state === "unread" ? <span className="dot blue" title={t.unreadNow} data-dot="unread" /> : null;
+	return state === "running" ? <span ref={breathe} className="dot run" title={t.runningNow} /> : state === "waiting" ? <span className="dot amber" title={t.waitingForYou} /> : state === "unread" ? <span className="dot blue" title={t.unreadNow} data-dot="unread" /> : null;
 };
 
 /** The history: pinned first, then Recents; a row's ⋯ menu; the Archived line; Settings at the foot. */
-export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onSettings, onAct, onRename, onFork, onLinkPr, prOf }: Props): ReactNode {
+export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSettings, onAct, onRename, onFork, onLinkPr, prOf }: Props): ReactNode {
 	const [menu, setMenu] = useState<{ readonly row: WorkRow; readonly at: DOMRect } | null>(null);
 	const [renaming, setRenaming] = useState<WorkRow | null>(null);
 	const renamingNow = useRef<WorkRow | null>(null);
@@ -314,7 +315,8 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 	const listed = view.sort === "created" ? [...works].sort((a, b) => b.createdAt - a.createdAt) : works;
 	return (
 		<aside className="side" data-kind="sidebar">
-			<div className="side-in">
+			<div className="brand" data-kind="brand"><Mark size={24} /><span className="word">Kiso</span></div>{settings}
+			<div className="side-in" inert={settings !== null}>
 			<button className="newbtn" onClick={onNew} data-act="new">
 				<Plus />
 				{t.newTask}
@@ -386,7 +388,7 @@ export function Sidebar({ works, active, settingsOn, onOpen, onNew, onNewIn, onS
 			) : null}
 			{/* the foot of the sidebar: Settings, one row (the Functions fold that held only it is gone, owner 2026-11-04) */}
 			<div className="fn">
-				<button className={`fn-h${settingsOn ? " on" : ""}`} onClick={onSettings} data-act="settings">
+				<button className="fn-h" onClick={onSettings} data-act="settings">
 					<Gear />
 					{t.settings}
 				</button>

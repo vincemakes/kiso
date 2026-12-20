@@ -3,7 +3,7 @@
  * slide. The stylesheet sizes the window to it, so the header stays at the top and the composer above the keyboard. A finger only: with
  * a mouse nothing is listened to and nothing is set.
  */
-const SHEETS = ".cmenu:not(.atp, .cm-sub), .menu, .pmenu, .uppop";
+const SHEETS = ".cmenu:not(.atp), .menu, .pmenu, .uppop";
 
 export function fitPhone(): void {
 	const seen = window.visualViewport;

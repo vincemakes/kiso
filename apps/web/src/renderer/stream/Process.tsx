@@ -15,6 +15,7 @@ import { AskCard } from "./AskCard.js";
 import { MessagedRow, PeerGroup, PeerRow } from "./PeerRows.js";
 import type { Peer } from "../state/peers.js";
 import { Thinking } from "./Thinking.js";
+import { light } from "./beat.js";
 import { useNow } from "./useNow.js";
 
 interface Props {
@@ -83,7 +84,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 		<div className={`grp${isFolded ? " folded" : ""}`} data-kind="group" data-folded={isFolded} {...(choice !== undefined ? { "data-hand": choice ? "closed" : "open" } : {})}>
 			<button className="ph" onClick={() => setChoice(!isFolded)} aria-expanded={!isFolded}>
 				{/* the one live indicator of a run sits on its last group line: the label shimmers while it works */}
-				<span className={`lab${live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
+				<span key={live ? "live" : "done"} ref={live ? light : null} className={`lab${live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
 					{steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
 				</span>
 				<Delta d={groupDelta(steps)} />

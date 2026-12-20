@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { t } from "../i18n/index.js";
 import type { State } from "../state/model.js";
 import { changesOf, type Change } from "../state/panels.js";
+import { Lines } from "../stream/Step.js";
 
 /** The files the latest run changed, each as the lines added and removed (from the edit and write calls on the log). */
 export function Changes({ state, root }: { readonly state: State; readonly root: string | null }): ReactNode {
@@ -25,7 +26,7 @@ export function ChangeView({ c }: { readonly c: Change }): ReactNode {
 				{c.path}
 				{c.created ? ` · ${t.created}` : ""}
 				{"  "}
-				{c.exact ? `+${c.added} −${c.removed}` : t.deltaModified}
+				{c.exact ? <Lines {...c} /> : t.deltaModified}
 			</div>
 			{c.lines.map((l, i) => (
 				<div key={i} className={l.kind === "add" ? "a" : l.kind === "del" ? "d" : ""}>

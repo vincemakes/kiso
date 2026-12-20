@@ -32,7 +32,7 @@ const host = await launch({ data: home, workspace: scratch("settings-ws"), env: 
 const api = (body) => fetch(`${host.origin}/desk/settings`, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${host.token}` }, ...(body ? { body: JSON.stringify(body) } : {}) }).then((r) => r.text());
 let text = await api();
 let s = JSON.parse(text);
-check(s.profile === "mock" && s.profiles.length === 3 && s.signIn.ok && /stored by the terminal/.test(s.signIn.text) && !text.includes("sk-shared-login-0000"), "Settings names the shared profile and says where the sign-in comes from, without the key");
+check(s.profile === "mock" && s.profiles.length === 3 && s.profiles[0].available && /stored by the terminal/.test(s.profiles[0].signIn) && s.profiles.every((p) => p.takesKey && p.from.startsWith("127.0.0.1:")) && !text.includes("sk-shared-login-0000"), "Settings names the shared profile and says where the sign-in comes from, without the key");
 check(s.profiles.find((p) => p.name === "nokey")?.available === false, "a profile with no sign-in is marked unavailable");
 const c = clientFor(host).session("login");
 const wire = [];
@@ -59,7 +59,7 @@ let registryWindow;
 for await (const ev of clientFor(host).session("known").runStream("hi")) if (ev.kind === "frame" && ev.event === "usage") registryWindow = ev.data.window;
 check(registryWindow === 272_000, "a profile that states no window gets the registry's for its model (the smallest it states for it), so the ring can show a percentage");
 s = JSON.parse(await api({ profile: "nokey" }));
-check(s.profile === "nokey" && !s.signIn.ok && /ABSENT_KEY_NAME/.test(s.signIn.text), "choosing a profile with no sign-in says why it cannot run");
+check(s.profile === "nokey" && !s.profiles[2].available && /ABSENT_KEY_NAME/.test(s.profiles[2].signIn), "choosing a profile with no sign-in says why it cannot run");
 ctl.abort();
 await reader;
 host.child.kill("SIGTERM");
