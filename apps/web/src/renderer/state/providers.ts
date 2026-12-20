@@ -15,11 +15,11 @@ export interface Provider {
 }
 
 export const PROVIDERS: readonly Provider[] = [
-	{ id: "deepseek", name: "DeepSeek", kind: "openai-compat", baseUrl: "https://api.deepseek.com", model: "deepseek-v4.1-flash", keys: "https://platform.deepseek.com/api_keys", billing: "https://platform.deepseek.com/top_up" },
+	{ id: "deepseek", name: "DeepSeek", kind: "openai-compat", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", keys: "https://platform.deepseek.com/api_keys", billing: "https://platform.deepseek.com/top_up" },
 	{ id: "anthropic", name: "Anthropic", kind: "anthropic", model: "claude-sonnet-5-5", keys: "https://platform.claude.com/settings/keys", billing: "https://platform.claude.com/settings/billing" },
-	{ id: "openai", name: "OpenAI", kind: "openai-responses", model: "gpt-5.5", keys: "https://platform.openai.com/api-keys", billing: "https://platform.openai.com/settings/organization/billing" },
+	{ id: "openai", name: "OpenAI", kind: "openai-responses", model: "gpt-6.1-sol", keys: "https://platform.openai.com/api-keys", billing: "https://platform.openai.com/settings/organization/billing" },
 	{ id: "zai", name: "Z.ai", kind: "openai-compat", baseUrl: "https://api.z.ai/api/paas/v4", model: "glm-5.3-flash", keys: "https://z.ai/manage-apikey/apikey-list", billing: "https://z.ai/manage-apikey/billing" },
-	{ id: "chatgpt", name: "ChatGPT", kind: "openai-responses", baseUrl: "https://chatgpt.com/backend-api", model: "gpt-5.5" },
+	{ id: "chatgpt", name: "ChatGPT", kind: "openai-responses", baseUrl: "https://chatgpt.com/backend-api", model: "gpt-6.1-sol" },
 	{ id: "other", name: "Other", kind: "openai-compat", model: "" },
 ];
 
