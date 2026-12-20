@@ -25,7 +25,9 @@ import { readFileSync, statSync } from "node:fs";
 // src/renderer 10,500 and scripts/proofs 9,000 from 2026-12-17 (owner approval 2026-12-17, relayed by the leader: the Workbench's new look and its thumbnail proofs, with room for the desktop look and the settings pages that follow); they were 9,450 and 8,000. src/main stays 5,200.
 // src/renderer 10,800 from 2026-12-18 (owner approval 2026-12-18, relayed by the leader: the Memory dialog, the draggable edges and the
 // composer's row in the desktop look, with room for the picture card); it was 10,500.
-const BUDGETS = { "src/main": 5200, "src/shared": 400, "src/renderer": 10800, "scripts/gates": 800, "scripts/proofs": 9000 };
+// src/renderer 11,400 from 2026-12-20 (owner approval 2026-12-20, relayed by the leader: "raise it to 11,400"; the desktop page tab's real view, G0, with headroom
+// for G1 and H1); it was 10,800.
+const BUDGETS = { "src/main": 5200, "src/shared": 400, "src/renderer": 11400, "scripts/gates": 800, "scripts/proofs": 9000 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;
