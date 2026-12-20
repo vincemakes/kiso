@@ -165,14 +165,17 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 			},
 		},
 		...(options.onWait !== undefined ? { onWait: options.onWait } : {}),
+		holdOnStall: true, // the model sent nothing, twice: the page asks the person (retry, longer, or another model)
 		...(model.kind === "adapter"
 			? { adapter: model.adapter }
 			: {
 					provider: model.profile.kind,
 					...adapterOptionsFor(model.profile, model.auth, options.sessionId),
 					...(model.profile.streamIdleMs !== undefined ? { streamIdleMs: model.profile.streamIdleMs } : {}),
+					...(model.profile.firstEventIdleMs !== undefined ? { firstEventIdleMs: model.profile.firstEventIdleMs } : {}),
 					...(model.reasoning !== undefined ? { reasoning: model.reasoning } : {}),
 				}),
+		...(Number(process.env["KISO_FIRST_EVENT_MS"]) > 0 ? { firstEventIdleMs: Number(process.env["KISO_FIRST_EVENT_MS"]) } : {}), // the rigs' knob, as the CLI's
 	};
 	return options.onSession === undefined ? createAgent(definition) : new WebAgent(definition, options);
 }

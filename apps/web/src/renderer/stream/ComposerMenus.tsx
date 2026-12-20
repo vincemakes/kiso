@@ -87,7 +87,7 @@ export function ModelMenu({ c, running, end }: { readonly c: Controls; readonly 
 			act="model"
 			end={end}
 			view={onCard ? "effort" : "models"}
-			onOpen={() => (setList(false), setErr(null))}
+			onOpen={(view) => (setList(view === "models" && card), setErr(null))}
 			onBack={() => list && card && (setList(false), true)}
 			disabled={s === null || s.profiles.length === 0}
 			{...(running ? { title: t.modelNextRun } : {})}

@@ -96,7 +96,7 @@ import type { TaskManager } from "./tasks/manager.js";
 // TUI2-R3v2 ③ — the side query rides the SAME tracer the runs ride; that
 // sameness is the whole point (one ledger, one shape, no second path).
 import { RequestTracer, TRANSPORT_PROBE, traceGuard } from "./trace/guard.js";
-import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
+import { DEFAULT_STREAM_IDLE_MS, idleGuard, type StallBudget, type StallChoice } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
 
 /** TUI2-R3v2 ③ — one off-trajectory model request (session.sideQuery).
@@ -336,6 +336,8 @@ export class AgentSession {
 	#adapter: Adapter;
 	/** the unwrapped adapter off-trajectory requests use; absent: `#adapter` */
 	#sideAdapter: Adapter | undefined;
+	/** the open run's stall budget, while it runs: what a person's answer to a held run reaches (in memory only) */
+	#stalls: StallBudget | null = null;
 	/** the last request a run sent, as the provider adapter got it (in memory only): what followUp sends again */
 	#lastRequest: StreamOptions | null = null;
 	readonly #config: SessionConfig;
@@ -1440,6 +1442,18 @@ export class AgentSession {
 		return [{ type: "text", text: forkNote(origin.title) }, ...(typeof input === "string" ? [{ type: "text" as const, text: input }] : input)];
 	}
 
+	/** A run the model sent nothing on, again, is held before its next attempt (RequestWait phase "held"). The person's
+	 *  answer: "retry" sends it as before, "extend" gives that attempt 5 minutes for its first output. To stop instead, abort
+	 *  the run as always. False when no run is held. */
+	answerStall(choice: StallChoice): boolean {
+		return this.#stalls?.release(choice) ?? false;
+	}
+
+	/** @internal The run hands its budget in as it starts and takes it back as it ends. */
+	attachStalls(budget: StallBudget | null): void {
+		this.#stalls = budget;
+	}
+
 	/** The adapter a run uses, noting each request it carries (the last one stands, without its signal) for followUp. */
 	#remembering(adapter: Adapter): Adapter {
 		return {
@@ -2012,6 +2026,10 @@ export interface SessionConfig {
 	readonly maxRetries?: number;
 	/** LT-1: the stream watchdog's idle bound (ms); default 120 s, 0 off. */
 	readonly streamIdleMs?: number;
+	/** The bound before an attempt's first model output (see AgentDefinition.firstEventIdleMs). */
+	readonly firstEventIdleMs?: number;
+	/** A host that can ask the person (see AgentDefinition.holdOnStall). */
+	readonly holdOnStall?: boolean;
 	/** The live wait for the model's next response (see AgentDefinition.onWait). */
 	readonly onWait?: (wait: import("./request-wait.js").RequestWait) => void;
 	/** R1: the tool table's vocabulary rows, the product's (see AgentDefinition). */

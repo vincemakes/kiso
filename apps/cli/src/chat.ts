@@ -46,7 +46,7 @@ import type { AgentSession, Run } from "@vincemakes/kiso-runtime";
 import type { UserInputVia } from "@vincemakes/kiso-core";
 import { dispatch, markAutoCompact, markCompactWhy, type DispatchCtx, abortBangCommand } from "./dispatch.js";
 import { setTitleState } from "./window-title.js";
-import { agentBaseUrl, agentModel, body, bodyLog, configuredWindow, dock, retryOnRow, retryShown, setRetryShown, waitShown, floorOn, protectedFiles, upstreamOf, VERSION, type LineInput, type Off } from "./state.js";
+import { agentBaseUrl, agentModel, body, bodyLog, configuredWindow, dock, modelMenuAfterRun, onHeldChange, retryOnRow, retryShown, setModelMenuAfterRun, setRetryShown, waitShown, floorOn, protectedFiles, upstreamOf, VERSION, type LineInput, type Off } from "./state.js";
 import { attachImages } from "./attachments.js";
 import { installedVersion, staleVersionNotice } from "./stale-version.js";
 import { learnedWindowFor } from "./learned-windows.js";
@@ -1020,6 +1020,52 @@ export async function consumeRun(
 		tailers.get(callId)?.();
 		tailers.delete(callId);
 	};
+	// the stall policy: the model sent nothing, twice — the run waits for the person's choice in a panel; esc there stops it
+	let stallPanel: "closed" | "open" | "closing" = "closed";
+	const offHeld = onHeldChange((hold) => {
+		if (hold === null) {
+			if (stallPanel === "open") {
+				stallPanel = "closing";
+				if (dock.active) input.panelCancel();
+				else input.cancelQuestion();
+			}
+			stallPanel = "closed";
+			return;
+		}
+		if (stallPanel !== "closed") return;
+		stallPanel = "open";
+		const span = hold.boundMs % 60_000 === 0 ? `${hold.boundMs / 60_000}m` : `${Math.round(hold.boundMs / 1000)}s`;
+		const times = hold.stalls === 2 ? "twice" : `${hold.stalls} times`;
+		const choose = (index: number): void => {
+			if (index === 0) session.answerStall("retry");
+			else if (index === 1) session.answerStall("extend");
+			else {
+				// switch model, or esc: the turn stops as a stop does
+				if (index === 2) setModelMenuAfterRun(true);
+				run.abort();
+			}
+		};
+		if (!dock.active) {
+			// no panel to draw (a dock-less terminal): the same choice as a line
+			input.question(`the model sent nothing for ${span}, ${times} in a row. r retry · 5 give it 5 minutes (a new request, may cost again) · m switch model · enter stop: `, (answer) => {
+				if (stallPanel !== "open") return;
+				stallPanel = "closed";
+				const a = answer.trim().toLowerCase();
+				choose(a === "r" ? 0 : a === "5" ? 1 : a === "m" ? 2 : -1);
+			});
+			return;
+		}
+		const options: PickOption[] = [
+			{ label: "retry", note: "send the request again" },
+			{ label: "give it 5 minutes and retry", note: "a new request · may cost again" },
+			{ label: "switch model", note: "stops this turn · opens the model menu" },
+		];
+		input.panelAsk(namedPickView("no response", { header: "no response", facts: `the model sent nothing for ${span}, ${times} in a row`, options }, "\u276f run waiting", "retry, give it 5 minutes, or switch model? "), (v) => {
+			if (stallPanel !== "open") return; // closed because the hold ended (the run is over)
+			stallPanel = "closed";
+			choose(v.action === "picked" && "index" in v.result ? v.result.index : -1);
+		});
+	});
 	try {
 	for await (const ev of run) {
 		last = ev;
@@ -1373,6 +1419,12 @@ export async function consumeRun(
 		// tool_result — every tailer stops here regardless, so no poller
 		// outlives the run that started it.
 		for (const callId of [...tailers.keys()]) stopTail(callId);
+		offHeld();
+		if ((stallPanel as string) === "open") { // set from the listener, which TS cannot see
+			stallPanel = "closing";
+			if (dock.active) input.panelCancel();
+			else input.cancelQuestion();
+		}
 	}
 	return last;
 }
@@ -1542,6 +1594,11 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 					// round 8: after EVERY turn the prompt is re-armed — the human
 					// never types blind after the first turn.
 					input.prompt();
+					// "switch model" on a run the model sent nothing on: the turn stopped, the menu opens now
+					if (modelMenuAfterRun) {
+						setModelMenuAfterRun(false);
+						void dispatch("/model", dispatchCtx);
+					}
 					// the follow-up (owner 2026-11-03): after a run that ended well, the line the person may send next,
 					// asked of the session's own model with the run's own prefix (Session.followUp); shown dim in the
 					// empty box only while no other turn has started or waits; off with the faux model and KISO_FOLLOWUP=off

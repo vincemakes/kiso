@@ -9,7 +9,8 @@ import { ForkContext, RunContext, WorkContext } from "./links.js";
 import { useNow } from "./useNow.js";
 import { Process } from "./Process.js";
 import { artifactsOf, focusOf, nameOf, Picture } from "./Artifacts.js";
-import { artifactIcon, Check, Copy, Fork, I } from "./Icons.js";
+import { artifactIcon, Check, Copy, Fork, I, Warn } from "./Icons.js";
+import { spanOf } from "../state/wait.js";
 import { useOpenArtifact } from "./Lightbox.js";
 import { useResized } from "./useResized.js";
 import type { ArtifactRef } from "../../shared/frames.js";
@@ -25,6 +26,8 @@ interface Props {
 	readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null;
 	/** ADR-0062 § 10b: the last line can be taken back (null: it is running, so the button waits) */
 	readonly onRewind?: (() => void) | null;
+	/** the run is held because the model sent nothing, again: the person's choice */
+	readonly onStall?: (choice: "retry" | "extend" | "switch") => void;
 }
 
 function Footer({ turn }: { readonly turn: TurnModel }): ReactNode {
@@ -117,8 +120,28 @@ function RunEnd({ turn }: { readonly turn: TurnModel }): ReactNode {
 	);
 }
 
+/** The model sent nothing, again, and the run waits: the same request again, the same with 5 minutes for its first word, or another
+ *  model (which stops this run and opens the model menu). Nothing was added to the conversation; Esc stops as always. */
+function StallCard({ held, onStall }: { readonly held: { readonly stalls: number; readonly boundMs: number }; readonly onStall: (choice: "retry" | "extend" | "switch") => void }): ReactNode {
+	const [sent, setSent] = useState(false);
+	const choose = (choice: "retry" | "extend" | "switch"): void => (setSent(true), onStall(choice));
+	return (
+		<div className="ask stall" data-kind="stall">
+			<div className="h">
+				<Warn />
+				{fmt(t.stallTitle, { span: spanOf(held.boundMs), times: held.stalls === 2 ? t.stallTwice : fmt(t.stallTimes, { n: held.stalls }) })}
+			</div>
+			<p>{t.stallBody}</p>
+			<button className="btn pri" disabled={sent} onClick={() => choose("retry")} data-act="stall-retry">{t.stallRetry}</button>
+			<button className="btn" disabled={sent} onClick={() => choose("extend")} data-act="stall-extend">{t.stallExtend}</button>
+			<button className="btn" disabled={sent} onClick={() => choose("switch")} data-act="stall-switch">{t.stallSwitch}</button>
+			<p className="note">{t.stallExtendNote}</p>
+		</div>
+	);
+}
+
 /** One run: the person's line, the process, the approvals still open, the answer, what it made, the live row or the footer. */
-export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onRewind }: Props): ReactNode {
+export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onRewind, onStall }: Props): ReactNode {
 	const { process: items, answer, openAsks } = split(turn);
 	const inProcess = items.filter((i) => !(i.kind === "ask" && i.decision === "open"));
 	const live = turn.phase === "running" && !interrupted;
@@ -144,6 +167,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 			{openAsks.map((ask: Ask) => (
 				<Approval key={ask.id} ask={ask} onAnswer={interrupted ? null : onAnswer} />
 			))}
+			{live && turn.wait?.held != null && onStall !== undefined ? <StallCard key={turn.wait.attempt} held={turn.wait.held} onStall={onStall} /> : null}
 			{answer !== null ? <Answer text={answer.text} live={live} onSettled={setDrawn} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <RunEnd turn={turn} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <Made turn={turn} /> : null}

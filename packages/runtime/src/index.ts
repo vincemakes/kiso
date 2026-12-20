@@ -100,3 +100,4 @@ export type { ContextWindowSource, ResolvedContextWindow } from "./provider/meta
 export { resolveContinuationScope } from "./provider/manifest.js";
 // The live wait for the model's next response (AgentDefinition.onWait).
 export type { RequestWait } from "./request-wait.js";
+export type { StallChoice, StallHold } from "./idle-guard.js";
