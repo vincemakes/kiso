@@ -26,6 +26,7 @@
   "PoisonedSessionError",
   "ProjectArtifact",
   "ProjectArtifacts",
+  "RequestWait",
   "ResolvedContextWindow",
   "ResultPicture",
   "ResumeBlockedError",

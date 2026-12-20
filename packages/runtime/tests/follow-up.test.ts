@@ -13,6 +13,7 @@ import { createFauxProvider } from "@vincemakes/kiso-evals";
 import { defineTool, type Adapter, type StreamOptions } from "@vincemakes/kiso-core";
 import { createAgent, SessionStore } from "../src/index.js";
 import { FOLLOW_UP_ASK, followUpLine } from "../src/session.js";
+import { TRANSPORT_PROBE } from "../src/trace/guard.js";
 
 const say = (text: string) => ({ events: [{ type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
 const ADD = defineTool({
@@ -45,8 +46,9 @@ describe("followUp", () => {
 		expect(line).toBe("fix the sub bug");
 		expect(seen).toHaveLength(2);
 		const [run, follow] = seen as [StreamOptions, StreamOptions];
-		const { signal: _a, messages: runMessages, ...runRest } = run;
-		const { signal: _b, messages, maxTokens, ...followRest } = follow;
+		// each request carries its own tracer's transport probe (a symbol key): not part of what is sent
+		const { signal: _a, messages: runMessages, [TRANSPORT_PROBE]: _p, ...runRest } = run as StreamOptions & { [TRANSPORT_PROBE]?: unknown };
+		const { signal: _b, messages, maxTokens, [TRANSPORT_PROBE]: _q, ...followRest } = follow as StreamOptions & { [TRANSPORT_PROBE]?: unknown };
 		expect(followRest, "the system prompt, the tools, the model and the reasoning are the run's own").toEqual(runRest);
 		expect(JSON.stringify(messages.slice(0, runMessages.length)), "the run's messages, byte for byte").toBe(JSON.stringify(runMessages));
 		expect(messages.slice(runMessages.length), "then the run's last reply and the ask").toEqual([

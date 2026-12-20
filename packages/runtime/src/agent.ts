@@ -104,6 +104,11 @@ export interface AgentDefinition {
 	 *  before the request is aborted and retried (default 120 s; 0 off).
 	 *  Type-only additive; read by the runtime's idle guard. */
 	readonly streamIdleMs?: number;
+	/** Live, never logged: told when a request for the model's next response
+	 *  goes out, when the model first says something, when an attempt fails
+	 *  (the clock keeps running into the retry) and when the wait is over.
+	 *  For a status line that must tell waiting from stuck. */
+	readonly onWait?: (wait: import("./request-wait.js").RequestWait) => void;
 	/** R1 (2026-09-23): the tool table's vocabulary rows — the product's
 	 *  routing policy, one line per tool NAME, injected only while that tool
 	 *  is active. Absent = no vocabulary lines (the fixed directives and the
@@ -358,6 +363,7 @@ export class AgentRuntime {
 			...(this.#contextPolicy !== undefined ? { contextPolicy: this.#contextPolicy } : {}),
 			...(this.#definition.maxRetries !== undefined ? { maxRetries: this.#definition.maxRetries } : {}),
 			...(this.#definition.streamIdleMs !== undefined ? { streamIdleMs: this.#definition.streamIdleMs } : {}),
+			...(this.#definition.onWait !== undefined ? { onWait: this.#definition.onWait } : {}),
 			...(this.#definition.toolRules !== undefined ? { toolRules: this.#definition.toolRules } : {}),
 			...(this.#definition.toolTable !== undefined ? { toolTable: this.#definition.toolTable } : {}),
 			...(this.#definition.extensions !== undefined ? { extensions: this.#definition.extensions } : {}),
