@@ -149,6 +149,14 @@ describe("E1 slice 2 — the trace writer", () => {
 		expect(after.filter((l) => JSON.parse(l).kind === "crash")).toHaveLength(1);
 	});
 
+	it("a second writer opening a ledger that holds only its header marks no crash (a new conversation's title and first run start together)", () => {
+		const root = tempRoot();
+		new TraceWriter({ root, sessionId: "s1" }).init();
+		new TraceWriter({ root, sessionId: "s1" }).init();
+		const kinds = ledgerLines(root, "s1").map((l) => (JSON.parse(l) as { kind: string }).kind);
+		expect(kinds).toEqual(["header"]);
+	});
+
 	it("a terminated ledger is never re-marked", () => {
 		const root = tempRoot();
 		const first = new TraceWriter({ root, sessionId: "s1" });
