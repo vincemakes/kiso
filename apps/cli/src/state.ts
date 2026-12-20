@@ -691,6 +691,14 @@ export function retryOnRow(): import("@vincemakes/kiso-tui").RetryOnRow | null {
 	return r === null ? null : { attempt: r.attempt, maxRetries: r.maxRetries, code: r.code, remainingMs: r.until - Date.now() };
 }
 
+/** The wait for the model's next response (the runtime's onWait), while an
+ *  attempt is out and the model has said nothing; null otherwise. Set and
+ *  cleared by the runtime as attempts go out, answer, fail and end. */
+export let waitShown: import("@vincemakes/kiso-tui").WaitOnRow | null = null;
+export function setWaitShown(w: import("@vincemakes/kiso-runtime").RequestWait | null): void {
+	waitShown = w === null || w.phase !== "waiting" ? null : { since: w.since, attempt: w.attempt, reason: w.reason, contextTokens: w.contextTokens };
+}
+
 /** merge round B: the resolved context window (env > config.contextWindow) —
  *  chat.ts's contextWindowTokens() consults it before the env. */
 export let configuredWindow: number | undefined;

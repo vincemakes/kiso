@@ -5,6 +5,10 @@ import { updates } from "./updates.js";
 /** The interface's strings. English only in v1; a locale is another file of this shape. */
 export const en = {
 	working: "Working",
+	waitModel: "Waiting for model",
+	waitContext: "~{n} context",
+	waitRetry: "Retrying · {reason} · attempt {n} · {time} total",
+	waitError: "error",
 	did: {
 		shell: ["ran a command", "ran {n} commands"],
 		read_file: ["read a file", "read {n} files"],

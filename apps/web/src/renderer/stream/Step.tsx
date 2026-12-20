@@ -101,7 +101,8 @@ export function Step({ step, task, frozen = false, shown = false, onShow }: { re
 				<span className="s-sp" />
 				{/* while its images are open in place, the row does not repeat them */}
 				{images && shown ? null : <Thumbs items={artifactsOf(step)} />}
-				<span className="s-time">{step.status === "interrupted" ? t.stepInterrupted : `${(ms / 1000).toFixed(1)}s`}</span>
+				{/* a call the model is still writing, or one not yet started, has no time of its own: it read a frozen 0.0s */}
+				{step.status === "calling" && step.startedAt === null ? null : <span className="s-time">{step.status === "interrupted" ? t.stepInterrupted : `${(ms / 1000).toFixed(1)}s`}</span>}
 			</div>
 			{images && shown ? <InPlace step={step} /> : null}
 			{/* a background task: one line, a spinner at its start while it runs (the sliding bar under it is gone) */}

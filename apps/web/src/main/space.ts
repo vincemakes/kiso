@@ -243,6 +243,13 @@ export function createSpace(options: SpaceOptions): Space {
 				...(options.ask !== undefined ? { ask: await options.ask.extension() } : {}),
 				// ADR-0067 (9.6): opening a Work only observes it; `activate` installs the rest once it is claimed
 				onCompaction: (data) => watching.get(sessionId)?.forEach((push) => push({ event: "compaction", data })),
+				// the wait for the model's next response, stamped with the host's clock (the page's may differ); kept for a stream that opens mid-wait
+				onWait: (w) => {
+					const frame = { event: "wait", data: { ...w, at: Date.now() } };
+					if (w.phase === "idle") waits.delete(sessionId);
+					else waits.set(sessionId, frame);
+					watching.get(sessionId)?.forEach((push) => push(frame));
+				},
 				onSession: (sessionId, session) => void sessions.set(sessionId, session),
 			});
 		},
@@ -261,6 +268,7 @@ export function createSpace(options: SpaceOptions): Space {
 	const stamps = new StampCache(store);
 	const usages = new UsageIndex();
 	const watching = new Map<string, Set<(frame: WireFrame) => void>>(); // the open streams of each Work, for a frame no event brings
+	const waits = new Map<string, WireFrame>(); // each Work's open wait for the model, if any
 	const augment: NonNullable<HttpHandlerOptions["augment"]> = (event: Event, sessionId: string): readonly WireFrame[] => {
 		const frames: WireFrame[] = [];
 		// when it happened: for every wire event but the two delta types, which are too many
@@ -335,6 +343,8 @@ export function createSpace(options: SpaceOptions): Space {
 		const stop = taskSource(sessionId, push);
 		const unwatched = usages.watch(sessionId);
 		watching.set(sessionId, (watching.get(sessionId) ?? new Set()).add(push));
+		const open = waits.get(sessionId);
+		if (open !== undefined) push(open);
 		return () => (stop?.(), watching.get(sessionId)?.delete(push), unwatched());
 	};
 
