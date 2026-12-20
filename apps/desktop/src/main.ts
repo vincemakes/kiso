@@ -137,9 +137,9 @@ async function main(): Promise<void> {
 		zoom,
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
-	// the page tab's real view; kiso's own host is refused to the model's tabs under every name
+	// the page tab's real view, behind a switch until menus can stand over it (G1); kiso's own host is refused to every site tab
 	const tabs = new BrowserTabs(window, view, () => new Set(origin === undefined ? [] : [Number(new URL(origin).port)]), tell(page));
-	openBridge(tabs, page, () => origin);
+	openBridge(tabs, page, () => origin, process.env["KISO_DESKTOP_VIEW"] === "1");
 	// a page loaded again no longer knows its tabs
 	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && tabs.closeAll("person", "the page loaded again"));
 	page.on("render-process-gone", (_event, { reason }) => {

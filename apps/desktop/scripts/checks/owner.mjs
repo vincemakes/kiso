@@ -48,3 +48,15 @@ test("the system is asked for the port's listener; with no roots nothing is owne
 	}
 	assert.equal(await ownsPort(port, new Set([process.pid])), false);
 });
+
+test("a failed or slow question is no grant: fail closed, within the limit", async () => {
+	const table = async () => [{ pid: 220, ppid: 200 }];
+	const roots = new Set([200]);
+	assert.equal(await ownsPort(1, roots, 500, { listenersOf: async () => [220], processTable: table }), true);
+	assert.equal(await ownsPort(1, roots, 500, { listenersOf: () => Promise.reject(new Error("lsof failed")), processTable: table }), false);
+	assert.equal(await ownsPort(1, roots, 500, { listenersOf: async () => [220], processTable: () => Promise.reject(new Error("ps failed")) }), false);
+	const t0 = Date.now();
+	assert.equal(await ownsPort(1, roots, 300, { listenersOf: () => new Promise(() => {}), processTable: table }), false);
+	assert.ok(Date.now() - t0 < 1_000, "the limit holds");
+	assert.equal(await ownsPort(1, roots, 500, { listenersOf: async () => [], processTable: table }), false);
+});

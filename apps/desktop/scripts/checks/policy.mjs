@@ -2,7 +2,7 @@
 // Pure: no Electron. scripts/proofs/browser.mjs proves the same refusals through Chromium's own requests.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkEntry, decideRequest, originKey } from "../../dist/browser/policy.js";
+import { checkEntry, decidePersonRequest, decideRequest, originKey } from "../../dist/browser/policy.js";
 
 const context = { grants: new Set(["http://127.0.0.1:5173", "http://localhost:3000", "http://[::1]:8080"]), kisoPorts: new Set([4377]) };
 const ask = (url, resourceType = "mainFrame", ctx = context) => decideRequest({ url, resourceType }, ctx);
@@ -69,7 +69,7 @@ test("forbidden schemes: file:, javascript:, data: documents, custom protocols",
 	for (const type of TYPES) refused("file:///etc/passwd", type);
 	refused("javascript:alert(1)", "mainFrame");
 	assert.equal(checkEntry("javascript:alert(1)", context).allow, false);
-	assert.equal(checkEntry("file:///Users/", context).allow, false);
+	assert.equal(checkEntry("file:///private/", context).allow, false);
 	for (const url of ["kiso://x", "chrome://settings", "devtools://devtools/", "ftp://127.0.0.1:5173/", "filesystem:http://127.0.0.1:5173/temporary/x", "view-source:http://127.0.0.1:5173/"]) refused(url, "mainFrame");
 	refused("about:srcdoc", "subFrame");
 	refused("about:config", "mainFrame");
@@ -98,4 +98,21 @@ test("with no grants nothing on loopback loads", () => {
 	const none = { grants: new Set(), kisoPorts: new Set() };
 	assert.equal(ask("http://127.0.0.1:5173/", "mainFrame", none).allow, false);
 	assert.equal(ask("about:blank", "mainFrame", none).allow, true);
+});
+
+test("the person's partition refuses kiso's own host under every loopback name and port form", () => {
+	const kiso = new Set([4377]);
+	for (const url of ["http://127.0.0.1:4377/", "http://localhost:4377/api", "http://LOCALHOST:4377/", "http://localhost.:4377/", "http://[::1]:4377/", "http://[0:0:0:0:0:0:0:1]:4377/", "http://127.1:4377/", "http://0x7f.0.0.1:4377/", "http://2130706433:4377/", "http://0.0.0.0:4377/", "http://127.0.0.2:4377/", "http://foo.localhost:4377/", "http://rebind.example:4377/", "ws://127.0.0.1:4377/events", "https://127.0.0.1:4377/", "http://127.0.0.1:04377/"]) {
+		for (const type of ["mainFrame", "subFrame", "xhr", "webSocket", "image"]) {
+			const d = decidePersonRequest({ url, resourceType: type }, kiso);
+			assert.equal(d.allow, false, `${url} (${type}) should be refused`);
+			assert.match(d.reason, /kiso's own host/);
+		}
+	}
+});
+
+test("the person's partition opens any other site, and no file: or custom scheme", () => {
+	const kiso = new Set([4377]);
+	for (const url of ["https://example.com/", "http://127.0.0.1:5173/", "http://localhost:3000/", "ws://127.0.0.1:5173/hmr", "about:blank", "data:image/png;base64,AAAA", "blob:https://example.com/0b5e"]) assert.equal(decidePersonRequest({ url, resourceType: "xhr" }, kiso).allow, true, url);
+	for (const url of ["file:///etc/hosts", "javascript:alert(1)", "chrome://settings", "kiso://x", "ftp://example.com/"]) assert.equal(decidePersonRequest({ url, resourceType: "mainFrame" }, kiso).allow, false, url);
 });

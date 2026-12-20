@@ -9,6 +9,8 @@ import type { BrowserTabs } from "./tabs.js";
  */
 
 export const CALL = "kiso:browser";
+/** asked once by the preload, synchronously: the host's origin if the asker is kiso's page, and whether the page tab is a real view */
+export const OWN = "kiso:own-origin";
 export const EVENT = "kiso:browser-event";
 
 const read = <T>(get: () => T): T | undefined => {
@@ -19,7 +21,14 @@ const read = <T>(get: () => T): T | undefined => {
 	}
 };
 
-export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => string | undefined): void {
+/** `view`: the page tab is a real view (KISO_DESKTOP_VIEW=1); off, the page keeps its frame and no call is heard. */
+export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => string | undefined, view: boolean): void {
+	ipcMain.on(OWN, (event) => {
+		const frame = read(() => event.senderFrame) ?? null;
+		const ours = admit({ sender: event.sender, mainUi: page, frame, mainFrame: read(() => event.sender.mainFrame), frameOrigin: read(() => frame?.origin), hostOrigin: origin() }, { op: "open", url: "http://127.0.0.1/" }, () => undefined).ok;
+		event.returnValue = { origin: ours ? origin() : "", view: ours && view };
+	});
+	if (!view) return;
 	ipcMain.handle(CALL, (event, payload: unknown) => {
 		const frame = read(() => event.senderFrame) ?? null;
 		const admitted = admit({ sender: event.sender, mainUi: page, frame, mainFrame: read(() => event.sender.mainFrame), frameOrigin: read(() => frame?.origin), hostOrigin: origin() }, payload, (id) => tabs.owner(id));

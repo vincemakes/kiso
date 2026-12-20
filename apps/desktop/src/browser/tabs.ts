@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { nativeTheme, session as sessions, View, WebContentsView, type BaseWindow, type Event, type Session, type WebContents } from "electron";
+import { session as sessions, WebContentsView, type BaseWindow, type Event, type Rectangle, type Session, type WebContents } from "electron";
 import type { Rect, TabEvent } from "./calls.js";
-import { checkEntry, decideRequest, type PolicyContext } from "./policy.js";
+import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
 
 /**
  * The sites' views in the window (plan-desktop-browser-2026-12-20, sections 4.2 and 4.3). Two kinds of partition, both in memory:
@@ -9,8 +9,9 @@ import { checkEntry, decideRequest, type PolicyContext } from "./policy.js";
  * goes through policy.ts. A tab never moves between them. Site views get no preload. Tab ids are made here and nowhere else.
  *
  * A view that is not in front stays at its place under kiso's page and goes on painting: never `setVisible(false)`, which stops its
- * screenshots (notes-leader-2026-12/desktop-spike-result.md). kiso's page is translucent over the window's material, so a person's tab
- * that is behind has an opaque backstop between it and the page, the size of its place, in the window's ground colour (DESIGN.md).
+ * screenshots (notes-leader-2026-12/desktop-spike-result.md). That holds for the model's tabs. kiso's page is translucent over the
+ * window's material, so a person's tab that is behind would show through it: it leaves the window's visible area instead, and comes
+ * back to its place when it is in front again. Nobody screenshots a person's tab.
  */
 
 export const PERSON_PARTITION = "kiso-person";
@@ -25,6 +26,9 @@ interface Tab {
 	readonly view: WebContentsView;
 	/** the model's session key; undefined for the person's */
 	readonly agent: string | undefined;
+	/** where it stands when in front, in the window's pixels */
+	placed: Rectangle;
+	behind: boolean;
 }
 
 interface Agent {
@@ -59,16 +63,12 @@ export class BrowserTabs {
 	readonly #kisoPorts: () => ReadonlySet<number>;
 	readonly #emit: (event: TabEvent) => void;
 	#person: Session | undefined;
-	/** the person's tabs that are under kiso's page */
-	readonly #behind = new Set<string>();
-	readonly #stop = new View();
 
 	constructor(window: BaseWindow, page: WebContentsView, kisoPorts: () => ReadonlySet<number>, emit: (event: TabEvent) => void) {
 		this.#window = window;
 		this.#page = page;
 		this.#kisoPorts = kisoPorts;
 		this.#emit = emit;
-		nativeTheme.on("updated", () => this.#backstop());
 	}
 
 	owner(id: string): Owner | undefined {
@@ -82,8 +82,11 @@ export class BrowserTabs {
 	}
 
 	#personSession(): Session {
-		if (this.#person === undefined) closeDoors((this.#person = sessions.fromPartition(PERSON_PARTITION)));
-		return this.#person;
+		if (this.#person !== undefined) return this.#person;
+		const session = (this.#person = sessions.fromPartition(PERSON_PARTITION));
+		closeDoors(session);
+		session.webRequest.onBeforeRequest((details, answer) => answer({ cancel: !decidePersonRequest(details, this.#kisoPorts()).allow }));
+		return session;
 	}
 
 	/** The model's partition for a kiso session, made once; its storage is cleared when its last tab closes. */
@@ -107,7 +110,8 @@ export class BrowserTabs {
 
 	#add(owner: Owner, session: Session, agent: string | undefined): Tab {
 		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, navigateOnDragDrop: false, spellcheck: false } });
-		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent };
+		const { width, height } = this.#window.getContentBounds();
+		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true };
 		this.#tabs.set(tab.id, tab);
 		const page = view.webContents;
 		page.on("will-attach-webview", (event) => event.preventDefault());
@@ -117,10 +121,9 @@ export class BrowserTabs {
 		page.on("did-start-loading", () => this.#emit({ type: "loading", tab: tab.id, loading: true }));
 		page.on("did-stop-loading", () => this.#emit({ type: "loading", tab: tab.id, loading: false }));
 		page.on("did-fail-load", (_event, code, reason, url, isMainFrame) => isMainFrame && code !== -3 && this.#emit({ type: "failed", tab: tab.id, url, reason }));
-		// under kiso's page until it is put in front, at a size that paints
-		const { width, height } = this.#window.getContentBounds();
-		view.setBounds({ x: 0, y: 0, width, height });
+		// under kiso's page until it is put in front: a model's tab at a size that paints, a person's out of sight
 		this.#window.contentView.addChildView(view, 0);
+		this.#place(tab);
 		return tab;
 	}
 
@@ -180,38 +183,32 @@ export class BrowserTabs {
 		const { width, height } = this.#window.getContentBounds();
 		const x = Math.max(0, Math.round(rect.x * zoom));
 		const y = Math.max(0, Math.round(rect.y * zoom));
-		tab.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(rect.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(rect.height * zoom))) });
+		tab.placed = { x, y, width: Math.max(0, Math.min(width - x, Math.round(rect.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(rect.height * zoom))) };
+		this.#place(tab);
+	}
+
+	/** At its place; a person's tab that is behind just past the window's right edge, at its own size. */
+	#place(tab: Tab): void {
+		const out = tab.owner === "person" && tab.behind;
+		tab.view.setBounds(out ? { ...tab.placed, x: this.#window.getContentBounds().width } : tab.placed);
 	}
 
 	/** Over kiso's page. */
 	front(id: string): void {
 		const tab = this.#tabs.get(id);
 		if (tab === undefined) return;
+		tab.behind = false;
+		this.#place(tab);
 		this.#window.contentView.addChildView(tab.view);
-		this.#behind.delete(id);
-		this.#backstop();
 	}
 
 	/** Under kiso's page, still painting; the other tabs keep their places. */
 	back(id: string): void {
 		const tab = this.#tabs.get(id);
 		if (tab === undefined) return;
+		tab.behind = true;
 		this.#window.contentView.addChildView(tab.view, 0);
-		if (tab.owner === "person") this.#behind.add(id);
-		this.#backstop();
-	}
-
-	/** Under kiso's page and over every person's tab behind it, as large as they are together; none when none is behind. */
-	#backstop(): void {
-		const root = this.#window.contentView;
-		const behind = [...this.#behind].flatMap((id) => this.#tabs.get(id)?.view.getBounds() ?? []).filter((b) => b.width > 0 && b.height > 0);
-		if (behind.length === 0) return void (root.children.includes(this.#stop) && root.removeChildView(this.#stop));
-		const x = Math.min(...behind.map((b) => b.x));
-		const y = Math.min(...behind.map((b) => b.y));
-		this.#stop.setBounds({ x, y, width: Math.max(...behind.map((b) => b.x + b.width)) - x, height: Math.max(...behind.map((b) => b.y + b.height)) - y });
-		this.#stop.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#18191d" : "#e9ecf1");
-		if (root.children.includes(this.#stop)) root.removeChildView(this.#stop);
-		root.addChildView(this.#stop, root.children.indexOf(this.#page));
+		this.#place(tab);
 	}
 
 	/** Gone: the debugger detached, the view out of the window, its page destroyed. A session's last model tab takes its storage with it. */
@@ -221,7 +218,6 @@ export class BrowserTabs {
 		this.#tabs.delete(id);
 		const page = tab.view.webContents;
 		this.#window.contentView.removeChildView(tab.view);
-		if (this.#behind.delete(id)) this.#backstop();
 		if (!page.isDestroyed()) {
 			if (page.debugger.isAttached()) page.debugger.detach();
 			page.close();

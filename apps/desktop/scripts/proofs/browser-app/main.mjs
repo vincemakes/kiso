@@ -144,6 +144,29 @@ check(window.contentView.children.length === 1, "every model tab closed");
 const again = await tabs.openModel("s1", `${A}/`);
 check((await tabs.modelPage(again.tab).executeJavaScript("localStorage.getItem('model') + document.cookie")) === "null", "the session's last tab took its storage with it");
 
+// the person's partition: any site, but never kiso's own host, under any name
+const open = await server();
+const personTab = tabs.openPerson(`http://127.0.0.1:${open.port}/`).tab;
+const person = window.contentView.children.find((v) => v.webContents?.session === session.fromPartition(PERSON_PARTITION)).webContents;
+await waitUntil(() => !person.isLoading() && person.getURL().startsWith("http"), 5_000);
+const personTried = await person.executeJavaScript(`(async () => {
+	const out = {};
+	for (const host of ["127.0.0.1", "localhost", "[::1]", "127.1", "0.0.0.0", "localhost."]) out[host] = await fetch("http://" + host + ":${kiso.port}/person").then(() => "loaded", () => "refused");
+	out.ws = await new Promise((ok) => { const w = new WebSocket("ws://127.0.0.1:${kiso.port}/person"); w.onopen = () => ok("open"); w.onerror = () => ok("refused"); setTimeout(() => ok("timeout"), 3000); });
+	out.other = await fetch("http://127.0.0.1:${open.port}/other", { mode: "no-cors" }).then(() => "loaded", () => "refused");
+	return out;
+})()`, true);
+check(Object.entries(personTried).every(([k, v]) => (k === "other" ? v === "loaded" : v === "refused")), `the person's tab reaches another server, never kiso's host by any name (${JSON.stringify(personTried)})`);
+tabs.back(personTab);
+const { width: shown } = window.getContentBounds();
+check(window.contentView.children.find((v) => v.webContents === person).getBounds().x >= shown, "a person's tab behind leaves the window's visible area");
+tabs.bounds(personTab, { x: 10, y: 20, width: 300, height: 200 });
+check(window.contentView.children.find((v) => v.webContents === person).getBounds().x >= shown, "and stays out when its place changes while behind");
+tabs.front(personTab);
+check(JSON.stringify(window.contentView.children.find((v) => v.webContents === person).getBounds()) === JSON.stringify({ x: 10, y: 20, width: 300, height: 200 }) && window.contentView.children.at(-1).webContents === person, "in front again: at its place, over kiso's page");
+tabs.close(personTab);
+open.close();
+
 // a crash closes the tab
 const crashed = tabs.modelPage(again.tab);
 events.length = 0;

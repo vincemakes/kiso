@@ -1,14 +1,16 @@
-// The page tab in the app: a real view in the person's partition where the page's hole is, over kiso's page while the tab is in front,
+// The page tab in the app, with its switch on (KISO_DESKTOP_VIEW=1; off by default until G1, app.mjs proves the default): a real view in the person's partition where the page's hole is, over kiso's page while the tab is in front,
 // gone with the tab; the page's door to it refuses what is not its own; the view has no preload; nothing is left after a crash, a kill
 // and a quit. Opens a window: run it on a machine nobody is using.
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { checker, below, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("page tab");
 const site = createServer((req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end(`<title>site ${req.url}</title><body style="background:#2f6bff">${req.url}</body>`)));
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
 const S = `http://127.0.0.1:${site.address().port}`;
-const app = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")] });
+const ON = { KISO_DESKTOP_VIEW: "1" };
+const app = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")], env: ON });
 
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
 const type = async (field, text) => {
@@ -44,6 +46,16 @@ check((await ask({ op: "close", tab: "t0000000000000000" })).error === "no such 
 check((await ask({ op: "open", url: "file:///etc/hosts" })).error === "not a valid call" && (await ask({ op: "open", url: S, webContents: 1 })).error === "not a valid call", "a file address and an unknown key are refused");
 check((await app.eval(`(async () => { const f = document.createElement("iframe"); f.src = "/assets/none"; document.body.append(f); await new Promise((ok) => (f.onload = ok)); const t = typeof f.contentWindow.kisoBrowser; f.remove(); return t; })()`)) === "undefined", "a frame of kiso's page has no door");
 check((await views()).length === 2, "and none of it opened anything");
+// the same preload in a page of another server on 127.0.0.1: main names no origin to it, so it gets neither door
+const elsewhere = await app.main(`(async () => {
+	const preload = ${JSON.stringify(fileURLToPath(new URL("../../dist/preload.cjs", import.meta.url)))};
+	const v = new electron.WebContentsView({ webPreferences: { preload, sandbox: true, contextIsolation: true } });
+	await v.webContents.loadURL("${S}/elsewhere");
+	const seen = await v.webContents.executeJavaScript("[typeof window.kisoBrowser, typeof window.kisoPathOf].join()");
+	v.webContents.close();
+	return [process.getBuiltinModule("fs").existsSync(preload), seen].join(" ");
+})()`);
+check(elsewhere === "true undefined,undefined", `another 127.0.0.1 port with the app's own preload gets no door (${elsewhere})`);
 
 // an address typed in the bar is a navigation of the same view
 await type("url", `${S}/two`);
@@ -55,12 +67,18 @@ check(await waitUntil(async () => { const v = await views(); return v.length ===
 check(await app.main(`electron.BaseWindow.getAllWindows()[0].contentView.children[0].getVisible()`), "and not hidden");
 const stack = () => app.main(`electron.BaseWindow.getAllWindows()[0].contentView.children.map((v) => v.webContents === undefined ? "stop:" + JSON.stringify(v.getBounds()) : v.webContents.session === electron.session.defaultSession ? "kiso" : "site:" + JSON.stringify(v.getBounds())).join(" ")`);
 const st = await stack();
-check(/^site:(\{[^}]+\}) stop:\1 kiso$/.test(st), `an opaque backstop of its size lies between it and kiso's translucent page (${st})`);
+const width = await app.main("electron.BaseWindow.getAllWindows()[0].getContentBounds().width");
+check(/^site:\S+ kiso$/.test(st) && JSON.parse(/^site:(\S+)/.exec(st)[1]).x >= width, `it has left the window's visible area: nothing of it shows through kiso's translucent page (${st})`);
 await type("start", `${S}/three`);
 check(await waitUntil(async () => (await views()).at(-1).url === `${S}/three` && (await views()).length === 3, 10_000), "a second page tab has a view of its own, in front");
 await app.eval(`document.querySelector('.ptabs [data-what=page]').click()`);
 check(await waitUntil(async () => (await views()).at(-1).url === `${S}/two`, 5_000), "the first page tab in front again: its view is over the page again");
-check(/^site:\S+ stop:\S+ kiso site:\S+$/.test(await stack()), `the second, now behind, has the backstop over it (${await stack()})`);
+check(/^site:\S+ kiso site:\S+$/.test(await stack()) && JSON.parse(/^site:(\S+)/.exec(await stack())[1]).x >= width, `the second, now behind, is out of sight (${await stack()})`);
+const fits = async () => { const h = await hole(); const b = (await views()).at(-1).bounds; return h !== null && Math.abs(h.x - b.x) <= 1 && Math.abs(h.y - b.y) <= 1 && Math.abs(h.width - b.width) <= 1 && Math.abs(h.height - b.height) <= 1; };
+await app.eval(`document.querySelector("[data-act=panel-full]").click()`);
+check(await waitUntil(fits, 5_000), `the Workbench wide: the view follows its hole (${JSON.stringify(await hole())})`);
+await app.eval(`document.querySelector("[data-act=panel-full]").click()`);
+check(await waitUntil(fits, 5_000), "and back to half");
 
 // a crash of the site closes its view; kiso's page goes on
 const before = (await views()).length;
@@ -85,7 +103,7 @@ await app.exited;
 check(await waitUntil(() => kids.every((pid) => { try { return !process.kill(pid, 0); } catch { return true; } }), 10_000), `after quitting, none of its ${kids.length} processes is left`);
 
 // a kill leaves nothing either, the site's view among it
-const killed = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")] });
+const killed = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")], env: ON });
 await killed.send("hello");
 await waitUntil(async () => (await killed.count("[data-act=workbench]")) === 1, 30_000);
 await killed.eval(`document.querySelector("[data-act=workbench]").click()`);

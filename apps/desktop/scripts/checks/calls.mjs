@@ -74,3 +74,7 @@ test("forged: an unknown tab id, and one of the model's", () => {
 	refused(ok, { op: "navigate", tab: MODEL, url: "https://example.com/" }, /not the person's tab/);
 	refused(ok, { op: "front", tab: MODEL }, /not the person's tab/);
 });
+
+test("a second server on 127.0.0.1, another port, is another origin", () => {
+	for (const origin of ["http://127.0.0.1:4378", "http://127.0.0.1:80", "http://127.0.0.1", "https://127.0.0.1:4377", "http://127.0.0.1:43770"]) refused({ ...ok, frameOrigin: origin }, { op: "open", url: "https://example.com/" }, /origin/);
+});

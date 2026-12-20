@@ -86,6 +86,19 @@ export function decideRequest(request: RequestFacts, context: PolicyContext): De
 	}
 }
 
+/**
+ * One request of the person's tab, who may open any site: everything but kiso's own host, which is refused by its port under any name
+ * (a loopback name, 0.0.0.0, or a public name that resolves to this computer), and schemes a site has no business with.
+ */
+export function decidePersonRequest(request: RequestFacts, kisoPorts: ReadonlySet<number>): Decision {
+	const u = parse(request.url);
+	if (u === null) return no("not an address");
+	if (u.protocol === "about:" || u.protocol === "data:" || u.protocol === "blob:") return yes;
+	const scheme = SERVER.get(u.protocol);
+	if (scheme === undefined) return no(`the scheme ${u.protocol} is refused`);
+	return kisoPorts.has(u.port === "" ? defaultPort(scheme) : Number(u.port)) ? no("kiso's own host is refused") : yes;
+}
+
 /** An address a page or a tool names before it is opened, as a main frame: the same rules, and `javascript:` never reaches a request. */
 export function checkEntry(url: string, context: PolicyContext): Decision {
 	return decideRequest({ url, resourceType: "mainFrame" }, context);

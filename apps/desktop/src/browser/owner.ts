@@ -39,9 +39,19 @@ export async function processTable(): Promise<ProcessRow[]> {
 	return [...out.matchAll(/^\s*(\d+)\s+(\d+)\s*$/gm)].map(([, pid, ppid]) => ({ pid: Number(pid), ppid: Number(ppid) }));
 }
 
-/** Every listener on the port descends from a root, and there is one. */
-export async function ownsPort(port: number, roots: ReadonlySet<number>): Promise<boolean> {
+export interface Readers {
+	readonly listenersOf: (port: number) => Promise<number[]>;
+	readonly processTable: () => Promise<ProcessRow[]>;
+}
+
+/**
+ * Every listener on the port descends from a root, and there is one. Both questions run off main's thread (`execFile`) and are given
+ * `limitMs` together: a failure or no answer in time is no grant.
+ */
+export async function ownsPort(port: number, roots: ReadonlySet<number>, limitMs = 2_500, read: Readers = { listenersOf, processTable }): Promise<boolean> {
 	if (roots.size === 0) return false;
-	const [listeners, table] = await Promise.all([listenersOf(port), processTable()]);
-	return listeners.length > 0 && listeners.every((pid) => descends(pid, roots, table));
+	const answer = Promise.all([read.listenersOf(port), read.processTable()]).then(([listeners, table]) => listeners.length > 0 && listeners.every((pid) => descends(pid, roots, table)), () => false);
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), limitMs)));
+	return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
