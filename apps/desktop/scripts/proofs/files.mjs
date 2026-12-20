@@ -1,4 +1,4 @@
-// A real file dropped on the app's window goes to the model by its path; the page is given that one function, its frames are not.
+// A real file dropped on the app's window goes to the model by its path; the page is given that function and its page tab's door, its frames neither.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checker, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
@@ -12,10 +12,10 @@ writeFileSync(join(place, ".env"), "TOKEN=made-up-value\n");
 const logo = join(place, "logo.png");
 writeFileSync(logo, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
 const app = await start({ home: scratch("files-home"), workspace: scratch("files-work"), script: [says("Seen.")] });
-check((await app.eval("[typeof window.kisoPathOf, typeof require, typeof process, typeof window.electron].join()")) === "function,undefined,undefined,undefined", "the page is given one function, and nothing of Electron");
+check((await app.eval("[typeof window.kisoPathOf, typeof window.kisoBrowser, typeof require, typeof process, typeof window.electron].join()")) === "function,object,undefined,undefined,undefined", "the page is given where a file is and its page tab, and nothing of Electron");
 check((await app.eval("window.kisoPathOf(new File(['x'], 'made here.txt'))")) === "", "a file with no place on disk has no path");
-const frames = await app.eval(`(async () => { const ask = (f) => new Promise((ok) => { f.onload = () => ok(f); document.body.append(f); }); const own = document.createElement("iframe"); own.src = "/assets/none"; await ask(own); const seen = typeof own.contentWindow.kisoPathOf; own.remove(); const shut = document.createElement("iframe"); shut.sandbox = "allow-scripts"; shut.srcdoc = "<script>parent.postMessage('frame ' + typeof window.kisoPathOf, '*')</script>"; const said = new Promise((ok) => addEventListener("message", (e) => String(e.data).startsWith("frame ") && ok(e.data))); document.body.append(shut); const other = await Promise.race([said, new Promise((ok) => setTimeout(() => ok("nothing ran"), 2000))]); shut.remove(); return [seen, other]; })()`);
-check(frames[0] === "undefined" && frames[1] !== "frame function", `a frame that asks for it finds nothing (${frames.join(", ")})`);
+const frames = await app.eval(`(async () => { const ask = (f) => new Promise((ok) => { f.onload = () => ok(f); document.body.append(f); }); const own = document.createElement("iframe"); own.src = "/assets/none"; await ask(own); const seen = typeof (own.contentWindow.kisoPathOf ?? own.contentWindow.kisoBrowser); own.remove(); const shut = document.createElement("iframe"); shut.sandbox = "allow-scripts"; shut.srcdoc = "<script>parent.postMessage('frame ' + typeof (window.kisoPathOf ?? window.kisoBrowser), '*')</script>"; const said = new Promise((ok) => addEventListener("message", (e) => String(e.data).startsWith("frame ") && ok(e.data))); document.body.append(shut); const other = await Promise.race([said, new Promise((ok) => setTimeout(() => ok("nothing ran"), 2000))]); shut.remove(); return [seen, other]; })()`);
+check(frames[0] === "undefined" && frames[1] !== "frame function" && frames[1] !== "frame object", `a frame that asks for it finds nothing (${frames.join(", ")})`);
 
 const at = await app.eval("(() => { const r = document.querySelector('[data-kind=composer] .box').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
 const data = { items: [], files: [video, join(place, "note.txt"), logo, join(place, ".env")], dragOperationsMask: 1 };

@@ -1,4 +1,4 @@
-// The page tab in the app, with its switch on (KISO_DESKTOP_VIEW=1; off by default until G1, app.mjs proves the default): a real view in the person's partition where the page's hole is, over kiso's page while the tab is in front,
+// The page tab in the app, as it is by default (switch.mjs proves the switch): a real view in the person's partition where the page's hole is, over kiso's page while the tab is in front,
 // gone with the tab; the page's door to it refuses what is not its own; the view has no preload; nothing is left after a crash, a kill
 // and a quit. Opens a window: run it on a machine nobody is using.
 import { createServer } from "node:http";
@@ -9,8 +9,7 @@ const { check, verdict } = checker("page tab");
 const site = createServer((req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end(`<title>site ${req.url}</title><body style="background:#2f6bff">${req.url}</body>`)));
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
 const S = `http://127.0.0.1:${site.address().port}`;
-const ON = { KISO_DESKTOP_VIEW: "1" };
-const app = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")], env: ON });
+const app = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")] });
 
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
 const type = async (field, text) => {
@@ -103,7 +102,7 @@ await app.exited;
 check(await waitUntil(() => kids.every((pid) => { try { return !process.kill(pid, 0); } catch { return true; } }), 10_000), `after quitting, none of its ${kids.length} processes is left`);
 
 // a kill leaves nothing either, the site's view among it
-const killed = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")], env: ON });
+const killed = await start({ home: scratch("pagetab"), workspace: scratch("pagetab-work"), script: [says("Seen.")] });
 await killed.send("hello");
 await waitUntil(async () => (await killed.count("[data-act=workbench]")) === 1, 30_000);
 await killed.eval(`document.querySelector("[data-act=workbench]").click()`);

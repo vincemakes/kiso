@@ -27,7 +27,8 @@ A copy that was downloaded or sent is stopped by macOS, since no Apple developer
 |---|---|
 | main (`src/main.ts`) | the window, the menus, the dialogs; starts, restarts and stops the host |
 | host (`src/host-process.ts`) | the web app's host, imported from `apps/web`, at `http://127.0.0.1:4377` (`kiso web` has 4317). `KISO_DESKTOP_PORT` names another port; when it is taken, any free one is used |
-| page | sandboxed, with no Node, no preload script and no way to speak to main: it talks to the host over HTTP, like any browser |
+| page | sandboxed, with no Node: it talks to the host over HTTP, like any browser. Its preload (`src/preload.cts`) gives it two things: where a dropped file is, and the calls of its page tab, each checked by main |
+| sites (`src/browser/`) | a page tab of the Workbench is a real browser view, with no preload, in a partition kept in memory and apart from Kiso's own page; Kiso's own host is refused to it. `KISO_DESKTOP_VIEW=0` turns this off: a page tab is then a sandboxed frame, for addresses on this computer only |
 | background tasks | plain processes of their own. They go on when the app quits or is killed |
 
 - **Closing the window** hides it; runs go on. **Quitting** asks first while a run is going, then stops it as the page's Stop does.
