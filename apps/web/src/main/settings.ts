@@ -26,7 +26,8 @@ import { fauxSkip } from "./faux.js";
 import { LockedFile, without } from "./locked-file.js";
 import { servedBy, storeKey } from "./login.js";
 import type { Pr } from "./prs.js";
-import type { SettingsPatch, SettingsReply } from "../shared/settings.js";
+import { runModelOp, type ModelOp } from "./model-setup.js";
+import type { ModelOpReply, SettingsPatch, SettingsReply } from "../shared/settings.js";
 
 /**
  * The web app's settings over the terminal's configuration: the profiles in
@@ -301,7 +302,7 @@ export class Settings {
 		if (this.#demo !== null) return "demo";
 		const models = config.models ?? {};
 		if (Object.keys(models).length === 0) return "noprofile";
-		return name !== null && profileAvailable(models[name]!) ? "ready" : "signin";
+		return name !== null && profileAvailable(models[name]!, name) ? "ready" : "signin";
 	}
 
 	/** Store a key for a profile (the terminal's credential file); a sign-in ends the tour. */
@@ -311,6 +312,17 @@ export class Settings {
 		this.write((own) => (own.profile === undefined ? { profile } : {}));
 	}
 
+	/** Add a profile (tested first), change its key or remove it (model-setup.ts); a saved one is the default when none was chosen and ends the tour. */
+	async models(op: ModelOp, probe?: Parameters<typeof runModelOp>[1]): Promise<ModelOpReply> {
+		const done = await runModelOp(op, probe);
+		// a removed profile left as the pick is passed over (#chosen reads only profiles that exist)
+		if (done.saved && op["op"] !== "remove") {
+			this.#demo = null;
+			this.write((own) => (own.profile === undefined ? { profile: done.name } : {}));
+		}
+		return { saved: done.saved, ...(done.test !== undefined ? { test: done.test } : {}), settings: this.snapshot() };
+	}
+
 	snapshot(session?: string): SettingsReply {
 		const config = this.#config();
 		const models = config.models ?? {};
@@ -318,7 +330,7 @@ export class Settings {
 		const profile: ModelProfile | undefined = name === null ? undefined : models[name];
 		const levels = profile === undefined ? null : effortOptions(profile);
 		return {
-			profiles: Object.entries(models).map(([n, p]) => ({ name: n, same: Object.keys(models).filter((o) => isDeepStrictEqual(models[o], p)).sort((a, b) => a.length - b.length)[0]!, model: p.model, available: profileAvailable(p), images: readsImages(p), ...servedBy(p), signIn: signInOf(n, p) })),
+			profiles: Object.entries(models).map(([n, p]) => ({ name: n, same: Object.keys(models).filter((o) => isDeepStrictEqual(models[o], p)).sort((a, b) => a.length - b.length)[0]!, model: p.model, available: profileAvailable(p, n), images: readsImages(p), ...servedBy(p), signIn: signInOf(n, p) })),
 			profile: name,
 			effort: levels === null || name === null ? null : { ...levels, current: startingEffort(profile!, this.#effortOf(name, session)) },
 			mode: this.tierOf(session),
@@ -348,7 +360,7 @@ export class Settings {
 		if (patch.profile !== undefined && config.models?.[patch.profile] !== undefined) {
 			this.write({ profile: patch.profile });
 			// choosing a profile that can run ends the tour
-			if (profileAvailable(config.models[patch.profile]!)) this.#demo = null;
+			if (profileAvailable(config.models[patch.profile]!, patch.profile)) this.#demo = null;
 		}
 		const name = patch.profile ?? this.#chosen(config);
 		const profile = name === null ? undefined : config.models?.[name];

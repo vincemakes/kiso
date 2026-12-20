@@ -62,7 +62,7 @@ export interface DeskContext {
 
 /** What only this computer's own pages may ask: a key typed in, a window or an app opened here, a preview served here. Against
  *  accidents: a signed-in device can ask the model for as much. */
-const HERE_ONLY: ReadonlySet<string> = new Set(["/desk/login", "/desk/pick-folder", "/desk/env-open", "/desk/preview", "/desk/preview-close"]);
+const HERE_ONLY: ReadonlySet<string> = new Set(["/desk/login", "/desk/models", "/desk/pick-folder", "/desk/env-open", "/desk/preview", "/desk/preview-close"]);
 const NOT_AWAY = "only on the computer kiso runs on";
 
 /** An answer: JSON, or bytes (an image) with their headers. */
@@ -74,7 +74,6 @@ export interface DeskAnswer {
 
 const json = (status: number, body: unknown): DeskAnswer => ({ status, body });
 const BODY_CAP = 16 * 1024;
-
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
 	let text = "";
 	for await (const chunk of req) {
@@ -380,6 +379,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			ctx.settings.saveKey(str(b["profile"]) ?? "", b["key"]);
 			return json(200, { ok: true });
 		}
+		if (path === "/desk/models" && post) return json(200, await ctx.settings.models(await readJson(req))); // the in-app model setup (model-setup.ts)
 		if (path === "/desk/demo" && post) {
 			await ctx.settings.startDemo();
 			return json(200, { ok: true });

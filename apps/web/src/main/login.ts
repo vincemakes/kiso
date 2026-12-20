@@ -6,8 +6,8 @@ import { Refusal } from "./files.js";
  * path). The key arrives from the page once, is written, and is never answered, logged or put in an error: every message here is fixed text.
  */
 
-const MIN_KEY = 8;
-const MAX_KEY = 4096;
+export const MIN_KEY = 8;
+export const MAX_KEY = 4096;
 
 /** The store id a profile's key belongs under: its vendor, else its gateway's origin; null for a profile that has no place for a key. */
 export function credentialIdFor(profile: Pick<ModelProfile, "kind" | "baseUrl">): string | null {

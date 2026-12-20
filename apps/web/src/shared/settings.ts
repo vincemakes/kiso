@@ -75,6 +75,19 @@ export interface EnvReply {
 	readonly rows?: { readonly folders: readonly EnvFolder[]; readonly repos: readonly EnvRepo[]; readonly doors: readonly ("reveal" | "terminal")[]; readonly damaged: boolean };
 }
 
+/** `POST /desk/models` (this computer only): `{ op: "add", name, kind, model, baseUrl?, key?, replace?, anyway? }`, `{ op: "key", name, key,
+ *  anyway? }` or `{ op: "remove", name }`. Add and key make one test request first and save only if it works, unless `anyway`. The key is
+ *  sent once and never answered. The test's outcome: */
+export type ModelTest =
+	| { readonly outcome: "works"; readonly model: string; readonly latencyMs: number }
+	| { readonly outcome: "key-refused" | "no-credit" | "model-not-found" | "failed"; readonly status?: number }
+	| { readonly outcome: "unreachable"; readonly reason: "network" | "timeout" };
+export interface ModelOpReply {
+	readonly saved: boolean;
+	readonly test?: ModelTest;
+	readonly settings: SettingsReply;
+}
+
 export interface SettingsPatch {
 	/** with `session`, that Work's profile (the host rebuilds it before its next run); without, the profile new Works run on */
 	readonly profile?: string;

@@ -5,9 +5,11 @@
  * per-project session folders. A host that is not the terminal (the desktop
  * app) reads the same login and the same Works as the terminal does.
  *
- * Almost read-only: the one write is `setCredential`, the terminal's own single
- * credential write path (an API key; no OAuth flow), and `scaffoldFirstRun`, the
- * terminal's first-run files. No project config (it needs the terminal's trust prompt). Nothing here
+ * The writes: `setCredential`, the terminal's own single credential write path
+ * (an API key; no OAuth flow); `scaffoldFirstRun`, the terminal's first-run
+ * files; and, for the in-app model setup, `addProfile` / `removeProfile`
+ * (one `models.<name>` entry of the user config, config-write.ts), with
+ * `probeProfile`, the one test request before a save. No project config (it needs the terminal's trust prompt). Nothing here
  * reaches the terminal's state or UI; a test holds that line.
  */
 
@@ -29,7 +31,10 @@ export {
 export type { KisoConfig, ModelProfile, ProfileAuth, ProfileKind, ResolvedModel } from "./config.js";
 export { adapterOptionsFor } from "./auth/adapter-options.js";
 export type { AdapterAuth, AdapterOptions } from "./auth/adapter-options.js";
-export { AuthError, KNOWN_PROVIDERS, endpointCredentialId, maskSecret, providerIdOf, setCredential } from "./auth/credentials.js";
+export { AuthError, KNOWN_PROVIDERS, deleteCredential, endpointCredentialId, maskSecret, profileCredentialId, providerIdOf, setCredential } from "./auth/credentials.js";
+export { PROFILE_NAME, addProfile, removeProfile, userConfigPath } from "./config-write.js";
+export { PROBE_TIMEOUT_MS, outcomeOf, probeProfile } from "./auth/probe.js";
+export type { ProbeOutcome } from "./auth/probe.js";
 export type { Credential } from "./auth/credentials.js";
 export { compactAt, preferences, preferencesPath, rememberEffort, setPreference, startingEffort, usePreferences } from "./preferences.js";
 export { isFirstRun, scaffoldFirstRun } from "./first-run.js";
