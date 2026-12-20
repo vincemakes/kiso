@@ -62,7 +62,8 @@
 	.toast { bottom: calc(var(--comp-h, 88px) + 24px + var(--sb)); }
 	.col, .settings > * { max-width: calc(100% - 32px); }
 	/* an empty box is one row: at 16 px a longer placeholder would wrap and be measured as two */
-	.box:not(.grown) textarea:placeholder-shown { height: 35px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.box:not(.grown) textarea:placeholder-shown { height: 35px !important; white-space: nowrap; overflow: hidden; }
+	.box > .cph { font-size: 16px; }
 	.sline :is(.cm, .cpill) { min-width: 0; }
 	/* the row under the box: the folder and "Local" are their icons; the jump to the latest line stands over the box, not in the row */
 	.sline :is([data-act="folder"], .where) > span { display: none; }

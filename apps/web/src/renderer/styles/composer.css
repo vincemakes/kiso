@@ -14,6 +14,10 @@
 .box textarea { grid-area: text; width: 100%; min-width: 0; border: 0; outline: 0; resize: none; background: none; font-size: 14.5px; line-height: 1.5; max-height: 160px; padding: 6px 3px; }
 .box.grown textarea { padding: 4px 9px 6px; }
 .box textarea::placeholder { color: var(--mute); opacity: 1; }
+/* an empty box is one row: a placeholder longer than a narrow column ends in an ellipsis (.cph draws it), it does not wrap under the row */
+.box:not(.grown) textarea:placeholder-shown { white-space: nowrap; overflow: hidden; }
+.box > .cph { grid-area: text; display: block; min-width: 0; padding: 0 3px; font-size: 14.5px; line-height: 1.5; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.box:has(> .cph) textarea::placeholder { color: transparent; }
 .box.drag { box-shadow: var(--drop); }
 /* send: grey while there is nothing to send or it must wait, black when there is, a square while a run can be stopped */
 .sendb { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--on); box-shadow: inset 0 0 0 0.5px var(--line); display: grid; place-items: center; color: var(--faint); transition: 0.2s; }

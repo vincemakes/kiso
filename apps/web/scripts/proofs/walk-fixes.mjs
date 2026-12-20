@@ -109,6 +109,9 @@ await sleep(400);
 widths.push(`dragged:${await q("Math.round(document.querySelector('.chat').getBoundingClientRect().width)")}`);
 const dragged = await overlaps();
 if (dragged.replace(" (no Latest)", "") !== "") bad.push(`dragged: ${dragged}`);
+// the empty box's placeholder is one line at the narrowest column, not a wrapped second line clipped under it
+const ph = await q(`(() => { const t = document.querySelector('.comp:not(.inline) .box textarea'), c = getComputedStyle(t), one = parseFloat(c.lineHeight) + parseFloat(c.paddingTop) + parseFloat(c.paddingBottom); const ph = t.parentElement.querySelector(':scope > .cph'); return { ell: ph !== null && getComputedStyle(ph).textOverflow === 'ellipsis' && getComputedStyle(ph).display === 'block' && ph.scrollWidth > ph.clientWidth && Math.round(ph.getBoundingClientRect().height) <= Math.round(one) + 1, empty: t.value === '', h: Math.round(t.getBoundingClientRect().height), s: t.scrollHeight, one: Math.round(one) }; })()`);
+check(ph.ell && ph.empty && ph.h <= ph.one + 1 && ph.s <= ph.one + 1, `the placeholder is one line in the narrowest column (ellipsis ${ph.ell}, height ${ph.h}, scroll ${ph.s}, one line ${ph.one})`);
 await app.shot("walk-row-dragged");
 // home's row at the window's narrowest
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
