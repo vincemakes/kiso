@@ -1,6 +1,6 @@
 // The home screen in a browser tab: the folder chip and the in-page folder browser (home, a typed path, open a folder), the shortcut,
 // a permission tier per Work, notifications turned on with a click and a notification's click opening its Work at its approval, and the
-// first-run guide (a key typed into the field is gone from the page at once and never in its text). Screenshots go outside the repository.
+// demo offered with no model (adding one: model-setup.mjs). Screenshots go outside the repository.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
@@ -108,42 +108,12 @@ await q("window.fetch = window.__fetch; true");
 await app.click("[data-act=allow]");
 await app.close();
 
-// the first-run guide: profiles but no sign-in
-const data2 = scratch("guide-data");
-const decoy = "sk-decoy-UI-NOT-IN-THE-PAGE-0123";
-writeFileSync(join(data2, "config.json"), JSON.stringify({ model: "ds", models: { ds: { kind: "openai-compat", model: "m", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" }, other: { kind: "openai-compat", model: "n", baseUrl: "http://127.0.0.1:8/v1", apiKeyEnv: "HOME_PROOF_KEY_NAME" } } }));
-const env2 = { ...process.env, KISO_WEB_FAUX: "", KISO_WEB_SESSION: "g1" };
-delete env2.HOME_PROOF_KEY_NAME;
-const g = await launchApp({ data: data2, workspace: scratch("guide-ws"), fauxScript: [], env: env2 });
-const gq = (js) => g.evaluate(js);
-check(await waitUntil(async () => (await g.count("[data-kind=guide]")) === 1) && (await g.count("[data-kind=composer]")) === 0, "no sign-in: the guide is shown in place of the input box");
-await g.shot("guide");
-await g.click("[data-profile=ds]");
-const type = (text) => gq(`(() => { const el = document.querySelector('[data-field=key]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-act=save-key]').click(); })()`);
-await type("short");
-check(await waitUntil(async () => (await g.count(".pnote.warn")) === 1) && (await gq("document.querySelector('[data-field=key]').value")) === "", "a refused key says so, and the field is already empty");
-await type(decoy);
-check(await waitUntil(async () => (await g.count("[data-kind=guide]")) === 0 && (await g.count("[data-kind=composer]")) === 1), "a key that is kept ends the guide: the input box is back");
-check(!(await gq("document.documentElement.outerHTML")).includes(decoy) && !(await gq("JSON.stringify([localStorage, sessionStorage])")).includes(decoy), "the key is nowhere in the page, its markup or its storage");
-// Settings, Models: every profile with its state, and a key for the one that has none, handled the same way
-await gq("document.querySelector('[data-act=settings]').click()");
-await g.click("[data-settings-page=models]");
-const stateOf = (name) => gq(`document.querySelector('[data-model=${name}]')?.textContent ?? ""`);
-check(await waitUntil(async () => /Ready/.test(await stateOf("ds")) && /127\.0\.0\.1:8 · no key yet.*Add key/.test(await stateOf("other"))), `Settings lists each model with its state (${await stateOf("ds")} | ${await stateOf("other")})`);
-await g.click("[data-act=profile]");
-check(((await g.text("[data-menu=profile] [data-profile=other]")) ?? "").endsWith("127.0.0.1:8 · no key yet"), "the Model menu says the same of it: no key yet");
-await g.click("[data-act=profile]");
-await g.click("[data-act=add-key]");
-await type(decoy);
-check((await waitUntil(async () => /Ready/.test(await stateOf("other")))) && (await g.count("[data-field=key]")) === 0 && !(await gq("document.documentElement.outerHTML")).includes(decoy), "Add key there: the model is ready, and the key is nowhere in the page");
-await g.close();
 // the demo
 const d = await launchApp({ data: scratch("demo-data"), workspace: scratch("demo-ws"), fauxScript: [], env: { KISO_WEB_FAUX: "", KISO_WEB_SESSION: "d1" } });
-check(await waitUntil(async () => (await d.text("[data-kind=guide] h2")) !== null) && (await d.text("[data-kind=guide]")).includes("short demo"), "with no profile at all the guide offers the demo");
-await d.click("[data-act=demo]");
-check(await waitUntil(async () => (await d.count("[data-kind=composer]")) === 1), "starting it brings the input box");
-await d.evaluate(`window.__kiso.send("show me around")`);
-check(await waitUntil(async () => ((await d.text("[data-kind=answer]")) ?? "").includes("I see the workspace"), 25_000), "and the scripted tour runs: it looks at the folder, then answers");
+await d.evaluate(`(() => { const el = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'show me around'); el.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-act=send]').click(); })()`);
+check(await waitUntil(async () => (await d.count("[data-kind=no-model] [data-act=no-model-demo]")) === 1), "with no profile at all a send offers the demo");
+await d.click("[data-act=no-model-demo]");
+check(await waitUntil(async () => ((await d.text("[data-kind=answer]")) ?? "").includes("I see the workspace"), 25_000), "starting it sends the kept message to the scripted tour: it looks at the folder, then answers");
 await d.shot("demo");
 await d.close();
 verdict();

@@ -201,9 +201,8 @@ await waitUntil(async () => (await app.count("[data-kind=footer]")) === footers 
 
 // a refused request (a spent key or plan) is said under the run, with what the provider answered (owner 2026-11-03: the reply was blank)
 await waitUntil(async () => (await app.count("[data-kind=footer]")) > 0 && (await q("document.querySelector('.sline') !== null")), 20_000);
-const ends = await app.count("[data-kind=run-end]");
 await q(`window.__kiso.send("this hits a spent plan")`);
-check(await waitUntil(async () => (await app.count("[data-kind=run-end][data-outcome=error]")) === ends + 1, 20_000) && /The run failed: .*403.*An active subscription is required/.test(await text("[data-kind=run-end][data-outcome=error]")), `a refused request says so under the run, with the provider's words ("${await text("[data-kind=run-end]")}")`);
+check(await waitUntil(async () => (await app.count("[data-kind=run-fail][data-fail=key-refused]")) === 1, 20_000) && /The run failed: .*403.*An active subscription is required/.test(await text("[data-kind=run-fail] .fail-detail")), `a refused request says so under the run (a card since plan 2026-12-20), the provider's words in its Details ("${await text("[data-kind=run-fail]")}")`);
 await app.shot("run-end");
 
 // a window of a million reads as the terminal writes it (owner 2026-11-03: not "1000k")

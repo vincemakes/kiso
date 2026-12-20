@@ -6,7 +6,7 @@
 .settings h2 small { display: block; color: var(--mute); font-size: 12.5px; font-weight: 400; }
 .sgroup { border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
 .srow { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 62px; padding: 11px 16px; text-align: left; }
-.srow + .srow, .sitem + .sitem { border-top: 0.5px solid var(--line); }
+.srow + .srow, .sitem + .sitem, .sitem + .srow { border-top: 0.5px solid var(--line); }
 .srow > .i16 { width: 17px; height: 17px; flex: none; color: var(--mute); }
 .slabel { flex: 1; min-width: 40%; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .slabel small { display: block; color: var(--mute); font-size: 12.5px; }
@@ -15,6 +15,9 @@
 .sel, .sfield .cpill { height: 30px; padding: 0 12px; border-radius: 8px; background: var(--button); box-shadow: var(--card); color: var(--ink); font-size: 13px; white-space: nowrap; }
 :is(.sel, .sfield .cpill):hover { background: var(--sunk); }
 .sel:disabled { opacity: 0.6; }
+.sel.danger { color: var(--red); }
+.sitem > .pnote.warn { margin: 0 16px 12px; }
+.sitem .sfield { flex-wrap: wrap; row-gap: 8px; } /* a model's state and its two buttons wrap on a narrow screen, never over its name */
 .sfield .cpill { max-width: 280px; padding-right: 9px; }
 .sfield .cpill > span { overflow: hidden; text-overflow: ellipsis; }
 .sfield .cpill .i16 { width: 12px; height: 12px; color: var(--faint); }
@@ -37,11 +40,6 @@ button.srow:last-child { border-radius: 0 0 12px 12px; }
 .seg button { padding: 4px 12px; border-radius: 7px; color: var(--ink2); font-size: 12.5px; }
 .seg button[aria-checked="true"] { background: var(--key); box-shadow: var(--card); color: var(--ink); font-weight: 500; }
 .setfail { padding: 9px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
-.sitem .keyform { padding: 0 16px 14px; }
-.keyform { display: flex; flex-direction: column; gap: 10px; }
-.keyform label { color: var(--mute); font-size: 12.5px; }
-.keyform input { display: block; width: 100%; margin-top: 6px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 9px; outline: 0; background: var(--raise); color: var(--ink); font: inherit; font-size: 13.5px; }
-.keyform input:focus { border-color: var(--blue); }
 /* while Settings is open its pages stand where the conversations were; those wait under them, as they were left */
 .setnav { position: absolute; left: 0; top: 0; }
 .side-in[inert] { opacity: 0; }

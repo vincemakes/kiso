@@ -13,7 +13,7 @@ import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
 import { Loading, WorkView } from "./stream/WorkView.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
 import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
-import { Guide } from "./home/Guide.js";
+import { ModelSheet, useSheetRequests } from "./home/ModelSheet.js";
 import { Where } from "./home/Where.js";
 import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
 import { Folders } from "./home/Folders.js";
@@ -133,6 +133,7 @@ export function App(): ReactNode {
 	const prs = usePrRows(target.key, target.sessionId, git);
 	const [parts, setParts] = useState<ContextParts | null>(null);
 	const [dialog, setDialog] = useState<"commit" | "pr" | null>(null);
+	const [sheet, setSheet] = useSheetRequests(); // the "Add a model" sheet, opened from the home line, a card or Settings
 	const refreshGit = useCallback(() => void fetchGit(target.key).then(setGit, () => setGit(null)), [target.key]);
 	const lastPhase = session?.state.turns.at(-1)?.phase ?? null;
 	const turns = session?.state.turns.length ?? 0;
@@ -170,6 +171,7 @@ export function App(): ReactNode {
 			atFiles: () => fetchAtFiles(target.key, target.sessionId).then((r) => r.files),
 			envVersion: settingsBump,
 			folders: workFolders(target.key, target.sessionId, () => setSettingsBump((n) => n + 1)),
+			reread: () => setSettingsBump((n) => n + 1),
 		}),
 		[settings, target, settingsBump],
 	);
@@ -334,7 +336,7 @@ export function App(): ReactNode {
 			/>
 			<main className="main">{signedIn === true ? <VersionLine /> : null}
 				{view === "settings" ? (
-					<Settings page={page} />
+					<Settings page={page} bump={settingsBump} />
 				) : (
 					<div className="work">
 						<div className="chat">{header}{row?.unreadable !== undefined ? <Unreadable log={row.unreadable} /> : session === null ? <div className="scroll"><div className="col"><Loading /></div></div> : <RootContext.Provider value={env?.root ?? ""}><KeyContext.Provider value={target.key}><WorkContext.Provider value={target.sessionId}><ForkContext.Provider value={onFork}><CardsContext.Provider value={cardsHost}><WorkView
@@ -345,7 +347,6 @@ export function App(): ReactNode {
 									tray: <Where env={env} onOpen={openFolder} />,
 									where: <Where env={env} at={{ key: target.key, session: target.sessionId }} />,
 									update: <UpdatePill />,
-									guide: settings !== null && (settings.setup === "signin" || settings.setup === "noprofile") ? <Guide settings={settings} onChanged={() => setSettingsBump((n) => n + 1)} /> : null,
 								}}
 								focusDecision={focusDecision}
 								onFocused={() => setFocusDecision(null)}
@@ -368,6 +369,7 @@ export function App(): ReactNode {
 				)}
 			</main>
 			{railOn && session !== null ? <Rail state={session.state} env={env} session={target.sessionId} where={target.key} onEnvChanged={() => setSettingsBump((n) => n + 1)} git={git} prs={prs} parts={parts} onCompactAt={(compactAt) => saveSettings({ compactAt, session: target.sessionId }, target.key).then(setSettings)} onCommit={() => setDialog("commit")} onPr={() => setDialog("pr")} onStopTask={(id) => stopTask(target.key, target.sessionId, id)} /> : null}
+			{sheet !== null ? <ModelSheet settings={settings} name={sheet.name} onSaved={(s) => (setSettings(s), setSettingsBump((n) => n + 1))} onClose={() => setSheet(null)} /> : null}
 			{dialog === "commit" && git?.branch != null ? (
 				<CommitDialog
 					branch={git.branch}

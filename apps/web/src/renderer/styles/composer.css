@@ -67,6 +67,7 @@
 	.sline :is([data-act="folder"], [data-act="branch"]) > span { display: none; }
 	.sline .cpill { padding: 0 6px; }
 	.sline [data-act="tier"] { margin-right: 2px; }
+	.nomodel-line > .nm-yet { display: none; } /* one line on a narrow screen: just "Add a model" */
 }
 @container (max-width: 360px) {
 	.sline .where { display: none; }

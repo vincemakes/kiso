@@ -7,6 +7,8 @@ import { attach, lineOf, refusal } from "../state/attach.js";
 import { watchFolders } from "../state/envnote.js";
 import type { Attachment, View } from "../state/view.js";
 import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./ComposerMenus.js";
+import { NoModelCard } from "./ModelCards.js";
+import { openModelSheet } from "../home/ModelSheet.js";
 import { Menu, Row } from "./Menu.js";
 
 interface Props {
@@ -119,8 +121,16 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		el.style.height = `${el.scrollHeight}px`;
 		setWrapped((was) => (text === "" ? false : was || el.scrollHeight > 36));
 	}, [text]);
+	// plan 2026-12-20 section 3: with no model to answer, Send makes no request; the line stays here, a card says why, and the line goes
+	// by itself, once, as soon as a model can run (one added, or the demo started)
+	const noModel = c?.settings?.setup === "noprofile" || c?.settings?.setup === "signin";
+	const [waiting, setWaiting] = useState(false);
+	useEffect(() => {
+		if (waiting && !noModel && c?.settings != null) (setWaiting(false), submit());
+	});
 	const submit = (): void => {
 		if (!ready || down !== null || held !== null) return;
+		if (noModel && !running) return setWaiting(true);
 		const [was, kept] = [text, attached];
 		const sent = (running ? onSteer : onSend)(lineOf(text.trim(), attached));
 		void Promise.resolve(sent).catch((e: unknown) => (setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
@@ -192,6 +202,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				</div>
 			) : null}
 			{note !== null ? <div className="cnote" data-kind="attach-note">{note}</div> : null}
+			{waiting && noModel ? <NoModelCard onDemo={() => c?.reread()} /> : null}
 			<div className={`box${grown ? " grown" : ""}${drag ? " drag" : ""}`} onDragOver={over} onDragLeave={() => setDrag(false)} onDrop={drop} data-drag={drag ? "1" : "0"} data-grown={grown ? "1" : "0"}>
 				{attached.length > 0 || fresh.length > 0 ? (
 					<div className="atts" data-kind="attachments">
@@ -256,7 +267,13 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				<i className="sgap" />
 				{end}
 				{c !== null ? <TierMenu c={c} /> : null}
-				{model}
+				{noModel ? (
+					<span className="nomodel-line" data-kind="no-model-line">
+						<span className="nm-yet">{t.noModelYet} · </span><button className="lk" onClick={() => openModelSheet()} data-act="add-model">{t.addModel}</button>
+					</span>
+				) : (
+					model
+				)}
 			</div>
 		</div>
 	);

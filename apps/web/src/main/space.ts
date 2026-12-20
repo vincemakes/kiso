@@ -14,6 +14,7 @@ import { webSanitize } from "./sanitize.js";
 import { StampCache, TimeIndex } from "./times.js";
 import { artifactsOf, LogImages, type CallInfo } from "./artifacts.js";
 import type { AtFrame, ToolOutputFrame } from "../shared/frames.js";
+import { runFail } from "./model-setup.js";
 import type { AskBridge } from "./ask-bridge.js";
 
 /** ADR-0062 § 10c: what the model reads for a question a restart cut off, so it asks again (the card cannot come back alone). */
@@ -318,7 +319,7 @@ export function createSpace(options: SpaceOptions): Space {
 			const totals = usages.totalsAt(sessionId, events, event.seq, route(sessionId));
 			// the rate reads the durable stamps, not the arrival clock: `usage` and the deltas are sent with no time, and one first asked for here would read as now
 			const stamp = stamps.upTo(sessionId, event.seq);
-			return totals === null ? [] : [{ event: "run_usage", data: { seq: event.seq, ...totals, tokPerSec: runRate(events, event.seq, totals.output, (seq) => stamp.get(seq) ?? times.at(sessionId, seq)) } }];
+			return totals === null ? runFail(event) : [{ event: "run_usage", data: { seq: event.seq, ...totals, tokPerSec: runRate(events, event.seq, totals.output, (seq) => stamp.get(seq) ?? times.at(sessionId, seq)) } }, ...runFail(event)];
 		}
 		if (event.type === "tool_result") {
 			const artifacts = artifactsOf(event, sessionId, callOf(sessionId, event.callId), realWorkspace(), options.dir);

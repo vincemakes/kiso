@@ -22,8 +22,8 @@ let autoSent = false;
 interface Props {
 	readonly session: Session;
 	readonly auto: string | null;
-	/** what an empty Work shows under its title: the tray under the input box, or the first-run guide in its place */
-	readonly home?: { readonly tray: ReactNode; readonly where: ReactNode; readonly guide: ReactNode | null; readonly update?: ReactNode };
+	/** what an empty Work shows under its title: the tray under the input box */
+	readonly home?: { readonly tray: ReactNode; readonly where: ReactNode; readonly update?: ReactNode };
 	/** an approval a notification pointed at: scrolled to and focused once its card is there */
 	readonly focusDecision?: string | null;
 	readonly onFocused?: () => void;
@@ -309,7 +309,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					) : null}
 					{turns.length > 0 ? lead : null}
 					{turns.map((turn, i) => (
-						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} />
+						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} last={i === turns.length - 1} />
 					))}
 					{session.pending().map((w) => (
 						<div key={w.id} className="pend" data-kind="pending-steer">
@@ -339,14 +339,10 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 			{turns.length === 0 && home !== undefined && session.loaded() ? (
 				<div className="homebox" data-kind="home">
 					<h1>{t.homeTitle}</h1>
-					{home.guide ?? (
-						<>
-							{home.update}
-							<Composer inline down={down} held={held} view={session.view} running={running} onSend={(x) => session.send(x)} onSteer={(x) => session.steer(x)} onStop={() => void session.abort()}>
-							{home.tray}
-							</Composer>
-						</>
-					)}
+					{home.update}
+					<Composer inline down={down} held={held} view={session.view} running={running} onSend={(x) => session.send(x)} onSteer={(x) => session.steer(x)} onStop={() => void session.abort()}>
+						{home.tray}
+					</Composer>
 				</div>
 			) : (
 				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()}>

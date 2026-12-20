@@ -1,4 +1,7 @@
-import { AuthError, ConfigError, PROFILE_NAME, addProfile, authForProfile, loadUserConfig, probeProfile, profileCredentialId, providerIdOf, removeProfile, setCredential, type ModelProfile, type ProbeOutcome } from "@vincemakes/kiso-code/config";
+import type { Event } from "@vincemakes/kiso-core";
+import type { WireFrame } from "@vincemakes/kiso-protocol";
+import type { RunFailFrame } from "../shared/frames.js";
+import { AuthError, ConfigError, PROFILE_NAME, addProfile, authForProfile, loadUserConfig, outcomeOf, probeProfile, profileCredentialId, providerIdOf, removeProfile, setCredential, type ModelProfile, type ProbeOutcome } from "@vincemakes/kiso-code/config";
 import { Refusal } from "./files.js";
 import { MAX_KEY, MIN_KEY } from "./login.js";
 
@@ -80,4 +83,10 @@ function signInOf(name: string, profile: ModelProfile): { readonly type: "api-ke
 function originOf(profile: ModelProfile): string {
 	if (profile.baseUrl === undefined || !URL.canParse(profile.baseUrl)) throw new Refusal(400, "a custom endpoint needs its base URL");
 	return new URL(profile.baseUrl).origin;
+}
+
+/** Beside a run's `terminal`: the `run_fail` frame when the run failed on the model's account, by the same classifier as the test. */
+export function runFail(event: Extract<Event, { type: "terminal" }>): WireFrame[] {
+	const kind = event.outcome.kind === "error" ? outcomeOf(event.outcome.error).outcome : null;
+	return kind === "key-refused" || kind === "no-credit" || kind === "model-not-found" ? [{ event: "run_fail", data: { seq: event.seq, kind } satisfies RunFailFrame }] : [];
 }

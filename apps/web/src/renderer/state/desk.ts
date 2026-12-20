@@ -1,5 +1,5 @@
 import type { DirsReply } from "../../shared/files.js";
-import type { ContextParts, SettingsPatch, SettingsReply } from "../../shared/settings.js";
+import type { ContextParts, ModelOpReply, SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import type { GitReply, PrRow } from "../../shared/git.js";
 import type { MemoryReply } from "../../shared/memory.js";
 import { t } from "../i18n/index.js";
@@ -65,7 +65,8 @@ export const changeMemory = (key: string | null, body: { readonly forget: string
 export const fetchContext = (key: string | null, session: string): Promise<ContextParts> => call(withKey("/desk/context", key, { session }));
 /** The files `@` can name in a Work's folder (git's list, else a bounded walk). */
 export const fetchAtFiles = (key: string | null, session?: string): Promise<{ readonly files: readonly string[]; readonly truncated: boolean }> => call(`/desk/at-files?${new URLSearchParams({ ...(key === null ? {} : { key }), ...(session === undefined ? {} : { session }) }).toString()}`);
-export const saveKey = (profile: string, key: string): Promise<{ readonly ok: true }> => call("/desk/login", { profile, key });
+/** The model setup (`POST /desk/models`): add a model (tested first unless `anyway`), change a profile's key, or remove one. */
+export const modelOp = (body: Readonly<Record<string, unknown>>): Promise<ModelOpReply> => call("/desk/models", body);
 /** Stop one background task of a Work (the rail's stop): the task manager's own stop, as `/tasks` does in the terminal. */
 /** Moves what can go to the background (a running command, a ready wait) there; the ids moved. An older host answers 404. */
 export const background = (key: string | null, session: string): Promise<{ readonly moved: readonly string[] }> => call(`/desk/background${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { session });

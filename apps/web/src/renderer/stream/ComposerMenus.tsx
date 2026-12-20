@@ -17,6 +17,8 @@ export interface Controls {
 	readonly folders: WorkFolders;
 	/** changes when the Work's folders do: the `@` list is read again */
 	readonly envVersion: number;
+	/** read the settings again (a model was added, the demo started) */
+	readonly reread: () => void;
 }
 export const ControlsContext = createContext<Controls | null>(null);
 

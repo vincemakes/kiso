@@ -64,6 +64,13 @@ export interface AtFrame {
 	readonly ts: number;
 }
 
+/** `event: run_fail` — beside a run's `terminal` when it failed on the model's account: what kind of refusal it was (the host's one
+ *  classifier, the same as "Test and save"), so the page draws a card to act on in place of the provider's words. */
+export interface RunFailFrame {
+	readonly seq: number;
+	readonly kind: "key-refused" | "no-credit" | "model-not-found";
+}
+
 /** One background task as a card or the rail draws it. */
 export interface TaskRow {
 	readonly id: string;
