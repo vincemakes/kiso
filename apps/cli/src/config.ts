@@ -37,7 +37,7 @@ import { homedir } from "node:os";
 import { join, win32 } from "node:path";
 import { kisoHome } from "@vincemakes/kiso-runtime";
 import { MODE_VALUES, parseMode, type Mode } from "./mode.js";
-import { AuthError, effectiveBaseUrl, endpointCredentialId, getCredential, providerIdOf } from "./auth/credentials.js";
+import { AuthError, effectiveBaseUrl, endpointCredentialId, getCredential, profileCredentialId, providerIdOf, type Credential } from "./auth/credentials.js";
 import { BUILTIN_MANIFESTS, declareEffort } from "@vincemakes/kiso-runtime/internal";
 
 /** The reasoning-effort levels a profile may declare: the registry's own
@@ -585,23 +585,34 @@ export function authForProfile(name: string, p: ModelProfile): ProfileAuth {
 	if (providerId !== null && !manifestTakesKey(providerId)) {
 		throw new ConfigError(`model ${name}: unavailable — not signed in: run \`kiso login ${providerId}\` (this provider takes no API key)`);
 	}
+	// THE ORDER for a profile no vendor owns (providerId null), first match wins:
+	//   1. its own key, `profile:<name>` (the in-app model setup, plan
+	//      2026-12-20 decision 3; credentials.ts profileCredentialId), used
+	//      only when it was saved for the origin the profile points at now,
+	//      and NEVER while the env var `apiKeyEnv` names is set: a key the
+	//      person exported is the one they meant, and an app-saved key does
+	//      not silently replace it (the order below is then 0.40.6's,
+	//      unchanged);
+	//   2. the gateway's key, `endpoint:<origin>` (0.40.6, below);
+	//   3. the env var `apiKeyEnv` names, when it is set;
+	//   4. no `apiKeyEnv`: an unauthenticated endpoint; else unavailable.
+	// A vendor's profile never reaches here with a stored credential: the
+	// vendor's own entry owns it (above).
+	const endpointId = providerId === null ? endpointCredentialId(effectiveBaseUrl(p.kind, p.baseUrl)) : null;
+	const fromEnv = p.apiKeyEnv === undefined ? undefined : process.env[p.apiKeyEnv];
+	if (endpointId !== null && fromEnv === undefined) {
+		const own = storedFor(name, profileCredentialId(name));
+		if (own?.type === "api-key" && own.origin === endpointId.slice("endpoint:".length)) return { type: "api-key", apiKey: own.key, source: "store" };
+	}
 	// 0.40.6: a GATEWAY's own key, stored for exactly this profile's origin
 	// (`kiso login --endpoint <url>`). The rule a vendor credential follows:
 	// stored first, the env var only when nothing is stored — and it goes to
 	// that origin alone (credentials.ts endpointCredentialId).
-	const endpointId = providerId === null ? endpointCredentialId(effectiveBaseUrl(p.kind, p.baseUrl)) : null;
 	if (endpointId !== null) {
-		let stored;
-		try {
-			stored = getCredential(endpointId);
-		} catch (err) {
-			if (err instanceof AuthError) throw new ConfigError(`model ${name}: ${err.message}`);
-			throw err;
-		}
+		const stored = storedFor(name, endpointId);
 		if (stored?.type === "api-key") return { type: "api-key", apiKey: stored.key, source: "store" };
 	}
 	if (p.apiKeyEnv === undefined) return { type: "api-key", apiKey: "none", source: "none" };
-	const fromEnv = process.env[p.apiKeyEnv];
 	if (fromEnv !== undefined) return { type: "api-key", apiKey: fromEnv, source: "env" };
 	const hint =
 		providerId !== null
@@ -610,6 +621,16 @@ export function authForProfile(name: string, p: ModelProfile): ProfileAuth {
 				? `set the env var ${p.apiKeyEnv}, or run \`kiso login --endpoint ${endpointId.slice("endpoint:".length)}\``
 				: `set the env var ${p.apiKeyEnv}`;
 	throw new ConfigError(`model ${name}: unavailable — no credential: ${hint} (configs never store keys, only the env-var name)`);
+}
+
+/** A stored credential, with a damaged store named against the profile. */
+function storedFor(name: string, id: string): Credential | undefined {
+	try {
+		return getCredential(id);
+	} catch (err) {
+		if (err instanceof AuthError) throw new ConfigError(`model ${name}: ${err.message}`);
+		throw err;
+	}
 }
 
 /** OR-2: does the provider's manifest admit an API key (or no auth at all)?
@@ -633,9 +654,9 @@ export function unavailableReason(name: string, p: ModelProfile): string {
 /** A profile is available when a sign-in resolves for it — of EITHER
  *  shape: an OAuth-only profile is available, and calling the key-only
  *  resolver here would have declared it broken. */
-export function profileAvailable(p: ModelProfile): boolean {
+export function profileAvailable(p: ModelProfile, name = "?"): boolean {
 	try {
-		authForProfile("?", p);
+		authForProfile(name, p);
 		return true;
 	} catch {
 		return false;

@@ -24,7 +24,15 @@ import { dirname, join } from "node:path";
 import { kisoHome } from "@vincemakes/kiso-runtime";
 
 export type Credential =
-	| { readonly type: "api-key"; readonly key: string; readonly savedAt: number }
+	| {
+			readonly type: "api-key";
+			readonly key: string;
+			readonly savedAt: number;
+			/** a `profile:<name>` key only: the origin it was saved for. It is used
+			 *  only while the profile still points there (R1: a stored key never
+			 *  follows a changed baseUrl to another server). */
+			readonly origin?: string;
+	  }
 	| {
 			readonly type: "oauth";
 			readonly access: string;
@@ -47,8 +55,9 @@ export interface AuthFile {
 export class AuthError extends Error {}
 
 /** The providers a credential can be stored for (the runtime's built-in
- *  manifests; `custom` endpoints stay on env vars — a key for an unknown
- *  origin has no identity to own). */
+ *  manifests). A custom endpoint's key is stored under its origin
+ *  (`endpoint:<origin>`, 0.40.6) or, since the in-app model setup, under its
+ *  profile's name (`profile:<name>`, see profileCredentialId). */
 export const KNOWN_PROVIDERS: readonly string[] = ["anthropic", "openai", "deepseek", "zai", "chatgpt"];
 /** The providers whose sign-in is an OAuth flow rather than a key. */
 export const OAUTH_PROVIDERS: readonly string[] = ["chatgpt"];
@@ -181,6 +190,23 @@ export function endpointCredentialId(url: string | undefined): string | null {
 	return `endpoint:${u.origin}`;
 }
 
+/**
+ * The in-app model setup (plan 2026-12-20, decision 3) — the store id for a
+ * CUSTOM profile's own key: `profile:<name>`.
+ *
+ * REVERSES the rule this file stated until then, that a custom endpoint's key
+ * stays on an environment variable because a key for an unknown origin has
+ * no identity of its own. Naming the key after its profile gives it one, and
+ * the person who adds an "Other (OpenAI-compatible)" model in the app has no
+ * environment to set. Two guards keep R1 true: the credential records the
+ * origin it was saved for and is used only while the profile still points
+ * there, and it is consulted only for a profile no vendor owns
+ * (`providerIdOf` null). The resolution order is in config.ts authForProfile.
+ */
+export function profileCredentialId(name: string): string {
+	return `profile:${name}`;
+}
+
 export function authPath(): string {
 	return join(kisoHome(), "auth.json");
 }
@@ -213,7 +239,7 @@ const WAIT_MS = 10_000;
 function sleepSync(ms: number): void {
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
-function withLock<T>(path: string, fn: () => T): T {
+export function withLock<T>(path: string, fn: () => T): T {
 	const lock = `${path}.lock`;
 	const deadline = Date.now() + WAIT_MS;
 	for (;;) {

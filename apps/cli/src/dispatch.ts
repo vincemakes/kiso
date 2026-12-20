@@ -126,15 +126,15 @@ function effortAxis(p: ModelProfile): Pick<PickOption, "levels" | "level" | "dis
  *  would have named a variable nobody exports any more. */
 /** MP-1 (0.40.7): who a profile's requests are billed to — the endpoint
  *  and the credential that pays there (`@api.deepseek.com · stored key`). */
-function payeeOf(p: ModelProfile): string {
+function payeeOf(p: ModelProfile, name = "?"): string {
 	const host = profileProviderLabel(p.kind, p.baseUrl, p.upstream);
-	const who = signInNote(p).replace(/, expired — renews on use$/, "");
+	const who = signInNote(p, name).replace(/, expired — renews on use$/, "");
 	return host === "" ? who : `${host} · ${who}`;
 }
 
-function signInNote(p: ModelProfile): string {
+function signInNote(p: ModelProfile, name = "?"): string {
 	try {
-		const auth = authForProfile("?", p);
+		const auth = authForProfile(name, p);
 		// 0.40.7: an access token past its expiry is not a dead sign-in — the
 		// next use renews it — but the row says so rather than nothing
 		if (auth.type === "oauth") return auth.expires !== undefined && auth.expires < Date.now() ? "oauth, expired — renews on use" : "oauth";
@@ -1017,7 +1017,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 								enter: "\u23ce switches",
 								options: names.map((name): PickOption => {
 									const profile = configModels[name]!;
-									const available = profileAvailable(profile);
+									const available = profileAvailable(profile, name);
 									// 0.40.1 took the `profile: <key>` prefix off every row and
 									// the kind/ prefix rode the label; P3 moves both to the
 									// selected row's opened line (owner: the profile name kept
@@ -1029,7 +1029,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 									return {
 										label: profile.model,
 										cols: [host, state],
-										opened: available ? `profile ${name} \u00b7 ${profile.kind} \u00b7 ${signInNote(profile)}` : unavailableWhy(name, profile),
+										opened: available ? `profile ${name} \u00b7 ${profile.kind} \u00b7 ${signInNote(profile, name)}` : unavailableWhy(name, profile),
 										...(available ? {} : { off: true }),
 										match: [name],
 										...effortAxis(profile),
@@ -1081,7 +1081,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 						const p = configModels[name]!;
 						const hostOf = profileProviderLabel(p.kind, p.baseUrl, p.upstream);
 						bodyLog(
-							`  ${name} → ${p.kind}/${p.model}${hostOf === "" ? "" : ` ${hostOf}`} · ${signInNote(p)} ${profileAvailable(p) ? "(available)" : "(unavailable)"} · ${effortNote(p)}`,
+							`  ${name} → ${p.kind}/${p.model}${hostOf === "" ? "" : ` ${hostOf}`} · ${signInNote(p, name)} ${profileAvailable(p, name) ? "(available)" : "(unavailable)"} · ${effortNote(p)}`,
 						);
 					}
 				}
@@ -1098,7 +1098,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 					const profile = direct ?? configModels[profName];
 					if (profile === undefined) {
 						body.notice(`no such model profile: ${profName}`);
-					} else if (!profileAvailable(profile)) {
+					} else if (!profileAvailable(profile, profName)) {
 						// the PROFILE name, not the whole argument: what is
 						// unavailable is the credential, and an effort token
 						// riding along ("claude high: unavailable") reads as
@@ -1165,7 +1165,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 							// MP-1 (0.40.7): who pays BEFORE the switch, read while the
 							// session still names the outgoing profile
 							const prevProfile = currentProfileName !== null ? configModels[currentProfileName] : undefined;
-							const payeeBefore = prevProfile !== undefined ? payeeOf(prevProfile) : null;
+							const payeeBefore = prevProfile !== undefined ? payeeOf(prevProfile, currentProfileName!) : null;
 							// the notices round (owner, 2026-10-14): the MODEL row says what it
 							// switched FROM, read before the outgoing binding is replaced
 							const fromName = currentProfileName ?? agentModel;
@@ -1209,7 +1209,7 @@ export function dispatch(line: string, ctx: DispatchCtx): void {
 							// endpoint, or another credential for it — say so, once,
 							// under the switch line. A switch between two models on the
 							// same account says nothing more.
-							const payeeAfter = payeeOf(profile);
+							const payeeAfter = payeeOf(profile, profName);
 							if (payeeBefore !== null && payeeBefore !== payeeAfter) body.metaNotice(`paid by ${payeeAfter} from the next turn — was ${payeeBefore}`, [{ label: "PAYER", sentence: `${payeeAfter} from the next turn \u00b7 was ${payeeBefore}` }]);
 						}
 					}
