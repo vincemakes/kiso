@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { clock, fmt, t } from "../i18n/index.js";
-import { editDiff } from "../state/diff.js";
+import { editDiff, linesOf } from "../state/diff.js";
 import { delta, pretty } from "../state/groups.js";
 import { statusOf, titleOf } from "../state/taskname.js";
 import type { Step as StepItem } from "../state/model.js";
@@ -36,7 +36,7 @@ export function outputLines(step: StepItem): { text: string; mark: "" | "a" | "d
 		const diff = editDiff(step.input);
 		if (diff.length > 0) return diff.map((l) => ({ text: `${l.kind === "add" ? "+" : l.kind === "del" ? "-" : " "} ${l.text}`, mark: l.kind === "add" ? "a" : l.kind === "del" ? "d" : "" }));
 	}
-	if (step.name === "write_file" && typeof step.input?.["content"] === "string") return (step.input["content"] as string).split("\n").map((l) => ({ text: `+ ${l}`, mark: "a" as const }));
+	if (step.name === "write_file" && typeof step.input?.["content"] === "string") return linesOf(step.input["content"] as string).map((l) => ({ text: `+ ${l}`, mark: "a" as const }));
 	// an image block stands in the text as "[image]": the picture itself is shown instead
 	return (step.output?.head ?? []).filter((l) => !/^\[rev:[0-9a-f]+\]$/.test(l) && !(l === "[image]" && step.output?.artifacts !== undefined)).map((text) => ({ text, mark: "" as const }));
 }

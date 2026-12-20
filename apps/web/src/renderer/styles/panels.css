@@ -49,6 +49,10 @@
 .diff .h { background: var(--sunk); color: var(--mute); padding: 4px 12px; }
 .log { font: 12.5px/1.7 ui-monospace, Menlo, monospace; background: var(--term); color: var(--term-ink); border-radius: 12px; padding: 14px; min-height: 120px; white-space: pre-wrap; word-break: break-all; }
 .log.txt { background: var(--sunk); color: var(--ink2); box-shadow: var(--card); }
+.log [data-tok="com"] { color: var(--mute); }
+.log [data-tok="str"] { color: var(--green); }
+.log [data-tok="num"] { color: var(--amber); }
+.log [data-tok="kw"] { color: var(--violet); }
 .tmeta { padding: 4px 0 8px; }
 .tmeta b { font-weight: 600; }
 .tdet { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 12.5px; }

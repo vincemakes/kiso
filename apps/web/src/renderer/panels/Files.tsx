@@ -17,10 +17,10 @@ interface Props {
 
 const kb = (n: number): string => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
-/** The folder as a tree (one level at a time); a file opens in its own tab, and files the latest run changed are marked. */
+/** The folder as a tree (one level at a time); a file opens in its own tab, and files the latest run changed are marked: new, or changed. */
 export function Files({ state, wkey, root, dir: path, onDir, onFile }: Props): ReactNode {
 	const [tree, setTree] = useState<TreeReply | null>(null);
-	const changed = new Set(changesOf(state, root).map((c) => c.path));
+	const changed = new Map(changesOf(state, root).map((c) => [c.path, c.created]));
 	useEffect(() => {
 		let alive = true;
 		void fetchTree(wkey, path).then(
@@ -50,7 +50,7 @@ export function Files({ state, wkey, root, dir: path, onDir, onFile }: Props): R
 				{(tree?.entries ?? []).map((e) => (
 					<button key={e.name} onClick={() => open(e)} data-entry={e.name} data-folded={e.folded === true} disabled={e.outside === true}>
 						<b>{e.name}{e.kind === "dir" ? "/" : ""}</b>
-						<span className={changed.has(join(e.name)) ? "plus" : ""}>{e.folded === true ? t.notListed : e.outside === true ? t.outside : changed.has(join(e.name)) ? t.modified : e.kind === "file" ? kb(e.size) : ""}</span>
+						<span className={changed.has(join(e.name)) ? "plus" : ""}>{e.folded === true ? t.notListed : e.outside === true ? t.outside : changed.has(join(e.name)) ? (changed.get(join(e.name)) === true ? t.railNew : t.modified) : e.kind === "file" ? kb(e.size) : ""}</span>
 					</button>
 				))}
 				{tree !== null && tree.more > 0 ? <div className="pnote">{fmt(t.items, { n: tree.more })}</div> : null}

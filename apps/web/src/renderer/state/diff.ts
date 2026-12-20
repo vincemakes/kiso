@@ -34,3 +34,6 @@ export function editDiff(input: Readonly<Record<string, unknown>> | null): DiffL
 		return typeof hunk.oldText === "string" && typeof hunk.newText === "string" ? lineDiff(hunk.oldText, hunk.newText) : [];
 	});
 }
+
+/** A file's lines: a final newline ends the last line, it does not start another. */
+export const linesOf = (content: string): string[] => (content === "" ? [] : content.replace(/\n$/, "").split("\n"));

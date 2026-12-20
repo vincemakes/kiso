@@ -49,8 +49,10 @@
 .sline :is([data-act="folder"], [data-act="branch"]) .i16, .sline .where .i16 { flex: none; color: var(--mute); }
 .sline .where { display: inline-flex; align-items: center; cursor: default; }
 .sline > .cm { min-width: 0; }
-.sline [data-act="model"] { max-width: 100%; }
-.sline [data-act="model"] > [data-field="model-pill"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the tier and the model give way by their words (…), never by covering each other; the latest jump and the icons keep their size */
+.sline .cm > .cpill { min-width: 0; max-width: 100%; }
+.sline :is([data-field="tier-pill"], [data-field="model-pill"]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sline .cm:has(> :is([data-act="folder"], [data-act="branch"])) { flex: none; }
 /* by the conversation's own width (a wide Workbench leaves it as little as 240 px): Local, then the branch, become icons */
 .chat { container-type: inline-size; }
 @container (max-width: 760px) {
@@ -64,6 +66,9 @@
 }
 @container (max-width: 360px) {
 	.sline .where { display: none; }
+	/* as on a phone: the jump to the latest line stands over the box, out of the row */
+	.comp:not(.inline) > .sline { position: static; }
+	.comp:not(.inline) .latest { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--raise); box-shadow: var(--float); }
 }
 /* the button of an open menu */
 .comp .cm > .cpill[aria-expanded="true"] { color: var(--ink); }

@@ -1,4 +1,4 @@
-import { editDiff } from "./diff.js";
+import { editDiff, linesOf } from "./diff.js";
 import type { Item, Step, Text } from "./model.js";
 
 /**
@@ -39,7 +39,7 @@ export function delta(step: Step): { readonly added: number; readonly removed: n
 	if (step.name !== "write_file") return null;
 	const content = step.input?.["content"];
 	// a final newline ends the last line; it does not start another
-	return step.output?.created === true && typeof content === "string" ? { added: content === "" ? 0 : content.replace(/\n$/, "").split("\n").length, removed: 0 } : "modified";
+	return step.output?.created === true && typeof content === "string" ? { added: linesOf(content).length, removed: 0 } : "modified";
 }
 
 /** A group's changed lines: the sum when every change in it is exact, "modified" when one is not, null when nothing changed. */
