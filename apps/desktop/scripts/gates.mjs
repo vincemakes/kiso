@@ -1,5 +1,5 @@
 // The app's own gates. Size: src is 2,000 lines and a file 400. Doors: src imports Electron, Node, its own files and the web app's host,
-// nothing else; nothing listens for a message from a page; nothing published to npm, and no CI job but the app's own, brings Electron in.
+// nothing else; one file listens for a message from kiso's page (src/browser/bridge.ts), and the preload gives the page two things; nothing published to npm, and no CI job but the app's own, brings Electron in.
 // Names, paths and dependencies are checked by the web app's gates, run here (package.json).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -19,9 +19,9 @@ for (const file of tracked(".", "src")) {
 	total += lines;
 	if (lines > FILE_CAP) problems.push(`${file}: ${lines} lines, the cap is ${FILE_CAP}`);
 	for (const [, spec] of text.matchAll(/(?:from|import|require|declare module)\s*\(?\s*"([^"]+)"/g)) if (spec !== "electron" && spec !== HOST && !/^(node:|\.\/)/.test(spec)) problems.push(`${file}: imports ${spec}`);
-	if (/\bipcMain\b|\bipcRenderer\b/.test(text) || (file !== "src/window.ts" && /\bpreload\s*:/.test(text))) problems.push(`${file}: a page has no way to speak to main (src/messages.ts)`);
-	// the page is given one function, and the electron names its preload may touch are these two
-	if (file.endsWith(".cts") && (file !== "src/preload.cts" || text.split("exposeInMainWorld").length !== 2 || [...text.matchAll(/electron\.(\w+)/g)].some(([, name]) => !["contextBridge", "webUtils"].includes(name)))) problems.push(`${file}: the page gets one function, where a file is, and nothing else`);
+	if ((file !== "src/browser/bridge.ts" && /\bipcMain\b/.test(text)) || (file !== "src/preload.cts" && /\bipcRenderer\b/.test(text)) || (file !== "src/window.ts" && /\bpreload\s*:/.test(text))) problems.push(`${file}: only src/browser/bridge.ts hears the page, and only kiso's page has a preload`);
+	// the page is given two things, where a file is and its page tab, and the electron names its preload may touch are these three
+	if (file.endsWith(".cts") && (file !== "src/preload.cts" || text.split("exposeInMainWorld").length !== 3 || [...text.matchAll(/electron\.(\w+)/g)].some(([, name]) => !["contextBridge", "webUtils", "ipcRenderer"].includes(name)))) problems.push(`${file}: the page gets where a file is and its page tab, and nothing else`);
 }
 if (total === 0) problems.push("src: no tracked file was read");
 if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);

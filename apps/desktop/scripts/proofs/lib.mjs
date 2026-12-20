@@ -91,7 +91,7 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 		if (!(await waitUntil(() => existsSync(file), 30_000))) throw new Error("no page");
 		const list = `http://127.0.0.1:${readFileSync(file, "utf8").split("\n")[0]}/json`;
 		let target;
-		if (!(await waitUntil(async () => (target = (await (await fetch(list)).json()).find((t) => t.type === "page" && t.url.startsWith("http"))) !== undefined, 30_000))) throw new Error(`the page did not load:\n${said}`);
+		if (!(await waitUntil(async () => (target = (await (await fetch(list)).json()).find((t) => t.type === "page" && t.url.startsWith(`${app.origin}/`))) !== undefined, 30_000))) throw new Error(`the page did not load:\n${said}`);
 		app.page = await debug(target.webSocketDebuggerUrl);
 		if (!(await waitUntil(() => app.page.evaluate("window.__kiso !== undefined || document.querySelector('[data-kind=signedout]') !== null").catch(() => false), 30_000))) throw new Error("the page did not open a session");
 		app.eval = app.page.evaluate;
