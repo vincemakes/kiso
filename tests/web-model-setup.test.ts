@@ -49,7 +49,7 @@ describe("Test and save", () => {
 		expect(OK.calls).toEqual([{ type: "api-key", apiKey: KEY }]);
 		expect(config()).toEqual({ models: { deepseek: { kind: "openai-compat", baseUrl: "https://api.deepseek.com", model: "deepseek-chat" } } });
 		expect(auth().credentials["deepseek"]?.key).toBe(KEY);
-		expect(statSync(join(home, "auth.json")).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") expect(statSync(join(home, "auth.json")).mode & 0o777).toBe(0o600);
 		expect(reply.settings).toMatchObject({ setup: "ready", profile: "deepseek" });
 		expect(JSON.stringify(reply)).not.toContain(KEY);
 	});

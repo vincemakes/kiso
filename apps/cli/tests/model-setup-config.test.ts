@@ -117,7 +117,7 @@ describe("addProfile and removeProfile: config.json edited, never rewritten", ()
 	it("keeps the file's own mode", () => {
 		writeFileSync(cfg(), HAND, { mode: 0o640 });
 		addProfile("ds", DS);
-		expect(statSync(cfg()).mode & 0o777).toBe(0o640);
+		if (process.platform !== "win32") expect(statSync(cfg()).mode & 0o777).toBe(0o640);
 	});
 });
 
@@ -128,7 +128,7 @@ describe("a custom profile's own key (profile:<name>)", () => {
 		store("https://gw.example.test");
 		expect(authForProfile("gw", GW)).toEqual({ type: "api-key", apiKey: "sk-profile-1111", source: "store" });
 		expect(profileAvailable(GW, "gw")).toBe(true);
-		expect(statSync(join(home, "auth.json")).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") expect(statSync(join(home, "auth.json")).mode & 0o777).toBe(0o600);
 	});
 
 	it("is used only at the origin it was saved for, and only by its own name", () => {
