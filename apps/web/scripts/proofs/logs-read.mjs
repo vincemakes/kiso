@@ -66,11 +66,13 @@ check((await shown()) === "Asked instead,Work FIVE,Work one,Work three", `and on
 writeFileSync(damaged, good.split("\n").with(1, '{"broken":true}').join("\n"));
 await stop(host);
 // what a model is told of the other Works is as before: none that cannot be read
-const teller = await start(faux);
+// its answer comes a moment after the tool's result, as on a slow machine: the run is still open when the result is in the log
+const teller = await start([faux[0], { events: [{ type: "delay", ms: 1500 }, ...faux[1].events] }]);
 await clientFor(teller).session("w1").run("Which others?");
 const answer = () => readFileSync(join(dir, "w1.jsonl"), "utf8").trimEnd().split("\n").map((l) => JSON.parse(l).event).find((e) => e.type === "tool_result")?.content;
 await waitUntil(() => answer() !== undefined, 10_000);
 check(String(answer()).includes("Work FIVE") && !String(answer()).includes("w-three"), `list_sessions names the Works that can be read (${String(answer()).split("\n").length - 1})`);
+await waitUntil(async () => !(await clientFor(teller).session("w1").state()).running); // stopped only once its run has ended, or READY below finds it open
 await stop(teller);
 // its end damaged too, and a run left open in another
 writeFileSync(damaged, `${good}{"broken":true}\n`);
