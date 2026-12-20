@@ -127,7 +127,9 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	// 10 s and the line stays with the composer's note. Decided on every render, so no change of value has to be caught.
 	const settings = c?.settings ?? null;
 	const noModel = settings?.setup === "noprofile" || settings?.setup === "signin";
-	const [waiting, setWaiting] = useState<"unknown" | "model" | null>(null);
+	// kept in the Work's memo beside the draft: the box drawn before the Work has loaded gives way to the home screen's, and the hold goes with it
+	const [waiting, setWaiting] = useState<"unknown" | "model" | null>(view?.held ?? null);
+	useEffect(() => void (view !== undefined && (view.held = waiting)), [view, waiting]);
 	useEffect(() => {
 		if (waiting === null || settings === null) return;
 		if (noModel) return void (waiting !== "model" && setWaiting("model"));
