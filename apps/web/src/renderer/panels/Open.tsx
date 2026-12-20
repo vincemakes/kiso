@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FileReply } from "../../shared/files.js";
 import { fmt, t } from "../i18n/index.js";
 import { fetchFile, Refused } from "../state/api.js";
 import type { State } from "../state/model.js";
 import { changesOf, writesOf } from "../state/panels.js";
+import { hasSiteView, useSiteView } from "../state/siteview.js";
 import type { Mode } from "../state/sides.js";
 import { Markdown } from "../stream/Answer.js";
 import { I } from "../stream/Icons.js";
@@ -37,7 +38,8 @@ export function usePreview(wkey: string | null, path: string, on: boolean, thumb
 
 /**
  * One item, opened from a chip or a thumbnail: markdown Rendered / Source / Changes; a page as the Page (on its own preview
- * server, in a frame that may run scripts and nothing else) / Source / Changes; a pdf in the browser's viewer and video or audio,
+ * server, in a frame that may run scripts and nothing else; in the desktop app a real view, in the outputs' own partition and held to that
+ * server: OutputView) / Source / Changes; a pdf in the browser's viewer and video or audio,
  * from the same kind of server; an image fitted to the width (a click shows it at 100%), an image a tool returned included
  * (`log:<work>/<seq>/<n>`); code and other text as its Changes when the run changed it, else its Source.
  */
@@ -81,7 +83,7 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 	}, [wkey, path, reads, writes]);
 	const r = file.reply;
 	return (
-		<div data-panel-body="open" data-path={path} data-mode={mode} className={served !== undefined && mode !== "source" && mode !== "changes" ? "served" : ""}>
+		<div data-panel-body="open" data-path={path} data-mode={mode} className={served !== undefined && mode !== "source" && mode !== "changes" ? (mode === "page" && hasSiteView() ? "served site" : "served") : ""}>
 			<div className="modes">
 				{modes.length > 1
 					? modes.map((m) => (
@@ -108,12 +110,27 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 			{mode === "source" && r?.text !== undefined ? <pre className="log txt">{coloured(path, r.text)}</pre> : null}
 			{mode === "image" && src !== null ? <img className={`imgprev${actual ? " actual" : ""}`} src={src} alt={path} onClick={() => setActual(!actual)} /> : null}
 			{/* scripts may run, in an opaque origin: no same-origin, forms, popups or top navigation */}
-			{(mode === "page" || mode === "pdf") && preview.url !== null ? <iframe key={writes} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
+			{mode === "page" && preview.url !== null && hasSiteView() ? <OutputView url={preview.url} wkey={wkey} writes={writes} /> : null}
+			{(mode === "pdf" || (mode === "page" && !hasSiteView())) && preview.url !== null ? <iframe key={writes} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
 			{mode === "video" && preview.url !== null ? <video className="mediaview" src={preview.url} controls /> : null}
 			{mode === "audio" && preview.url !== null ? <audio className="mediaview" src={preview.url} controls /> : null}
 			{r?.kind === "binary" && reads ? <div className="empty">{t.binaryFile.replace("{size}", `${r.size} B`)}</div> : null}
 			{r?.kind === "toolarge" && reads ? <div className="empty">{t.tooLarge.replace("{size}", `${r.size} B`)}</div> : null}
 			{r?.truncated === true && mode === "source" ? <div className="pnote">{t.cutText}</div> : null}
 		</div>
+	);
+}
+
+/** A page the model made, in the desktop app's own view over this hole; loaded again when the model writes it, as the frame is. */
+function OutputView({ url, wkey, writes }: { readonly url: string; readonly wkey: string | null; readonly writes: number }): ReactNode {
+	const hole = useRef<HTMLDivElement>(null);
+	const view = useSiteView(url, hole, wkey ?? "");
+	const first = useRef(writes);
+	useEffect(() => void (writes !== first.current && view.go("reload")), [writes]);
+	return (
+		<>
+			{view.failed !== null ? <div className="pnote warn">{view.failed}</div> : null}
+			<div ref={hole} className="siteview" data-siteview={view.at} />
+		</>
 	);
 }

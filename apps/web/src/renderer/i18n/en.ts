@@ -332,7 +332,7 @@ export const en = {
 	cutText: "Only the start of the file is shown.",
 	outside: "leads outside the folder",
 	refused: "This file is not available: {why}.",
-	back: "Back",
+	back: "Back", forward: "Forward",
 	workbench: "Workbench", address: "Address", addressNote: "The address that was opened. A link followed inside the page does not change it.",
 	startField: "Open a file or a local address", startFieldAway: "Open a file", madeHere: "Made here", noOutputs: "Nothing made yet.",
 	start: { runningFor: "Running for {time}", openPage: "Open page", output: "Output", all: "All {n}", noChanges: "No changes", file: "1 file", files: "{n} files", nothingRun: "Nothing run yet", command: "1 command", commands: "{n} commands", running: "{n} running", finished: "{n} finished", folder: "This folder", inFolder: "{n} in this folder", emptyTitle: "Nothing made yet", emptyLine: "Pictures, documents and pages Kiso makes here appear as cards you can open." },

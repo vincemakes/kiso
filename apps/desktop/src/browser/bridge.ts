@@ -37,6 +37,14 @@ export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => s
 		switch (call.op) {
 			case "open":
 				return tabs.openPerson(call.url);
+			case "output":
+				return tabs.openOutput(call.key, call.url);
+			case "go":
+				return tabs.go(call.tab, call.to), {};
+			case "outside":
+				return tabs.outside(call.tab), {};
+			case "lift":
+				return tabs.lift(call.on), {};
 			case "navigate":
 				return tabs.navigate(call.tab, call.url), {};
 			case "bounds":

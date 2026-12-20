@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n/index.js";
 import type { State, Step } from "../state/model.js";
 import { discoverUrls, previewUrl } from "../state/panels.js";
-import { hasSiteView, siteUrl, useSiteView } from "../state/siteview.js";
+import { hasSiteView, siteUrl, useSiteView, type SiteView as View } from "../state/siteview.js";
 import { isRunning } from "../state/taskname.js";
 import { I } from "../stream/Icons.js";
 
@@ -17,7 +17,7 @@ export const foundUrls = (state: State): readonly string[] =>
  * A page on this computer, in a sandboxed frame: only http on localhost or 127.0.0.1 (previewUrl), never this app's own host.
  * The frame is another origin, so its history cannot be read or walked from here: there is reload, but no back or forward, and
  * the address is the one opened. `onNav`: an address typed in the bar.
- * In the desktop app the frame is a real browser view instead, which may open any site (SiteView).
+ * In the desktop app the frame is a real browser view instead, which may open any site and has its history (SiteView).
  */
 type Props = { readonly url: string; readonly running: boolean; readonly onNav: (url: string) => void; readonly onShow: () => void };
 
@@ -40,14 +40,17 @@ function SiteView(props: Props): ReactNode {
 	const hole = useRef<HTMLDivElement>(null);
 	const view = useSiteView(props.url, hole);
 	return (
-		<Bar {...props} running={props.running || view.loading} at={view.at} check={siteUrl} refused={t.siteRefused} failed={view.failed} reload={view.reload}>
+		<Bar {...props} running={props.running || view.loading} at={view.at} check={siteUrl} refused={t.siteRefused} failed={view.failed} reload={() => view.go("reload")} view={view}>
 			<div ref={hole} className="siteview" data-siteview={view.at} />
 		</Bar>
 	);
 }
 
-/** The bar both have: reload, the address (`check` says what it may open), open outside, show the model; then the page itself. */
-function Bar({ at, running, onNav, onShow, check, refused, note, failed, reload, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly children: ReactNode }): ReactNode {
+/**
+ * The bar both have: reload, the address (`check` says what it may open), open outside, show the model; then the page itself. A real
+ * view (`view`) has back and forward too, its reload stops a page still loading, and main opens it outside at the address it knows.
+ */
+function Bar({ at, running, onNav, onShow, check, refused, note, failed, reload, view, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly children: ReactNode }): ReactNode {
 	const [input, setInput] = useState(at);
 	const [bad, setBad] = useState(false);
 	useEffect(() => setInput(at), [at]);
@@ -60,18 +63,40 @@ function Bar({ at, running, onNav, onShow, check, refused, note, failed, reload,
 		}
 	};
 	return (
-		<div className="browser" data-panel-body="web">
+		<div className={view === undefined ? "browser" : "browser site"} data-panel-body="web">
 			<div className="urlbar">
-				<button title={t.reload} aria-label={t.reload} onClick={reload} data-act="reload">
-					<I.refresh />
-				</button>
+				{view === undefined ? null : (
+					<>
+						<button title={t.back} aria-label={t.back} onClick={() => view.go("back")} disabled={!view.canBack} data-act="back">
+							<I.back />
+						</button>
+						<button title={t.forward} aria-label={t.forward} onClick={() => view.go("forward")} disabled={!view.canForward} data-act="forward">
+							<I.forward />
+						</button>
+					</>
+				)}
+				{view?.loading === true ? (
+					<button title={t.stop} aria-label={t.stop} onClick={() => view.go("stop")} data-act="stop">
+						<I.close />
+					</button>
+				) : (
+					<button title={t.reload} aria-label={t.reload} onClick={reload} data-act="reload">
+						<I.refresh />
+					</button>
+				)}
 				<span className="u">
 					{running ? <i className="dot" /> : null}
 					<input value={input} aria-label={t.address} title={note} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
 				</span>
-				<a href={at} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
-					<I.external />
-				</a>
+				{view === undefined ? (
+					<a href={at} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
+						<I.external />
+					</a>
+				) : (
+					<button title={t.openInBrowser} aria-label={t.openInBrowser} onClick={view.outside} data-act="open-external">
+						<I.external />
+					</button>
+				)}
 				<button className="pill show" title={t.show.address} onClick={onShow} data-act="show-model">
 					<I.eye />
 					{t.show.model}

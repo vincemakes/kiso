@@ -78,3 +78,39 @@ test("forged: an unknown tab id, and one of the model's", () => {
 test("a second server on 127.0.0.1, another port, is another origin", () => {
 	for (const origin of ["http://127.0.0.1:4378", "http://127.0.0.1:80", "http://127.0.0.1", "https://127.0.0.1:4377", "http://127.0.0.1:43770"]) refused({ ...ok, frameOrigin: origin }, { op: "open", url: "https://example.com/" }, /origin/);
 });
+
+const OUTPUT = "t00112233445566aa";
+const withOutput = (id) => ({ [PERSON]: "person", [MODEL]: "model", [OUTPUT]: "output" })[id];
+
+test("G1: history, outside, lift and outputs are admitted in their shapes", () => {
+	for (const to of ["back", "forward", "reload", "stop"]) assert.equal(call(ok, { op: "go", tab: PERSON, to }).ok, true);
+	assert.equal(call(ok, { op: "outside", tab: PERSON }).ok, true);
+	for (const on of [true, false]) assert.equal(call(ok, { op: "lift", on }).ok, true);
+	assert.equal(call(ok, { op: "output", url: "http://127.0.0.1:51234/page.html", key: "w-1" }).ok, true);
+	assert.equal(admit(ok, { op: "go", tab: OUTPUT, to: "reload" }, withOutput).ok, true);
+});
+
+test("G1: bad shapes are refused", () => {
+	for (const payload of [
+		{ op: "go", tab: PERSON, to: "home" },
+		{ op: "go", tab: PERSON },
+		{ op: "lift", on: "yes" },
+		{ op: "lift", on: true, tab: PERSON },
+		{ op: "outside", tab: PERSON, url: "https://example.com/" },
+		{ op: "output", url: "https://example.com/", key: "w" },
+		{ op: "output", url: "http://192.168.1.2:8000/", key: "w" },
+		{ op: "output", url: "http://127.0.0.1:51234/", key: 3 },
+		{ op: "output", url: "http://127.0.0.1:51234/", key: "k".repeat(300) },
+	])
+		refused(ok, payload, /not a valid call/);
+});
+
+test("G1: an output stays on its page, and the model's tabs stay the model's", () => {
+	for (const payload of [{ op: "navigate", tab: OUTPUT, url: "https://example.com/" }, { op: "outside", tab: OUTPUT }]) {
+		const r = admit(ok, payload, withOutput);
+		assert.equal(r.ok, false);
+		assert.match(r.reason, /stays on its page/);
+	}
+	for (const payload of [{ op: "go", tab: MODEL, to: "back" }, { op: "outside", tab: MODEL }]) refused(ok, payload, /not the person's tab/);
+	refused({ ...ok, frameOrigin: "http://127.0.0.1:4378" }, { op: "lift", on: true }, /origin/);
+});
