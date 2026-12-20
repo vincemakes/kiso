@@ -110,12 +110,14 @@ await app.close();
 
 // the demo
 const d = await launchApp({ data: scratch("demo-data"), workspace: scratch("demo-ws"), fauxScript: [], env: { KISO_WEB_FAUX: "", KISO_WEB_SESSION: "d1" } });
-await d.evaluate(`(() => { const el = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'show me around'); el.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-act=send]').click(); })()`);
+// Send is disabled while the link is down (more than 2 s connecting on a slow machine): a click then does nothing, so wait for it
+await waitUntil(() => d.evaluate("document.querySelector('[data-act=send]')?.disabled === false"));
+await d.evaluate(`(() => { const el = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'show me around'); el.dispatchEvent(new Event('input', { bubbles: true })); const b = document.querySelector('[data-act=send]'); window.__sendAt = { disabled: b.disabled, title: b.title || null, link: window.__kiso.link().state.kind }; b.click(); })()`);
 check(await waitUntil(async () => (await d.count("[data-kind=no-model] [data-act=no-model-demo]")) === 1), "with no profile at all a send offers the demo");
 await d.click("[data-act=no-model-demo]");
 const toured = await waitUntil(async () => ((await d.text("[data-kind=answer]")) ?? "").includes("I see the workspace"), 25_000);
-// on a failure, what was seen: the turns, the session's snapshot, the line still in the box and the card (CI shows only the check's name)
-const seen = toured ? "" : ` (${await d.evaluate("JSON.stringify({ turns: window.__kiso.state.turns.map((t) => [t.user, t.phase, t.outcome, (t.detail ?? '').slice(0, 160), t.items.map((i) => i.kind ?? i.type).join()]), run: window.__kiso.state.snapshot, box: document.querySelector('textarea')?.value ?? null, card: document.querySelectorAll('[data-kind=no-model]').length, note: document.querySelector('.cnote')?.textContent ?? null })")})`;
+// on a failure, what was seen: the turns, the session's snapshot, the line still in the box, the card and Send at the click (CI shows only the check's name)
+const seen = toured ? "" : ` (${await d.evaluate("JSON.stringify({ turns: window.__kiso.state.turns.map((t) => [t.user, t.phase, t.outcome, (t.detail ?? '').slice(0, 160), t.items.map((i) => i.kind ?? i.type).join()]), run: window.__kiso.state.snapshot, box: document.querySelector('textarea')?.value ?? null, card: document.querySelectorAll('[data-kind=no-model]').length, sendAt: window.__sendAt ?? null, link: window.__kiso.link().state.kind, note: document.querySelector('.cnote')?.textContent ?? null })")})`;
 check(toured, `starting it sends the kept message to the scripted tour: it looks at the folder, then answers${seen}`);
 await d.shot("demo");
 await d.close();
