@@ -23,7 +23,7 @@ const host = app.host();
 check(host !== undefined && host !== app.pid, "the host runs in a process of its own");
 check(await app.main(`(() => { const p = electron.webContents.getAllWebContents(); const w = p[0].getLastWebPreferences(); return p.length === 1 && w.sandbox && w.contextIsolation && !w.nodeIntegration && !w.nodeIntegrationInSubFrames && !w.webviewTag; })()`), "one page: sandboxed, isolated, no Node");
 check((await app.eval("typeof require + typeof process + typeof window.electron")) === "undefinedundefinedundefined", "the page sees nothing of Electron");
-check((await app.main("electron.ipcMain.eventNames().filter((name) => name !== 'error').length")) === 0, "main listens for no message from a page");
+check((await app.main("electron.ipcMain.eventNames().filter((name) => name !== 'error').length")) === 0, "main listens for no message from a page; it answers only the page tab's calls (src/browser/bridge.ts)");
 check(await app.main("electron.app.commandLine.hasSwitch('use-mock-keychain')"), "the keychain is never asked");
 
 // a run, a background task and the Dock

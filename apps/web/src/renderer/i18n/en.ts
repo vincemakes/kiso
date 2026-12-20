@@ -337,6 +337,7 @@ export const en = {
 	startField: "Open a file or a local address", startFieldAway: "Open a file", madeHere: "Made here", noOutputs: "Nothing made yet.",
 	start: { runningFor: "Running for {time}", openPage: "Open page", output: "Output", all: "All {n}", noChanges: "No changes", file: "1 file", files: "{n} files", nothingRun: "Nothing run yet", command: "1 command", commands: "{n} commands", running: "{n} running", finished: "{n} finished", folder: "This folder", inFolder: "{n} in this folder", emptyTitle: "Nothing made yet", emptyLine: "Pictures, documents and pages Kiso makes here appear as cards you can open." },
 	previewRefused: "Only a page on this computer (localhost or 127.0.0.1) can be previewed.",
+	siteRefused: "Only an http or https address opens here.",
 	previewAway: "A local page can be shown only on the computer Kiso runs on.",
 	/** "Show the model": what the key does, by what is in view */
 	show: {

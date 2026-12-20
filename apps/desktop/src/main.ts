@@ -1,5 +1,7 @@
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
+import { openBridge, tell } from "./browser/bridge.js";
+import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
 import { setMenus } from "./menu.js";
@@ -135,7 +137,13 @@ async function main(): Promise<void> {
 		zoom,
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
+	// the page tab's real view; kiso's own host is refused to the model's tabs under every name
+	const tabs = new BrowserTabs(window, view, () => new Set(origin === undefined ? [] : [Number(new URL(origin).port)]), tell(page));
+	openBridge(tabs, page, () => origin);
+	// a page loaded again no longer knows its tabs
+	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && tabs.closeAll("person", "the page loaded again"));
 	page.on("render-process-gone", (_event, { reason }) => {
+		tabs.closeAll("person", "the page closed");
 		if (reason === "clean-exit" || quit !== "no") return;
 		pageCrashes = [...pageCrashes.filter((at) => Date.now() - at < 60_000), Date.now()];
 		if (pageCrashes.length < 4) return void openPage();
@@ -157,7 +165,8 @@ async function main(): Promise<void> {
 	await host.start(await hostEnv());
 }
 
-app.on("web-contents-created", (_event, page) => guardPage(page, () => origin));
+// the sites' views have guards of their own (browser/tabs.ts); every other page is kiso's
+app.on("web-contents-created", (_event, page) => isSite(page) || guardPage(page, () => origin));
 app.on("before-quit", (event) => {
 	if (quit === "done") return;
 	event.preventDefault();

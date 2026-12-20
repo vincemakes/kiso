@@ -42,7 +42,7 @@ jobs:
 
       - run: npm ci && node node_modules/electron/install.js
         working-directory: apps/desktop
-      - run: npm run typecheck && npm run gates && npm run build
+      - run: npm run typecheck && npm run gates && npm run build && npm test
         working-directory: apps/desktop
       # the settings two hosts share, the login shell, and the app itself in a window
       - run: npm run proofs

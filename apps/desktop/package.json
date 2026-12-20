@@ -9,6 +9,7 @@
 		"build": "../../node_modules/.bin/tsc -p tsconfig.build.json",
 		"typecheck": "../../node_modules/.bin/tsc -p tsconfig.json",
 		"gates": "node scripts/gates.mjs && node ../web/scripts/gates/deps.mjs && node ../web/scripts/gates/names.mjs && node ../web/scripts/gates/paths.mjs && node ../../scripts/check-cjk.mjs",
+		"test": "node --test scripts/checks/*.mjs",
 		"start": "electron .",
 		"proofs": "node scripts/proofs/all.mjs",
 		"app": "node scripts/app.mjs"
