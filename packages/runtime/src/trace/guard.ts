@@ -29,7 +29,20 @@ import { cacheableHashes } from "./analyze.js";
 import { hashContext, hashSystemPrompt, hashToolSpecs, stablePrefixFingerprint } from "./hash.js";
 import { PRICING_TABLE_V1, canonicalizeUsageForModel } from "../usage/canonical.js";
 import { buildRentLedger, type RentParts } from "./rent.js";
-import { PROVIDER_ERROR_MESSAGE_MAX, TRACE_SCHEMA_VERSION, type Outcome, type ProviderErrorNote, type TraceRecord } from "./record.js";
+import { PROVIDER_ERROR_MESSAGE_MAX, TRACE_SCHEMA_VERSION, type Outcome, type ProviderErrorNote, type RequestTiming, type TraceRecord } from "./record.js";
+import { isModelOutput, type WaitClock } from "../request-wait.js";
+
+/** The key an adapter reads its transport probe from (provider-openai's
+ *  transport-probe.ts holds the other end): a symbol, so it never reaches
+ *  a request body, a hash or the log. */
+export const TRANSPORT_PROBE: unique symbol = Symbol.for("kiso.transport-probe") as never;
+
+/** What an adapter's transport tells the probe. */
+export type TransportMark =
+	| { readonly kind: "sent" }
+	| { readonly kind: "headers"; readonly status: number; readonly requestId?: string }
+	| { readonly kind: "first_byte" }
+	| { readonly kind: "keepalive" };
 
 /** SMK0400-F1: what a provider error is allowed to leave in the ledger — a
  *  message capped, and with anything credential-shaped removed first: an
@@ -81,6 +94,17 @@ export interface RequestTracerDeps {
 	 *  systemPrompt is their RESULT — the parts are what the ledger
 	 *  counts; the composed string itself is unchanged, I6). */
 	rentParts?: RentParts;
+	/** The run's wait clock: the record notes which attempt of the response it was, why the last one ended, and how long the
+	 *  response had been waited for. Absent (a side query): no `wait` note. */
+	wait?: WaitClock;
+}
+
+/** How an attempt ended, as `timing.endedBy` says it. */
+function endedBy(outcome: Outcome, err: unknown): RequestTiming["endedBy"] {
+	if (outcome === "ok") return "done";
+	if (outcome === "aborted") return "cancel";
+	const message = typeof err === "object" && err !== null && typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : "";
+	return message.startsWith("stream stalled") ? "stall" : "error";
 }
 
 export class RequestTracer {
@@ -92,6 +116,7 @@ export class RequestTracer {
 	readonly #adapterVersion: string | null;
 	readonly #rentParts: RentParts | undefined;
 	readonly #purpose: string | undefined;
+	readonly #wait: WaitClock | undefined;
 	#requestIndex = 0;
 	#contextHashCounts = new Map<string, number>();
 
@@ -104,14 +129,33 @@ export class RequestTracer {
 		this.#adapterVersion = deps.adapterVersion ?? null;
 		this.#rentParts = deps.rentParts;
 		this.#purpose = deps.purpose;
+		this.#wait = deps.wait;
 	}
 
 	init(): void {
 		this.#writer.init();
 	}
 
-	async *wrap(options: StreamOptions, upstream: AsyncIterable<AdapterEvent>): AsyncIterable<AdapterEvent> {
+	/**
+	 * `upstream`: the stream itself, or a function that opens it from the options it is given — then the options carry a
+	 * transport probe (TRANSPORT_PROBE) an adapter may report the request's stages to.
+	 */
+	async *wrap(options: StreamOptions, upstream: AsyncIterable<AdapterEvent> | ((options: StreamOptions) => AsyncIterable<AdapterEvent>)): AsyncIterable<AdapterEvent> {
 		const t0 = performance.now();
+		const timing: Omit<RequestTiming, "endedBy"> = {};
+		let providerRequestId: string | undefined;
+		const since = (): number => Math.round(performance.now() - t0);
+		const probe = (m: TransportMark): void => {
+			if (m.kind === "sent") timing.sentMs ??= since();
+			else if (m.kind === "headers" && timing.headersMs === undefined) {
+				timing.headersMs = since();
+				timing.status = m.status;
+				if (typeof m.requestId === "string" && m.requestId !== "") providerRequestId = m.requestId.slice(0, 200);
+			} else if (m.kind === "first_byte") timing.firstByteMs ??= since();
+			else if (m.kind === "keepalive") timing.firstKeepAliveMs ??= since();
+		};
+		const attempt = this.#wait?.state;
+		const stream = typeof upstream === "function" ? upstream({ ...options, [TRANSPORT_PROBE]: probe } as StreamOptions) : upstream;
 		let record: TraceRecord | null = null;
 		try {
 			record = this.#startRecord(options);
@@ -140,12 +184,14 @@ export class RequestTracer {
 		let outcome: Outcome = "ok";
 		// SMK0400-F1: what the provider said, when the outcome is its error
 		let providerError: ProviderErrorNote | undefined;
+		let thrown: unknown;
 
 		try {
-			for await (const ev of upstream) {
+			for await (const ev of stream) {
 				// the null check must be the ONLY guard — a 0-initialized
 				// number never moves (the slice-3 dead-field finding)
 				if (ttftMs === null) ttftMs = performance.now() - t0;
+				if (timing.firstModelEventMs === undefined && isModelOutput(ev)) timing.firstModelEventMs = since();
 				if (ev.type === "tool_call_start") toolCalls.push(ev.name);
 				if (ev.type === "usage") {
 					usageKnown = usageKnown || ev.known;
@@ -159,11 +205,17 @@ export class RequestTracer {
 				yield ev;
 			}
 		} catch (err) {
+			thrown = err;
 			outcome = this.#classifyOutcome(err, options);
 			if (outcome === "provider_error") providerError = providerErrorNote(err);
 			throw err;
 		} finally {
 			if (record !== null) {
+				// v8: set before the settle, which hands the record to the writer
+				record.timing = { ...timing, endedBy: endedBy(outcome, thrown) };
+				if (providerRequestId !== undefined) record.providerRequestId = providerRequestId;
+				const waited = this.#wait?.waitedMs();
+				if (attempt != null && waited != null) record.wait = { attempt: attempt.attempt, ...(attempt.reason !== null ? { retryReason: attempt.reason } : {}), waitedMs: Math.round(waited) };
 				this.#settle(record, {
 					outcome,
 					t0,
@@ -354,6 +406,6 @@ export class RequestTracer {
 /** Wrap the adapter so every stream() call settles a trace record. */
 export function traceGuard(tracer: RequestTracer, adapter: Adapter): Adapter {
 	return {
-		stream: (options) => tracer.wrap(options, adapter.stream(options)),
+		stream: (options) => tracer.wrap(options, (probed) => adapter.stream(probed)),
 	};
 }

@@ -88,6 +88,10 @@ const canonicalRecord: TraceRecord = {
 	servedModel: "deepseek-flash",
 	// SMK0400-F1 (v7): every optional field present, so the gate sees it
 	providerError: { code: "rate_limit", status: 429, message: "slow down" },
+	// v8: the stage timings, the wait note and the provider's request id
+	timing: { sentMs: 2, headersMs: 840, status: 200, firstByteMs: 841, firstKeepAliveMs: 900, firstModelEventMs: 4210, endedBy: "done" },
+	wait: { attempt: 2, retryReason: "no response", waitedMs: 128_400 },
+	providerRequestId: "req_0142",
 	lineageLink: {
 		parentSessionId: "session-0142",
 		parentRunId: "run-0142",
@@ -123,7 +127,7 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		for (const key of TRACE_RECORD_FIELDS) {
 			// DECLARED SUPERSESSION (SMK0400-F1): `providerError` joins them at
 			// v7 — present only on a provider_error record.
-			if (key === "lineageLink" || key === "purpose" || key === "usageKnown" || key === "servedModel" || key === "providerError") continue;
+			if (key === "lineageLink" || key === "purpose" || key === "usageKnown" || key === "servedModel" || key === "providerError" || key === "timing" || key === "wait" || key === "providerRequestId") continue;
 			const broken = looseCopy(canonicalRecord);
 			delete broken[key];
 			expect(validateTraceRecord(broken), `missing ${key}`).toBe(false);
@@ -176,8 +180,9 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		// for `purpose`, 5 -> 6 when F33-1 took 5 for `usageKnown`, and
 		// DECLARED SUPERSESSION (TRACE-F1): 6 -> 7 now that v6 is written.
 		// DECLARED SUPERSESSION (SMK0400-F1): 7 -> 8 now that v7 is written.
+		// DECLARED SUPERSESSION (stage timings): 8 -> 9 now that v8 is written.
 		// What it pins is unchanged: a version no writer produces is refused.
-		expect(validateTraceRecord({ ...canonicalRecord, schemaVersion: 8 })).toBe(false);
+		expect(validateTraceRecord({ ...canonicalRecord, schemaVersion: 9 })).toBe(false);
 		const noVersion = looseCopy(canonicalRecord);
 		delete noVersion.schemaVersion;
 		expect(validateTraceRecord(noVersion)).toBe(false);
@@ -194,7 +199,31 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		expect(validateTraceRecord({ ...canonicalRecord, schemaVersion: 6 }), "a v6 record with the v7 field").toBe(false);
 		const v6 = looseCopy(canonicalRecord);
 		delete v6.providerError;
+		delete v6.timing;
+		delete v6.wait;
+		delete v6.providerRequestId;
 		expect(validateTraceRecord({ ...v6, schemaVersion: 6 }), "a v6 record as a v6 writer wrote it").toBe(true);
+	});
+
+	it("v8: timing, wait and providerRequestId are closed, typed and absent from older generations", () => {
+		const timing = (t: unknown) => validateTraceRecord({ ...canonicalRecord, timing: t });
+		expect(timing({ endedBy: "stall" }), "every stage optional").toBe(true);
+		expect(timing({ firstByteMs: 3 }), "endedBy required").toBe(false);
+		expect(timing({ endedBy: "timeout" }), "a known end only").toBe(false);
+		expect(timing({ endedBy: "done", sentMs: -1 }), "no negative stage").toBe(false);
+		expect(timing({ endedBy: "done", status: 200.5 }), "an integer status").toBe(false);
+		expect(timing({ endedBy: "done", extra: 1 }), "closed keys").toBe(false);
+		const wait = (w: unknown) => validateTraceRecord({ ...canonicalRecord, wait: w });
+		expect(wait({ attempt: 1, waitedMs: 0 }), "no reason on the first attempt").toBe(true);
+		expect(wait({ attempt: 0, waitedMs: 0 }), "attempts count from 1").toBe(false);
+		expect(wait({ attempt: 2, waitedMs: 5, retryReason: "" }), "a stated reason is non-empty").toBe(false);
+		expect(validateTraceRecord({ ...canonicalRecord, providerRequestId: "" }), "an empty id").toBe(false);
+		const v7 = looseCopy(canonicalRecord);
+		expect(validateTraceRecord({ ...v7, schemaVersion: 7 }), "a v7 record with the v8 fields").toBe(false);
+		delete v7.timing;
+		delete v7.wait;
+		delete v7.providerRequestId;
+		expect(validateTraceRecord({ ...v7, schemaVersion: 7 }), "a v7 record as a v7 writer wrote it").toBe(true);
 	});
 
 	it("the closed-field-set gate is bidirectional (R1a): type fields and the spec'd const agree exactly", () => {
@@ -221,10 +250,11 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		// a version with no pinned algorithm cannot be used — the probe is
 		// ONE PAST the current version (4 -> 5 for `purpose`, 5 -> 6 when
 		// F33-1 pinned v5 for `usageKnown`; DECLARED SUPERSESSION, TRACE-F1:
-		// 6 -> 7 now that v6 is pinned; SMK0400-F1: 7 -> 8 now that v7 is).
+		// 6 -> 7 now that v6 is pinned; SMK0400-F1: 7 -> 8 now that v7 is;
+		// stage timings: 8 -> 9 now that v8 is).
 		// The rule it pins is unchanged: a version with no pinned algorithm
 		// cannot be written.
-		expect(() => hashSpecFor(8)).toThrow(/no hash spec pinned/i);
+		expect(() => hashSpecFor(9)).toThrow(/no hash spec pinned/i);
 		// and the record's hashes are sha-256 full-hex by construction
 		const HEX_64 = /^[0-9a-f]{64}$/;
 		for (const key of ["systemPromptHash", "toolSchemaHash", "contextHash", "stablePrefixFingerprint"] as const) {
@@ -314,6 +344,9 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		// record that could not have been written.
 		delete v1.servedModel;
 		delete v1.providerError; // SMK0400-F1: a v7 field, never in an older record
+		delete v1.timing; // v8 fields, never in an older record
+		delete v1.wait;
+		delete v1.providerRequestId;
 		v1.schemaVersion = 1;
 		expect(validateTraceRecord(v1)).toBe(true); // accepted — readers derive defaults
 		expect(validateTraceLine(v1)).toBe(true);
@@ -335,6 +368,9 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		delete v2.usageKnown; // F33-1: predates the marker; silence = unknown
 		delete v2.servedModel;
 		delete v2.providerError; // SMK0400-F1: a v7 field, never in an older record // TRACE-F1: predates reading the served id
+		delete v2.timing; // v8 fields, never in an older record
+		delete v2.wait;
+		delete v2.providerRequestId;
 		v2.schemaVersion = 2;
 		expect(validateTraceRecord(v2)).toBe(true); // accepted — readers derive defaults
 		expect(validateTraceLine(v2)).toBe(true);
@@ -365,7 +401,7 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		expect(validateTraceRecord({ ...canonicalRecord, canonical: { ...c, costUsd: exact + 1e-7 } })).toBe(true); // within epsilon
 	});
 
-	it("the closed-field-set gate spans all SEVEN generations (R1d-1, R2-1)", () => {
+	it("the closed-field-set gate spans all EIGHT generations (R1d-1, R2-1)", () => {
 		// MOVED (TUI2-R3v2 ③, the safer-options seam adjudicated 2026-08-18):
 		// the v4 generation adds `purpose`. MOVED again (F33-1): v5 adds
 		// `usageKnown`. MOVED again (TRACE-F1): v6 adds `servedModel`. The
@@ -373,7 +409,8 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		// unchanged — each generation is the previous one plus its new
 		// field, in order.
 		// MOVED again (SMK0400-F1): v7 adds `providerError`.
-		expect(TRACE_RECORD_FIELDS).toEqual([...TRACE_RECORD_FIELDS_V1, "canonical", "rent", "purpose", "usageKnown", "servedModel", "providerError"]);
+		// MOVED again (stage timings): v8 adds `timing`, `wait` and `providerRequestId`.
+		expect(TRACE_RECORD_FIELDS).toEqual([...TRACE_RECORD_FIELDS_V1, "canonical", "rent", "purpose", "usageKnown", "servedModel", "providerError", "timing", "wait", "providerRequestId"]);
 		expect(TRACE_RECORD_FIELDS_V3).toEqual([...TRACE_RECORD_FIELDS_V1, "canonical", "rent"]);
 		expect(new Set(TRACE_RECORD_FIELDS_V1).size).toBe(TRACE_RECORD_FIELDS_V1.length);
 	});

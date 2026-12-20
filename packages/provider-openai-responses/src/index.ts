@@ -32,6 +32,7 @@ import type { Adapter, StreamOptions } from "@vincemakes/kiso-core";
 import type { AdapterEvent, ContinuationEntry, StopReason } from "@vincemakes/kiso-core";
 import type { AssistantBlock, ContentBlock, Message, ToolSpec } from "@vincemakes/kiso-core";
 import { connectionFailure, mapApiError, parseRetryAfter, streamFailure } from "@vincemakes/kiso-core";
+import { probeOf, probedFetch, type TransportProbe } from "./transport-probe.js";
 
 /** The ChatGPT backend's own token, resolved fresh for each request. */
 export interface ResponsesOAuthToken {
@@ -168,7 +169,7 @@ export function createOpenAIResponsesProvider(config: OpenAIResponsesProviderCon
 				};
 			}
 			const body = buildBody(options, target, scopeProviderId);
-			const response = await requestOnce(target, body, options.signal);
+			const response = await requestOnce(target, body, options.signal, probeOf(options));
 			yield* mapStream(response, options, target, scopeProviderId);
 		},
 	};
@@ -301,7 +302,7 @@ function toInput(messages: readonly Message[], model: string, providerId: string
  * budget, and a second attempt underneath it would run outside that
  * budget and outside the request trace (CX-1 F8).
  */
-async function requestOnce(target: Target, body: unknown, signal: StreamOptions["signal"]): Promise<Response> {
+async function requestOnce(target: Target, body: unknown, signal: StreamOptions["signal"], probe?: TransportProbe): Promise<Response> {
 	const headers = {
 		"content-type": "application/json",
 		accept: "text/event-stream",
@@ -309,7 +310,8 @@ async function requestOnce(target: Target, body: unknown, signal: StreamOptions[
 	};
 	let response: Response;
 	try {
-		response = await fetch(target.url, {
+		// observation only: the request tracer's transport marks (sent, headers, first byte, keep-alive)
+		response = await probedFetch((input, init) => fetch(input, init), () => probe)(target.url, {
 			method: "POST",
 			headers,
 			body: JSON.stringify(body),

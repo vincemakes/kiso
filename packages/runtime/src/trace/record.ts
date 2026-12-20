@@ -78,13 +78,16 @@
  * record a v1–v6 writer produced.
  */
 
-/** schemaVersion: 7 for the `providerError` statement (SMK0400-F1);
+/** schemaVersion: 8 for the request's stage timings, its place in the
+ *  response's wait and the provider's request id (`timing`, `wait`,
+ *  `providerRequestId`);
+ *  7 was the `providerError` statement (SMK0400-F1);
  *  6 was the `servedModel` statement (TRACE-F1);
  *  5 was the `usageKnown` marker (F33-1). Version
  *  1 = the 1.2.0 shape, 2 = the 1.3.0 shape, 3 = the 0.2.1 shape; all
  *  kept for generation-compat reads (R1d-1, R2-1). Algorithm and shape
  *  changes bump it (ADR-0051 §6 OUT-side versioning). */
-export const TRACE_SCHEMA_VERSION = 7;
+export const TRACE_SCHEMA_VERSION = 8;
 
 /** The versions a reader may meet in a ledger. v1 and v2 records are
  *  accepted (generation-compat) and read as defaults — no canonical
@@ -104,7 +107,7 @@ export const TRACE_SCHEMA_VERSION = 7;
  * spec. Three lists to extend is the point: a bump that forgets one is a
  * bump that fails loudly rather than a reader that quietly narrows.
  */
-export const TRACE_SCHEMA_VERSIONS: Readonly<Set<number>> = new Set([1, 2, 3, 4, 5, 6, 7]);
+export const TRACE_SCHEMA_VERSIONS: Readonly<Set<number>> = new Set([1, 2, 3, 4, 5, 6, 7, 8]);
 
 import { PRICING_TABLE_V1, priceFor, pricingTableFor, validateCanonicalUsage } from "../usage/canonical.js";
 import type { CanonicalUsage } from "../usage/canonical.js";
@@ -128,7 +131,7 @@ export interface TraceSegment {
 /** That is the complete set for 1.2.0. */
 
 export interface TraceRecord {
-	schemaVersion: 7;
+	schemaVersion: 8;
 	kind: "request";
 	requestId: string; // crypto.randomUUID() per adapter call — W2's reverse-reference anchor
 	runId: string;
@@ -199,9 +202,39 @@ export interface TraceRecord {
 	 *  said. `message` is capped at PROVIDER_ERROR_MESSAGE_MAX characters and
 	 *  redacted of credential-shaped strings before it is written. */
 	providerError?: ProviderErrorNote;
+	/** v8 — when each stage of the request happened, in ms from the call
+	 *  (the same origin as ttftMs), and how the attempt ended. A stage the
+	 *  adapter cannot observe is absent, never zero. */
+	timing?: RequestTiming;
+	/** v8 — this attempt's place in the wait for one model response: which
+	 *  attempt it was, why the one before it ended, and how long the
+	 *  response had been waited for when this attempt settled. */
+	wait?: WaitNote;
+	/** v8 — the id the provider's response headers gave the request, when they gave one. */
+	providerRequestId?: string;
 	ts: number; // Date.now() at settle — added to the work-order field list (justification §1.5)
 }
 /** That is the complete set for 1.2.0. */
+
+/** v8: the stages of one request. `firstModelEventMs` is the first thinking, text or tool call (ttftMs is the first adapter
+ *  event of any kind, kept as it was). `endedBy`: done (the stream ended), stall (the idle guard gave up on it), cancel (the
+ *  caller's abort), error (anything else the provider or the transport threw). */
+export interface RequestTiming {
+	sentMs?: number;
+	headersMs?: number;
+	status?: number;
+	firstByteMs?: number;
+	firstKeepAliveMs?: number;
+	firstModelEventMs?: number;
+	endedBy: "done" | "stall" | "cancel" | "error";
+}
+
+/** v8: `attempt` counts from 1 within one response; `retryReason` is absent on the first. */
+export interface WaitNote {
+	attempt: number;
+	retryReason?: string;
+	waitedMs: number;
+}
 
 // ── Ledger kinds (proposal §1.2 — the file's line vocabulary) ────────────
 // Exactly four kinds, each carrying schemaVersion. run_end/crash exist so
@@ -210,7 +243,7 @@ export interface TraceRecord {
 // checkable.
 
 export interface HeaderLine {
-	schemaVersion: 7;
+	schemaVersion: 8;
 	kind: "header";
 	sessionId: string;
 	kisoVersion: string;
@@ -218,7 +251,7 @@ export interface HeaderLine {
 }
 
 export interface RunEndLine {
-	schemaVersion: 7;
+	schemaVersion: 8;
 	kind: "run_end";
 	runId: string;
 	ts: number;
@@ -226,7 +259,7 @@ export interface RunEndLine {
 }
 
 export interface CrashLine {
-	schemaVersion: 7;
+	schemaVersion: 8;
 	kind: "crash";
 	ts: number;
 	note: string;
@@ -250,6 +283,7 @@ export const HASH_SPEC_BY_VERSION: Readonly<Record<number, HashSpec>> = {
 	4: { algorithm: "sha-256", output: "full-hex" }, // TUI2-R3v2 — `purpose` is a marker, not an input to any hash; re-pinned by the same ritual
 	5: { algorithm: "sha-256", output: "full-hex" }, // F33-1 — `usageKnown` is a marker, not an input to any hash; re-pinned by the same ritual
 	6: { algorithm: "sha-256", output: "full-hex" }, // TRACE-F1 — `servedModel` is the server's statement, not an input to any hash; re-pinned by the same ritual
+	8: { algorithm: "sha-256", output: "full-hex" }, // stage timings — `timing`, `wait` and `providerRequestId` are observations, not inputs to any hash; re-pinned by the same ritual
 	7: { algorithm: "sha-256", output: "full-hex" }, // SMK0400-F1 — `providerError` is the provider's statement, not an input to any hash; re-pinned by the same ritual
 };
 
@@ -318,10 +352,16 @@ export const TRACE_RECORD_FIELDS_V5 = [...TRACE_RECORD_FIELDS_V4, "usageKnown"] 
 export const TRACE_RECORD_FIELDS_V6 = [...TRACE_RECORD_FIELDS_V5, "servedModel"] as const;
 
 /** SMK0400-F1 (v7): what the provider said on a `provider_error` record. */
-export const TRACE_RECORD_FIELDS = [...TRACE_RECORD_FIELDS_V6, "providerError"] as const;
+export const TRACE_RECORD_FIELDS_V7 = [...TRACE_RECORD_FIELDS_V6, "providerError"] as const;
+
+/** v8: the request's stage timings, its place in the response's wait, and the provider's request id. */
+export const TRACE_RECORD_FIELDS = [...TRACE_RECORD_FIELDS_V7, "timing", "wait", "providerRequestId"] as const;
 
 /** The fields the closed-set check does not require to be present. */
-export const TRACE_RECORD_OPTIONAL = ["purpose", "usageKnown", "servedModel", "providerError"] as const;
+export const TRACE_RECORD_OPTIONAL = ["purpose", "usageKnown", "servedModel", "providerError", "timing", "wait", "providerRequestId"] as const;
+
+const TIMING_STAGES = ["sentMs", "headersMs", "firstByteMs", "firstKeepAliveMs", "firstModelEventMs"] as const;
+const ENDED_BY = new Set<unknown>(["done", "stall", "cancel", "error"]);
 
 /** SMK0400-F1: the shape of `providerError`. */
 export interface ProviderErrorNote {
@@ -408,7 +448,9 @@ export function validateTraceRecord(v: unknown): v is TraceRecord {
 							? TRACE_RECORD_FIELDS_V5
 							: version === 6
 								? TRACE_RECORD_FIELDS_V6
-								: TRACE_RECORD_FIELDS;
+								: version === 7
+									? TRACE_RECORD_FIELDS_V7
+									: TRACE_RECORD_FIELDS;
 	if (!hasClosedKeys(v, fields, ["lineageLink", ...TRACE_RECORD_OPTIONAL])) return false;
 	if (v.purpose !== undefined && (typeof v.purpose !== "string" || v.purpose === "")) return false;
 	// F33-R8: the completeness marker is a BOOLEAN. It was accepted as
@@ -428,6 +470,21 @@ export function validateTraceRecord(v: unknown): v is TraceRecord {
 		if (typeof e.code !== "string" || e.code === "" || typeof e.message !== "string" || e.message.length > PROVIDER_ERROR_MESSAGE_MAX) return false;
 		if (e.status !== undefined && !Number.isInteger(e.status)) return false;
 	}
+	// v8: closed keys; every stage a non-negative number when stated; an integer status; a known end
+	if (v.timing !== undefined) {
+		const t = v.timing;
+		if (!isRecord(t) || !hasClosedKeys(t, [...TIMING_STAGES, "status", "endedBy"], [...TIMING_STAGES, "status"])) return false;
+		if (!TIMING_STAGES.every((k) => t[k] === undefined || (isNumber(t[k]) && (t[k] as number) >= 0))) return false;
+		if (t.status !== undefined && !Number.isInteger(t.status)) return false;
+		if (!ENDED_BY.has(t.endedBy)) return false;
+	}
+	if (v.wait !== undefined) {
+		const w = v.wait;
+		if (!isRecord(w) || !hasClosedKeys(w, ["attempt", "retryReason", "waitedMs"], ["retryReason"])) return false;
+		if (!isNonNegInt(w.attempt) || w.attempt < 1 || !isNumber(w.waitedMs) || w.waitedMs < 0) return false;
+		if (w.retryReason !== undefined && (typeof w.retryReason !== "string" || w.retryReason === "")) return false;
+	}
+	if (v.providerRequestId !== undefined && (typeof v.providerRequestId !== "string" || v.providerRequestId === "" || v.providerRequestId.length > 200)) return false;
 	if (v.kind !== "request") return false;
 	if (typeof v.requestId !== "string" || typeof v.runId !== "string") return false;
 	if (!isNonNegInt(v.requestIndex) || !isNonNegInt(v.retryAttempt)) return false;

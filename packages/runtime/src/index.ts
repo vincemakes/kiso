@@ -98,3 +98,5 @@ export type { ContextWindowSource, ResolvedContextWindow } from "./provider/meta
 // so provider-specific continuation (reasoning signatures, encrypted reasoning) is replayed only to the identity that made
 // it. The type is @vincemakes/kiso-core's ContinuationScope. Promoted from ./internal on the products' request (2026-11-14).
 export { resolveContinuationScope } from "./provider/manifest.js";
+// The live wait for the model's next response (AgentDefinition.onWait).
+export type { RequestWait } from "./request-wait.js";

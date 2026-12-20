@@ -14,6 +14,7 @@
  * from finish_reason.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import OpenAI from "openai";
@@ -23,6 +24,12 @@ import type { AdapterEvent, Event, StopReason } from "@vincemakes/kiso-core";
 import type { AssistantBlock, ContentBlock, Message } from "@vincemakes/kiso-core";
 import type { ToolSpec } from "@vincemakes/kiso-core";
 import { connectionFailure, mapApiError, parseRetryAfter, streamFailure } from "@vincemakes/kiso-core";
+import { probeOf, probedFetch, type TransportProbe } from "./transport-probe.js";
+
+export { TRANSPORT_PROBE, type TransportMark, type TransportProbe } from "./transport-probe.js";
+
+/** The probe of the stream() call whose request is in flight: the SDK's fetch runs inside that call's async context. */
+const callProbe = new AsyncLocalStorage<TransportProbe | undefined>();
 
 interface PendingToolCall {
 	readonly index: number;
@@ -80,6 +87,8 @@ export function createOpenAICompatProvider(config: OpenAICompatProviderConfig = 
 		// retries used to run beneath the kernel's budget (maxRetries = 0
 		// still made three requests) and beneath the request trace.
 		maxRetries: 0,
+		// observation only: the request tracer's transport marks (sent, headers, first byte, keep-alive)
+		fetch: probedFetch((input, init) => fetch(input, init), () => callProbe.getStore()),
 	});
 	const origin = ((): string | undefined => {
 		if (config.baseUrl === undefined) return undefined;
@@ -133,11 +142,13 @@ export function createOpenAICompatAdapter(client: OpenAI, adapterOpts: OpenAICom
 			// retryable StructuredError, so the loop's pre-stream retry works.
 			let stream;
 			try {
-				stream = await client.chat.completions.create(
-					body,
-					// Phase B: cancellation reaches the SDK; the system prompt is a
-					// first-class message, not a dropped option.
-					options.signal !== undefined ? { signal: options.signal as AbortSignal } : undefined,
+				stream = await callProbe.run(probeOf(options), () =>
+					client.chat.completions.create(
+						body,
+						// Phase B: cancellation reaches the SDK; the system prompt is a
+						// first-class message, not a dropped option.
+						options.signal !== undefined ? { signal: options.signal as AbortSignal } : undefined,
+					),
 				);
 			} catch (err) {
 				throw toOpenAIError(err, options.model, ownScope);

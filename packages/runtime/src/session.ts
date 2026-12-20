@@ -95,7 +95,7 @@ import { PeerDelivery, type PeerDeliveryOptions, type PeerOutcome } from "./peer
 import type { TaskManager } from "./tasks/manager.js";
 // TUI2-R3v2 ③ — the side query rides the SAME tracer the runs ride; that
 // sameness is the whole point (one ledger, one shape, no second path).
-import { RequestTracer, traceGuard } from "./trace/guard.js";
+import { RequestTracer, TRANSPORT_PROBE, traceGuard } from "./trace/guard.js";
 import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
 import { runtimeVersion } from "./trace/writer.js";
 
@@ -1444,8 +1444,8 @@ export class AgentSession {
 	#remembering(adapter: Adapter): Adapter {
 		return {
 			stream: (options) => {
-				const { signal: _signal, ...request } = options;
-				this.#lastRequest = request;
+				const { signal: _signal, [TRANSPORT_PROBE]: _probe, ...request } = options as StreamOptions & { [TRANSPORT_PROBE]?: unknown };
+				this.#lastRequest = request; // the run's transport probe stays with the run
 				return adapter.stream(options);
 			},
 		};
@@ -2012,6 +2012,8 @@ export interface SessionConfig {
 	readonly maxRetries?: number;
 	/** LT-1: the stream watchdog's idle bound (ms); default 120 s, 0 off. */
 	readonly streamIdleMs?: number;
+	/** The live wait for the model's next response (see AgentDefinition.onWait). */
+	readonly onWait?: (wait: import("./request-wait.js").RequestWait) => void;
 	/** R1: the tool table's vocabulary rows, the product's (see AgentDefinition). */
 	readonly toolRules?: ReadonlyArray<{ readonly tool: string; readonly line: string }>;
 	/** 0.42.0: "off" withholds the generated tool table entirely (see AgentDefinition). */
