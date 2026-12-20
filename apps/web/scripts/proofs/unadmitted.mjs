@@ -22,7 +22,7 @@ await app.close();
 const say = (text, ms = 0) => ({ events: [...(ms > 0 ? [{ type: "text_delta", text: "Going." }, { type: "delay", ms }] : []), { type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
 const p = await launchApp({ data: scratch("pd-data"), workspace: scratch("pd-ws"), env: { KISO_WEB_SESSION: "pd", KISO_WEB_MODE: "full-access" }, fauxScript: [
 	{ events: [{ type: "text_delta", text: "Going." }, { type: "delay", ms: 3000 }, { type: "tool_call_end", callId: "c1", name: "shell", input: { command: "echo one" } }, { type: "stop", reason: "tool_use" }] },
-	say("took it"), say("done again", 3000), say("slow", 8000), say("on it"), say("slow", 8000), say("slow", 8000),
+	say("took it"), say("done again", 3000), say("slow", 8000), { events: [{ type: "text_delta", text: "on it" }, { type: "delay", ms: 1500 }, { type: "stop", reason: "end_turn" }] }, say("slow", 8000), say("slow", 8000),
 ] });
 const waiting = () => p.evaluate("[...document.querySelectorAll('[data-kind=pending-steer] .steer')].map((e) => e.textContent).join('|')");
 await begin(p, "go");
@@ -49,7 +49,7 @@ const box = () => p.evaluate("document.querySelector('textarea').value");
 const note = () => p.text("[data-kind=attach-note]");
 const empty = () => p.evaluate("(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ''); t.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const waitWith = async (line) => (await begin(p, `go on: ${line}`), await p.evaluate(`window.__kiso.steer(${JSON.stringify(line)})`), await waitUntil(async () => (await waiting()) === line, 2000, 50));
-await waitWith("keep me");
+await waitUntil(async () => !(await p.evaluate("window.__kiso.state.snapshot?.running ?? true")), 15_000); await waitWith("keep me"); // after "now please" has ended, or the line is a steer
 await p.evaluate("window.__f = window.fetch; window.fetch = (...a) => (String(a[0]).endsWith('/run') ? Promise.reject(new TypeError('offline')) : window.__f(...a)); true");
 await p.click("[data-act=send-now]");
 check(await waitUntil(async () => (await box()) === "keep me", 20_000), `a line Send now could not send is back in the box (${JSON.stringify(await box())})`);
