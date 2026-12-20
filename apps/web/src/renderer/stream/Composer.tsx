@@ -123,6 +123,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	}, [text]);
 	// plan 2026-12-20 section 3: with no model to answer, Send makes no request; the line stays here, a card says why, and the line goes
 	// by itself, once, as soon as a model can run (one added, or the demo started)
+	// a Send before the settings are read waits for them too: sent at once, it would reach a host with no model
 	const noModel = c?.settings?.setup === "noprofile" || c?.settings?.setup === "signin";
 	const [waiting, setWaiting] = useState(false);
 	useEffect(() => {
@@ -130,7 +131,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	});
 	const submit = (): void => {
 		if (!ready || down !== null || held !== null) return;
-		if (noModel && !running) return setWaiting(true);
+		if ((noModel || (c != null && c.settings == null)) && !running) return setWaiting(true);
 		const [was, kept] = [text, attached];
 		const sent = (running ? onSteer : onSend)(lineOf(text.trim(), attached));
 		void Promise.resolve(sent).catch((e: unknown) => (setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
