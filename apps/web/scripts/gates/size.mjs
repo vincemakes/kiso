@@ -27,7 +27,9 @@ import { readFileSync, statSync } from "node:fs";
 // composer's row in the desktop look, with room for the picture card); it was 10,500.
 // src/renderer 11,400 from 2026-12-20 (owner approval 2026-12-20, relayed by the leader: "raise it to 11,400"; the desktop page tab's real view, G0, with headroom
 // for G1 and H1); it was 10,800.
-const BUDGETS = { "src/main": 5200, "src/shared": 400, "src/renderer": 11400, "scripts/gates": 800, "scripts/proofs": 9000 };
+// src/shared 430 from 2026-12-20 (owner approval 2026-12-20, relayed by the leader: the model setup's request and reply types, PR 1's
+// with room for PR 2's); it was 400.
+const BUDGETS = { "src/main": 5200, "src/shared": 430, "src/renderer": 11400, "scripts/gates": 800, "scripts/proofs": 9000 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;
