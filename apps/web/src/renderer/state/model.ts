@@ -5,6 +5,7 @@ import { noticeOf } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
 import { contentText, picturesAt, splitLine, type Attached } from "./line.js";
+import { waitOf, type Wait, type WaitFrame } from "./wait.js";
 
 export type { Attached };
 
@@ -115,6 +116,8 @@ export interface Turn {
 	footer: Footer | null;
 	/** the seq of the run's `terminal`: where a fork from this reply is cut */
 	endSeq: number | null;
+	/** the model has been asked and has said nothing yet (the `wait` frame); absent otherwise */
+	wait?: Wait | null;
 }
 
 export interface State {
@@ -291,6 +294,7 @@ export function reduce(s: State, input: Input): State {
 		case "terminal": {
 			if (turn === undefined) return s;
 			turn.phase = "ended";
+			turn.wait = null;
 			turn.outcome = e.outcome.kind;
 			const o = e.outcome;
 			turn.detail = o.kind === "error" ? o.error.message : o.kind === "hook_stopped" ? o.hook : o.kind === "max_turns" ? String(o.turns) : null;
@@ -353,6 +357,9 @@ function frame(s: State, name: string, data: unknown): void {
 			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, tone: "stop", code: "" });
 			return;
 		}
+		case "wait":
+			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame);
+			return;
 		case "tasks":
 			Object.assign(s, { tasks: (data as TasksFrame).tasks, taskBusy: (data as TasksFrame).busy });
 			return;

@@ -17,6 +17,7 @@ import type { Peer } from "../state/peers.js";
 import { Thinking } from "./Thinking.js";
 import { light } from "./beat.js";
 import { useNow } from "./useNow.js";
+import { waitLine } from "../state/wait.js";
 
 interface Props {
 	/** the run was cut off with the host: nothing is moving, so no spinner */
@@ -58,6 +59,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	// the person's choice (folded or not) wins over the fold at the run's end, both ways
 	const [choice, setChoice] = useState<boolean | undefined>(saved?.c);
 	const isFolded = folded(turn, choice) && !interrupted;
+	const wait = turn.wait;
 	const now = useNow(live);
 	const steps = items.filter((i): i is StepItem => i.kind === "step");
 	// image rows opened in place; live, the newest image opens by itself once, if the person follows the bottom and has opened nothing here by hand
@@ -89,7 +91,8 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				</span>
 				<Delta d={groupDelta(steps)} />
 				<Chevron />
-				{live ? <span className="clk">{clock(now - (turn.startedAt ?? now))}</span> : null}
+				{/* the model has been asked and has said nothing yet: how long (every attempt counted) and how much it was sent, in place of the run's clock */}
+				{live && wait != null ? <span className="clk" data-kind="wait">{waitLine(wait, now)}</span> : live ? <span className="clk">{clock(now - (turn.startedAt ?? now))}</span> : null}
 				{live && turn.live?.output != null ? <span className="clk">{`${tokens(turn.live.output)} out`}</span> : null}
 				{/* a group line sums up a closed group: its pictures show on it only while it is folded */}
 				{isFolded ? <Thumbs items={steps.flatMap(artifactsOf)} /> : null}

@@ -7,7 +7,7 @@ import { STATUS_GLYPHS, workingRow, type RunUsage } from "@vincemakes/kiso-tui";
 import type { AgentSession } from "@vincemakes/kiso-runtime";
 import { claimSession } from "@vincemakes/kiso-runtime/internal";
 import { heldLine } from "./hold.js";
-import { body, dock, retryOnRow, sessionStoreRef, type LineInput } from "./state.js";
+import { body, dock, retryOnRow, sessionStoreRef, waitShown, type LineInput } from "./state.js";
 import { pendingAsk, resolveUncertains } from "./trust-ui.js";
 import { failOnFauxExhaustion } from "./faux-glue.js";
 import { setTitleState } from "./window-title.js";
@@ -36,7 +36,7 @@ export async function resume(session: AgentSession, prompt: string | undefined, 
 	const statusCb = (u: RunUsage, _ctx: number): void => {
 		runUsage = u;
 		if (!dock.active) return;
-		dock.setLive(workingRow(runGlyph, runStart, u.out, width(), retryOnRow()));
+		dock.setLive(workingRow(runGlyph, runStart, u.out, width(), retryOnRow(), false, waitShown));
 		dock.setBar(barFor(session, { tokPerSec: null }));
 	};
 	const paintIdle = (): void => {

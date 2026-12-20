@@ -156,6 +156,25 @@ export interface RetryOnRow {
 	readonly remainingMs: number;
 }
 
+/** The wait for the model's next response, as the running row shows it:
+ *  `since` is when the first attempt of the response went out. */
+export interface WaitOnRow {
+	readonly since: number;
+	readonly attempt: number;
+	readonly reason: string | null;
+	readonly contextTokens: number | null;
+}
+
+/** `waiting for model · ~287k context · 8s`, or on a later attempt
+ *  `retrying · no response · attempt 2 · 2m 8s total` — the time is the
+ *  whole wait, every attempt counted. */
+export function waitWords(w: WaitOnRow, now = Date.now()): string {
+	const elapsed = elapsedLabel(Math.max(0, Math.floor((now - w.since) / 1000)));
+	if (w.attempt > 1) return `retrying · ${w.reason ?? "error"} · attempt ${w.attempt} · ${elapsed} total`;
+	const ctx = w.contextTokens !== null && w.contextTokens > 0 ? ` · ~${kUnit(w.contextTokens)} context` : "";
+	return `waiting for model${ctx} · ${elapsed}`;
+}
+
 /** `retrying 3/10 · network · 4s` — ONE fact: the attempt, the budget it
  *  counts against, what failed, and how long until it is tried. Whole
  *  seconds, rounded UP, so the row never says 0s while still waiting. */
@@ -429,15 +448,19 @@ function tasksOnBar(c: TaskCountsOnRow): string {
  * A pending retry replaces it. The keys ride the row's
  * right end.
  */
-export function workingRow(glyph: string, since: number, outTokens: number | null, W: number, retry?: RetryOnRow | null, detachable = false): string {
+export function workingRow(glyph: string, since: number, outTokens: number | null, W: number, retry?: RetryOnRow | null, detachable = false, wait?: WaitOnRow | null): string {
 	// a pending retry REPLACES `working` while it lasts (§8.7): it is the one
 	// thing that explains why nothing is arriving (ADR-0005 Amendment 2),
 	// and its countdown is the row's pulse — whole seconds, rounded up, so
 	// it never says 0s while still waiting
-	if (retry != null) {
-		const wait = retry.remainingMs > 0 ? ` · next try in ${Math.ceil(retry.remainingMs / 1000)}s` : "";
-		return liveRow(`↻ retrying ${retry.attempt}/${retry.maxRetries} · ${retry.code}${wait}`, ["esc gives up"], W);
+	if (retry != null && (retry.remainingMs > 0 || wait == null)) {
+		const next = retry.remainingMs > 0 ? ` · next try in ${Math.ceil(retry.remainingMs / 1000)}s` : "";
+		return liveRow(`↻ retrying ${retry.attempt}/${retry.maxRetries} · ${retry.code}${next}`, ["esc gives up"], W);
 	}
+	// the model has been asked and has said nothing yet: how long, across
+	// every attempt of this response, and how much it was sent — never what
+	// the server is doing, which nobody here can see
+	if (wait != null) return liveRow(`${glyph} ${waitWords(wait)}`, ["esc stop"], W);
 	const out = outTokens !== null ? ` · ↓ ${kUnit(outTokens)}` : "";
 	const seconds = Math.max(1, Math.round((Date.now() - since) / 1000));
 	const facts = `${glyph} working ${elapsedLabel(seconds)}${out}`;
