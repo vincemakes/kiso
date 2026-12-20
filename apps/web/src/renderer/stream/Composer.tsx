@@ -122,16 +122,27 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		setWrapped((was) => (text === "" ? false : was || el.scrollHeight > 36));
 	}, [text]);
 	// plan 2026-12-20 section 3: with no model to answer, Send makes no request; the line stays here, a card says why, and the line goes
-	// by itself, once, as soon as a model can run (one added, or the demo started)
-	// a Send before the settings are read waits for them too: sent at once, it would reach a host with no model
-	const noModel = c?.settings?.setup === "noprofile" || c?.settings?.setup === "signin";
-	const [waiting, setWaiting] = useState(false);
+	// by itself, once, as soon as a model can run (one added, or the demo started). A Send before the settings are known is held
+	// ("unknown"), the settings are asked for again (a first read can fail), and the first settings seen after it decide; none in
+	// 10 s and the line stays with the composer's note. Decided on every render, so no change of value has to be caught.
+	const settings = c?.settings ?? null;
+	const noModel = settings?.setup === "noprofile" || settings?.setup === "signin";
+	const [waiting, setWaiting] = useState<"unknown" | "model" | null>(null);
 	useEffect(() => {
-		if (waiting && !noModel && c?.settings != null) (setWaiting(false), submit());
+		if (waiting === null || settings === null) return;
+		if (noModel) return void (waiting !== "model" && setWaiting("model"));
+		setWaiting(null);
+		submit();
 	});
+	useEffect(() => {
+		if (waiting !== "unknown") return;
+		c?.reread();
+		const late = setTimeout(() => (setWaiting(null), setNote(t.cantReachNow)), 10_000);
+		return () => clearTimeout(late);
+	}, [waiting]);
 	const submit = (): void => {
 		if (!ready || down !== null || held !== null) return;
-		if ((noModel || (c != null && c.settings == null)) && !running) return setWaiting(true);
+		if (c != null && (settings === null || noModel) && !running) return setWaiting(settings === null ? "unknown" : "model");
 		const [was, kept] = [text, attached];
 		const sent = (running ? onSteer : onSend)(lineOf(text.trim(), attached));
 		void Promise.resolve(sent).catch((e: unknown) => (setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
@@ -203,7 +214,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				</div>
 			) : null}
 			{note !== null ? <div className="cnote" data-kind="attach-note">{note}</div> : null}
-			{waiting && noModel ? <NoModelCard onDemo={() => c?.reread()} /> : null}
+			{waiting === "model" ? <NoModelCard onDemo={() => c?.reread()} /> : null}
 			<div className={`box${grown ? " grown" : ""}${drag ? " drag" : ""}`} onDragOver={over} onDragLeave={() => setDrag(false)} onDrop={drop} data-drag={drag ? "1" : "0"} data-grown={grown ? "1" : "0"}>
 				{attached.length > 0 || fresh.length > 0 ? (
 					<div className="atts" data-kind="attachments">
