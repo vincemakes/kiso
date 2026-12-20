@@ -38,6 +38,8 @@
   "SessionStore",
   "SideQueryOptions",
   "StaleWriterError",
+  "StallChoice",
+  "StallHold",
   "StoreCorruptionError",
   "StoreRecord",
   "SummarizeResult",

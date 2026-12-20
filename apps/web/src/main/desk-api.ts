@@ -194,6 +194,13 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			const content = await space.rewind(session);
 			return content === null ? json(409, { error: "only the last line, when its run was stopped before it did anything" }) : json(200, { content });
 		}
+		if (path === "/desk/stall") {
+			if (!post || space === null) return json(post ? 404 : 405, {});
+			const body = await readJson(req);
+			const choice = body["choice"] === "extend" ? "extend" : body["choice"] === "retry" ? "retry" : null;
+			if (choice === null) return json(400, { error: "choice: retry or extend" });
+			return space.answerStall(str(body["session"]) ?? "", choice) ? json(200, {}) : json(409, { error: "the Work's run is not waiting for an answer" });
+		}
 		if (path === "/desk/ask") {
 			if (!post || space === null) return json(post ? 404 : 405, {});
 			const body = await readJson(req);

@@ -189,7 +189,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const history = new History(home, async (key, sessionId): Promise<Pick<WorkRow, "state" | "elsewhere">> => {
 		const space = spaces.get(key);
 		const held = space !== undefined && holdsHeld(space.dir, sessionId); // ADR-0062 § 8: a held message waits on the person
-		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
+		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || space.stallHeld(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
 		const other = held ? "idle" : elsewhere(join(dirname(currentDir), key), sessionId); // kiso web beside the app, or a terminal
 		return other === "idle" ? { state: held ? "waiting" : "idle" } : { state: other, elsewhere: true };
 	}, (id) => {

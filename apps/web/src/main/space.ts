@@ -77,6 +77,9 @@ export interface Space {
 	readonly reopen: (sessionId: string) => Promise<"now" | "next">; // rebuilt so its next run reads its settings: now when idle, else once its run settles
 	/** ADR-0062: a message waits in this Work's inbox: open it (refused when another process holds it) and have it look */
 	readonly poke: (sessionId: string) => Promise<"handed" | "woke" | "waiting">;
+	/** The model sent nothing, twice, and the run waits for the person: send it again ("extend": 5 minutes for its first word); false when not held */
+	readonly answerStall: (sessionId: string, choice: "retry" | "extend") => boolean;
+	readonly stallHeld: (sessionId: string) => boolean; // held for the person: the sidebar shows it as waiting
 	/** ADR-0062 § 10b: take back the person's last line (its content, for the box), or null when it cannot be */
 	readonly rewind: (sessionId: string) => Promise<unknown>;
 	/** Orderly exit, in the order that keeps every run resumable (packages/server README): `drain` first, then the host stops listening, then `close`. */
@@ -371,6 +374,8 @@ export function createSpace(options: SpaceOptions): Space {
 		handler,
 		opened: () => opened,
 		followUp, reopen,
+		answerStall: (sessionId, choice) => sessions.get(sessionId)?.answerStall(choice) ?? false,
+		stallHeld: (sessionId) => (waits.get(sessionId)?.data as { phase?: string } | undefined)?.phase === "held",
 		// the first line taken back takes its title with it: the next line names the Work (owner's dogfood, F15)
 		rewind: async (sessionId) => ((back) => (back !== null && firstText(sessionId) === "" && untitle(options.dir, sessionId, autoTitles.get(sessionId)) && (titled.delete(sessionId), tries.delete(sessionId)), back))(await service.rewind(sessionId)),
 		// ADR-0067, the owner's decision on question 4: a Work nobody holds is claimed here to run the wake

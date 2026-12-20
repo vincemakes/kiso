@@ -22,7 +22,8 @@ interface Props {
 	readonly end?: boolean;
 	/** what a menu with more than one page shows now: the highlight starts again on each */
 	readonly view?: string | number;
-	readonly onOpen?: () => void;
+	/** `view`: what an outside opener asked for (the `kiso:open-menu` event); absent when the button was pressed */
+	readonly onOpen?: (view?: string) => void;
 	/** Esc inside: true when there was a page to go back to */
 	readonly onBack?: () => boolean;
 	readonly children: (close: () => void) => ReactNode;
@@ -42,6 +43,17 @@ export function Menu({ act, label, className, disabled, title, end, view, onOpen
 	back.current = onBack;
 	const shut = (): void => (button.current?.focus({ preventScroll: true }), setOpen(false));
 	const press = (): void => (open ? shut() : (onOpen?.(), setOpen(true)));
+	// another part of the page opens this menu (the stall card's "switch model"): `kiso:open-menu` with { act, view }
+	useEffect(() => {
+		const outside = (e: Event): void => {
+			const d = (e as CustomEvent<{ act?: string; view?: string }>).detail;
+			if (d?.act !== act || disabled === true) return;
+			onOpen?.(d.view);
+			setOpen(true);
+		};
+		addEventListener("kiso:open-menu", outside);
+		return () => removeEventListener("kiso:open-menu", outside);
+	});
 	useLayoutEffect(() => {
 		const el = menu.current;
 		if (!open || el === null) return;

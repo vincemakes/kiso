@@ -104,6 +104,15 @@ export interface AgentDefinition {
 	 *  before the request is aborted and retried (default 120 s; 0 off).
 	 *  Type-only additive; read by the runtime's idle guard. */
 	readonly streamIdleMs?: number;
+	/** The bound (ms) before an attempt's FIRST model output — no thinking,
+	 *  text or tool call yet — apart from streamIdleMs, which keeps watching a
+	 *  stream that has started (default 120 s). */
+	readonly firstEventIdleMs?: number;
+	/** The host can ask the person: when the model sends nothing on a turn
+	 *  twice in a row, the run is HELD before its next attempt (the wait's
+	 *  phase "held") until `session.answerStall()` or a stop, instead of
+	 *  ending the turn. Ignored when `attended` is false. */
+	readonly holdOnStall?: boolean;
 	/** Live, never logged: told when a request for the model's next response
 	 *  goes out, when the model first says something, when an attempt fails
 	 *  (the clock keeps running into the retry) and when the wait is over.
@@ -364,6 +373,8 @@ export class AgentRuntime {
 			...(this.#definition.maxRetries !== undefined ? { maxRetries: this.#definition.maxRetries } : {}),
 			...(this.#definition.streamIdleMs !== undefined ? { streamIdleMs: this.#definition.streamIdleMs } : {}),
 			...(this.#definition.onWait !== undefined ? { onWait: this.#definition.onWait } : {}),
+			...(this.#definition.firstEventIdleMs !== undefined ? { firstEventIdleMs: this.#definition.firstEventIdleMs } : {}),
+			...(this.#definition.holdOnStall !== undefined ? { holdOnStall: this.#definition.holdOnStall } : {}),
 			...(this.#definition.toolRules !== undefined ? { toolRules: this.#definition.toolRules } : {}),
 			...(this.#definition.toolTable !== undefined ? { toolTable: this.#definition.toolTable } : {}),
 			...(this.#definition.extensions !== undefined ? { extensions: this.#definition.extensions } : {}),

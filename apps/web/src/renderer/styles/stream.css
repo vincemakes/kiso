@@ -169,6 +169,8 @@ em.minus { font-style: normal; color: var(--red); }
 
 /* interruptions */
 .ask.resume .btn { margin-top: 8px; }
+.ask.stall p { margin: 6px 0 10px; color: var(--mute); font-size: 13px; }
+.ask.stall p.note { margin: 8px 0 0; font-size: 12px; }
 .verdict { margin-top: 8px; }
 .verdict pre { margin: 0 0 8px; }
 .toast { position: absolute; left: 50%; bottom: calc(var(--comp-h, 90px) + 26px); transform: translateX(-50%); background: var(--tip); color: var(--on-scrim); font-size: 12.5px; padding: 6px 14px; border-radius: 14px; animation: in 0.3s var(--ease) both; }

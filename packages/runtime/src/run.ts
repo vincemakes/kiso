@@ -13,7 +13,7 @@ import { ABORTED_BEFORE_EXECUTION } from "./aborted-calls.js";
 import { appendOf, composeApprovalChain, composeToolTable, joinPrompt, promptPerAttempt, runBasePrompt } from "./compose.js";
 import { truncationGuard } from "./truncation-guard.js";
 import { overflowBelt } from "./overflow-belt.js";
-import { DEFAULT_STREAM_IDLE_MS, idleGuard } from "./idle-guard.js";
+import { DEFAULT_FIRST_EVENT_MS, DEFAULT_STREAM_IDLE_MS, StallBudget, idleGuard } from "./idle-guard.js";
 import { RequestTracer, traceGuard } from "./trace/guard.js";
 import { WaitClock, waitGuard } from "./request-wait.js";
 import type { RentParts } from "./trace/rent.js";
@@ -225,6 +225,11 @@ export class Run implements AsyncIterable<Event> {
 		let tracer: RequestTracer | null = null;
 		// the wait a person sees, across the attempts of one response (live only, never logged)
 		const wait = new WaitClock(this.#config.onWait);
+		// the stall policy: a turn the model sends nothing on, again, waits for the person where a host can ask one, and ends
+		// where none can (unattended: one more try first)
+		const unattended = this.#config.attended === false;
+		const stalls = new StallBudget(unattended ? 3 : 2, !unattended && this.#config.holdOnStall === true ? { held: (h) => wait.held(h), released: () => wait.released() } : undefined);
+		this.#session.attachStalls(stalls);
 		try {
 			// round 4: health is re-checked when the iterator ACTUALLY starts —
 			// a run constructed before the session was poisoned must fail
@@ -328,7 +333,7 @@ export class Run implements AsyncIterable<Event> {
 					// ADR-0055 Amendment 2 (decision 3): the overflow belt sits outside
 					// the guards, so a stall or a cut on a request known not to fit is
 					// classified as the overflow it is, and the tracer records that.
-					adapter: promptPerAttempt(waitGuard(wait, traceGuard(tracer!, overflowBelt(truncationGuard(idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS)), () => this.#session.overflowMeasure(), this.#config.maxRetries))), snapshot), // tracer assigned above, before loopConfig
+					adapter: promptPerAttempt(waitGuard(wait, traceGuard(tracer!, overflowBelt(truncationGuard(idleGuard(this.#adapter, this.#config.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS, { firstEventMs: this.#config.firstEventIdleMs ?? DEFAULT_FIRST_EVENT_MS, stalls })), () => this.#session.overflowMeasure(), this.#config.maxRetries))), snapshot), // tracer assigned above, before loopConfig
 					model: this.#config.model,
 					sessionId: this.#session.id, // P3: tools see their session (ToolContext.sessionId)
 					registry: this.#config.registry,
@@ -510,6 +515,8 @@ export class Run implements AsyncIterable<Event> {
 			// E1: the run's ledger story — the run_end lands synchronously
 			// (a killed run leaves no run_end, and the next init marks it).
 			tracer?.finishRun();
+			stalls.cancel(); // a hold nobody answered ends with the run
+			this.#session.attachStalls(null);
 			wait.close(); // a run that gave up mid-wait is not waiting any more
 			this.#session.endRun(this);
 		}

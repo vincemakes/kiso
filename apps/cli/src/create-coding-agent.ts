@@ -50,6 +50,16 @@ function streamIdleFromEnv(): number | undefined {
 	return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
+/** Piece C: the bound on the FIRST model event, from the environment — a
+ *  positive number of milliseconds; anything else is ignored. The rigs use
+ *  it to see a pre-output stall in seconds rather than two minutes. */
+function firstEventFromEnv(): number | undefined {
+	const raw = process.env.KISO_FIRST_EVENT_MS;
+	if (raw === undefined || raw === "") return undefined;
+	const n = Number(raw);
+	return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 /**
  * 0.40.0 — before any session opens: the one-time move of the legacy
  * folder into project folders (announced once, with the undo), then this
@@ -245,6 +255,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 
 	const idleFromEnv = streamIdleFromEnv(); // read once: a narrowed const, not a call per spread
 	const retriesFromEnv = maxRetriesFromEnv();
+	const firstEventEnv = firstEventFromEnv();
 	const definition: AgentDefinition = {
 		model,
 		store,
@@ -346,6 +357,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 					// runtime reads — so it stays here rather than moving into
 					// adapterOptionsFor.
 					...(resolved.profile.streamIdleMs !== undefined ? { streamIdleMs: resolved.profile.streamIdleMs } : {}),
+					...(resolved.profile.firstEventIdleMs !== undefined ? { firstEventIdleMs: resolved.profile.firstEventIdleMs } : {}),
 				}
 			: // E area: the demo script goes on at its durable position, which
 				// loads the log in a store of its own: for the demo model only (#58).
@@ -354,11 +366,14 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		// the last spread wins, which is why it sits after the profile's.
 		...(idleFromEnv !== undefined ? { streamIdleMs: idleFromEnv } : {}),
 		...(retriesFromEnv !== undefined ? { maxRetries: retriesFromEnv } : {}),
+		...(firstEventEnv !== undefined ? { firstEventIdleMs: firstEventEnv } : {}),
 		// ADR-0005 Amendment 2: the kernel announces each retry before its
 		// wait; the running row shows it. Composed with every extension's
 		// hooks by the runtime — an extension observing retries too is heard.
 		// the running row says the model is being waited for, and for how long
 		onWait: (w) => setWaitShown(w),
+		// the model sent nothing, twice: a person at the terminal chooses what happens next (the runtime holds only attended runs)
+		holdOnStall: true,
 		hooks: {
 			onRetry: async (info) => {
 				setRetryShown({ attempt: info.attempt, maxRetries: info.maxRetries, code: info.code, until: Date.now() + info.delayMs });

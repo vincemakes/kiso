@@ -17,12 +17,14 @@
 
 import type { Adapter, AdapterEvent, StreamOptions } from "@vincemakes/kiso-core";
 import { estimateTokens } from "./estimate-tokens.js";
+import type { StallHold } from "./idle-guard.js";
 
 export interface RequestWait {
 	/** waiting: an attempt is out and the model has said nothing yet (or the
 	 *  next attempt is about to go out); streaming: it is answering; idle:
-	 *  no request is open. */
-	readonly phase: "waiting" | "streaming" | "idle";
+	 *  no request is open; held: the model sent nothing, again, and the next
+	 *  attempt waits for the person (session.answerStall, or a stop). */
+	readonly phase: "waiting" | "streaming" | "idle" | "held";
 	/** when the first attempt of this response was sent (ms since the epoch) */
 	readonly since: number;
 	/** 1 for the first attempt, 2 for the first retry, … */
@@ -31,6 +33,8 @@ export interface RequestWait {
 	readonly reason: string | null;
 	/** the context this request carries, as the session measures it; null when unknown */
 	readonly contextTokens: number | null;
+	/** phase "held" only: how many times in a row, and for how long each */
+	readonly hold?: StallHold;
 }
 
 /** What a request carries, estimated the way the trace manifest estimates its segments: the system prompt, the tool specs
@@ -77,6 +81,7 @@ export class WaitClock {
 	readonly #emit: (w: RequestWait) => void;
 	readonly #context: (request: StreamOptions | undefined) => number | null;
 	#state: RequestWait | null = null;
+	#hold: StallHold | null = null;
 
 	constructor(emit: (w: RequestWait) => void = () => undefined, context: (request: StreamOptions | undefined) => number | null = requestTokens) {
 		this.#emit = emit;
@@ -113,13 +118,32 @@ export class WaitClock {
 		if (this.#state !== null) this.#set({ ...this.#state, phase: "waiting", reason: this.#reason });
 	}
 
+	/** The run is held for the person: every state shown until `released` says so. */
+	held(hold: StallHold): void {
+		this.#hold = hold;
+		if (this.#state !== null) this.#set(this.#state);
+	}
+
+	/** The person answered: the wait goes on as before (the clock keeps running). */
+	released(): void {
+		this.#hold = null;
+		if (this.#state !== null) {
+			const { hold: _, ...rest } = this.#state;
+			this.#set({ ...rest, phase: "waiting" });
+		}
+	}
+
 	/** The response is in, or the run gave up: the next request starts a new wait. */
 	close(): void {
+		this.#hold = null;
 		const was = this.#state;
 		this.#since = null;
 		this.#attempt = 0;
 		this.#reason = null;
-		if (was !== null && was.phase !== "idle") this.#set({ ...was, phase: "idle" });
+		if (was !== null && was.phase !== "idle") {
+			const { hold: _, ...rest } = was;
+			this.#set({ ...rest, phase: "idle" });
+		}
 	}
 
 	/** ms since the first attempt of this response, or null when none is open */
@@ -127,7 +151,8 @@ export class WaitClock {
 		return this.#since === null ? null : now - this.#since;
 	}
 
-	#set(w: RequestWait): void {
+	#set(next: RequestWait): void {
+		const w: RequestWait = this.#hold !== null && next.phase !== "idle" ? { ...next, phase: "held", hold: this.#hold } : next;
 		this.#state = w;
 		try {
 			this.#emit(w);

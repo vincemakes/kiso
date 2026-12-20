@@ -91,6 +91,12 @@ export async function answerCard(key: string | null, session: string, callId: st
 	return body.id;
 }
 
+/** The model sent nothing, twice, and the run waits: send the request again ("extend": with 5 minutes for its first word). */
+export async function answerStall(key: string | null, session: string, choice: "retry" | "extend"): Promise<void> {
+	const response = await fetch(`/desk/stall${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session, choice }) });
+	if (!response.ok) throw new Error(said(response.status, ((await response.json().catch(() => ({}))) as { error?: string }).error));
+}
+
 /** ADR-0062 § 10b: take back the last line; what comes back to the box (its text and its attachments). */
 export async function rewindLine(key: string | null, session: string): Promise<{ readonly text: string; readonly attached: readonly Attachment[] }> {
 	const response = await fetch(`/desk/rewind${key === null ? "" : `?key=${encodeURIComponent(key)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session }) });

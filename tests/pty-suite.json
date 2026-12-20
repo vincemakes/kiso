@@ -96,6 +96,8 @@
   "apps/cli/tests/ph1c-metadata-cli.test.ts",
   "apps/cli/tests/profile-effort-declaration-pty.test.ts",
   "apps/cli/tests/profile-headers-e2e.test.ts",
+  "apps/cli/tests/stall-hold-pty.test.ts",
+  "apps/cli/tests/stall-policy-print.test.ts",
   "apps/cli/tests/title-needs-tty-e2e.test.ts",
   "apps/cli/tests/project-memory.test.ts",
   "apps/cli/tests/project-trust.test.ts",

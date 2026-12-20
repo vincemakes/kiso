@@ -695,8 +695,28 @@ export function retryOnRow(): import("@vincemakes/kiso-tui").RetryOnRow | null {
  *  attempt is out and the model has said nothing; null otherwise. Set and
  *  cleared by the runtime as attempts go out, answer, fail and end. */
 export let waitShown: import("@vincemakes/kiso-tui").WaitOnRow | null = null;
+/** The run is held for the person (the model sent nothing, again): what the stall panel says; null otherwise. */
+export let heldShown: import("@vincemakes/kiso-runtime").StallHold | null = null;
+let heldListener: ((hold: import("@vincemakes/kiso-runtime").StallHold | null) => void) | null = null;
+/** The run consuming the stream hears the hold begin and end (one listener: one run at a time). */
+export function onHeldChange(fn: (hold: import("@vincemakes/kiso-runtime").StallHold | null) => void): () => void {
+	heldListener = fn;
+	return () => {
+		if (heldListener === fn) heldListener = null;
+	};
+}
 export function setWaitShown(w: import("@vincemakes/kiso-runtime").RequestWait | null): void {
-	waitShown = w === null || w.phase !== "waiting" ? null : { since: w.since, attempt: w.attempt, reason: w.reason, contextTokens: w.contextTokens };
+	const open = w !== null && (w.phase === "waiting" || w.phase === "held");
+	waitShown = !open ? null : { since: w.since, attempt: w.attempt, reason: w.reason, contextTokens: w.contextTokens, held: w.phase === "held" };
+	const hold = w?.phase === "held" ? (w.hold ?? null) : null;
+	const changed = (hold === null) !== (heldShown === null);
+	heldShown = hold;
+	if (changed) heldListener?.(hold);
+}
+/** "switch model" stopped the run: the model menu opens once the run has ended. */
+export let modelMenuAfterRun = false;
+export function setModelMenuAfterRun(value: boolean): void {
+	modelMenuAfterRun = value;
 }
 
 /** merge round B: the resolved context window (env > config.contextWindow) —

@@ -78,6 +78,11 @@ export interface ModelProfile {
 	/** LT-1: milliseconds the model stream may go silent before the request
 	 *  is aborted and retried. Default 120,000; 0 disables the watchdog. */
 	readonly streamIdleMs?: number;
+	/** Milliseconds an attempt may wait for the model's FIRST output (no
+	 *  thinking, text or tool call yet) before it counts as a stall. Default
+	 *  120,000; apart from streamIdleMs, so a model that thinks long without
+	 *  writing can be given longer without loosening the mid-stream watch. */
+	readonly firstEventIdleMs?: number;
 	/**
 	 * The model's context window, in tokens, when YOU know it and nobody
 	 * else publishes it.
@@ -364,6 +369,8 @@ export function parseConfig(text: string, source: string): KisoConfig {
 			if (p.promptCaching !== undefined && typeof p.promptCaching !== "boolean") fail(`models.${name}.promptCaching`, "expected a boolean");
 			if (p.streamIdleMs !== undefined && (typeof p.streamIdleMs !== "number" || !Number.isFinite(p.streamIdleMs) || p.streamIdleMs < 0))
 				fail(`models.${name}.streamIdleMs`, "expected a non-negative number of milliseconds (0 disables the stream watchdog)");
+			if (p.firstEventIdleMs !== undefined && (typeof p.firstEventIdleMs !== "number" || !Number.isFinite(p.firstEventIdleMs) || p.firstEventIdleMs <= 0))
+				fail(`models.${name}.firstEventIdleMs`, "expected a positive number of milliseconds");
 			// 0.39.2: `contextWindow` was DECLARED on this type, VALIDATED at
 			// the top level, and CONSUMED by resolveContextWindow — which
 			// prefers it over the global figure, with a comment saying why —
@@ -388,6 +395,7 @@ export function parseConfig(text: string, source: string): KisoConfig {
 				...(typeof p.baseUrl === "string" ? { baseUrl: p.baseUrl } : {}),
 				...(typeof p.promptCaching === "boolean" ? { promptCaching: p.promptCaching } : {}),
 				...(typeof p.streamIdleMs === "number" ? { streamIdleMs: p.streamIdleMs } : {}),
+				...(typeof p.firstEventIdleMs === "number" ? { firstEventIdleMs: p.firstEventIdleMs } : {}),
 				...(typeof p.contextWindow === "number" ? { contextWindow: p.contextWindow } : {}),
 				...(typeof p.upstream === "string" ? { upstream: p.upstream.trim() } : {}),
 				...(headers !== undefined ? { headers } : {}),

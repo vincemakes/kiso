@@ -163,6 +163,8 @@ export interface WaitOnRow {
 	readonly attempt: number;
 	readonly reason: string | null;
 	readonly contextTokens: number | null;
+	/** the model sent nothing, again: the run waits for the person's choice */
+	readonly held?: boolean;
 }
 
 /** `waiting for model · ~287k context · 8s`, or on a later attempt
@@ -170,6 +172,7 @@ export interface WaitOnRow {
  *  whole wait, every attempt counted. */
 export function waitWords(w: WaitOnRow, now = Date.now()): string {
 	const elapsed = elapsedLabel(Math.max(0, Math.floor((now - w.since) / 1000)));
+	if (w.held === true) return `no response · waiting for you · ${elapsed} total`;
 	if (w.attempt > 1) return `retrying · ${w.reason ?? "error"} · attempt ${w.attempt} · ${elapsed} total`;
 	const ctx = w.contextTokens !== null && w.contextTokens > 0 ? ` · ~${kUnit(w.contextTokens)} context` : "";
 	return `waiting for model${ctx} · ${elapsed}`;
@@ -453,7 +456,8 @@ export function workingRow(glyph: string, since: number, outTokens: number | nul
 	// thing that explains why nothing is arriving (ADR-0005 Amendment 2),
 	// and its countdown is the row's pulse — whole seconds, rounded up, so
 	// it never says 0s while still waiting
-	if (retry != null && (retry.remainingMs > 0 || wait == null)) {
+	// a held run waits on the person, not on a countdown: the hold wins
+	if (retry != null && wait?.held !== true && (retry.remainingMs > 0 || wait == null)) {
 		const next = retry.remainingMs > 0 ? ` · next try in ${Math.ceil(retry.remainingMs / 1000)}s` : "";
 		return liveRow(`↻ retrying ${retry.attempt}/${retry.maxRetries} · ${retry.code}${next}`, ["esc gives up"], W);
 	}

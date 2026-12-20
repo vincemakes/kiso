@@ -229,7 +229,7 @@ export function App(): ReactNode {
 	const activeKey = target.key ?? history?.current.key ?? "";
 	// the Work on the page knows its own state first (once it has read it): its row follows the run's end at once, the host's list catches up on the next read
 	const liveNow = session !== null && isLive(session.state);
-	const ownState = !liveNow ? "idle" : (session.state.snapshot?.pendingApprovals.length ?? 0) > 0 || isAsking(session.state.turns) || (session.state.turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decision === "open") ? "waiting" : "running"; // an approval drawn in the stream waits on the person even before the snapshot is read again
+	const ownState = !liveNow ? "idle" : (session.state.snapshot?.pendingApprovals.length ?? 0) > 0 || isAsking(session.state.turns) || (session.state.turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decision === "open") || session.state.turns.at(-1)?.wait?.held != null ? "waiting" : "running"; // an approval drawn in the stream waits on the person even before the snapshot is read again
 	useEffect(() => {
 		if (signedIn === true && (!liveNow || !(history?.works ?? []).some((w) => w.id === target.sessionId))) refresh(liveNow ? activeKey : undefined); // a new Work's first run: its row now, not at the next poll
 	}, [liveNow, signedIn, refresh]);

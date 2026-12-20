@@ -14,7 +14,7 @@ import { t, fmt } from "../i18n/index.js";
 import { Copy, I } from "./Icons.js";
 import { InboxRows } from "./PeerRows.js";
 import { askInput, isAsking } from "./AskCard.js";
-import { rewindLine } from "../state/works.js";
+import { answerStall, rewindLine } from "../state/works.js";
 
 // the input handed to the page at launch is sent once, into the first Work that opens
 let autoSent = false;
@@ -82,6 +82,9 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	// ADR-0062 § 10b: the last line, stopped before it did anything, comes back to the box with its attachments
 	const rewindOf = (turn: (typeof turns)[number]): { onRewind?: (() => void) | null } =>
 		turn.phase === "running" && !turn.items.some((i) => i.kind === "step") ? { onRewind: null } : turn.outcome === "aborted" && !turn.items.some((i) => i.kind === "step" || i.kind === "ask") ? { onRewind: () => void rewindLine(workKey, workId).then((back) => dispatchEvent(new CustomEvent("kiso:restore", { detail: back }))) } : {};
+	// the model sent nothing, again: the same request (or with 5 minutes), or stop and pick another model
+	const stallOf = (choice: "retry" | "extend" | "switch"): void =>
+		void (choice === "switch" ? session.abort().then(() => dispatchEvent(new CustomEvent("kiso:open-menu", { detail: { act: "model", view: "models" } }))) : answerStall(workKey, workId, choice)).catch(() => undefined);
 	const steer = (x: Parameters<typeof session.steer>[0]): Promise<void> => asking && typeof x === "string" && askInput.current !== null ? Promise.resolve(askInput.current(x)) : (open.length === 1 && open[0]!.kind === "ask" ? session.steer(x).then(() => ((id) => void ((session.state.turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decisionId === id && i.decision === "open") && session.approve(id, false)))((open[0] as { decisionId: string }).decisionId)) : session.steer(x));
 	// shown again after a switch: until the host has been asked, an approval in it is not offered
 	const suggestion = useFollowUp(turns.at(-1));
@@ -306,7 +309,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					) : null}
 					{turns.length > 0 ? lead : null}
 					{turns.map((turn, i) => (
-						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} />
+						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} />
 					))}
 					{session.pending().map((w) => (
 						<div key={w.id} className="pend" data-kind="pending-steer">
