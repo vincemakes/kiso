@@ -14,6 +14,10 @@
 .box textarea { grid-area: text; width: 100%; min-width: 0; border: 0; outline: 0; resize: none; background: none; font-size: 14.5px; line-height: 1.5; max-height: 160px; padding: 6px 3px; }
 .box.grown textarea { padding: 4px 9px 6px; }
 .box textarea::placeholder { color: var(--mute); opacity: 1; }
+/* an empty box is one row: a placeholder longer than a narrow column ends in an ellipsis (.cph draws it), it does not wrap under the row */
+.box:not(.grown) textarea:placeholder-shown { white-space: nowrap; overflow: hidden; }
+.box > .cph { grid-area: text; display: block; min-width: 0; padding: 0 3px; font-size: 14.5px; line-height: 1.5; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.box:has(> .cph) textarea::placeholder { color: transparent; }
 .box.drag { box-shadow: var(--drop); }
 /* send: grey while there is nothing to send or it must wait, black when there is, a square while a run can be stopped */
 .sendb { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--on); box-shadow: inset 0 0 0 0.5px var(--line); display: grid; place-items: center; color: var(--faint); transition: 0.2s; }
@@ -49,8 +53,10 @@
 .sline :is([data-act="folder"], [data-act="branch"]) .i16, .sline .where .i16 { flex: none; color: var(--mute); }
 .sline .where { display: inline-flex; align-items: center; cursor: default; }
 .sline > .cm { min-width: 0; }
-.sline [data-act="model"] { max-width: 100%; }
-.sline [data-act="model"] > [data-field="model-pill"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the tier and the model give way by their words (…), never by covering each other; the latest jump and the icons keep their size */
+.sline .cm > .cpill { min-width: 0; max-width: 100%; }
+.sline :is([data-field="tier-pill"], [data-field="model-pill"]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sline .cm:has(> :is([data-act="folder"], [data-act="branch"])) { flex: none; }
 /* by the conversation's own width (a wide Workbench leaves it as little as 240 px): Local, then the branch, become icons */
 .chat { container-type: inline-size; }
 @container (max-width: 760px) {
@@ -64,6 +70,9 @@
 }
 @container (max-width: 360px) {
 	.sline .where { display: none; }
+	/* as on a phone: the jump to the latest line stands over the box, out of the row */
+	.comp:not(.inline) > .sline { position: static; }
+	.comp:not(.inline) .latest { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--raise); box-shadow: var(--float); }
 }
 /* the button of an open menu */
 .comp .cm > .cpill[aria-expanded="true"] { color: var(--ink); }

@@ -75,7 +75,8 @@ export const forkWork = (key: string | null, session: string, atSeq?: number): P
 /** Pin, archive or delete a Work (the sidebar's menu); a refusal comes back in words. */
 export const actOnWork = (key: string | null, session: string, act: string): Promise<{ readonly ok: true }> => call(withKey("/desk/work", key), { session, act });
 export const startDemo = (): Promise<{ readonly ok: true }> => call("/desk/demo", {});
-export const sendPresence = (key: string | null, session: string, focused: boolean): Promise<unknown> => call("/desk/presence", { key: key ?? "", session, focused });
+/** `open`: the person has just opened this Work, which reads it (focus or not); `read` in the answer: it had finished unread */
+export const sendPresence = (key: string | null, session: string, focused: boolean, open = false): Promise<{ readonly read?: true }> => call("/desk/presence", { key: key ?? "", session, focused, open });
 
 /** A Work's added folders: add or remove one (a refusal comes back in words); the Environment rows are read again after. */
 export const changeWorkFolders = (key: string | null, session: string, change: { readonly add: string } | { readonly remove: string }): Promise<{ readonly added: readonly { readonly path: string }[] }> => call(withKey("/desk/work-folders", key), { session, ...change });

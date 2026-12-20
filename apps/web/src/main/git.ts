@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { Refusal } from "./files.js";
 import type { GitFile, GitReply } from "../shared/git.js";
 
@@ -38,6 +40,17 @@ async function statusOf(cwd: string): Promise<Map<string, string>> {
 	return map;
 }
 
+/** A new text file's lines (a final newline ends the last one); null for a binary file, a large one or one that cannot be read. */
+function linesIn(file: string): number | null {
+	try {
+		if (statSync(file).size > 1 << 20) return null;
+		const text = readFileSync(file);
+		return text.includes(0) ? null : text.length === 0 ? 0 : text.toString("utf8").replace(/\n$/, "").split("\n").length;
+	} catch {
+		return null;
+	}
+}
+
 /** The base as a ref to compare with: origin's copy when there is one (what the PR is judged against), else the local branch. */
 const baseRef = async (cwd: string, base: string): Promise<string> => ((await tryRun(cwd, "git", ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`])) !== null ? `origin/${base}` : base);
 
@@ -58,7 +71,9 @@ export async function gitOf(cwd: string): Promise<GitReply> {
 	}
 	for (const [path, code] of dirty) {
 		const state = code.includes("?") || code.includes("A") ? "new" : code.includes("D") ? "deleted" : "modified";
-		files.set(path, { ...(files.get(path) ?? { path, added: null, removed: null }), state, dirty: true });
+		// git counts no line of a file it does not track yet: its lines are all added, as the run's line counts them
+		const counted = files.get(path) ?? (code === "??" ? { path, added: linesIn(join(cwd, path)), removed: 0 } : { path, added: null, removed: null });
+		files.set(path, { ...counted, state, dirty: true });
 	}
 	const remote = await tryRun(cwd, "git", ["remote", "get-url", "origin"]);
 	const canPr = branch !== null && base !== null && branch !== base && remote !== null && (await ghReady(cwd));

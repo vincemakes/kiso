@@ -111,6 +111,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	// one row until the line wraps (or something is attached); once grown it stays so until the box is empty, so the wrap cannot flicker
 	const [wrapped, setWrapped] = useState(false);
 	const grown = inline || wrapped || attached.length > 0 || fresh.length > 0;
+	const placeholder = hint !== null ? (short ? t.declineHintShort : hint) : running ? t.inputRunning : (suggestion ?? t.inputPlaceholder);
 	useLayoutEffect(() => {
 		const el = box.current;
 		if (el === null) return;
@@ -222,11 +223,13 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 						</>
 					)}
 				</Menu>
+				{/* the empty one-row box draws its placeholder here: a textarea's own cannot end in an ellipsis */}
+				{text === "" && !grown ? <span className="cph" aria-hidden="true">{placeholder}</span> : null}
 				<textarea
 					ref={box}
 					rows={1}
 					value={text}
-					placeholder={hint !== null ? (short ? t.declineHintShort : hint) : running ? t.inputRunning : (suggestion ?? t.inputPlaceholder)}
+					placeholder={placeholder}
 					data-suggestion={suggestion ?? undefined}
 					onChange={(e) => {
 						setText(e.target.value);

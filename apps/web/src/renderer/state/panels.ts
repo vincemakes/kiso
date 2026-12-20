@@ -1,5 +1,5 @@
 import type { State, Step } from "./model.js";
-import { editDiff, type DiffLine } from "./diff.js";
+import { editDiff, linesOf, type DiffLine } from "./diff.js";
 
 /**
  * What the Workbench needs that is not drawing: the one
@@ -74,7 +74,7 @@ export function changesOf(state: State, root: string | null): Change[] {
 		const entry = byPath.get(path) ?? { lines: [], created: false, exact: true };
 		if (step.name === "write_file") {
 			const content = typeof step.input?.["content"] === "string" ? (step.input["content"] as string) : "";
-			entry.lines.push(...content.split("\n").map((text): DiffLine => ({ kind: "add", text })));
+			entry.lines.push(...linesOf(content).map((text): DiffLine => ({ kind: "add", text })));
 			if (step.output?.created === true) entry.created = true;
 			else entry.exact = false;
 		} else entry.lines.push(...editDiff(step.input));

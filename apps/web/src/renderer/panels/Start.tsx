@@ -55,10 +55,12 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 	const made = outputsOf(state).length;
 	const changes = changesOf(state, root);
 	const running = state.tasks.filter(isRunning).length;
+	// what the Terminal shows: the background tasks, and the latest run's commands
+	const commands = (state.turns.at(-1)?.items ?? []).filter((i) => i.kind === "step" && i.name === "shell").length;
 	const sum = (of: "added" | "removed"): number => changes.reduce((n, c) => n + c[of], 0);
 	const row: readonly (readonly [What, string, ReactNode, ReactNode])[] = [
 		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <Lines added={sum("added")} removed={sum("removed")} /></>],
-		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length === 0 ? t.start.nothingRun : [running > 0 ? fmt(t.start.running, { n: running }) : "", state.tasks.length > running ? fmt(t.start.finished, { n: state.tasks.length - running }) : ""].filter((x) => x !== "").join(", ")],
+		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length + commands === 0 ? t.start.nothingRun : [running > 0 ? fmt(t.start.running, { n: running }) : "", state.tasks.length > running ? fmt(t.start.finished, { n: state.tasks.length - running }) : "", commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : ""].filter((x) => x !== "").join(", ")],
 		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder })],
 	];
 	return (

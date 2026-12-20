@@ -9,6 +9,7 @@ import { Markdown } from "../stream/Answer.js";
 import { I } from "../stream/Icons.js";
 import { useImageSrc } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
+import { coloured } from "./tokens.js";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -104,7 +105,7 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 					<Markdown text={r.text} />
 				</div>
 			) : null}
-			{mode === "source" && r?.text !== undefined ? <pre className="log txt">{r.text}</pre> : null}
+			{mode === "source" && r?.text !== undefined ? <pre className="log txt">{coloured(path, r.text)}</pre> : null}
 			{mode === "image" && src !== null ? <img className={`imgprev${actual ? " actual" : ""}`} src={src} alt={path} onClick={() => setActual(!actual)} /> : null}
 			{/* scripts may run, in an opaque origin: no same-origin, forms, popups or top navigation */}
 			{(mode === "page" || mode === "pdf") && preview.url !== null ? <iframe key={writes} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}

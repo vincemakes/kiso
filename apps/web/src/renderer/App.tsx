@@ -217,13 +217,15 @@ export function App(): ReactNode {
 	// where the person is, so the host can tell an approval that waits in front of them from one that waits out of sight
 	useEffect(() => {
 		if (signedIn !== true) return;
-		const report = (): void => void sendPresence(target.key, target.sessionId, document.hasFocus() && document.visibilityState === "visible").catch(() => undefined);
-		report();
-		const timer = setInterval(report, 5_000);
-		for (const type of ["focus", "blur", "visibilitychange"]) addEventListener(type, report);
+		const report = (open = false): void => void sendPresence(target.key, target.sessionId, document.hasFocus() && document.visibilityState === "visible", open).then((r) => r.read === true && refresh(), () => undefined);
+		// opening a Work in sight reads it, though the window may not have the focus (a click on a row that did not take it)
+		report(document.visibilityState === "visible");
+		const again = (): void => report();
+		const timer = setInterval(again, 5_000);
+		for (const type of ["focus", "blur", "visibilitychange"]) addEventListener(type, again);
 		return () => {
 			clearInterval(timer);
-			for (const type of ["focus", "blur", "visibilitychange"]) removeEventListener(type, report);
+			for (const type of ["focus", "blur", "visibilitychange"]) removeEventListener(type, again);
 		};
 	}, [target, signedIn]);
 	const activeKey = target.key ?? history?.current.key ?? "";

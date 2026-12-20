@@ -387,10 +387,10 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 		if (path === "/desk/notices" && req.method === "GET") return json(200, ctx.notices(Number(url.searchParams.get("after") ?? "0") || 0));
 		if (path === "/desk/dirs" && req.method === "GET") return json(200, listDirs(url.searchParams.get("root"), url.searchParams.get("path") ?? ""));
 		if (path === "/desk/presence" && post) {
-			const b = await readJson(req);
-			const key = str(b["key"]) ?? "";
-			ctx.setPresence({ key: key === "" ? ctx.current.key : key, session: str(b["session"]) ?? "", focused: b["focused"] === true, at: Date.now() });
-			return json(200, { ok: true });
+			const b = await readJson(req), key = str(b["key"]) ?? "", session = str(b["session"]) ?? "";
+			ctx.setPresence({ key: key === "" ? ctx.current.key : key, session, focused: b["focused"] === true, at: Date.now() });
+			const read = b["open"] === true && ctx.settings.marksOf(session).unread === true && (ctx.settings.mark(session, "unread", false), true); // opened by the person: an unread Work is read, focus or not
+			return json(200, { ok: true, ...(read ? { read } : {}) });
 		}
 		return json(404, {});
 	} catch (error) {
