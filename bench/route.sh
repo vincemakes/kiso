@@ -29,6 +29,11 @@ case "$BENCH_ROUTE" in
 		ROUTE_WINDOW="1000000"
 		ROUTE_CRED_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/kiso-commandcode/credentials.env"
 		ROUTE_CRED_KEY="COMMANDCODE_API_KEY"
+		# From 2026-12-23 00:00 UTC the gateway refuses a GOAT/Pro/Max
+		# request without a per-conversation session id (400
+		# session_id_required; commandcode.ai/docs/provider). The owner's
+		# own co profiles carry it as {session} since 2026-12-20.
+		ROUTE_SESSION_HEADER="CommandCode-Session-Id"
 		;;
 	cr)
 		# co behind the local retry meter (kiso-doc VP Amendment 2): a
@@ -39,6 +44,8 @@ case "$BENCH_ROUTE" in
 		ROUTE_WINDOW="1000000"
 		ROUTE_CRED_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/kiso-commandcode/credentials.env"
 		ROUTE_CRED_KEY="COMMANDCODE_API_KEY"
+		# the meter forwards the client's headers, the session id included
+		ROUTE_SESSION_HEADER="CommandCode-Session-Id"
 		;;
 	op)
 		# 2026-10-08 (the owner's word, the co credits exhausted): DeepSeek
