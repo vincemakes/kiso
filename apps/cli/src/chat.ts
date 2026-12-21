@@ -1035,32 +1035,36 @@ export async function consumeRun(
 		if (stallPanel !== "closed") return;
 		stallPanel = "open";
 		const span = hold.boundMs % 60_000 === 0 ? `${hold.boundMs / 60_000}m` : `${Math.round(hold.boundMs / 1000)}s`;
-		const times = hold.stalls === 2 ? "twice" : `${hold.stalls} times`;
+		// a connection kept alive to the deadline: 5 minutes would be less than it was just given, so that row is not offered
+		const alive = hold.end === "deadline";
+		const facts = alive
+			? `the request stayed active for ${span}, but the model said nothing`
+			: `the model sent nothing for ${span}${hold.stalls === 1 ? "" : `, ${hold.stalls === 2 ? "twice" : `${hold.stalls} times`} in a row`}`;
 		const choose = (index: number): void => {
 			if (index === 0) session.answerStall("retry");
-			else if (index === 1) session.answerStall("extend");
+			else if (index === 1 && !alive) session.answerStall("extend");
 			else {
 				// switch model, or esc: the turn stops as a stop does
-				if (index === 2) setModelMenuAfterRun(true);
+				if (index === (alive ? 1 : 2)) setModelMenuAfterRun(true);
 				run.abort();
 			}
 		};
 		if (!dock.active) {
 			// no panel to draw (a dock-less terminal): the same choice as a line
-			input.question(`the model sent nothing for ${span}, ${times} in a row. r retry · 5 give it 5 minutes (a new request, may cost again) · m switch model · enter stop: `, (answer) => {
+			input.question(`${facts}. r retry${alive ? "" : " · 5 give it 5 minutes"} (a new request, may cost again) · m switch model · enter stop: `, (answer) => {
 				if (stallPanel !== "open") return;
 				stallPanel = "closed";
 				const a = answer.trim().toLowerCase();
-				choose(a === "r" ? 0 : a === "5" ? 1 : a === "m" ? 2 : -1);
+				choose(a === "r" ? 0 : a === "5" && !alive ? 1 : a === "m" ? (alive ? 1 : 2) : -1);
 			});
 			return;
 		}
 		const options: PickOption[] = [
-			{ label: "retry", note: "send the request again" },
-			{ label: "give it 5 minutes and retry", note: "a new request · may cost again" },
+			{ label: "retry", note: alive ? "a new request · may cost again" : "send the request again" },
+			...(alive ? [] : [{ label: "give it 5 minutes and retry", note: "a new request · may cost again" }]),
 			{ label: "switch model", note: "stops this turn · opens the model menu" },
 		];
-		input.panelAsk(namedPickView("no response", { header: "no response", facts: `the model sent nothing for ${span}, ${times} in a row`, options }, "\u276f run waiting", "retry, give it 5 minutes, or switch model? "), (v) => {
+		input.panelAsk(namedPickView("no response", { header: "no response", facts, options }, "\u276f run waiting", alive ? "retry or switch model? " : "retry, give it 5 minutes, or switch model? "), (v) => {
 			if (stallPanel !== "open") return; // closed because the hold ended (the run is over)
 			stallPanel = "closed";
 			choose(v.action === "picked" && "index" in v.result ? v.result.index : -1);

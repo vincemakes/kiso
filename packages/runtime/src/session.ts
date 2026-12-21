@@ -2028,6 +2028,8 @@ export interface SessionConfig {
 	readonly streamIdleMs?: number;
 	/** The bound before an attempt's first model output (see AgentDefinition.firstEventIdleMs). */
 	readonly firstEventIdleMs?: number;
+	/** The deadline of the first model output (see AgentDefinition.firstOutputDeadlineMs). */
+	readonly firstOutputDeadlineMs?: number;
 	/** A host that can ask the person (see AgentDefinition.holdOnStall). */
 	readonly holdOnStall?: boolean;
 	/** The live wait for the model's next response (see AgentDefinition.onWait). */

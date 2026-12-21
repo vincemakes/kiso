@@ -136,7 +136,7 @@ describe("the stall policy", () => {
 		expect(await attempt(guarded, 120_001)).toEqual(stalledError(120_000, 120_000));
 		expect(await attempt(guarded, 120_001), "still the retryable stall: the kernel schedules its retry").toEqual(stalledError(120_000, 120_000));
 		expect(budget.held).toBe(true);
-		expect(holds).toEqual([{ stalls: 2, boundMs: 120_000 }]);
+		expect(holds).toEqual([{ end: "silence", stalls: 2, boundMs: 120_000 }]);
 		// the kernel's retry arrives: nothing goes out while held, however long
 		const third = attempt(guarded, 600_000);
 		expect(await Promise.race([third, Promise.resolve("held")])).toBe("held");

@@ -31,7 +31,18 @@ Later generations each add one field, all readable side by side: v3
 `rent`, v4 `purpose`, v5 `usageKnown`, v6 `servedModel`, and v7 (0.40.7)
 `providerError` — on a `provider_error` record only, `{ code, status?,
 message }`, the message capped at 300 characters and redacted of
-credential-shaped strings before it is written.
+credential-shaped strings before it is written. v8 adds `providerRequestId`,
+`wait` (which attempt of the response this was, why the one before it ended,
+how long the response had been waited for) and `timing`, in ms from the call:
+
+| `timing` field | meaning |
+|---|---|
+| `sentMs`, `headersMs`, `firstByteMs` | the request went out, its response headers came back (with `status`), the first byte of the body arrived |
+| `firstKeepAliveMs`, `lastKeepAliveMs`, `keepAliveCount` | the SSE comments a route sends while it works, over the whole request; absent when none came |
+| `firstModelEventMs` | the first thinking, text or tool call |
+| `endedBy` | `done`; `stall` (the idle guard: nothing arrived for the bound); `deadline` (the connection was kept alive and the model said nothing until the guard's deadline); `cancel`; `error` |
+
+A stage the adapter cannot observe is absent, never zero.
 
 ## 2. Ledger layout
 

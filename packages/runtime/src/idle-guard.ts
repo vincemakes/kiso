@@ -19,6 +19,14 @@
  * ends in the error terminal the CLI prints (OR-5). Nothing new is
  * written to the log; the kernel is untouched.
  *
+ * Before the first model output two clocks run (owner 2026-12-21). SILENCE:
+ * no adapter event and no transport keep-alive for the first-event bound;
+ * a route that reads a long context for minutes sends keep-alives
+ * meanwhile, and cutting it only made it start again. The DEADLINE: nothing
+ * extends it, and it ends a connection that is kept alive while the model
+ * says nothing. A request known to be alive is not resent by itself. At the
+ * first output both end; after it a keep-alive counts for nothing.
+ *
  * `idleMs` ≤ 0 (or absent) returns the adapter itself: the guard is
  * declared off, not silently ignored.
  */
@@ -37,6 +45,22 @@ export const DEFAULT_STREAM_IDLE_MS = 120_000;
 /** The bound before an attempt's first model output (the profile's `firstEventIdleMs`), apart from the mid-stream one: a model
  *  that thinks long without writing can be given longer here without loosening the watch on a stream that stopped. */
 export const DEFAULT_FIRST_EVENT_MS = 120_000;
+
+/** The deadline of an attempt's first model output, keep-alives or not. A first-event bound set above it takes its place (a
+ *  slow local model that sends no keep-alive). */
+export const FIRST_OUTPUT_DEADLINE_MS = 600_000;
+
+/** The key an adapter reads its transport probe from (provider-openai's
+ *  transport-probe.ts holds the other end): a symbol, so it never reaches
+ *  a request body, a hash or the log. */
+export const TRANSPORT_PROBE: unique symbol = Symbol.for("kiso.transport-probe") as never;
+
+/** What an adapter's transport tells the probe. */
+export type TransportMark =
+	| { readonly kind: "sent" }
+	| { readonly kind: "headers"; readonly status: number; readonly requestId?: string }
+	| { readonly kind: "first_byte" }
+	| { readonly kind: "keepalive" };
 
 /** What "extend timeout and retry" gives the next attempt's first event, once. */
 export const EXTENDED_FIRST_EVENT_MS = 300_000;
@@ -57,15 +81,20 @@ export const EXTENDED_FIRST_EVENT_MS = 300_000;
  * - with nobody to ask, the stall is thrown NOT retryable, so the kernel ends
  *   the turn on it instead of resending into the same silence.
  *
+ * An attempt that reaches the DEADLINE does not spend the budget, it ends it:
+ * held at once with a person to ask, the turn's end with nobody.
+ *
  * Any model output, or an attempt that completes, gives the budget back.
  */
 export type StallChoice = "retry" | "extend";
 
 /** What a held run tells its host (live only). */
 export interface StallHold {
-	/** pre-output stalls in a row so far */
+	/** silence: nothing at all arrived for `boundMs`; deadline: the connection was kept alive for `boundMs` and the model said nothing */
+	readonly end: "silence" | "deadline";
+	/** silent attempts in a row so far; 0 at a deadline that followed none */
 	readonly stalls: number;
-	/** the first-event bound the last of them waited (ms) */
+	/** the bound the last attempt waited (ms) */
 	readonly boundMs: number;
 }
 
@@ -81,6 +110,8 @@ export class StallBudget {
 	readonly #attempts: number;
 	readonly #hooks: StallHoldHooks | undefined;
 	#extendOnce: number | null = null;
+	/** the person released a hold: a silent attempt after it holds again at once */
+	#released = false;
 	#gate: { readonly promise: Promise<void>; readonly open: () => void } | null = null;
 
 	/** `attempts`: how many pre-output stalls in a row a turn takes before the budget is spent (2 attended, 3 unattended).
@@ -93,7 +124,18 @@ export class StallBudget {
 	/** A pre-output stall that waited `boundMs`: retry as usual, hold the next attempt for the person, or end the turn. */
 	tripped(boundMs: number): StallVerdict {
 		this.#stalls += 1;
-		if (this.#stalls < this.#attempts) return "retry";
+		if (this.#stalls < this.#attempts && !this.#released) return "retry";
+		return this.#hold({ end: "silence", stalls: this.#stalls, boundMs });
+	}
+
+	/** The connection lived for `boundMs` and the model said nothing: never resent without the person. */
+	deadline(boundMs: number): StallVerdict {
+		const stalls = this.#stalls;
+		this.#stalls = 0; // a live connection ends a row of silent ones
+		return this.#hold({ end: "deadline", stalls, boundMs });
+	}
+
+	#hold(hold: StallHold): StallVerdict {
 		if (this.#hooks === undefined) return "end";
 		if (this.#gate === null) {
 			let open: () => void = () => undefined;
@@ -102,7 +144,7 @@ export class StallBudget {
 			});
 			this.#gate = { promise, open };
 		}
-		this.#hooks.held({ stalls: this.#stalls, boundMs });
+		this.#hooks.held(hold);
 		return "hold";
 	}
 
@@ -119,6 +161,7 @@ export class StallBudget {
 	/** The model said something, or an attempt completed. */
 	reset(): void {
 		this.#stalls = 0;
+		this.#released = false;
 	}
 
 	/** The person's answer to a hold. "extend" gives the next attempt EXTENDED_FIRST_EVENT_MS for its first event, once. A
@@ -128,7 +171,8 @@ export class StallBudget {
 		const gate = this.#gate;
 		if (gate === null) return false;
 		if (choice === "extend") this.#extendOnce = EXTENDED_FIRST_EVENT_MS;
-		this.#stalls = this.#attempts - 1;
+		this.#stalls = Math.min(this.#stalls, this.#attempts - 1);
+		this.#released = true;
 		this.#gate = null;
 		gate.open();
 		this.#hooks?.released();
@@ -175,9 +219,25 @@ export function noResponseError(firstEventMs: number, stalls: number): Structure
 	return { code: "timeout", retryable: false, message: `${NO_RESPONSE_PREFIX} for ${span}, ${stalls === 1 ? "once" : times} in a row: retry, give it longer, or switch model` };
 }
 
+const DEADLINE_PREFIX = "the model gave no output";
+
+/** The error of an attempt that reached the deadline. `retryable` only when the run is held: the kernel's retry then waits for
+ *  the person at the guard's door. */
+export function deadlineError(deadlineMs: number, retryable: boolean): StructuredError {
+	const span = deadlineMs % 60_000 === 0 ? `${deadlineMs / 60_000}m` : `${Math.round(deadlineMs / 1000)}s`;
+	return { code: "timeout", retryable, message: `${DEADLINE_PREFIX} for ${span}, though the connection stayed alive: retry or switch model` };
+}
+
+export const isDeadlineError = (err: unknown): boolean => {
+	const e = (typeof err === "object" && err !== null ? err : {}) as { code?: unknown; message?: unknown };
+	return e.code === "timeout" && typeof e.message === "string" && e.message.startsWith(DEADLINE_PREFIX);
+};
+
 export interface IdleGuardOptions {
 	/** The bound before the FIRST model output of an attempt (default: idleMs). */
 	readonly firstEventMs?: number;
+	/** The deadline of the first model output (default FIRST_OUTPUT_DEADLINE_MS; never under firstEventMs). */
+	readonly deadlineMs?: number;
 	/** The run's stall budget; absent, a pre-output stall is retryable as before. */
 	readonly stalls?: StallBudget;
 }
@@ -214,7 +274,21 @@ async function* guardStream(adapter: Adapter, options: StreamOptions, idleMs: nu
 	// a held run: this attempt waits for the person before anything goes out (the kernel's backoff has already run)
 	await opts.stalls?.door(options.signal);
 	const firstEventMs = opts.stalls !== undefined ? opts.stalls.takeFirstEventMs(opts.firstEventMs ?? idleMs) : (opts.firstEventMs ?? idleMs);
+	const deadlineMs = Math.max(opts.deadlineMs ?? FIRST_OUTPUT_DEADLINE_MS, opts.firstEventMs ?? idleMs, firstEventMs);
 	let output = false;
+	/** anything arrived at all: an adapter event or a keep-alive */
+	let alive = false;
+	/** starts the silence clock again, while the guard is waiting for an event */
+	let rearm: (() => void) | null = null;
+	const outer = (options as { [TRANSPORT_PROBE]?: unknown })[TRANSPORT_PROBE];
+	// the guard's own listener stands in front of the tracer's, which hung on the same symbol: every mark goes on to it
+	const probe = (mark: TransportMark): void => {
+		if (mark.kind === "keepalive" && !output) {
+			alive = true;
+			rearm?.();
+		}
+		if (typeof outer === "function") (outer as (m: TransportMark) => void)(mark);
+	};
 	const own = new AbortController();
 	const caller = options.signal;
 	// the caller's abort (esc) reaches the adapter through OUR controller —
@@ -234,7 +308,7 @@ async function* guardStream(adapter: Adapter, options: StreamOptions, idleMs: nu
 	if (caller?.aborted === true) onCallerAbort();
 	else caller?.addEventListener("abort", onCallerAbort, { once: true });
 
-	const iterator = adapter.stream({ ...options, signal: own.signal })[Symbol.asyncIterator]();
+	const iterator = adapter.stream({ ...options, signal: own.signal, [TRANSPORT_PROBE]: probe } as StreamOptions)[Symbol.asyncIterator]();
 	// a mid-stream stall is today's retryable network error, untouched; a pre-output one asks the budget (once per trip: the
 	// rejection and the adapter's own abort error both land here)
 	let verdict: StructuredError | null = null;
@@ -245,25 +319,44 @@ async function* guardStream(adapter: Adapter, options: StreamOptions, idleMs: nu
 	};
 	const started = Date.now();
 	let tripped = false;
+	const trip = (error: () => StructuredError, reject: (err: unknown) => void): void => {
+		if (tripped) return;
+		if (caller?.aborted === true) {
+			// the caller gave up first; the silence is theirs, not a stall
+			reject(abortError());
+			return;
+		}
+		tripped = true;
+		const err = error();
+		own.abort();
+		reject(err);
+	};
+	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<never>((_, reject) => {
+		deadlineTimer = setTimeout(() => {
+			trip(() => {
+				// nothing ever arrived (a bound as long as the deadline): that is silence, whichever timer fired first
+				if (!alive) return tripError(deadlineMs, Date.now() - started);
+				return (verdict = deadlineError(deadlineMs, opts.stalls?.deadline(deadlineMs) === "hold"));
+			}, reject);
+		}, deadlineMs);
+	});
+	deadline.catch(() => undefined); // settled only when raced, as callerAborted is
 	try {
 		for (;;) {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			const bound = output ? idleMs : firstEventMs;
 			const stall = new Promise<never>((_, reject) => {
-				timer = setTimeout(() => {
-					if (caller?.aborted === true) {
-						// the caller gave up first; the silence is theirs, not a stall
-						reject(abortError());
-						return;
-					}
-					tripped = true;
-					own.abort();
-					reject(tripError(bound, Date.now() - started));
-				}, bound);
+				const arm = (): void => {
+					clearTimeout(timer);
+					timer = setTimeout(() => trip(() => tripError(bound, Date.now() - started), reject), bound);
+				};
+				arm();
+				rearm = arm;
 			});
 			let next: IteratorResult<AdapterEvent>;
 			try {
-				next = await Promise.race([iterator.next(), stall, callerAborted]);
+				next = await Promise.race([iterator.next(), stall, deadline, callerAborted]);
 			} catch (err) {
 				// an abort the CALLER asked for is theirs (the kernel reads its
 				// own signal and records `aborted by user`); an abort WE caused
@@ -271,19 +364,23 @@ async function* guardStream(adapter: Adapter, options: StreamOptions, idleMs: nu
 				if (tripped && caller?.aborted !== true) throw tripError(bound, Date.now() - started);
 				throw err;
 			} finally {
+				rearm = null;
 				clearTimeout(timer);
 			}
+			alive = true;
 			if (next.done) {
 				opts.stalls?.reset();
 				return;
 			}
 			if (!output && isModelOutput(next.value)) {
 				output = true;
+				clearTimeout(deadlineTimer);
 				opts.stalls?.reset();
 			}
 			yield next.value;
 		}
 	} finally {
+		clearTimeout(deadlineTimer);
 		caller?.removeEventListener("abort", onCallerAbort);
 		// release the underlying generator whichever way this one ends
 		// (a trip, the caller's abort, or the consumer walking away)

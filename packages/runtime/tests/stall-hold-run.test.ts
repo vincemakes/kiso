@@ -63,7 +63,7 @@ describe("a held run", () => {
 		})();
 		await until(() => w.waits.some((x) => x.phase === "held"));
 		const held = w.waits.find((x) => x.phase === "held")!;
-		expect(held.hold).toEqual({ stalls: 2, boundMs: 150 });
+		expect(held.hold).toEqual({ end: "silence", stalls: 2, boundMs: 150 });
 		expect(held.reason).toBe("no response");
 		// held for a while: the kernel's backoff has run and its retry waits at the door
 		await new Promise((r) => setTimeout(r, 1500));

@@ -1,6 +1,6 @@
 /**
  * The transport probe: a request's stages (sent, headers with status and
- * request id, first byte, first SSE keep-alive) reach the probe the caller
+ * request id, first byte, every SSE keep-alive) reach the probe the caller
  * hung on the options, and nothing else changes — the same events come out
  * with and without one.
  */
@@ -148,6 +148,20 @@ describe("the transport probe (openai-compat)", () => {
 		expect(await marksFor(['data: {"a":1}\n\n', ": ping\n\n"])).toContain("keepalive");
 		expect(await marksFor(['data: {"a":":b"}\n\n', 'data: {"x":1}\n\n'])).not.toContain("keepalive");
 		expect(await marksFor(['data: {"a":', ':1}\n\n'])).not.toContain("keepalive");
+	});
+
+	it("reports every keep-alive, not only the first, before and after data, several in one chunk", async () => {
+		const marks: TransportMark[] = [];
+		const enc = new TextEncoder();
+		const body = new ReadableStream<Uint8Array>({
+			start(c) {
+				for (const s of [": a\n\n", ": b\n\n: c\n\n", 'data: {"x":": no"}\n\n', ": d\r\n\r\n", 'data: {"y":1}\n\n: e\n\n']) c.enqueue(enc.encode(s));
+				c.close();
+			},
+		});
+		const res = await probedFetch(async () => new Response(body, { status: 200 }), () => (m) => marks.push(m))("http://x");
+		await res.text();
+		expect(marks.filter((m) => m.kind === "keepalive")).toHaveLength(5);
 	});
 
 	it("the responses adapter carries the same file (a twin, neither package depends on the other)", () => {

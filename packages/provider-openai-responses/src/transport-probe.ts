@@ -1,13 +1,14 @@
 /**
  * The transport probe: when a request was sent, when its response headers
  * came back (with the status and the provider's request id), when the
- * first byte of the body arrived, and when the first SSE comment line (a
+ * first byte of the body arrived, and when each SSE comment line (a
  * keep-alive) did. Observation only — the bytes reach the SDK unchanged,
  * nothing is added to the wire, and nothing here enters the event stream.
  *
  * The runtime's request tracer hangs a callback on the per-call options
- * under `Symbol.for("kiso.transport-probe")`; an adapter with no tracer
- * above it sees no callback and fetches exactly as before. The same file
+ * under `Symbol.for("kiso.transport-probe")`, and its idle guard, which
+ * counts a keep-alive as a sign of life, hangs its own in front and passes
+ * every mark on; an adapter with neither above it sees no callback and fetches exactly as before. The same file
  * lives in provider-openai-responses (a twin: neither package depends on
  * the other, and core carries no transport types).
  */
@@ -41,7 +42,7 @@ export function requestIdOf(headers: Headers): string | undefined {
 
 /** An SSE comment line inside a chunk: a ":" right after a line break (the spec's keep-alive). A chunk that starts with ":" is
  *  one only when the previous chunk ended a line. */
-const COMMENT_LINE = /\n:/;
+const COMMENT_LINE = /\n:/g;
 
 const tell = (probe: TransportProbe, mark: TransportMark): void => {
 	try {
@@ -63,7 +64,6 @@ export function probedFetch(base: typeof fetch, probe: () => TransportProbe | un
 		tell(p, { kind: "headers", status: response.status, ...(id !== undefined ? { requestId: id } : {}) });
 		if (response.body === null) return response;
 		let first = true;
-		let keepAlive = false;
 		let atLineStart = true;
 		const decoder = new TextDecoder();
 		const watch = new TransformStream<Uint8Array, Uint8Array>({
@@ -72,14 +72,10 @@ export function probedFetch(base: typeof fetch, probe: () => TransportProbe | un
 					first = false;
 					tell(p, { kind: "first_byte" });
 				}
-				if (!keepAlive) {
-					const text = decoder.decode(chunk, { stream: true });
-					if ((atLineStart && text.startsWith(":")) || COMMENT_LINE.test(text)) {
-						keepAlive = true;
-						tell(p, { kind: "keepalive" });
-					}
-					if (text.length > 0) atLineStart = text.endsWith("\n");
-				}
+				const text = decoder.decode(chunk, { stream: true });
+				const comments = (atLineStart && text.startsWith(":") ? 1 : 0) + (text.match(COMMENT_LINE)?.length ?? 0);
+				for (let i = 0; i < comments; i++) tell(p, { kind: "keepalive" });
+				if (text.length > 0) atLineStart = text.endsWith("\n");
 				controller.enqueue(chunk);
 			},
 		});
