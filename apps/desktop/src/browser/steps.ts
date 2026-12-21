@@ -17,9 +17,10 @@ export type BrowserCall =
 	/** `file`: the host's preview server serves it; `allowed`: the person said yes to this port */
 	| ({ readonly op: "open"; readonly url: string; readonly file: boolean; readonly allowed: boolean } & View)
 	| ({ readonly op: "look"; readonly page: string; readonly allowed: boolean } & View)
+	| { readonly op: "eval"; readonly page: string; readonly expression: string }
 	| { readonly op: "close"; readonly page: string };
 
-/** The words for the model; `ask`, for a `judge`: the person has to be asked. `refused`: nothing was done; `failed`: a page may have run. */
+/** The words for the model; `ask`, for a `judge`: the person has to be asked. `refused`: nothing was done; `failed`: a page or a script of the model's may have run. */
 export interface BrowserReply {
 	readonly text: string;
 	readonly error?: "refused" | "failed";

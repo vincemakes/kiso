@@ -1,0 +1,108 @@
+// What a page logged and asked for (src/browser/record.ts), from messages as the debugger sends them.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MAX_LOGGED, MAX_REQUESTS, PageRecord } from "../../dist/browser/record.js";
+import { cleaner } from "../../dist/browser/redact.js";
+
+const PAGE = "http://localhost:3000/a";
+const said = (record, clean = cleaner()) => record.take(PAGE, clean).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));
+const log = (r, type, ...args) => r.heard("Runtime.consoleAPICalled", { type, args });
+const text = (value) => ({ type: "string", value });
+let at = 0;
+function ask(r, id, url, more = {}) {
+	r.heard("Network.requestWillBeSent", { requestId: id, timestamp: (at += 1), type: "Fetch", request: { url, method: "GET" }, ...more });
+	return {
+		ok: (status = 200) => (r.heard("Network.responseReceived", { requestId: id, response: { status } }), r.heard("Network.loadingFinished", { requestId: id, timestamp: at + 0.012, encodedDataLength: 50 })),
+		fails: (more) => r.heard("Network.loadingFailed", { requestId: id, timestamp: at + 0.012, errorText: "net::ERR_CONNECTION_REFUSED", ...more }),
+	};
+}
+
+test("errors and warnings, once each, and not again at the next look", () => {
+	const r = new PageRecord();
+	log(r, "log", text("not this"));
+	log(r, "error", text("bad"), { type: "number", value: 3 });
+	log(r, "error", text("bad"), { type: "number", value: 3 });
+	log(r, "warning", text("careful"));
+	log(r, "assert", text("x > 1"));
+	r.heard("Runtime.exceptionThrown", { exceptionDetails: { text: "Uncaught", url: `${PAGE}.js`, lineNumber: 4, exception: { type: "object", description: "SyntaxError: no" } } });
+	r.heard("Log.entryAdded", { entry: { source: "network", level: "error", text: "Failed to load resource" } });
+	r.heard("Log.entryAdded", { entry: { source: "security", level: "error", text: "blocked by CSP", url: PAGE, lineNumber: 0 } });
+	assert.deepEqual(said(r), ["Errors and warnings of the page:", "- TIME error: bad 3 (2 times)", "- TIME warning: careful", "- TIME error: Assertion failed: x > 1", `- TIME error: Uncaught SyntaxError: no (at ${PAGE}.js:5)`, `- TIME error: blocked by CSP (at ${PAGE}:1)`]);
+	assert.deepEqual(said(r), []);
+});
+
+test("an object by its fields: a secret's is hidden, and so is a piece the debugger cut", () => {
+	const r = new PageRecord();
+	log(r, "error", { type: "object", description: "Object", preview: { overflow: true, properties: [{ name: "id", type: "number", value: "7" }, { name: "token", type: "string", value: "abc" }, { name: "long", type: "string", value: `gh${"p_"}a1B2…a1B2` }, { name: "name", type: "string", value: "Ada" }] } });
+	assert.deepEqual(said(r).slice(1), ['- TIME error: {id: 7, token: [hidden], long: (a long text), name: "Ada", …}']);
+});
+
+test("what a script logged, without counting it as read", () => {
+	const r = new PageRecord();
+	log(r, "error", text("one"));
+	const from = r.count;
+	log(r, "error", text("one"));
+	log(r, "error", text("two"));
+	assert.equal(r.logsSince(from, cleaner()).length, 2, "one that was there already counts when it comes again");
+	assert.equal(said(r).length, 3);
+});
+
+test("requests: what failed first, with its time; the page's own server is not named", () => {
+	const r = new PageRecord();
+	ask(r, "1", `${PAGE}.js?token=abc`).ok();
+	ask(r, "2", "http://localhost:3000/api").ok(500);
+	ask(r, "3", "http://127.0.0.1:9/x").fails();
+	ask(r, "4", "http://localhost:3000/left").fails({ canceled: true, errorText: "net::ERR_ABORTED" });
+	ask(r, "5", "https://example.com/a").fails({ errorText: "net::ERR_BLOCKED_BY_CLIENT" });
+	ask(r, "6", "data:text/plain,x").ok();
+	const slow = ask(r, "7", "http://localhost:3000/slow");
+	assert.deepEqual(said(r), [
+		"Requests that failed:",
+		"- TIME GET /api Fetch, 500, 12 ms, 50 bytes",
+		"- TIME GET http://127.0.0.1:9/x Fetch, net::ERR_CONNECTION_REFUSED, 12 ms",
+		"Other requests:",
+		"- GET /a.js?token=[hidden] Fetch, 200, 12 ms, 50 bytes",
+		"- GET /left Fetch, canceled by the page, 12 ms",
+		"- GET /slow Fetch, no answer yet",
+	]);
+	slow.ok();
+	assert.deepEqual(said(r), ["Other requests:", "- GET /slow Fetch, 200, 12 ms, 50 bytes"], "one that had no answer is said again, with it");
+	assert.deepEqual(said(r), []);
+});
+
+test("each hop of a redirect, and a socket", () => {
+	const r = new PageRecord();
+	ask(r, "1", "http://localhost:3000/from");
+	ask(r, "1", "http://localhost:3000/to", { redirectResponse: { status: 302 } }).ok();
+	r.heard("Network.webSocketCreated", { requestId: "s", url: "ws://localhost:3000/hmr" });
+	r.heard("Network.webSocketHandshakeResponseReceived", { requestId: "s", response: { status: 101 } });
+	r.heard("Network.webSocketCreated", { requestId: "t", url: "ws://localhost:3000/no" });
+	r.heard("Network.webSocketFrameError", { requestId: "t", errorMessage: "refused" });
+	r.heard("Network.webSocketClosed", { requestId: "t" });
+	const lines = said(r);
+	assert.deepEqual(lines.slice(0, 2), ["Requests that failed:", "- TIME GET ws://localhost:3000/no WebSocket, refused"]);
+	assert.match(lines[3], /\/from Fetch, 302/);
+	assert.match(lines[4], /\/to Fetch, 200/);
+	assert.match(lines[5], /hmr WebSocket, 101/);
+	assert.deepEqual(said(r), []);
+});
+
+test("at most so many, what is left out counted, and what failed kept", () => {
+	const r = new PageRecord();
+	for (let i = 0; i < MAX_LOGGED + 5; i++) log(r, "error", text(`e${i} ${"x".repeat(5_000)}`));
+	ask(r, "bad", "http://localhost:3000/bad").ok(404);
+	for (let i = 0; i < MAX_REQUESTS + 20; i++) ask(r, `n${i}`, `http://localhost:3000/${i}`).ok();
+	const lines = said(r);
+	assert.ok(lines.includes("- and 5 more, left out") && lines.includes("- and 21 more, left out"));
+	assert.ok(lines.some((l) => l.includes("/bad Fetch, 404")) && lines.some((l) => l.includes(`/${MAX_REQUESTS + 19} `)));
+	assert.ok(lines.every((l) => l.length < 2_200));
+	for (let i = 0; i < MAX_REQUESTS + 20; i++) ask(r, `p${i}`, `http://localhost:3000/${i}`);
+	assert.equal(said(r).length, MAX_REQUESTS + 2, "also when none of them has ended");
+});
+
+test("a secret is taken out before a long message is cut", () => {
+	const r = new PageRecord();
+	const key = `gh${"p_"}${"a1B2".repeat(9)}`;
+	log(r, "error", text(`${"x".repeat(2_030)} ${key}`));
+	assert.doesNotMatch(said(r).join("\n"), /ghp_/);
+});

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { BaseWindow, session as sessions, shell, WebContentsView, type Event, type Rectangle, type Session, type WebContents } from "electron";
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
 import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
+import { PageRecord } from "./record.js";
 
 /**
  * The sites' views in the window (plan-desktop-browser-2026-12-20, sections 4.2 and 4.3). Two kinds of partition, both in memory:
@@ -23,6 +24,8 @@ import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } fr
 export const PERSON_PARTITION = "kiso-person";
 /** model tabs open at once, per session */
 export const MODEL_TAB_LIMIT = 6;
+/** and over all of them (pages.ts makes room) */
+export const ALL_MODEL_TABS = 12;
 /** what a model's tab is as wide as until it is told otherwise, and as high as always */
 export const MODEL_SIZE = { width: 1280, height: 800 } as const;
 /** a page that has not loaded by then is looked at as it is */
@@ -44,6 +47,10 @@ interface Tab {
 	readonly said: string[];
 	/** the document's HTTP status */
 	status: number;
+	/** what a model's page logged and asked for since it was last read */
+	readonly record: PageRecord;
+	/** the calls that work on it now, and when the last one ended: a page in use is not closed to make room */
+	readonly use: { calls: number; at: number };
 }
 
 export interface RefusedRequest {
@@ -51,7 +58,7 @@ export interface RefusedRequest {
 	readonly at: number;
 }
 /** What a model's tab is, for browser/pages.ts. */
-export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status"> & { readonly page: WebContents };
+export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "record" | "use"> & { readonly page: WebContents };
 
 interface Agent {
 	readonly session: Session;
@@ -106,7 +113,7 @@ export class BrowserTabs {
 
 	/** A session's model tabs, the oldest first. */
 	modelTabs(key: string): ModelTab[] {
-		return [...this.#tabs.values()].filter((t) => t.owner === "model" && t.agent === safeKey(key)).map(({ id, refused, said, status, view }) => ({ id, refused, said, status, page: view.webContents }));
+		return [...this.#tabs.values()].filter((t) => t.owner === "model" && t.agent === safeKey(key)).map((t) => ({ ...t, page: t.view.webContents }));
 	}
 
 	#personSession(): Session {
@@ -159,7 +166,7 @@ export class BrowserTabs {
 	#add(owner: Owner, session: Session, agent: string | undefined): Tab {
 		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, navigateOnDragDrop: false, spellcheck: false } });
 		const { width, height } = owner === "model" ? MODEL_SIZE : this.#window.getContentBounds();
-		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], status: 0 };
+		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() } };
 		this.#tabs.set(tab.id, tab);
 		const page = view.webContents;
 		const tell = owner === "model" ? this.#heard : this.#emit;
@@ -218,34 +225,39 @@ export class BrowserTabs {
 	/**
 	 * A model's tab in its session's partition, at an address the policy allows; at most MODEL_TAB_LIMIT of them. A new window it asks
 	 * for is another such tab, under the same rules. The debugger is attached here, so that a file chooser or a message of the page's is
-	 * refused rather than shown. It answers when the page has loaded, or as it is after LOAD_MS; `failed` says why nothing came.
+	 * refused rather than shown. It answers when the page has loaded, or as it is after LOAD_MS; `failed` says why nothing came. The page is in
+	 * use from its first moment, and it is the caller who ends that (`use.calls`).
 	 */
 	async openModel(key: string, url: string, width: number = MODEL_SIZE.width): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
 		const agent = this.#agent((key = safeKey(key)));
 		const entry = checkEntry(url, { grants: agent.grants, kisoPorts: this.#kisoPorts() });
 		if (!entry.allow) return { error: entry.reason };
 		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return { error: `at most ${MODEL_TAB_LIMIT} tabs` };
+		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return { error: `at most ${ALL_MODEL_TABS} tabs in all` };
 		const tab = this.#add("model", agent.session, key);
+		tab.use.calls++;
 		const page = tab.view.webContents;
 		// a page's own peer connections pass no request to judge: none leaves over UDP
 		page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 		const check = (event: { preventDefault: () => void; url: string }): void => void (!checkEntry(event.url, { grants: agent.grants, kisoPorts: this.#kisoPorts() }).allow && event.preventDefault());
 		page.on("will-frame-navigate", check);
 		page.on("will-redirect", check);
-		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next), { action: "deny" }));
+		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));
 		try {
 			// the debugger's page domain answers only once there is a document
 			await page.loadURL("about:blank");
 			page.debugger.attach("1.3");
 			const say = (what: string): void => void (tab.said.length < 20 && tab.said.push(what));
 			page.debugger.on("message", (_event, method, params: { type?: string; message?: string }) => {
+				tab.record.heard(method, params);
 				if (method === "Page.fileChooserOpened") say("a file chooser was refused");
 				if (method !== "Page.javascriptDialogOpening") return;
 				// leaving a page is always allowed; every other question is answered with Cancel
-				if (params.type !== "beforeunload") say(`the page showed a message (${params.type}), answered with Cancel: ${String(params.message).slice(0, 300)}`);
+				if (params.type !== "beforeunload") say(`the page showed a message (${params.type}), answered with Cancel: ${String(params.message)}`);
 				void page.debugger.sendCommand("Page.handleJavaScriptDialog", { accept: params.type === "beforeunload" }).catch(() => undefined);
 			});
-			await page.debugger.sendCommand("Page.enable");
+			// the network's is listened to and not asked to stop anything: the one listener above judges (section 7 of the design)
+			for (const domain of ["Page", "Runtime", "Log", "Network"]) await page.debugger.sendCommand(`${domain}.enable`);
 			await page.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
 			await page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { ...MODEL_SIZE, width, deviceScaleFactor: 1, mobile: false });
 			await page.debugger.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true });

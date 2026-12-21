@@ -26,6 +26,7 @@ const need = (name) => {
 	Object.keys({ ...dependencies, ...peerDependencies }).forEach(need);
 };
 need("@vincemakes/kiso-web");
+Object.keys(own.dependencies).forEach(need); // what the app itself names
 
 const staging = join(here, "staging");
 rmSync(staging, { recursive: true, force: true });
@@ -66,6 +67,7 @@ await build({
 	},
 });
 const app = join(release, "mac-arm64/Kiso.app");
+for (const name of Object.keys(own.dependencies)) if (!existsSync(join(app, "Contents/Resources/app/node_modules", name, "dist/index.js"))) throw new Error(`${name} is not in the built app`);
 // signed here and not by the builder, which signs nothing in a pull request's build; "-" is no identity, so no secret is involved
 run("codesign", ["--force", "--deep", "--sign", "-", app]);
 run("codesign", ["--verify", "--deep", "--strict", app]);

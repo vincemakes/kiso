@@ -1,0 +1,74 @@
+import type { WebContents } from "electron";
+import { thrown } from "./record.js";
+import { secretField } from "./redact.js";
+
+/**
+ * What is run inside a model's page, through its debugger: Kiso's own questions, in a world of their own where nothing the page changed
+ * is met, and the model's `eval`, in the page's world, where it finds the page's own state.
+ */
+
+/** one question to the page; one that runs without end answers none */
+const ANSWER_MS = 4_000;
+export const EVAL_MS = 5_000;
+/** a longer value is not read: it is cleaned whole or not at all */
+const MAX_READ = 1_000_000;
+
+export class Busy extends Error {}
+export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+export const inTime = <T>(answer: Promise<T>, ms: number = ANSWER_MS): Promise<T> => Promise.race([answer, pause(ms).then(() => Promise.reject(new Busy()))]);
+
+/** Kiso's own world in the page as it is now. Through the debugger, since Electron's own way waits until the page has loaded. */
+export async function apart(page: WebContents): Promise<<T>(expression: string) => Promise<T>> {
+	const { frameTree } = await inTime(page.debugger.sendCommand("Page.getFrameTree"));
+	const { executionContextId: contextId } = await inTime(page.debugger.sendCommand("Page.createIsolatedWorld", { frameId: frameTree.frame.id }));
+	return async <T>(expression: string): Promise<T> => (await inTime(page.debugger.sendCommand("Runtime.evaluate", { expression, contextId, returnByValue: true }))).result.value as T;
+}
+
+/** every field that holds something, in the page, its frames and its open shadow roots: [type, autocomplete, its names, value] */
+const READ_FIELDS = `(() => {
+	const out = [];
+	const read = (root) => {
+		for (const e of root.querySelectorAll("*")) {
+			if (e.shadowRoot) read(e.shadowRoot);
+			if (e.tagName === "IFRAME" && e.contentDocument) read(e.contentDocument);
+			if (/^(INPUT|TEXTAREA)$/.test(e.tagName) && e.value && !/^(checkbox|radio|submit|button|reset|image|range|color|file)$/.test(e.type))
+				out.push([e.type, e.getAttribute("autocomplete") ?? "", [e.name, e.id, e.placeholder, e.getAttribute("aria-label"), ...[...(e.labels ?? [])].map((l) => l.textContent)].join(" "), e.value]);
+		}
+	};
+	read(document);
+	return out;
+})()`;
+
+/** The values of its password, one-time-code and card fields, and of those named like a secret. */
+export async function secretsOf(page: WebContents): Promise<string[]> {
+	const fields = await (await apart(page))<[string, string, string, string][]>(READ_FIELDS);
+	return fields.filter(([type, filled, names]) => type === "password" || /password|one-time-code|\bcc-/i.test(filled) || secretField(names)).map(([, , , value]) => value);
+}
+
+/** The value of a script of the model's as JSON; or what came instead, in words, and whether it may still run. */
+export type Evaluated = { readonly json: string } | { readonly said: string } | { readonly error: string };
+
+const tooLong = (length: number): Evaluated => ({ said: `It ran. Its value is ${length} characters long, which is too much to be read: ask for less of it.` });
+
+/** Once, and never again by itself: whatever went wrong, it may have taken effect. */
+export async function evaluate(page: WebContents, expression: string): Promise<Evaluated> {
+	const run = async (): Promise<Evaluated> => {
+		const first = await page.debugger.sendCommand("Runtime.evaluate", { expression, replMode: true, awaitPromise: true, timeout: EVAL_MS, objectGroup: "eval" });
+		if (first.exceptionDetails !== undefined) return { error: `It threw: ${thrown(first.exceptionDetails)}` };
+		const { objectId, type, value, unserializableValue } = first.result;
+		if (objectId === undefined) return type === "undefined" || unserializableValue !== undefined ? { said: unserializableValue ?? "undefined" } : value === undefined ? { said: type } : String(value).length > MAX_READ ? tooLong(String(value).length) : { json: JSON.stringify(value) };
+		const functionDeclaration = `async function (v) { v = await v; const s = JSON.stringify(v); return s === undefined ? { none: typeof v } : s.length > ${MAX_READ} ? { long: s.length } : { json: s }; }`;
+		const { result, exceptionDetails } = await page.debugger.sendCommand("Runtime.callFunctionOn", { objectId, functionDeclaration, arguments: [{ objectId }], awaitPromise: true, returnByValue: true });
+		if (exceptionDetails !== undefined) return { error: `It ran, and its value could not be had: ${thrown(exceptionDetails)}` };
+		const { json, long, none } = result.value as { json?: unknown; long?: unknown; none?: unknown };
+		if (typeof json === "string") return { json };
+		return long !== undefined ? tooLong(Number(long)) : { said: `${none === "undefined" ? "" : "It has no JSON value: "}${String(none)}` };
+	};
+	try {
+		return await inTime(run(), EVAL_MS);
+	} catch (error) {
+		return { error: error instanceof Busy || /terminated/i.test((error as Error).message) ? `It did not end in ${EVAL_MS / 1_000} seconds.` : `The page gave no answer to it: ${(error as Error).message}.` };
+	} finally {
+		if (!page.isDestroyed()) void page.debugger.sendCommand("Runtime.releaseObjectGroup", { objectGroup: "eval" }).catch(() => undefined);
+	}
+}

@@ -14,6 +14,9 @@
 		"proofs": "node scripts/proofs/all.mjs",
 		"app": "node scripts/app.mjs"
 	},
+	"dependencies": {
+		"@vincemakes/kiso-secrets": "file:../../packages/secrets"
+	},
 	"devDependencies": {
 		"electron": "45.7.0",
 		"electron-builder": "26.18.0"

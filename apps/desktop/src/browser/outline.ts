@@ -2,6 +2,7 @@
  * A page as text, from the debugger's accessibility tree: headings, text, links, buttons and fields with their states, in the page's
  * order. The whole page, not only what the picture shows. Pure (scripts/checks/outline.mjs).
  */
+import { HIDDEN, type Clean } from "./redact.js";
 
 interface Value {
 	readonly value?: unknown;
@@ -25,6 +26,8 @@ const NAMED = new Set(["heading", "link", "button", "textbox", "searchbox", "che
 const INLINE = new Set(["strong", "emphasis", "mark", "code", "superscript", "subscript", "deletion", "insertion", "time", "Abbr", "LabelText"]);
 /** its children's text is its value, or the choices are entries already */
 const FIELDS = new Set(["textbox", "searchbox", "spinbutton"]);
+/** and these hold what a person typed or chose */
+const HOLDERS = new Set([...FIELDS, "combobox"]);
 const PAGE = new Set(["RootWebArea", "WebArea"]);
 
 const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : String(value.value).replace(/\s+/g, " ").trim());
@@ -43,14 +46,15 @@ function states(node: AxNode): string[] {
 	return out;
 }
 
-/** The lines, at most MAX_ENTRIES, and how many were left out. */
-export function outlineOf(nodes: readonly AxNode[]): { readonly lines: readonly string[]; readonly left: number } {
+/** The lines, at most MAX_ENTRIES, and how many were left out. `clean` takes the secrets out, before anything is cut; `secret`: whether a
+ *  field's value is one, whatever it looks like. */
+export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name: string, value: string) => boolean): { readonly lines: readonly string[]; readonly left: number } {
 	const byId = new Map(nodes.map((n) => [n.nodeId, n]));
 	const out: string[] = [];
 	/** the last line when it is text, and the block it stands in: the pieces of one line are joined */
 	let open: { block: string; said: string } | undefined;
 	const flush = (): void => {
-		if (open !== undefined) out.push(`text: ${cut(open.said)}`);
+		if (open !== undefined) out.push(`text: ${cut(clean(open.said))}`);
 		open = undefined;
 	};
 	// a stack, not a call for each level: a page may be nested deeper than calls may
@@ -79,8 +83,9 @@ export function outlineOf(nodes: readonly AxNode[]): { readonly lines: readonly 
 				flush();
 				const level = node.properties?.find((p) => p.name === "level")?.value.value;
 				const value = text(node.value);
+				const shown = value !== "" && HOLDERS.has(role) && secret(name, value) ? HIDDEN : `"${cut(clean(value))}"`;
 				const is = states(node);
-				out.push(`${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(name)}"`}${value === "" ? "" : ` = "${cut(value)}"`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
+				out.push(`${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
 				if (FIELDS.has(role)) continue;
 				named = name !== "" && role !== "dialog" && role !== "alertdialog";
 			}
