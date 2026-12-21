@@ -151,6 +151,27 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 	const four = await turn(app, "four", [browser({ action: "open", target: strange })], false);
 	check(four.questions.length === 1 && !four.answers[0].includes("Stranger"), `a no is a no, and the yes of one conversation is not another's (${four.answers[0].slice(0, 120)})`);
 
+	// ── a script of the model's asks whenever a command would ──
+	const setMode = (session, mode) => app.eval(`fetch("/desk/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "${session}", mode: "${mode}" }) }).then((r) => r.status)`);
+	const script = (expression) => (said) => ["browser", { action: "eval", page: /Page (t\w+)/.exec(said)?.[1] ?? evalPage, expression }];
+	let evalPage = "none";
+	const started = await turn(app, "eval", [browser({ action: "open", target: "made.html", picture: false }), script("document.title += '+'; document.title")]);
+	evalPage = /Page (t\w+)/.exec(started.answers[0])[1];
+	check(started.questions.length === 1 && started.answers[1].includes('"Made+"'), "the file opens without a question, its script asks");
+	const twice = await turn(app, "eval", [script("document.title"), script("document.title")]);
+	check(twice.questions.length === 2 && twice.answers.slice(-2).every((a) => a.includes('"Made+"')), `Default: each script asks, and runs with a yes (${twice.questions.length} questions; ${twice.answers.at(-1).split("\n")[1]})`);
+	check(JSON.stringify(twice.questions[0]).includes("document.title"), "the question shows the script");
+	const denied = await turn(app, "eval", [script("document.title = 'no'")], false);
+	check(denied.questions.length === 1 && !denied.answers.at(-1).includes("Its value"), "with a no it does not run");
+	for (const [mode, asks, runs] of [["accept-edits", 1, true], ["manual", 1, true], ["plan", 0, false], ["full-access", 0, true]]) {
+		const status = await setMode("eval", mode);
+		const t = await turn(app, "eval", [script("document.title")]);
+		check(status === 200 && t.questions.length === asks && t.answers.at(-1).includes('"Made+"') === runs, `${mode}: ${t.questions.length} questions, ${runs ? "it runs" : "it is refused"} (${t.answers.at(-1).slice(0, 80).replace(/\n/g, " ")})`);
+	}
+	const throws = await turn(app, "eval", [script("throw new Error('x')")]);
+	check(/It threw: Error: x/.test(throws.answers.at(-1)) && /may have taken effect/.test(throws.answers.at(-1)), "a script that throws: the model reads that it may have taken effect");
+	await turn(app, "eval", [browser({ action: "close", page: evalPage })]);
+
 	const act = (session, what) => app.eval(`fetch("/desk/work", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "${session}", act: "${what}" }) }).then(async (r) => r.status + " " + (await r.text()))`);
 	const open = (await modelViews(app)).length;
 	const put = await act("left", "archive");

@@ -26,7 +26,8 @@ function launch(env = {}) {
 	const { code } = await run.exited;
 	clearInterval(watch);
 	if (code !== 0 && !run.said().includes("RESULT browser")) console.log(run.said());
-	check(code === 0, "every refusal in Chromium");
+	// an app that is quit half way ends with 0 as well: its own verdict is what counts
+	check(code === 0 && run.said().includes("RESULT browser: PASS"), "every refusal in Chromium, to the last");
 	await sleep(1_000);
 	const left = [...kids].filter((pid) => { try { return process.kill(pid, 0); } catch { return false; } });
 	check(kids.size > 2 && left.length === 0, `after it ends, none of its ${kids.size} processes is left (${left.join(", ")})`);

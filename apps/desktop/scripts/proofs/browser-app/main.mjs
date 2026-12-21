@@ -14,6 +14,8 @@ const step = (what) => process.env.KISO_PROOF_TRACE && console.error(`.. ${what}
 process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));
 app.commandLine.appendSwitch("use-mock-keychain");
 app.enableSandbox();
+// the proof runs on a desk someone works at: it never takes the keyboard, and a Cmd+W meant for another window cannot end it
+if (process.platform === "darwin") app.setActivationPolicy("accessory");
 const downloads = process.env.KISO_PROOF_DOWNLOADS;
 app.setPath("downloads", downloads);
 
@@ -48,7 +50,8 @@ const granted = await server({
 const A = `http://127.0.0.1:${granted.port}`;
 const B = `http://127.0.0.1:${other.port}`;
 
-const window = new BaseWindow({ width: 900, height: 700, show: true });
+const window = new BaseWindow({ width: 900, height: 700, show: false, closable: false });
+window.showInactive();
 const page = new WebContentsView();
 window.contentView.addChildView(page);
 await page.webContents.loadURL("about:blank");

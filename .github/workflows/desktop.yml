@@ -13,6 +13,7 @@ on:
       - "packages/core/**"
       - "packages/server/**"
       - "packages/runtime/**"
+      - "packages/secrets/**"
       - "packages/tools-node/**"
       - "package.json"
       - "package-lock.json"

@@ -12,6 +12,10 @@ const { check, verdict } = checker("pages");
 process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));
 app.commandLine.appendSwitch("use-mock-keychain");
 app.enableSandbox();
+// the proof runs on a desk someone works at: it never takes the keyboard, and a Cmd+W meant for another window cannot end it
+if (process.platform === "darwin") app.setActivationPolicy("accessory");
+// someone closed the window or quit the app: the proof is not over
+app.on("before-quit", () => (console.log("FAIL the app was told to quit before its end"), app.exit(1)));
 const children = new Set();
 process.on("exit", () => children.forEach((c) => c.kill("SIGKILL")));
 
@@ -36,7 +40,9 @@ const colour = (picture, y) => {
 void app.whenReady().then(proof);
 
 async function proof() {
-	const window = new BaseWindow({ width: 900, height: 700, show: true });
+	const window = new BaseWindow({ width: 900, height: 700, show: false, closable: false });
+	window.showInactive();
+	window.on("close", () => console.log("FAIL the proof's window was closed"));
 	const page = new WebContentsView();
 	window.contentView.addChildView(page);
 	await page.webContents.loadURL("about:blank");
@@ -50,6 +56,7 @@ async function proof() {
 	pages = new ModelPages(tabs, () => new Set([kiso.port]), () => kiso.pid, () => system());
 	const open = (work, url, commands, more = {}, full = false) => pages.answer(work, { op: "open", url, file: false, allowed: false, ...VIEW, ...more }, commands.map((pid) => ({ pid })), full);
 	const look = (work, id, commands, more = {}, full = false) => pages.answer(work, { op: "look", page: id, allowed: false, ...VIEW, ...more }, commands.map((pid) => ({ pid })), full);
+	const run = (work, id, expression, commands = [mine.pid], full = false) => pages.answer(work, { op: "eval", page: id, expression }, commands.map((pid) => ({ pid })), full);
 	const close = (work, id) => pages.answer(work, { op: "close", page: id }, []);
 
 	// ── the conversation's own server ──
@@ -117,6 +124,106 @@ async function proof() {
 	check(missing.text.includes("HTTP 404") && missing.text.includes("Not here"), "a 404 is a page, and says so");
 	await close("one", idOf(missing));
 
+	// ── what the page logged and asked for ──
+	const logs = await open("one", mine.url("/logs"), [mine.pid], { picture: false });
+	if (process.env.KISO_PROOF_TRACE) console.error(logs.text);
+	const again = await look("one", idOf(logs), [mine.pid], { picture: false });
+	const both = `${logs.text}\n${again.text}`;
+	check(both.includes('error: it broke {id: 7, token: [hidden]}') && both.includes("warning: careful") && /error: Uncaught TypeError: [^]*\/logs/.test(both) && !both.includes("quiet"), "its errors and warnings are said, and no other message");
+	check(/Requests that failed:\n(- .*\n)*- \d\d:\d\d:\d\d GET \/fails Fetch, 500/.test(both) && both.includes("GET /ok?page=2&token=[hidden] Fetch, 200") && both.includes("POST /again Fetch, 200") && /\/socket WebSocket/.test(both), "and its requests, what failed first");
+	check(new RegExp(`not a server this conversation started:\\n- \\S+ http://127.0.0.1:${other.port}/data`).test(both) && both.split(`:${other.port}/data`).length === 1 + 2 * 1 && !both.includes("ERR_BLOCKED_BY_CLIENT") && (await other.hits()).length === 0, "with the record on, a refused address is still refused, and said once, as a refusal");
+	check(!(await look("one", idOf(logs), [mine.pid], { picture: false })).text.includes("it broke"), "nothing is said twice");
+	await close("one", idOf(logs));
+
+	const t9 = Date.now();
+	const huge = await open("one", mine.url("/huge"), [mine.pid], { picture: false });
+	await sleep(300);
+	const sizes = `${huge.text}\n${(await look("one", idOf(huge), [mine.pid], { picture: false })).text}`;
+	if (process.env.KISO_PROOF_TRACE) console.error(sizes.slice(0, 3_000));
+	check(sizes.includes("error: (a text of 20000000 characters, too long to be read)") && sizes.includes("text: (a text of 20000000 characters") && /https:\/\/example\.com\/\(an-address-of-10000\d\d-characters\)/.test(sizes) && !sizes.includes("zzz"), `a text of 20 MB is not kept, in the console, the page or an address (${Date.now() - t9} ms)`);
+	await close("one", idOf(huge));
+
+	// ── what is taken out ──
+	const kept = await open("one", mine.url("/secrets?token=in-the-address&tab=2"), [mine.pid]);
+	await sleep(300);
+	const more = await look("one", idOf(kept), [mine.pid]);
+	const words = `${kept.text}\n${more.text}`;
+	if (process.env.KISO_PROOF_TRACE) console.error(words);
+	const SECRETS = ["horse-battery-9", "4821", "4111", "zz-token", "in-the-shadow", "in-query", "header-value", "in-the-address"];
+	check(SECRETS.every((s) => !words.includes(s)), `no secret of its fields, title, address, text, console, requests or message is said (${SECRETS.filter((s) => words.includes(s)).join(", ")})`);
+	check(words.includes('"Signed in as [hidden]"') && words.includes("token=[hidden]&tab=2") && words.includes("One of 1:") && words.includes('textbox "City" = "Lisbon"') && words.includes("answered with Cancel: your word is [hidden]") && words.includes("sent [hidden] and [hidden]"), "the words around them stay, a \"1\" too");
+	check(!words.includes("•") && !words.includes("Electron"), "neither how long a password is, nor Electron's own warnings");
+	check(words.includes("It finds what it can, not all, and it does not clean the picture."), "and the answer says so, the picture included");
+	const secret = await run("one", idOf(kept), `({ a: document.querySelector("input").value, text: p.textContent, password: "x", n: 1, inner: s.shadowRoot.querySelector("input").value })`);
+	check(SECRETS.every((x) => !secret.text.includes(x)) && secret.text.includes('"n":1') && secret.text.includes("One of 1:"), `nor by a script (${secret.text.split("\n")[1]})`);
+	const typed = await run("one", idOf(kept), `document.querySelector("input").value = "typed-just-now-1"; document.querySelector("input").value`);
+	check(!typed.text.includes("typed-just-now"), "nor what the script itself wrote there");
+	await close("one", idOf(kept));
+
+	// ── a script of the model's ──
+	const evals = idOf(await open("one", mine.url(), [mine.pid], { picture: false }));
+	const value = async (expression) => { const r = await run("one", evals, expression); return r.error === undefined ? r.text.split("\n").slice(1).join("\n") : `${r.error}: ${r.text}`; };
+	for (const [expression, wanted] of [["1 + 1", "2"], [`"a"`, `"a"`], ["undefined", "undefined"], ["null", "null"], ["1n", "1n"], ["const a = 2; ({ a, b: [1] })", `{"a":2,"b":[1]}`], ["Promise.resolve({ x: 1 })", `{"x":1}`], [`await fetch("/again").then((r) => r.status)`, "200"], [`document.querySelector("button").disabled`, "true"], ["document.title", `"Home"`], ["() => 1", "It has no JSON value: function"]]) {
+		const got = await value(expression);
+		check(got === wanted, `eval ${expression}: ${got}`);
+	}
+	const big = await value(`"x".repeat(20000)`);
+	check(Buffer.byteLength(big) < 8_300 && big.includes("cut: 20002 bytes in all"), "8 KB of a long value, and it says how long it is");
+	check((await value(`"x".repeat(2000000)`)).includes("too much to be read") && (await value(`["x".repeat(2000000)]`)).includes("too much to be read"), "one that is far too long is not read at all");
+	const threw = await run("one", evals, `document.title = "Changed"; throw new Error("on purpose")`);
+	check(threw.error === "failed" && /It threw: Error: on purpose/.test(threw.text) && /may have taken effect/.test(threw.text) && (await value("document.title")) === `"Changed"`, "one that throws says that it may have taken effect, which it had");
+	check((await run("one", evals, "const loop = {}; loop.a = loop; loop")).error === "failed", "a value that is no JSON is said");
+	const writes5 = async () => (await mine.hits()).filter((h) => h === "POST /write").length;
+	const was = await writes5();
+	for (const [what, expression] of [["a promise that never ends", `fetch("/write", { method: "POST" }); new Promise(() => 0)`], ["a loop without end", `fetch("/write", { method: "POST" }); await new Promise((ok) => setTimeout(ok, 300)); for (;;);`]]) {
+		const from = Date.now();
+		const late = await run("one", evals, expression);
+		check(late.error === "failed" && /did not end in 5 seconds/.test(late.text) && /does not run it again/.test(late.text) && Date.now() - from < 11_000, `${what}: ${late.text.split("\n")[0]} (${Date.now() - from} ms)`);
+	}
+	check((await writes5()) === was + 2, "each was run once");
+	const logged = await run("one", (await open("one", mine.url(), [mine.pid], { picture: false }).then(idOf)), `console.error("by the script"); 1`);
+	check(logged.text.includes("error: by the script"), "what the page logs meanwhile comes with the value");
+	const goes = idOf(await open("one", mine.url(), [mine.pid], { picture: false }));
+	const went = await run("one", goes, `location.href = "/long"; new Promise(() => 0)`);
+	check(went.error === "failed" && /may have taken effect/.test(went.text), `a page that goes elsewhere meanwhile (${went.text.split("\n")[0]})`);
+	const leaves = await run("one", goes, `location.href = "https://example.com/?a=1"; 1`);
+	await sleep(300);
+	check(leaves.error === undefined && (await look("one", goes, [mine.pid], { picture: false })).text.includes('"Long"'), "a script cannot take the page out of this computer");
+	const foreign = await run("two", goes, "1");
+	check(foreign.error === "refused" && /There is no page/.test(foreign.text), "nor can another conversation's script reach it");
+	system = async () => null;
+	const unproved = await run("one", goes, `fetch("/write", { method: "POST" })`);
+	system = readSystem;
+	check(unproved.error === "refused" && (await writes5()) === was + 2, "on a page that is not proved now it is not run");
+	for (const t of tabs.modelTabs("one")) if (t.id !== first) await close("one", t.id);
+
+	// ── room over all conversations ──
+	{
+		const ids = [];
+		for (const [work, count] of [["r1", 5], ["r2", 6]]) for (let i = 0; i < count; i++) ids.push(idOf(await open(work, mine.url(), [mine.pid], { picture: false })));
+		const all = () => ["one", "r1", "r2", "r3"].flatMap((w) => tabs.modelTabs(w)).length;
+		check(all() === 12, "(twelve pages are open)");
+		await look("one", first, [mine.pid], { picture: false });
+		await look("r1", ids[0], [mine.pid], { picture: false });
+		const busy = run("r1", ids[1], "new Promise((ok) => setTimeout(() => ok(7), 2500))");
+		await sleep(700);
+		const thirteenth = await open("r3", mine.url(), [mine.pid], { picture: false });
+		check(thirteenth.error === undefined && all() === 12 && tabs.owner(ids[2]) === undefined && tabs.owner(ids[1]) !== undefined, "a thirteenth closes the page of another conversation that was used longest ago, and passes over one in use");
+		check((await busy).text.includes("7"), "whose script goes on to its end");
+		const next = await look("r1", ids[2], [mine.pid]);
+		check(next.error === "refused" && /closed to make room: at most 12 pages/.test(next.text) && next.text.split(ids[2]).length === 2, `its conversation is told why (${next.text})`);
+		await open("r3", mine.url(), [mine.pid], { picture: false });
+		const told = await look("r1", ids[0], [mine.pid], { picture: false });
+		check(told.text.includes(`Page ${ids[3]} was closed to make room`) && !(await look("r1", ids[0], [mine.pid], { picture: false })).text.includes(ids[3]), "or at its next use of another page, once");
+		const holds = ["one", "r1", "r2"].flatMap((w) => tabs.modelTabs(w).map((t) => run(w, t.id, "new Promise((ok) => setTimeout(ok, 3500, 1))")));
+		await sleep(900);
+		const none = await open("r3", mine.url(), [mine.pid]);
+		check(none.error === "refused" && /in use now/.test(none.text) && all() === 12, `every other page in use: it is refused, and none is closed (${none.text})`);
+		check((await Promise.all(holds)).every((r) => r.error === undefined), "and each of those calls ends as it would have");
+		check(["one", "r1", "r2", "r3"].flatMap((w) => tabs.modelTabs(w)).every((t) => t.use.calls === 0), "after them no page counts as in use");
+		for (const w of ["r1", "r2", "r3"]) pages.end(w);
+	}
+
 	// ── a port the person allows ──
 	const judged = await pages.answer("one", { op: "judge", url: other.url() }, [{ pid: mine.pid }]);
 	check(judged.ask === true, "another program's port is the person's to allow");
@@ -180,6 +287,7 @@ async function proof() {
 	const pops = await open("one", mine.url("/pops"), [mine.pid]);
 	await sleep(1_000);
 	check(/Also open[^]*- t\w+ http/.test((await look("one", idOf(pops), [mine.pid])).text) && tabs.modelTabs("one").length === 3, "a window a page opened is a page of the conversation");
+	check(tabs.modelTabs("one").every((t) => t.use.calls === 0), "and it is not in use for ever");
 	for (const t of tabs.modelTabs("one")) if (t.id !== first) await close("one", t.id);
 
 	const crash = idOf(await open("one", mine.url(), [mine.pid]));
