@@ -57,7 +57,7 @@ export const pretty = (name: string): string => name.replace(/^mcp__(.+?)__(.+)$
 type Phrases = Readonly<Record<string, readonly [string, string]>>;
 
 /** What a step did, as the group line counts it: a write that created its file is a creation. */
-const verbOf = (step: Step): string => (step.name === "write_file" && step.output?.created === true ? "create_file" : step.name);
+const verbOf = (step: Step): string => (step.name === "write_file" && step.output?.created === true ? "create_file" : step.name === "browser" && ["eval", "close"].includes(String(step.input?.["action"])) ? `browser_${String(step.input!["action"])}` : step.name);
 
 /**
  * The group line: counts by verb in the order of first use ("Ran 3 commands, read a file, created a file"), past three verbs

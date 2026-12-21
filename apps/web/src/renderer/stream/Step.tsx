@@ -20,6 +20,7 @@ export function objectOf(step: StepItem): string {
 	const i = step.input ?? {};
 	const pick = (k: string): string => (typeof i[k] === "string" ? (i[k] as string) : "");
 	if (step.name === "shell") return pick("command").split("\n")[0]!;
+	if (step.name === "browser") return pick("target") || pick("expression").split("\n")[0]!;
 	if (step.name === "search_text") return pick("pattern");
 	if (step.name === "task_stop") return step.subject ?? pick("id");
 	if (step.name === "list_sessions") return pick("query");
@@ -74,11 +75,13 @@ export function Step({ step, task, frozen = false, shown = false, onShow }: { re
 	const ms = step.endedAt !== null && step.startedAt !== null ? step.endedAt - step.startedAt : now - began;
 	// ADR-0062 § 10c.1: a question another session's message ended: one line, not the shape it returned
 	const replaced = step.name === "ask_user" && step.status === "done" && (step.output?.head ?? []).join("").includes('"replaced":true');
-	const all = replaced ? [] : outputLines(step);
+	// nor the answer of a look at a page: its card says it (PageCard.tsx)
+	const said = !replaced && step.output?.look === undefined;
+	const all = said ? outputLines(step) : [];
 	const lines = all.slice(0, MAX_LINES);
 	// lines the row leaves out on purpose (a revision tag, an image's stand-in) are not counted as more to see
 	const total = step.name === "edit_file" || step.name === "write_file" ? all.length : (step.output?.lines ?? all.length) - ((step.output?.head.length ?? 0) - all.length);
-	const more = Math.max(0, total - lines.length);
+	const more = said ? Math.max(0, total - lines.length) : 0;
 	const rel = useRelative();
 	// a line that runs past the edge: the edge fades
 	const box = useRef<HTMLDivElement>(null);
@@ -93,7 +96,7 @@ export function Step({ step, task, frozen = false, shown = false, onShow }: { re
 		<div className={`step ${step.status}${shown ? " shown" : ""}`} data-kind="step" data-tool={step.name} data-shown={images ? shown : undefined}>
 			<div className={`s-row${images ? " click" : ""}`} onClick={images ? onShow : undefined}>
 				<span className="s-ic">{running ? <Busy seed={step.id} /> : toolIcon(step.name)}</span>
-				<span className="s-verb">{replaced ? t.qReplaced : (t.verb[step.name] ?? pretty(step.name))}</span>
+				<span className="s-verb">{replaced ? t.qReplaced : (t.verb[step.name === "browser" ? `browser_${String(step.input?.["action"] ?? "look")}` : step.name] ?? pretty(step.name))}</span>
 				{named !== null ? <span className="s-name" title={object}>{named}</span> : chip ? <Chip path={object} /> : object === "" ? null : <code className="s-obj">{object}</code>}
 				<Delta d={delta(step)} />
 				{images ? <Chevron /> : null}

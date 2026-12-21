@@ -13,6 +13,7 @@ import { runRate, UsageIndex } from "./usage.js";
 import { webSanitize } from "./sanitize.js";
 import { StampCache, TimeIndex } from "./times.js";
 import { artifactsOf, LogImages, type CallInfo } from "./artifacts.js";
+import { lookIn } from "./looks.js";
 import type { AtFrame, ToolOutputFrame } from "../shared/frames.js";
 import { modelOrStandIn, runFail } from "./model-setup.js";
 import type { AskBridge } from "./ask-bridge.js";
@@ -320,7 +321,7 @@ export function createSpace(options: SpaceOptions): Space {
 			return totals === null ? runFail(event) : [{ event: "run_usage", data: { seq: event.seq, ...totals, tokPerSec: runRate(events, event.seq, totals.output, (seq) => stamp.get(seq) ?? times.at(sessionId, seq)) } }, ...runFail(event)];
 		}
 		if (event.type === "tool_result") {
-			const artifacts = artifactsOf(event, sessionId, callOf(sessionId, event.callId), realWorkspace(), options.dir);
+			const call = callOf(sessionId, event.callId), artifacts = artifactsOf(event, sessionId, call, realWorkspace(), options.dir);
 			const text = typeof event.content === "string" ? event.content : event.content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join("\n");
 			const lines = text.split("\n");
 			const frame: ToolOutputFrame = {
@@ -332,7 +333,7 @@ export function createSpace(options: SpaceOptions): Space {
 				bytes: Buffer.byteLength(text),
 				truncated: lines.length > HEAD_LINES,
 				...((event.tags ?? []).includes("created") ? { created: true as const } : {}),
-				...(artifacts.length > 0 ? { artifacts } : {}),
+				...(artifacts.length > 0 ? { artifacts } : {}), ...lookIn(call, event.isError, text, options.workspace),
 			};
 			return [{ event: "tool_output", data: frame }];
 		}

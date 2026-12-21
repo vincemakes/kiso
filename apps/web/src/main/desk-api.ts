@@ -14,7 +14,7 @@ import { commit, gitRead, openPr, tryRun } from "./git.js";
 import { kindOf, prOfUrl, type PrStates } from "./prs.js";
 import { existing, Refusal, resolveInside } from "./files.js";
 import { artifactKind } from "./artifacts.js";
-import { framable, type Previews } from "./preview.js";
+import { answers, framable, type Previews } from "./preview.js";
 import { listDirs, validateFolder } from "./folders.js";
 import type { PickFolder } from "./pick-folder.js";
 import { folderInfo } from "./folder-info.js";
@@ -267,7 +267,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 		if (path === "/desk/preview" && post) {
 			const body = await readJson(req);
 			// the address a running task printed: may the page frame it? (a browser cannot tell a refused frame from a drawn one)
-			if (typeof body["served"] === "string") return json(200, { framable: await framable(body["served"]) });
+			if (typeof body["served"] === "string") return json(200, body["any"] === true ? { answers: await answers(body["served"]) } : { framable: await framable(body["served"]) });
 			if (space === null) return json(404, {});
 			const entry = resolveInside(realpathSync(space.workspace), String(body["path"] ?? ""));
 			if (!statSync(entry).isFile() || artifactKind(entry) === undefined) throw new Refusal(400, "not a page, a document or media");

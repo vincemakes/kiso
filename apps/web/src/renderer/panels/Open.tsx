@@ -45,6 +45,8 @@ export function usePreview(wkey: string | null, path: string, on: boolean, thumb
  * (`log:<work>/<seq>/<n>`); code and other text as its Changes when the run changed it, else its Code or Text.
  */
 interface Props {
+	/** when Open on a page card last asked for it: loaded anew */
+	readonly anew?: number | undefined;
 	readonly state: State;
 	readonly wkey: string | null;
 	readonly root: string | null;
@@ -55,7 +57,7 @@ interface Props {
 	readonly onShow: () => void;
 }
 
-export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props): ReactNode {
+export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow }: Props): ReactNode {
 	const change = changesOf(state, root).find((c) => c.path === path) ?? null;
 	const served = SERVED.find(([re]) => re.test(path))?.[1];
 	const modes: Mode[] = path.startsWith("log:") || IMAGE.test(path) ? ["image"] : MARKDOWN.test(path) ? ["rendered", "source"] : served === "page" ? ["page", "source"] : served !== undefined ? [served] : ["source"];
@@ -101,6 +103,7 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 				) : null}
 			</div>
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
+			{anew !== undefined && mode === "page" ? <div className="pnote anew" data-kind="anew">{t.fileAnew}</div> : null}
 			{preview.why !== null ? <div className="empty">{fmt(t.previewFailed, { why: preview.why })}</div> : null}
 			{mode === "changes" && change !== null ? <ChangeView c={change} /> : null}
 			{mode === "rendered" && r?.text !== undefined ? (
@@ -111,8 +114,8 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 			{mode === "source" && r?.text !== undefined ? <pre className="log txt">{coloured(path, r.text)}</pre> : null}
 			{mode === "image" && src !== null ? <img className={`imgprev${actual ? " actual" : ""}`} src={src} alt={path} onClick={() => setActual(!actual)} /> : null}
 			{/* scripts may run, in an opaque origin: no same-origin, forms, popups or top navigation */}
-			{mode === "page" && preview.url !== null && hasSiteView() ? <OutputView url={preview.url} wkey={wkey} writes={writes} /> : null}
-			{(mode === "pdf" || (mode === "page" && !hasSiteView())) && preview.url !== null ? <iframe key={writes} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
+			{mode === "page" && preview.url !== null && hasSiteView() ? <OutputView url={preview.url} wkey={wkey} writes={writes + (anew ?? 0)} /> : null}
+			{(mode === "pdf" || (mode === "page" && !hasSiteView())) && preview.url !== null ? <iframe key={writes + (anew ?? 0)} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
 			{mode === "video" && preview.url !== null ? <video className="mediaview" src={preview.url} controls /> : null}
 			{mode === "audio" && preview.url !== null ? <audio className="mediaview" src={preview.url} controls /> : null}
 			{r?.kind === "binary" && reads ? <div className="empty">{t.binaryFile.replace("{size}", `${r.size} B`)}</div> : null}

@@ -18,7 +18,8 @@ export const PinnedContext = createContext<() => boolean>(() => true);
 export const artifactsOf = (step: Step): readonly ArtifactRef[] => {
 	const all = step.output?.artifacts ?? [];
 	for (const a of all) if (a.name !== undefined) NAMES.set(focusOf(a), a.name);
-	return all;
+	// what the model's browser saw is in its card (PageCard.tsx): it made nothing for the person
+	return step.output?.look === undefined ? all : [];
 };
 
 /** The Open panel's name for an artifact: a file's path, or `log:<work>/<seq>/<n>` for an image block of a result. */

@@ -227,6 +227,31 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 	await app.exited;
 }
 
+// ── what the person sees of it: the page's card, read from the tool's own answers, and its Open ──
+{
+	const app = await start({ home: home(), workspace, env: { KISO_DESKTOP_BROWSER: "1", KISO_WEB_MODE: "full-access" } });
+	writeFileSync(join(workspace, "broken.html"), `<title>Broken</title><h1>Broken</h1><img src="https://pictures.example.com/a.png"><script>console.error("No rows"); draw();</script>`);
+	const broken = await turn(app, "card", [browser({ action: "open", target: strange }), browser({ action: "open", target: "broken.html", width: 390 })]);
+	check(await waitUntil(() => app.eval(`(document.querySelector('[data-work="card"]')?.click(), document.querySelector("[data-kind=page-card]") !== null)`), 20_000), `the conversation shows a card (${broken.answers[1].split("\n")[0]})`);
+	const says = async () => (await app.eval(`document.querySelector("[data-kind=page-card]").innerText`)).replace(/\s+/g, " ");
+	check((await waitUntil(() => app.eval(`[...document.querySelectorAll("[data-kind=page-card] .tn-img")].map((i) => i.naturalWidth > 0).join() === "true,true"`), 10_000)) && /^Broken 2 console errors · 1 refused address broken\.html 390 wide/.test(await says()), `with the two pictures and what is wrong (${await says()})`);
+	const own = () => app.main(`electron.webContents.getAllWebContents().map((w) => w.getURL()).filter((u) => u === ${JSON.stringify(strange)}).length`);
+	check((await app.count("[data-kind=panel]")) === 0 && (await own()) === 1, "and nothing opened by itself in the person's tabs");
+	// the person went to another app between the press and the answer: Kiso does not come back to the front
+	await app.main(`(globalThis.active = 0, electron.app.on("did-become-active", () => globalThis.active++), electron.app.hide(), 0)`);
+	await waitUntil(() => app.main("electron.app.isHidden()"), 5_000);
+	await app.eval(`(document.querySelector("[data-kind=page-card] .tn").click(), true)`);
+	await waitUntil(() => app.eval(`document.querySelector("[data-kind=page-card]").dataset.open === "true"`), 5_000);
+	await app.eval(`(document.querySelector("[data-act=page-open]").click(), true)`);
+	check(await waitUntil(async () => (await own()) === 2, 15_000), "Open: the same address, in a view of the person's own beside the model's");
+	await sleep(1_000);
+	check((await app.main("electron.app.isHidden()")) === true && (await app.main("globalThis.active")) === 0, "and the app, hidden, stays behind the others");
+	await app.main("(electron.app.show(), 0)");
+	check(await waitUntil(() => app.eval(`document.querySelector("[data-kind=anew]")?.innerText.startsWith("Loaded anew in your own tab") === true`), 5_000), "the tab says that it was loaded anew");
+	await app.quit(true);
+	await app.exited;
+}
+
 // ── the request's bytes ──
 /** the first request of a conversation, with what differs by itself put aside: the home's own path */
 async function first(open) {

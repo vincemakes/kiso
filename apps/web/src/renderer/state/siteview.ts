@@ -162,7 +162,7 @@ export interface SiteView {
  * The view for `url` while `hole` is on the page: placed where the hole is, in front while it can be seen, closed when it goes. An empty `url` has no view yet. With
  * `output` (a kiso session's key), a page the model made on its preview server, in the outputs' own partition, held to that server.
  */
-export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, output?: string): SiteView {
+export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, output?: string, anew?: number): SiteView {
 	const bridge = window.kisoBrowser;
 	const tab = useRef<string | null>(null);
 	const blank = url === "";
@@ -203,10 +203,12 @@ export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, ou
 		// the tab lives as long as the hole: a new address is a navigation (below), not a new tab
 	}, [bridge, blank]);
 
+	const asked = useRef(anew);
 	useEffect(() => {
-		if (tab.current !== null && output === undefined && url !== at) void bridge?.call({ op: "navigate", tab: tab.current, url });
-		// only an address the person typed navigates; one the view reached is already there
-	}, [url]);
+		if (tab.current !== null && output === undefined && (url !== at || anew !== asked.current)) void bridge?.call({ op: "navigate", tab: tab.current, url });
+		asked.current = anew;
+		// only an address the person typed, or Open on a page card, navigates; one the view reached is already there
+	}, [url, anew]);
 
 	const go = (to: Go): void => void (tab.current !== null && bridge?.call({ op: "go", tab: tab.current, to }));
 	const outside = (): void => void (tab.current !== null && bridge?.call({ op: "outside", tab: tab.current }));

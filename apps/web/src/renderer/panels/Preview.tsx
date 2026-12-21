@@ -19,7 +19,7 @@ export const foundUrls = (state: State): readonly string[] =>
  * the address is the one opened. `onNav`: an address typed in the bar.
  * In the desktop app the frame is a real browser view instead, which may open any site and has its history (SiteView).
  */
-type Props = { readonly url: string; readonly running: boolean; readonly onNav: (url: string) => void; readonly onShow: () => void };
+type Props = { readonly anew?: number | undefined; readonly url: string; readonly running: boolean; readonly onNav: (url: string) => void; readonly onShow: () => void };
 
 export function Preview(props: Props): ReactNode {
 	return hasSiteView() ? <SiteView {...props} /> : <Frame {...props} />;
@@ -30,7 +30,7 @@ function Frame(props: Props): ReactNode {
 	const { url } = props;
 	return (
 		<Bar {...props} at={url} check={(input) => previewUrl(input, location.port)} refused={t.previewRefused} note={t.addressNote} reload={() => frame.current !== null && (frame.current.src = url)}>
-			<iframe ref={frame} title="preview" src={url} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" data-frame={url} />
+			<iframe key={props.anew} ref={frame} title="preview" src={url} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" data-frame={url} />
 		</Bar>
 	);
 }
@@ -38,7 +38,7 @@ function Frame(props: Props): ReactNode {
 /** The desktop app's page tab: the address bar over a hole the app's own view fills (state/siteview.ts). */
 function SiteView(props: Props): ReactNode {
 	const hole = useRef<HTMLDivElement>(null);
-	const view = useSiteView(props.url, hole);
+	const view = useSiteView(props.url, hole, undefined, props.anew);
 	return (
 		<Bar {...props} running={props.running || view.loading} at={view.at} check={siteUrl} refused={t.siteRefused} failed={view.failed} reload={() => view.go("reload")} view={view}>
 			<div ref={hole} className="siteview" data-siteview={view.at} />
@@ -50,7 +50,7 @@ function SiteView(props: Props): ReactNode {
  * The bar both have: reload, the address (`check` says what it may open), open outside, show the model; then the page itself. A real
  * view (`view`) has back and forward too, its reload stops a page still loading, and main opens it outside at the address it knows.
  */
-function Bar({ url, at, running, onNav, onShow, check, refused, note, failed, reload, view, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly children: ReactNode }): ReactNode {
+function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, failed, reload, view, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly children: ReactNode }): ReactNode {
 	const [input, setInput] = useState(at);
 	const [bad, setBad] = useState(false);
 	useEffect(() => setInput(at), [at]);
@@ -102,7 +102,7 @@ function Bar({ url, at, running, onNav, onShow, check, refused, note, failed, re
 					{t.show.model}
 				</button>
 			</div>
-			{bad ? <div className="pnote warn">{refused}</div> : failed ? <div className="pnote warn">{failed}</div> : null}
+			{bad ? <div className="pnote warn">{refused}</div> : failed ? <div className="pnote warn">{failed}</div> : anew !== undefined ? <div className="pnote anew" data-kind="anew">{t.pageAnew}</div> : null}
 			{children}
 		</div>
 	);

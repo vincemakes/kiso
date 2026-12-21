@@ -20,6 +20,12 @@ export interface BrowserWork {
 }
 export type BrowserFor = (work: BrowserWork) => KisoExtension;
 
+/** A file as the model names it (relative, whole, or a file: address), relative to the folder, which may itself be named through a link. */
+export function inFolder(workspace: string, path: string): string {
+	const full = /^file:/i.test(path) ? fileURLToPath(path) : path;
+	return !isAbsolute(full) ? full : relative(relative(workspace, full).startsWith("..") ? realpathSync(workspace) : workspace, full);
+}
+
 export function browserWork(id: string, sessionId: string, workspace: string, tier: () => PermissionMode, tasks: TaskHub, previews: Previews): BrowserWork {
 	return {
 		id,
@@ -27,11 +33,7 @@ export function browserWork(id: string, sessionId: string, workspace: string, ti
 		commands: () => tasks.commands(sessionId),
 		heed: (heard) => tasks.heed(sessionId, heard),
 		address: async (path) => {
-			const root = realpathSync(workspace);
-			const full = /^file:/i.test(path) ? fileURLToPath(path) : path;
-			// the folder may itself be named through a link
-			const rel = !isAbsolute(full) ? full : relative(relative(workspace, full).startsWith("..") ? root : workspace, full);
-			const real = resolveInside(root, rel);
+			const real = resolveInside(realpathSync(workspace), inFolder(workspace, path));
 			if (!/^\.html?$/i.test(extname(real))) throw new Refusal(400, "not an HTML file");
 			// its own server for the folder's file: no page may frame it
 			return previews.open(real, "127.0.0.1", "'none'");

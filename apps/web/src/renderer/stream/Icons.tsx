@@ -75,6 +75,7 @@ export const I = {
 	md: i16(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 15V9l2.5 3L12 9v6M16 9v6M14 13l2 2 2-2" /></>),
 	check: i16(<path d="M5 12.5 10 17l9-10" />),
 	computer: i16(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>),
+	warn: i16(<path d="M12 4 2.5 20h19L12 4ZM12 10v4M12 17.5v.01" />),
 	external: i16(<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />),
 	clip: i16(<path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />),
 	close: i16(<path d="M6 6l12 12M18 6 6 18" />),
@@ -101,6 +102,7 @@ const ICONS: Readonly<Record<string, ReactNode>> = {
 	delegate: svg(<path d="M6 4v8a4 4 0 0 0 4 4h8M18 12l4 4-4 4M6 4 3 7M6 4l3 3" />),
 	message: svg(<path d="M4 6h16v10H9l-5 4Z" />),
 	start_session: svg(<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM12 9v6M9 12h6" />),
+	browser: svg(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3" /></>),
 	mcp: svg(<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v3" />),
 };
 export const toolIcon = (name: string): ReactNode => ICONS[name] ?? (name.startsWith("mcp__") ? ICONS["mcp"] : ICONS["shell"]);
