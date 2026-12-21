@@ -42,14 +42,15 @@ check(/1 command/.test((saw = await tile("term"))), `the start page's Terminal c
 await app.click("[data-open=changes]"); await waitUntil(async () => (await app.count("[data-change='index.html']")) === 1);
 const head = (p) => q(`document.querySelector('[data-change="${p}"] .h')?.textContent ?? ''`);
 const last = (p) => q(`[...document.querySelectorAll('[data-change="${p}"] .a')].at(-1)?.textContent ?? ''`);
+await waitUntil(async () => (await last("index.html")) !== ""); // its lines are read when its card comes into view
 check((await head("index.html")).includes("+14") && (await head("README.md")).includes("+7") && !/^\+?\s*$/.test(await last("index.html")), `a new file's lines are its lines, no empty one after the last (${await head("index.html")} / ${await head("README.md")} / last "${await last("index.html")}")`);
 // Files: new files are new, the edited one changed
 await app.click("[data-act=tab-new]"); await app.click("[data-open=files]"); await waitUntil(async () => (await app.count("[data-entry]")) >= 3);
 const mark = (n) => q(`document.querySelector('[data-entry="${n}"] span')?.textContent ?? ''`);
 check((await mark("index.html")) === "new" && (await mark("README.md")) === "new" && (await mark("app.js")) === "changed", `Files: the new files say new, the edited one changed (${await mark("index.html")}, ${await mark("app.js")})`);
-// code is coloured in its Source, and reads the same
+// code is coloured in its Code view, and reads the same
 await q(`document.querySelector('[data-entry="app.js"]').click()`); await waitUntil(async () => (await app.count("[data-panel-body=open]")) > 0);
-await q(`[...document.querySelectorAll('.tabpane:not([style*="none"]) button')].find((b) => b.textContent.trim() === "Source")?.click()`);
+await q(`[...document.querySelectorAll('.tabpane:not([style*="none"]) button')].find((b) => b.textContent.trim() === "Code")?.click()`);
 const src = () => q(`(() => { const p = document.querySelector('.tabpane:not([style*="none"]) pre.log'); return p === null ? null : { text: p.textContent, kinds: [...new Set([...p.querySelectorAll('[data-tok]')].map((s) => s.dataset.tok))].sort().join() }; })()`);
 let code = null; await waitUntil(async () => (code = await src()) !== null && code.text.includes("Hi, "), 8000);
 check(code?.text === readFileSync(join(ws, "app.js"), "utf8") && code.kinds === "com,kw,str", `app.js is drawn coloured: comments, keywords and strings, its text unchanged (${code?.kinds})`);

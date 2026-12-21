@@ -11,7 +11,22 @@
 .served .pageview { border-radius: 0; box-shadow: none; }
 .tabpane .browser { overflow: hidden; }
 .tabpane > .empty { padding: 14px; }
-.tabpane .diff { font-size: 12.5px; flex: none; }
+.tabpane .diff { flex: none; }
+/* Changes: its row stays, its cards scroll under it, out to the pane's edges for their shadows */
+.tabpane.changes { overflow: hidden; }
+[data-panel-body="diff"] { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 9px; }
+.chg-h { flex: none; display: flex; align-items: center; gap: 8px; color: var(--ink2); font-size: 13px; }
+.chg-h :is(.cpill, .sbtn) { background: var(--button); box-shadow: var(--card); color: var(--ink); border-radius: 8px; }
+.chg-h .cpill { gap: 7px; font-weight: 500; }
+.chg-h > b { font-weight: 500; line-height: 30px; padding-left: 4px; }
+.chg-h > b .sum { margin-left: 7px; }
+.chg-h :is(.cpill:hover, .cpill[aria-expanded="true"], .sbtn:hover:enabled) { background: var(--sunk); }
+.chg-h .sbtn:disabled .ico { opacity: 0.4; }
+.chg-h .cmenu { width: 290px; }
+.chg-h .way { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chg-list { flex: 1; min-height: 0; overflow: auto; margin: 0 -10px -10px -1px; padding: 1px 10px 10px 1px; }
+.chg-list > .empty { padding: 14px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
+.chg-list > .more-line { padding: 6px 12px; }
 [data-panel-body="open"]:not(.served) > .modes { margin: -10px -10px 10px; padding: 8px 10px; align-items: center; border-bottom: 0.5px solid var(--line); }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 13px; border-radius: 15px; background: var(--main); box-shadow: var(--main-ring); color: var(--on-main); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .pill.plain { background: var(--button); color: var(--ink); box-shadow: var(--card); }

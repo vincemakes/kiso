@@ -10,7 +10,7 @@ import { rename } from "./names.js";
 import { forkWork } from "./fork.js";
 import { answerCard, answerHeld, workLinks } from "./start-session-tool.js";
 import { WORK_ACTS, workAct, type WorkAct } from "./works.js";
-import { commit, gitOf, openPr, prDraft, tryRun } from "./git.js";
+import { commit, gitRead, openPr, tryRun } from "./git.js";
 import { prOfUrl, type PrStates } from "./prs.js";
 import { existing, Refusal, resolveInside } from "./files.js";
 import { artifactKind } from "./artifacts.js";
@@ -117,7 +117,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 		}
 		if (path === "/desk/git") {
 			if (space === null) return json(404, {});
-			return req.method === "GET" ? json(200, url.searchParams.has("draft") ? await prDraft(space.workspace) : await gitOf(space.workspace)) : json(405, {});
+			return req.method === "GET" ? json(200, await gitRead(space.workspace, url.searchParams)) : json(405, {});
 		}
 		if (path === "/desk/prs") {
 			// the pull requests a Work opened or was linked to, with the state `gh` last gave (asked in the background, never here)

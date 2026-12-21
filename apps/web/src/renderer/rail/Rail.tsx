@@ -284,7 +284,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 								</a>
 							))}
 							{listed.slice(0, allChanges ? CHANGES_MAX : CHANGES_SHOWN).map((c) => (
-								<div className="r-row" key={c.path} data-field="change" title={c.path} onClick={() => openTab({ kind: "changes" })}>
+								<div className="r-row" key={c.path} data-field="change" title={c.path} onClick={() => openTab({ kind: "changes", scope: "branch", path: c.path })}>
 									<span className="r-ic">{artifactIcon("file", c.path)}</span>
 									<span className="r-nm">{c.path.split("/").pop()}</span>
 									<span className="r-mt">{c.deleted ? t.gitState.deleted : c.created ? t.railNew : c.exact ? <Lines {...c} /> : t.deltaModified}</span>

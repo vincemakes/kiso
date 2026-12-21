@@ -42,17 +42,36 @@
 .menu button:hover { background: var(--hover); }
 .menu .ico { color: var(--faint); }
 
-.diff { font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; border-radius: 10px; overflow: hidden; background: var(--sunk); box-shadow: var(--card); margin-bottom: 10px; }
-.diff div { padding: 0 12px; white-space: pre-wrap; word-break: break-all; }
-.diff .a { background: var(--good-bg); color: var(--green); }
-.diff .d { background: var(--bad-bg); color: var(--red); }
-.diff .h { background: var(--sunk); color: var(--mute); padding: 4px 12px; }
+/* clipped, not hidden: a hidden overflow would be the box its header sticks to. It sticks over the pane's one px for the shadows */
+.diff { border-radius: 10px; overflow: clip; background: var(--sunk); box-shadow: var(--card); margin-bottom: 10px; }
+.diff .h { position: sticky; top: -1px; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 8px 0 12px; background: var(--raise); font-size: 13px; }
+.diff .fold { display: flex; align-items: center; gap: 8px; align-self: stretch; text-align: left; }
+.diff .fold:focus-visible { outline-offset: -2px; }
+.diff .fold > .i16 { flex: none; color: var(--mute); }
+.diff[data-folded] .fold > .i16 { transform: rotate(-90deg); }
+.diff .fold, .fpath { flex: 1; min-width: 0; }
+.fpath { display: flex; white-space: nowrap; }
+/* a long path loses its folders before its name */
+.fpath > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fpath > span { flex-shrink: 1000; color: var(--mute); }
+.fpath > b { font-weight: 500; }
+.sum { flex: none; color: var(--mute); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.diff > .pnote { padding: 4px 12px 12px; font-size: 12.5px; }
+.diff > .l { display: grid; grid-template-columns: 6ch 3ch minmax(0, 1fr); padding-right: 12px; font: 12.5px/1.7 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+/* the number and the sign are not part of what is copied */
+.l > i { font-style: normal; color: var(--mute); text-align: right; user-select: none; }
+.l > i + i { text-align: center; }
+.diff > .a { background: var(--good-bg); box-shadow: inset 3px 0 var(--running); }
+.diff > .d { background: var(--bad-bg); box-shadow: inset 3px 0 var(--red); }
+.a > i + i { color: var(--green); }
+.d > i + i { color: var(--red); }
+.diff > .gap { padding: 4px 12px 4px 68px; background: var(--sunk); color: var(--mute); font-size: 12.5px; }
 .log { font: 12.5px/1.7 ui-monospace, Menlo, monospace; background: var(--term); color: var(--term-ink); border-radius: 12px; padding: 14px; min-height: 120px; white-space: pre-wrap; word-break: break-all; }
 .log.txt { background: var(--sunk); color: var(--ink2); box-shadow: var(--card); }
-.log [data-tok="com"] { color: var(--mute); }
-.log [data-tok="str"] { color: var(--green); }
-.log [data-tok="num"] { color: var(--amber); }
-.log [data-tok="kw"] { color: var(--violet); }
+[data-tok="com"] { color: var(--mute); }
+[data-tok="str"] { color: var(--green); }
+[data-tok="num"] { color: var(--warn); }
+[data-tok="kw"] { color: var(--violet); }
 .tmeta { padding: 4px 0 8px; }
 .tmeta b { font-weight: 600; }
 .tdet { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 12.5px; }

@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, span, t } from "../i18n/index.js";
 import { outputsOf } from "../rail/derive.js";
+import type { GitReply } from "../../shared/git.js";
 import type { State } from "../state/model.js";
-import { changesOf, discoverUrls, previewUrl } from "../state/panels.js";
+import { changesOf, discoverUrls, filesIn, previewUrl, scopeOf, totalOf } from "../state/panels.js";
 import type { What } from "../state/sides.js";
 import { hasSiteView, readsAs, siteUrl } from "../state/siteview.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
@@ -25,10 +26,11 @@ interface Props {
 	readonly frames: number;
 	/** how many entries the folder's top holds, when already known */
 	readonly inFolder: number | null;
+	readonly git: GitReply | null;
 }
 
 /** A new tab: one field, the page a running task serves, what was made here, and the way to Changes, Terminal and Files. */
-export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode {
+export function Start({ state, wkey, root, frames, inFolder, git }: Props): ReactNode {
 	const open = useOpenTab();
 	const controls = useContext(ControlsContext);
 	const [text, setText] = useState("");
@@ -69,13 +71,13 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 	}, [served?.url]);
 	const found = here() ? foundUrls(state).filter((url) => url !== served?.url) : [];
 	const made = outputsOf(state).length;
-	const changes = changesOf(state, root);
+	// what Changes opens on
+	const changes = git?.repo === true ? filesIn(git, scopeOf(git)) : changesOf(state, root);
 	const running = state.tasks.filter(isRunning).length;
 	// what the Terminal shows: the background tasks, and the latest run's commands
 	const commands = (state.turns.at(-1)?.items ?? []).filter((i) => i.kind === "step" && i.name === "shell").length;
-	const sum = (of: "added" | "removed"): number => changes.reduce((n, c) => n + c[of], 0);
 	const row: readonly (readonly [What, string, ReactNode, ReactNode])[] = [
-		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <Lines added={sum("added")} removed={sum("removed")} /></>],
+		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <Lines {...totalOf(changes)} /></>],
 		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length + commands === 0 ? t.start.nothingRun : [running > 0 ? fmt(t.start.running, { n: running }) : "", state.tasks.length > running ? fmt(t.start.finished, { n: state.tasks.length - running }) : "", commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : ""].filter((x) => x !== "").join(", ")],
 		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder })],
 		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, <I.globe key="i" />, t.start.anySite] as const] : []),
