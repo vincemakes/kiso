@@ -101,8 +101,16 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 	app.send = async (text) => {
 		await app.eval(`(() => { const t = document.querySelector("textarea"); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 		await sleep(100);
-		await app.eval(`document.querySelector(".sendb")?.click()`);
+		// Send is off while the page has been connecting for more than 2 s: a click then does nothing, so it is waited for
+		await waitUntil(() => app.eval(`document.querySelector(".sendb")?.disabled === false`), 30_000);
+		app.sentAt = await app.eval(`(() => { const b = document.querySelector(".sendb"), at = { box: document.querySelector("textarea")?.value, disabled: b?.disabled ?? null, link: window.__kiso.link().state.kind, loaded: window.__kiso.loaded() }; b?.click(); return at; })()`);
 	};
+	/** for a check that failed, "" when it did not: what the page shows of its line and its run, and what the host says of the Work */
+	app.seen = async (ok) => (ok ? "" : ` ${JSON.stringify({ sentAt: app.sentAt, ...(await app.eval(`(async () => {
+		const k = window.__kiso, b = document.querySelector(".sendb"), snap = k.state.snapshot;
+		return { box: document.querySelector("textarea")?.value ?? null, disabled: b?.disabled ?? null, title: b?.title || null, link: k.link().state.kind, loaded: k.loaded(), held: k.view.held ?? null, note: document.querySelector(".cnote")?.textContent ?? null, message: k.message(),
+			turns: k.state.turns.map((t) => [t.user, t.phase, t.outcome]), run: snap, host: snap === null ? null : await fetch("/v1/sessions/" + snap.sessionId + "/state").then(async (r) => [r.status, await r.json()], (e) => e.message) };
+	})()`).catch((e) => ({ page: e.message }))) })}`);
 	/** Quit, as from the menu. With `go`, main's debugger is let go of too: Node waits for it before it exits. */
 	app.quit = async (go = false) => (await main("(setTimeout(() => electron.app.quit(), 200), 0)"), go && inspector.close());
 	app.end = async () => { inspector.close(); if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM"); await exited; };
