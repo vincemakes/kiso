@@ -64,8 +64,8 @@ check((await cards()) === all.join() && (await app.text(".chg-h .way")) === "inv
 const total = await app.text("[data-act=changes-scope] .sum");
 check(total === (await q("document.querySelector('[data-field=changes-row] .r-mt').textContent")), `with the Overview's own total (${total})`);
 
-// a file's lines
-await q("document.querySelector('.chg-list').scrollTop = 0");
+// a file's lines, after a turn of the wheel: scrolled by a script, the list still holds the file gone to and goes back to it when a card draws late
+await app.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...(await q("(({ left, top }) => ({ x: left + 60, y: top + 60 }))(document.querySelector('.chg-list').getBoundingClientRect())")), deltaX: 0, deltaY: -9000 });
 await Promise.all([ROW, "src/invoices/shortDate.ts", "public/logo.png"].map(read));
 const text = await q(`[...${card(ROW)}.querySelectorAll('.l, .gap')].map((e) => e.textContent).join('\\n')`);
 check(text.includes('2- import { money } from "./format.js";\n2+ import { money, shortDate } from "./format.js";') && /\n21 unchanged lines\n/.test(text) && text.includes("30- \tconst due = invoice.dueAt.toString();\n30+ \t// a date people can read"), "lines have their number and their sign, and the unchanged ones between two parts are counted");

@@ -18,7 +18,7 @@ const LINE = "[...document.querySelectorAll('[data-kind=settings] > *')].map((e)
 // a folder that is not a git repository: no branch, and nothing else changes
 {
 	const app = await launchApp({ data: seeded("row-data"), workspace: scratch("row-plain"), env: { KISO_WEB_SESSION: "row", ROW_KEY: "k" }, fauxScript: [said] });
-	await waitUntil(async () => (await app.count("[data-kind=home] [data-act=folder]")) === 1, 30_000);
+	await waitUntil(async () => (await app.count("[data-kind=home] :is([data-act=folder], [data-act=model])")) === 2, 30_000);
 	await sleep(500);
 	const line = await app.evaluate(LINE);
 	check(line === "folder,cpill where,sgap,tier,model" && (await app.text("[data-field=where]")) === "Local", `not a repository: folder, Local, then the tier and the model; no branch (${line})`);
@@ -34,7 +34,7 @@ const app = await launchApp({ data: seeded("row-data2"), workspace: ws, env: { K
 const q = (js) => app.evaluate(js);
 const box = (sel) => q(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; })()`);
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-await waitUntil(async () => (await app.count("[data-kind=home] [data-act=branch]")) === 1, 30_000);
+await waitUntil(async () => (await app.count("[data-kind=home] :is([data-act=branch], [data-act=model])")) === 2, 30_000); // each comes with an answer of its own
 check((await app.evaluate(LINE)) === "folder,cpill where,branch,sgap,tier,model" && (await app.text("[data-field=branch]")) === "feat/retry-backoff" && (await app.count("[data-kind=home] .box [data-act=model]")) === 0, `home, a repository: folder, Local and the branch on the left, the tier and the model on the right; the model has left the box (${await app.evaluate(LINE)})`);
 await q(`window.__kiso.send("hi")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) > 0 && (await app.count("[data-kind=home]")) === 0, 30_000);
