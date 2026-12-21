@@ -65,7 +65,12 @@
 .diff > .d { background: var(--bad-bg); box-shadow: inset 3px 0 var(--red); }
 .a > i + i { color: var(--green); }
 .d > i + i { color: var(--red); }
-.diff > .gap { padding: 4px 12px 4px 68px; background: var(--sunk); color: var(--mute); font-size: 12.5px; }
+.diff > .gap { display: block; width: 100%; text-align: left; padding: 4px 12px 4px 68px; background: var(--sunk); color: var(--mute); font-size: 12.5px; }
+.diff > .gap:hover:enabled { color: var(--ink); }
+.diff > .gap:focus-visible { outline-offset: -2px; }
+.diff > .gap:disabled { cursor: default; }
+.diff > .pic { display: grid; place-items: center; min-height: 80px; padding: 12px; }
+.pic > .imgprev { max-height: 360px; }
 .log { font: 12.5px/1.7 ui-monospace, Menlo, monospace; background: var(--term); color: var(--term-ink); border-radius: 12px; padding: 14px; min-height: 120px; white-space: pre-wrap; word-break: break-all; }
 .log.txt { background: var(--sunk); color: var(--ink2); box-shadow: var(--card); }
 [data-tok="com"] { color: var(--mute); }
@@ -195,5 +200,5 @@ input.hdr-title.edit:hover { background: transparent; }
 .upcmd { display: flex; align-items: center; gap: 8px; }
 .upcmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 6px 8px; border-radius: 8px; background: var(--sunk); font: 11.5px var(--mono); }
 /* the Workbench is the right side: the sidebar's mark, mirrored */
-[data-act="workbench"] .ico { transform: scaleX(-1); }
+:is([data-act="workbench"], .flip) .ico { transform: scaleX(-1); }
 .lb-b.show { width: auto; padding: 0 12px; font-size: 13px; }

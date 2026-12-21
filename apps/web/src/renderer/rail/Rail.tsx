@@ -5,6 +5,7 @@ import type { TaskRow } from "../../shared/frames.js";
 import type { PrRow } from "../../shared/git.js";
 import { clock, fmt, t, tokens, windowLabel } from "../i18n/index.js";
 import type { State } from "../state/model.js";
+import { stepOf, type GitStep } from "../state/panels.js";
 import { useOpenTab } from "../panels/context.js";
 import { artifactIcon, I } from "../stream/Icons.js";
 import { nameOf } from "../stream/Artifacts.js";
@@ -14,6 +15,7 @@ import { outputsOf, railOf, workChangesOf } from "./derive.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { Environment } from "./Environment.js";
 import { CompactAt } from "./CompactAt.js";
+import { GitKey } from "./GitDialogs.js";
 import { Memory } from "./Memory.js";
 import { Tip, type TipData } from "./Tip.js";
 
@@ -63,8 +65,7 @@ interface Props {
 	/** what the Work's requests always carry, for the Context breakdown (null: not read yet) */
 	readonly parts: ContextParts | null;
 	readonly onCompactAt: (at: "auto" | "max" | number) => Promise<void>;
-	readonly onCommit: () => void;
-	readonly onPr: () => void;
+	readonly onDialog: (dialog: GitStep) => void;
 }
 
 /** Tokens estimated from bytes (about four bytes a token for English and code): the breakdown says it is an estimate. */
@@ -78,7 +79,7 @@ const pctOf = (n: number, of: number | null): string => (of === null || of === 0
  * (opened the one way the stream opens them). It carries no state of the run itself: the stream shows the live
  * step, and the composer stops a run. Every number is read from the stream's state, built from the durable log.
  */
-export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git, prs, parts, onCompactAt, onCommit, onPr }: Props): ReactNode {
+export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git, prs, parts, onCompactAt, onDialog }: Props): ReactNode {
 	const rail = railOf(state);
 	const openTab = useOpenTab();
 	const openArtifact = useOpenArtifact();
@@ -124,15 +125,8 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 		{ key: "tools", name: fmt(t.ctxTools, { n: parts.tools.count }), tokens: est(parts.tools.bytes) },
 	];
 	// Changes' branch row only when it carries an action (the branch itself is in Environment)
-	const action = g === null ? null : g.dirty ? (
-		<button className="r-act" onClick={onCommit} data-act="commit">
-			{t.commitOpen}
-		</button>
-	) : g.pr === null && g.canPr && g.ahead > 0 ? (
-		<button className="r-act" onClick={onPr} data-act="create-pr">
-			{t.prOpen}
-		</button>
-	) : null;
+	const step = stepOf(g);
+	const action = step === null ? null : <GitKey step={step} className="r-act" onDialog={onDialog} />;
 	// the Work's pull requests, plus the folder's branch pull request when the Work did not open it (a link made outside kiso)
 	const bp = g?.pr ?? null;
 	const prList: readonly PrRow[] = bp === null ? prs : [...prs.map((p) => (p.url === bp.url && p.state === undefined ? { ...p, title: bp.title, state: bp.state as NonNullable<PrRow["state"]>, checks: bp.checks } : p)), ...(prs.some((p) => p.url === bp.url) ? [] : [{ number: bp.number, url: bp.url, repo: "", title: bp.title, state: bp.state as NonNullable<PrRow["state"]>, checks: bp.checks }])];

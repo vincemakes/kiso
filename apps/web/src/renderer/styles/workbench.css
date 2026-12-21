@@ -16,17 +16,38 @@
 .tabpane.changes { overflow: hidden; }
 [data-panel-body="diff"] { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 9px; }
 .chg-h { flex: none; display: flex; align-items: center; gap: 8px; color: var(--ink2); font-size: 13px; }
-.chg-h :is(.cpill, .sbtn) { background: var(--button); box-shadow: var(--card); color: var(--ink); border-radius: 8px; }
+.chg-h :is(.cpill, .sbtn, .chg-act) { background: var(--button); box-shadow: var(--card); color: var(--ink); border-radius: 8px; }
 .chg-h .cpill { gap: 7px; font-weight: 500; }
 .chg-h > b { font-weight: 500; line-height: 30px; padding-left: 4px; }
 .chg-h > b .sum { margin-left: 7px; }
-.chg-h :is(.cpill:hover, .cpill[aria-expanded="true"], .sbtn:hover:enabled) { background: var(--sunk); }
+.chg-h :is(.cpill:hover, .cpill[aria-expanded="true"], .sbtn:hover:enabled, .chg-act:hover, .flip[aria-expanded="true"]) { background: var(--sunk); }
+.chg-act { flex: none; height: 30px; padding: 0 11px; font-weight: 500; white-space: nowrap; }
 .chg-h .sbtn:disabled .ico { opacity: 0.4; }
 .chg-h .cmenu { width: 290px; }
 .chg-h .way { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chg-list { flex: 1; min-height: 0; overflow: auto; margin: 0 -10px -10px -1px; padding: 1px 10px 10px 1px; }
 .chg-list > .empty { padding: 14px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
 .chg-list > .more-line { padding: 6px 12px; }
+.chg-b { position: relative; flex: 1; min-height: 0; display: flex; gap: 2px; }
+/* the changed files, beside the cards or over them */
+.chg-b:has(> .ctree:not(.over)) > .chg-list { margin-right: 0; }
+.ctree { flex: none; align-self: flex-start; display: flex; flex-direction: column; width: clamp(240px, 32%, 268px); max-height: 100%; margin-top: 1px; padding: 8px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); font-size: 13px; }
+.ctree.over { position: absolute; z-index: 5; top: -3px; right: 0; width: min(268px, 100%); box-shadow: var(--float); }
+.ctree .startfield { height: 32px; padding: 0 10px; border-radius: 8px; }
+.ctree .startfield input { font-size: 13px; }
+.ct-h { flex: none; padding: 12px 8px 6px; color: var(--mute); }
+.ct-h > b { font-weight: 500; color: var(--ink); }
+.ct-rows { min-height: 0; overflow: auto; }
+.ct-rows > button:not(.more-line) { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding-right: 8px; border-radius: 8px; text-align: left; color: var(--ink2); }
+.ct-rows > button:hover:enabled { background: var(--hover); }
+.ct-rows > .on { background: var(--hover); color: var(--ink); font-weight: 500; }
+.ct-rows > button:focus-visible { outline-offset: -2px; }
+.ct-rows > :disabled { cursor: default; }
+.ct-rows .i16, .ct-rows i { flex: none; color: var(--mute); }
+.ct-rows > [aria-expanded] > .i16:first-child, .ct-rows i { width: 11px; height: 11px; }
+.ct-rows > [aria-expanded="false"] > .i16:first-child { transform: rotate(-90deg); }
+.ct-rows span:not(.sum, .sum *) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-rows .pnote { padding: 6px 8px; }
 [data-panel-body="open"]:not(.served) > .modes { margin: -10px -10px 10px; padding: 8px 10px; align-items: center; border-bottom: 0.5px solid var(--line); }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; padding: 0 13px; border-radius: 15px; background: var(--main); box-shadow: var(--main-ring); color: var(--on-main); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .pill.plain { background: var(--button); color: var(--ink); box-shadow: var(--card); }

@@ -22,7 +22,7 @@
 	.comp:not(.inline) .sline { height: 44px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
-	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .eff-m, .r-atf label, .tree button, .modes button, .fold, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
+	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .eff-m, .r-atf label, .tree button, .ct-rows button, .chg-act, .gap, .modes button, .fold, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
 	.sl::after { content: ""; position: absolute; inset: -9px 0; }
 	/* a row of small icons looks as it does with a mouse; what takes the finger is a 44 px square around each, out into the empty side */
 	:is(.racts, .pend-acts) .ab { position: relative; display: grid; place-items: center; width: 26px; height: 26px; }

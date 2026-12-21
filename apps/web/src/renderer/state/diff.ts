@@ -6,7 +6,7 @@
  */
 
 export interface DiffLine {
-	/** "gap": unchanged lines left out between two parts of git's diff; its text is how many */
+	/** "gap": unchanged lines left out between two parts of git's diff; its text is how many, `n` the first of them */
 	readonly kind: "ctx" | "add" | "del" | "gap";
 	readonly text: string;
 	/** its number in the file (a removed line's, in the file as it was); absent where the log does not say */
@@ -21,11 +21,31 @@ export function patchLines(patch: string): DiffLine[] {
 		const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
 		if (hunk !== null) {
 			const start = Number(hunk[2]);
-			if (out.length > 0) out.push({ kind: "gap", text: String(start - now) });
+			if (out.length > 0) out.push({ kind: "gap", text: String(start - now), n: now });
 			[was, now] = [Number(hunk[1]), start];
 		} else if (line[0] === "+") out.push({ kind: "add", text: line.slice(1), n: now++ });
 		else if (line[0] === "-") out.push({ kind: "del", text: line.slice(1), n: was++ });
 		else if (line[0] === " ") out.push({ kind: "ctx", text: line.slice(1), n: now++ }), (was += 1);
+	}
+	return out;
+}
+
+/** A whole file's lines (`fetchDiff` with `whole`) as git's hunks show them, three unchanged ones around each change; the gaps opened (`open`,
+ *  each by its first line's number) in full. */
+export function gapped(lines: readonly DiffLine[], open: ReadonlySet<number>): DiffLine[] {
+	const out: DiffLine[] = [];
+	for (let i = 0; i < lines.length; ) {
+		let end = i;
+		while (lines[end]?.kind === "ctx") end += 1;
+		if (end === i) {
+			out.push(lines[i++]!);
+			continue;
+		}
+		const [from, to] = [i === 0 ? i : i + 3, end === lines.length ? end : end - 3];
+		const n = lines[from]?.n;
+		if (to <= from || (n !== undefined && open.has(n))) out.push(...lines.slice(i, end));
+		else out.push(...lines.slice(i, from), ...(i === 0 || end === lines.length || n === undefined ? [] : [{ kind: "gap" as const, text: String(to - from), n }]), ...lines.slice(to, end));
+		i = end;
 	}
 	return out;
 }

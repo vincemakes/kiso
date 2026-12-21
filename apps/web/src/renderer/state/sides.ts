@@ -12,8 +12,9 @@ export type Scope = "branch" | "uncommitted" | "run";
 export type What =
 	| { readonly kind: "start" }
 	| { readonly kind: "outputs" }
-	/** `scope`: the view chosen in it (absent: the folder's own first); `path`: the file it was opened at */
-	| { readonly kind: "changes"; readonly scope?: Scope; readonly path?: string }
+	/** `scope`: the view chosen in it (absent: the folder's own first); `path`: the file it was opened at; `tree`: its list
+	 *  of files is shut, where the panel has room for it */
+	| { readonly kind: "changes"; readonly scope?: Scope; readonly path?: string; readonly tree?: false }
 	/** `task`: the task or the commands chosen in it; null: a running task, else the commands */
 	| { readonly kind: "term"; readonly task: string | null }
 	| { readonly kind: "files"; readonly dir: string }
@@ -55,7 +56,7 @@ export function dropSides(sides: Sides, slots: readonly string[]): Sides {
 /** One tab for each file and each address; one for every other kind. */
 const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url);
 /** What an open tab takes from being asked for again: the task or the changed file asked for. A file keeps the mode it was left in. */
-const again = (was: What, now: What): What => ((now.kind === "term" && now.task !== null) || (now.kind === "changes" && now.path !== undefined) ? now : was);
+const again = (was: What, now: What): What => (now.kind === "term" && now.task !== null ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
 const nextId = (tabs: readonly Tab[]): number => Math.max(0, ...tabs.map((x) => x.id)) + 1;
 
 /** Open `what`: its tab comes to the front; else a start page in front turns into it; else it is a new tab. */
