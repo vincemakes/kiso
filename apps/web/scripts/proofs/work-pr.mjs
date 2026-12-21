@@ -9,7 +9,7 @@ import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
 const { check, verdict } = checker("work-pr");
 const U = "https://github.com/acme/widgets/pull";
 const bin = scratch("wpr-bin");
-writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$1 $2 $3" in\n"pr view ${U}/7") echo '{"state":"MERGED","title":"Seven","additions":3,"deletions":1,"statusCheckRollup":[]}' ;;\n"pr view 12") echo ${U}/12 ;;\n"pr view ${U}/12") echo '{"state":"OPEN","title":"Twelve","additions":0,"deletions":0,"statusCheckRollup":[]}' ;;\n*) exit 1 ;;\nesac\n`);
+writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$1 $2 $3" in\n"pr view ${U}/7") echo '{"state":"MERGED","title":"Seven","additions":3,"deletions":1,"statusCheckRollup":[]}' ;;\n"pr view 12") echo ${U}/12 ;;\n"pr view ${U}/12") echo '{"state":"OPEN","title":"Twelve","mergeable":"MERGEABLE","additions":0,"deletions":0,"statusCheckRollup":[]}' ;;\n*) exit 1 ;;\nesac\n`);
 chmodSync(join(bin, "gh"), 0o755);
 const stop = (reason) => ({ type: "stop", reason });
 const created = { events: [{ type: "tool_call_end", callId: "p1", name: "shell", input: { command: `echo "${U}/7" # gh pr create --fill` } }, stop("tool_use")] };
@@ -18,7 +18,7 @@ const data = scratch("wpr-data");
 const app = await launchApp({ data, workspace: scratch("wpr-ws"), fauxScript: [created, say("Opened it."), say("Nothing new.")], env: { PATH: `${bin}:${process.env.PATH}`, KISO_WEB_SESSION: "wpr", KISO_WEB_MODE: "full-access" } });
 const q = (js) => app.evaluate(js);
 const prs = () => JSON.parse(readFileSync(join(data, "desktop.json"), "utf8")).prs ?? {};
-const ico = () => q(`(() => { const e = document.querySelector('.item[data-work="wpr"] .pr-ico'); return e === null ? null : { state: e.dataset.prState, title: e.title }; })()`);
+const ico = () => q(`(() => { const e = document.querySelector('.item[data-work="wpr"] .pr-ico'); return e === null ? null : { state: e.dataset.prState, title: e.getAttribute("aria-label") }; })()`);
 const menu = async (act) => {
 	await q(`document.querySelector('[data-act=work-menu][data-for="wpr"]').click(); true`);
 	await waitUntil(async () => (await app.count(`[data-menu-act=${act}]`)) === 1);
@@ -30,7 +30,7 @@ await q(`window.__kiso.send("Open a pull request for this")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 30_000);
 if ((await q("document.querySelector('.win').dataset.side")) !== "1") await app.click("[data-act=sidebar]");
 check(await waitUntil(async () => (await ico())?.state === "merged", 20_000), `the run's own gh pr create made PR #7 the Work's; its row shows the icon in the state gh gives (${JSON.stringify(await ico())})`);
-check(prs().wpr?.number === 7 && prs().wpr.url === `${U}/7` && (await ico()).title === "PR #7 · merged", "kept in desktop.json; the icon's title names it");
+check(prs().wpr?.number === 7 && prs().wpr.url === `${U}/7` && (await ico()).title === "PR #7 · merged", "kept in desktop.json; the icon's name says it");
 await sleep(300);
 await app.shot("work-pr-1");
 
@@ -42,7 +42,7 @@ await app.click("[data-act=link-pr-confirm]");
 check(await waitUntil(async () => /URL, or its number/.test(await app.text("[data-kind=link-pr-error]").catch(() => ""))), "a link that is neither a URL nor a number is refused in words");
 await typeLink("#12");
 await app.click("[data-act=link-pr-confirm]");
-check(await waitUntil(async () => (await ico())?.state === "open" && prs().wpr?.url === `${U}/12`, 20_000), "linked by its number: the folder's repository names its URL, and the row shows it open");
+check(await waitUntil(async () => (await ico())?.state === "ready" && prs().wpr?.url === `${U}/12`, 20_000), "linked by its number: the folder's repository names its URL, and the row shows it ready");
 
 await q(`window.__kiso.send("Anything else?")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 30_000);

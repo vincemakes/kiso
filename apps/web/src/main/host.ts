@@ -21,7 +21,7 @@ import { History } from "./history.js";
 import { pickFolder, type PickFolder } from "./pick-folder.js";
 import { Previews } from "./preview.js";
 import { browserWork, type BrowserFor } from "./browser-work.js";
-import { PrStates, prOfEvents } from "./prs.js";
+import { PrStates, prOfEvents, prsOfWork } from "./prs.js";
 import { createSpace, type Space } from "./space.js";
 import type { TaskHub } from "./tasks.js";
 import type { WorkRow } from "../shared/history.js";
@@ -197,10 +197,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || space.stallHeld(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
 		const other = held ? "idle" : elsewhere(join(dirname(currentDir), key), sessionId); // kiso web beside the app, or a terminal
 		return other === "idle" ? { state: held ? "waiting" : "idle" } : { state: other, elsewhere: true };
-	}, (id) => {
+	}, (id, made) => {
 		const marks = options.settings.marksOf(id);
-		const state = marks.pr === undefined ? undefined : prStates.stateOf(marks.pr.url);
-		return marks.pr === undefined || state === undefined ? marks : { ...marks, pr: { ...marks.pr, state } };
+		return marks.pr === undefined ? marks : { ...marks, prs: prStates.rowOf(prsOfWork(marks.pr, options.settings.prLinksOf(id), made)) };
 	});
 
 	const rendererDir = fileURLToPath(new URL("../../out/renderer/", import.meta.url));

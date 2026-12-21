@@ -60,12 +60,29 @@
 .item .dot { margin-right: 6px; }
 .dot.amber { background: var(--amber); }
 .dot.blue { background: var(--blue); }
-/* the Work's own pull request, coloured by its state (grey until gh has said); a click opens it */
-.item .pr-ico { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--mute); }
-.item .pr-ico:hover { background: var(--hover); }
-.item .pr-ico[data-pr-state="open"] { color: var(--green); }
-.item .pr-ico[data-pr-state="merged"] { color: var(--violet); }
-.item .pr-ico[data-pr-state="closed"] { color: var(--red); }
+/* a pull request's icon and words in its state's colour, grey until gh has said (shared/git.ts PR_KINDS) */
+.prk { color: var(--mute); }
+.prk:is([data-pr-state="failed"], [data-pr-state="closed"]) { color: var(--red); }
+.prk:is([data-pr-state="conflict"], [data-pr-state="changes"]) { color: var(--warn); }
+.prk[data-pr-state="running"] { color: var(--link); }
+.prk[data-pr-state="ready"] { color: var(--green); }
+.prk[data-pr-state="merged"] { color: var(--violet); }
+/* a Work's pull requests on its row: how many, and the most urgent one's state; a click opens that one, the card says them all */
+.item .pr-ico { flex: none; display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 4px; margin-right: -4px; border-radius: 6px; }
+.item .pr-ico b { font-weight: 400; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--mute); }
+.item .pr-ico:is(:hover, .open) { background: var(--on); }
+.pr-ico .prk, .prcard .prk { display: grid; }
+.menu.prcard .ico { margin-top: 2.5px; color: inherit; }
+.menu.prcard { width: 350px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 6px; overflow-y: auto; }
+.prcard > a { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 12px; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.prcard > a:is(:hover, :focus-visible) { background: var(--hover); }
+.prcard > :focus-visible { outline-offset: -2px; }
+.prc-t { font-size: 13.5px; line-height: 19px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.prc-s { grid-column: 2; display: flex; gap: 10px; font-size: 12.5px; line-height: 19px; color: var(--mute); }
+.prc-s > :first-child { flex: 1; min-width: 0; }
+.prc-s .prk { display: inline; }
+.prc-n { flex: none; font-variant-numeric: tabular-nums; }
+.menu.prcard > button { padding-left: 36px; font-size: 12.5px; color: var(--mute); }
 /* a row with nested sessions folds them: the chevron after its title shows on hover (down while they show) and stays, pointing
    right, while they are folded, as a group head's does */
 .item .kid-fold { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; border-radius: 5px; color: var(--mute); }

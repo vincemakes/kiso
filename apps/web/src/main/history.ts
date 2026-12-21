@@ -5,6 +5,7 @@ import { sessionFolders } from "@vincemakes/kiso-code/config";
 import type { HistoryReply, WorkRow } from "../shared/history.js";
 import type { LogMeta } from "./history-worker.js";
 import { tellUnreadable } from "./logs.js";
+import type { Pr } from "./prs.js";
 
 /**
  * The history: every Work of every project folder under the kiso home, the
@@ -27,6 +28,9 @@ interface Read {
 
 /** What a Work is doing now: a run live, here or in another process, or waiting for an answer. */
 export type LiveState = (key: string, sessionId: string) => Promise<Pick<WorkRow, "state" | "elsewhere">>;
+
+/** What the host keeps of a Work beyond its log, given the pull requests its log made. */
+export type Marks = (id: string, made: readonly Pr[]) => Pick<WorkRow, "parent" | "pinned" | "archived" | "unread" | "pr" | "prs">;
 
 /** The folder's files as one string: it changes when a log is added or written, or a Work's name file (`<id>.meta.json`, the
  *  runtime's titles read it) is written by a rename. */
@@ -57,13 +61,13 @@ function printOf(dir: string): string {
 export class History {
 	readonly #home: string;
 	readonly #live: LiveState;
-	readonly #marksOf: (id: string) => Pick<WorkRow, "parent" | "pinned" | "archived" | "unread" | "pr">;
+	readonly #marksOf: Marks;
 	readonly #reads = new Map<string, Read>();
 	readonly #queue: string[] = [];
 	#worker: Worker | null = null;
 	#inflight: string | null = null;
 
-	constructor(home: string, live: LiveState, marksOf: (id: string) => Pick<WorkRow, "parent" | "pinned" | "archived" | "unread" | "pr"> = () => ({})) {
+	constructor(home: string, live: LiveState, marksOf: Marks = () => ({})) {
 		this.#home = home;
 		this.#live = live;
 		this.#marksOf = marksOf;
@@ -91,7 +95,7 @@ export class History {
 				rows.push({
 					// a fork's parent: the store's own record (any app made it), else the host's (forks it made before)
 					...(meta.forkedFrom !== undefined ? { parent: meta.forkedFrom } : meta.startedBy !== undefined ? { parent: meta.startedBy } : {}),
-					...this.#marksOf(meta.id),
+					...this.#marksOf(meta.id, meta.prs ?? []),
 					id: meta.id,
 					key,
 					folder: basename(folder.workspace),
