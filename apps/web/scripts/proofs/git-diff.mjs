@@ -1,7 +1,8 @@
 // One changed file's lines (`GET /desk/git?diff=`), against real repositories and with no browser: the numbers and the gap; a file a command
 // made; a path the folder does not list as changed is refused, and so is a file no door reads; a path is a name and never a pattern; a folder
 // that is a part of its repository sees its own files only; the programs a repository's settings name are not started, and the index is not
-// written; a binary file, a very large diff and a repository before its first commit are said as what they are.
+// written; a binary file, a very large diff and a repository before its first commit are said as what they are. The commit takes the ticked
+// paths as names too: a file whose name another's would match as a pattern stays out.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ const { check, verdict } = checker("git-diff");
 for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name]; // a push hook's own repository
 const ws = scratch("gd-ws");
 process.env.KISO_HOME = join(ws, "home");
-const { gitRead } = await import("../../dist/main/git.js");
+const { commit, gitRead } = await import("../../dist/main/git.js");
 const { patchLines } = await import("../../dist/renderer/state/diff.js");
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=p", "-c", "user.email=p@x", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const put = (path, text) => (mkdirSync(join(ws, path, ".."), { recursive: true }), writeFileSync(join(ws, path), text));
@@ -83,4 +84,17 @@ git(fresh, "init", "-q", "-b", "main");
 writeFileSync(join(fresh, "a.txt"), "first\n");
 git(fresh, "add", "a.txt");
 check(lines(await ask(fresh, "a.txt", "uncommitted")).join() === "1+first", "before the first commit, everything is new");
+
+const tick = scratch("gd-tick");
+const at = (path, text) => (mkdirSync(join(tick, path, ".."), { recursive: true }), writeFileSync(join(tick, path), text));
+git(tick, "init", "-q", "-b", "main"), git(tick, "config", "user.name", "p"), git(tick, "config", "user.email", "p@x");
+for (const p of ["app/[id]/page.ts", "app/i/page.ts", "app/[id]/gone.ts", "app/i/gone.ts"]) at(p, "one\n");
+git(tick, "add", "."), git(tick, "commit", "-qm", "base");
+for (const p of ["app/[id]/page.ts", "app/i/page.ts"]) at(p, "two\n");
+for (const p of ["app/[id]/made.ts", "app/i/made.ts"]) at(p, "made\n");
+for (const p of ["app/[id]/gone.ts", "app/i/gone.ts"]) rmSync(join(tick, p));
+const took = {};
+for (const name of ["page", "made", "gone"]) await commit(tick, name, [`app/[id]/${name}.ts`]), (took[name] = git(tick, "show", "--name-only", "--format=", "HEAD").trim().split("\n").join("+"));
+const left = git(tick, "status", "--porcelain", "-uall").trimEnd();
+check(["page", "made", "gone"].every((n) => took[n] === `app/[id]/${n}.ts`) && left === " D app/i/gone.ts\n M app/i/page.ts\n?? app/i/made.ts", `ticking app/[id]/… commits that file alone, edited, new or deleted; app/i/… stays uncommitted (${JSON.stringify(took)}; left ${JSON.stringify(left)})`);
 verdict();
