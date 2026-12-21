@@ -1,5 +1,7 @@
+import type { GitFile, GitReply } from "../../shared/git.js";
 import type { State, Step } from "./model.js";
 import { editDiff, linesOf, type DiffLine } from "./diff.js";
+import type { Scope } from "./sides.js";
 
 /**
  * What the Workbench needs that is not drawing: the one
@@ -51,6 +53,15 @@ export interface Change {
 	readonly exact: boolean;
 }
 
+/** What Changes can show: the whole branch, what is in no commit yet, the latest run's own edits. On the base branch itself the first is only
+ *  there with commits that are not pushed; a folder without git has the run alone. */
+export const scopesOf = (git: GitReply): readonly Scope[] => (!git.repo ? ["run"] : git.base === null || (git.branch === git.base && git.ahead === 0) ? ["uncommitted", "run"] : ["branch", "uncommitted", "run"]);
+/** The one asked for, else the one Changes opens on: the branch, or on the base branch what is uncommitted. */
+export const scopeOf = (git: GitReply, asked?: Scope): Scope => ((all) => (asked !== undefined && all.includes(asked) ? asked : git.branch === git.base && all.length > 1 ? "uncommitted" : all[0]!))(scopesOf(git));
+/** In the order of their paths: git gives the files it does not track yet last. */
+export const filesIn = (git: GitReply, scope: Scope): readonly GitFile[] => [...(scope === "branch" ? git.files : scope === "uncommitted" ? git.uncommitted : [])].sort((a, b) => (a.path < b.path ? -1 : 1));
+export const totalOf = (files: readonly { readonly added: number | null; readonly removed: number | null }[]): { readonly added: number; readonly removed: number } => ({ added: files.reduce((n, f) => n + (f.added ?? 0), 0), removed: files.reduce((n, f) => n + (f.removed ?? 0), 0) });
+
 /** The path a step wrote, as the folder sees it (`root` is the folder's real path; absolute paths inside it are made relative). */
 export function relativeTo(root: string | null, path: string): string {
 	return root !== null && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path.replace(/^\.\//, "");
@@ -74,7 +85,7 @@ export function changesOf(state: State, root: string | null): Change[] {
 		const entry = byPath.get(path) ?? { lines: [], created: false, exact: true };
 		if (step.name === "write_file") {
 			const content = typeof step.input?.["content"] === "string" ? (step.input["content"] as string) : "";
-			entry.lines.push(...linesOf(content).map((text): DiffLine => ({ kind: "add", text })));
+			entry.lines.push(...linesOf(content).map((text, i): DiffLine => ({ kind: "add", text, n: i + 1 })));
 			if (step.output?.created === true) entry.created = true;
 			else entry.exact = false;
 		} else entry.lines.push(...editDiff(step.input));

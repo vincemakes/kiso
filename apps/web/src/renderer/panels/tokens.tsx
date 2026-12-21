@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * Code in a file's Source, coloured by a few kinds only: comments, strings, numbers and keywords. A light hand, not a parser: no
+ * Code in a file's Code view and in Changes, coloured by a few kinds only: comments, strings, numbers and keywords. A light hand, not a parser: no
  * language is understood, a file that is not code is shown as it is, and the text is never changed (only wrapped).
  */
 const HASH = /\.(py|sh|bash|zsh|rb|ya?ml|toml|r|pl)$/i;
@@ -29,3 +29,6 @@ export function coloured(path: string, text: string): ReactNode {
 	out.push(text.slice(at));
 	return out;
 }
+
+/** One line on its own, as Changes shows it: a line inside a block comment is known by the star it starts with. */
+export const colouredLine = (path: string, line: string): ReactNode => (SLASH.test(path) && /^\s*(\/\*|\*( |\/|$))/.test(line) ? <span data-tok="com">{line}</span> : coloured(path, line));
