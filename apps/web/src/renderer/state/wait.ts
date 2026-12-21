@@ -1,4 +1,4 @@
-import { fmt, t, tokens } from "../i18n/index.js";
+import { fmt, t, thousands, tokens } from "../i18n/index.js";
 
 /** `event: wait` — the host's live wait for the model's next response (the runtime's RequestWait, stamped `at` with the host's
  *  clock). Not durable: a stream opened mid-wait is sent the open one. */
@@ -21,28 +21,31 @@ export interface Held { readonly end: "silence" | "deadline"; readonly stalls: n
 /** A route sends a keep-alive about every 15 s: after three missed ones the line no longer says the request is active. */
 const ACTIVE_MS = 45_000;
 
+/** The context's size and who said it: the last bill (the Context section's figure), or a clear since then (the figure its own line gives). */
+export interface Size { readonly tokens: number; readonly from: "bill" | "clear" }
+
 /** A wait the page shows: `since` and `aliveAt` on the page's own clock. */
 export interface Wait {
 	readonly since: number;
 	readonly attempt: number;
 	readonly reason: string | null;
 	readonly contextTokens: number | null;
-	/** contextTokens is the last bill's figure, as the Context section has it; false: the runtime's estimate */
-	readonly billed: boolean;
+	/** whose figure contextTokens is; "estimate": the runtime's, when nothing told describes the context */
+	readonly from: Size["from"] | "estimate";
 	readonly aliveAt: number | null;
 	/** the run waits for the person's choice (retry, longer, another model); null otherwise */
 	readonly held: Held | null;
 }
 
 /** The wait on this page's clock, or null once the model is answering or nothing is asked. */
-export const waitOf = (f: WaitFrame, bill: number | null = null, now = Date.now()): Wait | null =>
+export const waitOf = (f: WaitFrame, size: Size | null = null, now = Date.now()): Wait | null =>
 	f.phase === "waiting" || f.phase === "held"
 		? {
 				since: now - Math.max(0, f.at - f.since),
 				attempt: f.attempt,
 				reason: f.reason,
-				contextTokens: bill ?? f.contextTokens,
-				billed: bill !== null,
+				contextTokens: size?.tokens ?? f.contextTokens,
+				from: size?.from ?? "estimate",
 				aliveAt: f.aliveAt === undefined ? null : now - Math.max(0, f.at - f.aliveAt),
 				held: f.phase === "held" ? (f.hold ?? { end: "silence", stalls: 2, boundMs: 0 }) : null,
 			}
@@ -66,5 +69,5 @@ export function waitLine(w: Wait, now: number): string {
 	if (w.held !== null) return fmt(w.held.end === "deadline" ? t.waitHeldDeadline : t.waitHeld, { time });
 	if (w.aliveAt !== null && now - w.aliveAt < ACTIVE_MS) return fmt(w.attempt > 1 ? t.waitActiveAgain : t.waitActive, { n: w.attempt, time });
 	if (w.attempt > 1) return fmt(t.waitRetry, { reason: w.reason ?? t.waitError, n: w.attempt, time });
-	return [t.waitModel, ...(w.contextTokens !== null && w.contextTokens > 0 ? [fmt(w.billed ? t.waitContext : t.waitContextAbout, { n: tokens(w.contextTokens) })] : []), time].join(" · ");
+	return [t.waitModel, ...(w.contextTokens !== null && w.contextTokens > 0 ? [fmt(w.from === "bill" ? t.waitContext : t.waitContextAbout, { n: (w.from === "clear" ? thousands : tokens)(w.contextTokens) })] : []), time].join(" · ");
 }

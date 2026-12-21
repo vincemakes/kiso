@@ -148,24 +148,24 @@ check(li("- [ ] a\n- [x] b").map((i) => i.task).join() === "false,true" && li("1
 }
 // the waiting line: which words when, and whose figure the size is
 {
-	const wait = (over, bill) => waitLine(waitOf({ phase: "waiting", since: 0, attempt: 1, reason: null, contextTokens: 205_700, at: 100_000, ...over }, bill, 500_000), 500_000);
+	const wait = (over, bill) => waitLine(waitOf({ phase: "waiting", since: 0, attempt: 1, reason: null, contextTokens: 205_700, at: 100_000, ...over }, bill && { tokens: bill, from: "bill" }, 500_000), 500_000);
 	check(wait({}, 377_700) === "Waiting for model · 377.7k context · 1m 40s" && wait({}, null) === "Waiting for model · ~205.7k context · 1m 40s", "the size is the last bill's; the estimate, with its ~, only without one");
 	check(wait({ aliveAt: 56_000 }, 377_700) === "Still waiting · request active · 1m 40s" && wait({ aliveAt: 55_000 }, 377_700) === wait({}, 377_700), "active while a keep-alive came in the last 45 s, then today's words again");
 	check(wait({ attempt: 2, reason: "no response" }) === "Retrying · no response · attempt 2 · 1m 40s total" && wait({ attempt: 2, reason: "no response", aliveAt: 99_000 }) === "Still waiting · request active · attempt 2 · 1m 40s total", "a second attempt says its number, active or not");
 	const s = initialState();
 	const wired = () => (reduce(s, { kind: "frame", name: "wait", data: { phase: "waiting", since: 0, attempt: 1, reason: null, contextTokens: 9_000, at: 0 } }), s.turns[0].wait);
 	reduce(s, { kind: "event", event: { type: "user_input", seq: 0, content: "go" } });
-	check(wired().contextTokens === 9_000 && !wired().billed, "no bill yet: the estimate");
+	check(wired().contextTokens === 9_000 && wired().from === "estimate", "no bill yet: the estimate");
 	reduce(s, { kind: "frame", name: "usage", data: { turn: {}, call: { fresh: 67_700, cacheRead: 310_000 }, window: null } });
-	check(wired().contextTokens === s.context.tokens && wired().billed, "a bill: the figure of the Context section");
+	check(wired().contextTokens === s.context.tokens && wired().from === "bill", "a bill: the figure of the Context section");
 	reduce(s, { kind: "event", event: { type: "summarized", seq: 1, coversToSeq: 0, summary: "x" } });
-	check(wired().contextTokens === 9_000 && !wired().billed, "a compaction since: that bill no longer describes the context");
+	check(wired().contextTokens === 9_000 && wired().from === "estimate", "a compaction since: that bill no longer describes the context");
 	const bill = (cacheRead) => reduce(s, { kind: "frame", name: "usage", data: { turn: {}, call: { fresh: 0, cacheRead }, window: null } });
 	const clear = () => reduce(s, { kind: "frame", name: "compaction", data: { outcome: "cleared", seq: 2, thinking: true, idleMs: 7_200_000, pre: 377_700, post: 150_200 } });
-	(bill(377_700), clear());
-	check(!wired().billed, "a clear since: the same");
+	(bill(377_700), clear(), clear());
+	check(waitLine(wired(), Date.now()).startsWith("Waiting for model · ~150k context"), "a clear since, told once or twice: the figure of the clear's own line");
 	(bill(150_000), clear());
-	check(wired().contextTokens === 150_000 && wired().billed, "the clear told again on a reconnect does not end the newer bill");
+	check(wired().contextTokens === 150_000 && wired().from === "bill", "the clear told again on a reconnect does not end the newer bill");
 }
 // finding #47: an hour or more has its hour (no day unit); below an hour nothing changes
 const secs = (n) => n * 1000;
