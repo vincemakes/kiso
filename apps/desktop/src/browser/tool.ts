@@ -16,7 +16,7 @@ export const PARAMETERS = {
 		action: { type: "string", enum: ["open", "look", "eval", "close"] },
 		target: { type: "string", description: "an HTML file of the folder, or an address on this computer" },
 		page: { type: "string", description: "the id `open` gave" },
-		width: { type: "integer", minimum: 320, maximum: 1920, description: "the page's width, 320 to 1920; 1280 when not given. 390 shows a phone's layout" },
+		width: { type: "integer", minimum: 320, maximum: 1920, description: "the page's width, 320 to 1920. 390 shows a phone's layout. When not given: 1280 for `open`, the page's last width for `look`" },
 		scroll: { type: "integer", minimum: 0, description: "how far down the page the picture starts, in pixels; 0 when not given" },
 		picture: { type: "boolean", description: "`false` leaves the picture out" },
 		expression: { type: "string", description: "JavaScript; its JSON value comes back, 8 KB at most, within 5 s" },
@@ -130,7 +130,7 @@ export class BrowserTools {
 			const wrong = wrongFields({ ...input });
 			if (wrong !== null) return wrong;
 			const allowed = toAsk.delete(ctx.callId ?? "");
-			const view: View = { width: input.width ?? 1280, scroll: input.scroll ?? 0, picture: input.picture !== false };
+			const view: View = { ...(input.width !== undefined ? { width: input.width } : {}), scroll: input.scroll ?? 0, picture: input.picture !== false };
 			if (input.action === "open") {
 				const target = input.target!.trim();
 				const address = addressOf(target);
