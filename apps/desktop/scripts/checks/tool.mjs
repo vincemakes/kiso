@@ -1,5 +1,7 @@
 // The model's `browser` tool as the host registers it (src/browser/tool.ts): its schema, who is asked, and what reaches main.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { test } from "node:test";
 import { addressOf, BrowserTools, DESCRIPTION, PARAMETERS, wrongFields } from "../../dist/browser/tool.js";
 
@@ -105,4 +107,36 @@ test("main hears of a conversation's commands only once it used the browser", as
 	assert.deepEqual(t.told.at(-1), { type: "commands", work: "w", commands: [{ pid: 7 }] });
 	t.heard("over");
 	assert.deepEqual(t.told.at(-1), { type: "work-ended", work: "w" });
+});
+
+test("what is known of a conversation outlives its agent, and ends with the conversation", async () => {
+	const told = [];
+	const tools = new BrowserTools((m) => (told.push(m), m.type === "browser" && queueMicrotask(() => tools.answer(m.id, { text: "done" }))));
+	let heard;
+	const make = () => tools.for({ id: "w", tier: () => "default", commands: () => [], heed: (h) => (heard = h), address: async () => "" });
+	const look = ({ tools: [tool] }) => tool.execute({ action: "look", page: "t1" }, { callId: "c", signal: new AbortController().signal });
+	await look(make());
+	const shell = spawn("sleep 30 >/dev/null 2>&1 & echo $!", { shell: true, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+	const child = Number(String((await once(shell.stdout, "data"))[0]));
+	if (shell.exitCode === null) await once(shell, "exit");
+	try {
+		heard("ended", shell.pid);
+		const again = make();
+		const from = told.length;
+		heard("ended");
+		assert.equal((await look(again)).isError, false);
+		assert.deepEqual(told.at(-1).commands.map((c) => c.pid), [child], "the server a command left is still the conversation's");
+		assert.ok(told.slice(from).some((m) => m.type === "commands" && m.commands.length === 1), "main is told of an ended command without a new use");
+		make();
+		heard("over");
+		assert.deepEqual(told.at(-1), { type: "work-ended", work: "w" });
+		// a conversation taken out of the archive starts anew
+		const count = told.length;
+		heard("over");
+		assert.equal(told.length, count);
+		await look(make());
+		assert.deepEqual(told.at(-1).commands, []);
+	} finally {
+		process.kill(child, "SIGKILL");
+	}
 });

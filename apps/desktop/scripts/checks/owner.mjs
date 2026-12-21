@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { test } from "node:test";
-import { leftBy, leftIn, ownedPorts, readSystem, rootOf, Roots } from "../../dist/browser/owner.js";
+import { leftBy, leftIn, ownedPorts, readSystem, rootOf, Roots, systemOf } from "../../dist/browser/owner.js";
 
 const rows = (...list) => new Map(list.map(([pid, ppid, started = "Mon"]) => [pid, { pid, ppid, started }]));
 const base = [[1, 0], [100, 1], [200, 100], [210, 200], [220, 210], [300, 1], [400, 401], [401, 400]];
@@ -91,4 +91,11 @@ test("the system says what a real command left, with the same start time as the 
 	} finally {
 		process.kill(child, "SIGKILL");
 	}
+});
+
+test("no listener at all, or no process, is a question that failed", () => {
+	const table = "  10     1 Mon Jan  5 10:00:00 2026\n";
+	assert.deepEqual([...systemOf("p10\nn127.0.0.1:80\n", table).listeners.keys()], [80]);
+	assert.equal(systemOf("", table), null);
+	assert.equal(systemOf("p10\nn127.0.0.1:80\n", ""), null);
 });

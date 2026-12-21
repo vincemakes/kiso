@@ -35,7 +35,7 @@ await new Promise((ok) => model.listen(0, "127.0.0.1", ok));
 const origin = `http://127.0.0.1:${model.address().port}`;
 function home() {
 	const dir = scratch("tool-home");
-	writeFileSync(join(dir, "config.json"), JSON.stringify({ model: "mock", models: { mock: { kind: "openai-compat", model: "mock-1", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", contextWindow: 200_000 } } }));
+	writeFileSync(join(dir, "config.json"), JSON.stringify({ model: "mock", models: { other: { kind: "openai-compat", model: "mock-2", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", contextWindow: 200_000 }, mock: { kind: "openai-compat", model: "mock-1", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", contextWindow: 200_000 } } }));
 	writeFileSync(join(dir, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-mock-0000", savedAt: 1 } } }));
 	return dir;
 }
@@ -139,21 +139,31 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 	check(left.answers[2].includes('"Home", loaded') && left.questions.length === 0, `a server that a command left running with \`&\` is the conversation's (${left.answers[2].split("\n")[0]})`);
 	check(/`close` does not take `width`/.test(left.answers[3]), `a field of another action is refused by name (${left.answers[3]})`);
 
+	// another model: the conversation's agent is made again (twice: before a use, and before the archive below, with no use after)
+	const remade = (model) => app.eval(`fetch("/desk/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "left", profile: "${model}" }) }).then((r) => r.status)`);
+	const page = /Page (t\w+)/.exec(left.answers[2])[1];
+	const status = await remade("other");
+	const after = await turn(app, "left", [browser({ action: "look", page, picture: false }), browser({ action: "open", target: `localhost:${PORTS[2]}/long`, picture: false })]);
+	const [seen, opened] = after.answers.slice(-2);
+	check(status === 200 && after.last.model === "mock-2" && seen.includes('"Home", loaded') && opened.includes('"Long", loaded') && after.questions.length === 0, `its agent made again with another model: the page and the left server are still its own (${status}, ${after.last.model}, ${seen.split("\n")[0]})`);
+	await remade("mock");
+
 	const four = await turn(app, "four", [browser({ action: "open", target: strange })], false);
 	check(four.questions.length === 1 && !four.answers[0].includes("Stranger"), `a no is a no, and the yes of one conversation is not another's (${four.answers[0].slice(0, 120)})`);
 
 	const act = (session, what) => app.eval(`fetch("/desk/work", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "${session}", act: "${what}" }) }).then(async (r) => r.status + " " + (await r.text()))`);
 	const open = (await modelViews(app)).length;
 	const put = await act("left", "archive");
-	check(await waitUntil(async () => (await modelViews(app)).length === open - 1, 5_000), `an archived conversation's page is closed, the others stay (${put})`);
+	check(await waitUntil(async () => (await modelViews(app)).length === open - 2, 5_000), `an archived conversation's pages are closed, the others stay (${put})`);
 
 	// ── the window nobody sees ──
 	const windows = () => app.main(`electron.BaseWindow.getAllWindows().map((w) => ({ seen: w.isVisible(), focus: w.isFocused(), can: w.isFocusable(), listed: !w.excludedFromShownWindowsMenu, size: w.contentView.children.length }))`);
 	const unseen = async (when) => { const all = await windows(); const its = all.filter((w) => !w.listed); check(all.length === 2 && its.length === 1 && !its[0].seen && !its[0].focus && !its[0].can && its[0].size > 0, `${when}: the pages' window is not shown, not listed and cannot be typed into${all.length === 2 ? "" : ` (${JSON.stringify(all)})`}`); return all.find((w) => w.listed)?.seen; };
 	await unseen("with pages open");
-	await app.main(`(electron.BaseWindow.getAllWindows().find((w) => !w.excludedFromShownWindowsMenu).close(), 0)`);
+	// macOS making the app active shows its window again (main.ts): were that to happen in between, the line below says so
+	await app.main(`(globalThis.active = 0, electron.app.on("did-become-active", () => globalThis.active++), electron.BaseWindow.getAllWindows().find((w) => !w.excludedFromShownWindowsMenu).close(), 0)`);
 	await sleep(800);
-	check((await unseen("the window closed")) === false && alive(app.pid), "closing the window hides it and the app goes on, as before");
+	check((await unseen("the window closed")) === false && alive(app.pid), `closing the window hides it and the app goes on, as before (made active ${await app.main("globalThis.active")} times since)`);
 	await app.main(`(electron.app.emit("activate"), 0)`);
 	await sleep(800);
 	check((await unseen("the Dock icon pressed")) === true, "the app's own window comes back");

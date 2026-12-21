@@ -79,9 +79,12 @@ const run = (file: string, args: readonly string[]): Promise<string> => new Prom
 
 /** Both questions, off main's thread; null when the system does not answer, and then nothing is anyone's. */
 export async function readSystem(): Promise<System | null> {
-	const [open, table] = await Promise.all([run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]), run("/bin/ps", ["-axo", "pid=,ppid=,lstart="])]);
+	return systemOf(...(await Promise.all([run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]), run("/bin/ps", ["-axo", "pid=,ppid=,lstart="])])));
+}
+
+/** Their two answers read; an empty one is a question that failed. */
+export function systemOf(open: string, table: string): System | null {
 	const processes = new Map([...table.matchAll(/^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/gm)].map(([, pid, ppid, started]) => [Number(pid), { pid: Number(pid), ppid: Number(ppid), started: started! }]));
-	if (processes.size === 0) return null;
 	const listeners = new Map<number, Set<number>>();
 	let pid = 0;
 	for (const line of open.split("\n")) {
@@ -89,7 +92,8 @@ export async function readSystem(): Promise<System | null> {
 		const port = /^n.*:(\d+)$/.exec(line)?.[1];
 		if (port !== undefined) listeners.set(Number(port), (listeners.get(Number(port)) ?? new Set()).add(pid));
 	}
-	return { listeners, processes };
+	// kiso's host always listens: no listener at all is no answer
+	return processes.size === 0 || listeners.size === 0 ? null : { listeners, processes };
 }
 
 /**

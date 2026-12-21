@@ -33,6 +33,15 @@ interface Input {
 	readonly picture?: boolean;
 }
 
+/** What is known of a conversation. Its agent may be made again (another model or setting): this stays. */
+interface Known {
+	used: boolean;
+	/** what ended commands left running */
+	readonly left: Command[];
+	/** while the system is asked for it */
+	asking: Promise<void>;
+}
+
 /** Each action's own fields, the one it needs first. */
 const FIELDS: Readonly<Record<Input["action"], readonly string[]>> = { open: ["target", "width", "scroll", "picture"], look: ["page", "width", "scroll", "picture"], close: ["page"] };
 
@@ -55,6 +64,7 @@ export function addressOf(target: string): string | null {
 export class BrowserTools {
 	readonly #tell: (message: FromTools) => void;
 	readonly #asked = new Map<number, (reply: BrowserReply) => void>();
+	readonly #known = new Map<string, Known>();
 	#nextId = 0;
 
 	constructor(tell: (message: FromTools) => void) {
@@ -69,23 +79,29 @@ export class BrowserTools {
 
 	/** The tool of one conversation. */
 	readonly for = (work: BrowserWork): Extension => {
-		let used = false;
+		const known = (): Known => {
+			let it = this.#known.get(work.id);
+			if (it === undefined) this.#known.set(work.id, (it = { used: false, left: [], asking: Promise.resolve() }));
+			return it;
+		};
 		/** the calls for whose port the person was to be asked, and whether the permission tier leaves anyone to ask */
 		const toAsk = new Map<string, boolean>();
-		/** what ended commands left running; `asking` while the system is asked */
-		const left: Command[] = [];
-		let asking = Promise.resolve();
-		const commands = (): Command[] => [...work.commands().map((pid) => ({ pid })), ...left];
+		const commands = (): Command[] => [...work.commands().map((pid) => ({ pid })), ...known().left];
 		work.heed((what, pid) => {
-			if (what === "over") return void (used && this.#tell({ type: "work-ended", work: work.id }));
-			asking = asking.then(async () => {
-				if (pid !== undefined) left.push(...(await leftBy(pid)));
-				if (used) this.#tell({ type: "commands", work: work.id, commands: commands() });
+			const of = known();
+			if (what === "over") {
+				this.#known.delete(work.id);
+				return void (of.used && this.#tell({ type: "work-ended", work: work.id }));
+			}
+			of.asking = of.asking.then(async () => {
+				if (pid !== undefined) of.left.push(...(await leftBy(pid)));
+				if (of.used && this.#known.get(work.id) === of) this.#tell({ type: "commands", work: work.id, commands: commands() });
 			});
 		});
 		const ask = async (call: BrowserCall): Promise<BrowserReply> => {
-			used = true;
-			await asking;
+			const of = known();
+			of.used = true;
+			await of.asking;
 			const id = this.#nextId++;
 			return new Promise((resolve) => {
 				this.#asked.set(id, resolve);
