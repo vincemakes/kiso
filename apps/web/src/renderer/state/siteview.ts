@@ -39,6 +39,18 @@ export function siteUrl(raw: string): string | null {
 	return url.href;
 }
 
+/** An address and nothing else: with its scheme, this computer's, or a bare name with a port. */
+const ADDRESS = /^([a-z][a-z0-9+.-]*:\/\/|(localhost|127\.0\.0\.1|\[::1\]|[\w-]+(?=:\d))(:\d+)?([/?#]|$))/i;
+/** A host by its look: a name with a dot and no number right after the last one, or four numbers. */
+const HOST = /^([^\s/?#:@]+\.[^\s/?#:@.\d][^\s/?#:@.]+|\d+(\.\d+){3})(:\d+)?([/?#]\S*)?$/;
+/** A file's name by its ending, with or without a line. Some of these end sites too (`.md`, `.rs`, `.sh`). */
+const FILE = /^[^?#]*\.(md|mdx|txt|rst|log|csv|tsv|json|jsonl|ya?ml|toml|xml|lock|env|cfg|conf|ini|html?|css|scss|[cm]?[jt]sx?|vue|svelte|py|rb|rs|go|java|kt|swift|cc?|cpp|hh?|hpp|cs|php|pl|sh|zsh|sql|lua|ipynb|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg|webp|ico|mov|mp[34]|zip|gz)(:\d+)*$/i;
+/**
+ * What the start field's text may be, beside a file: "address", never a file's name; "site", a site when no file is found; "either", the
+ * same, but its ending is a file's, so it is a site only when chosen: a long folder's list is cut short, and may not hold the file.
+ */
+export const readsAs = (text: string): "address" | "site" | "either" | null => (ADDRESS.test(text) ? "address" : !HOST.test(text) ? null : FILE.test(text) ? "either" : "site");
+
 /** kiso's own things that stand over the page: while one of them meets a hole, kiso's page is over the views. */
 const OVERLAY = '[role="menu"], [role="dialog"], [role="listbox"], dialog[open], .menu, .pmenu, .cmenu, .uppop, .toast, .tip.show, .row-tip, .edge-tip, [data-overlay]';
 /** frames a hole must stand still before the watcher sleeps (a transition may pause between steps) */
@@ -147,12 +159,13 @@ export interface SiteView {
 }
 
 /**
- * The view for `url` while `hole` is on the page: placed where the hole is, in front while it can be seen, closed when it goes. With
+ * The view for `url` while `hole` is on the page: placed where the hole is, in front while it can be seen, closed when it goes. An empty `url` has no view yet. With
  * `output` (a kiso session's key), a page the model made on its preview server, in the outputs' own partition, held to that server.
  */
 export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, output?: string): SiteView {
 	const bridge = window.kisoBrowser;
 	const tab = useRef<string | null>(null);
+	const blank = url === "";
 	const [at, setAt] = useState(url);
 	const [loading, setLoading] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
@@ -160,7 +173,7 @@ export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, ou
 
 	useEffect(() => {
 		const el = hole.current;
-		if (bridge === undefined || el === null) return;
+		if (bridge === undefined || el === null || blank) return;
 		watch(bridge);
 		let gone = false;
 		let mine: Hole | null = null;
@@ -188,7 +201,7 @@ export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, ou
 			wake();
 		};
 		// the tab lives as long as the hole: a new address is a navigation (below), not a new tab
-	}, [bridge]);
+	}, [bridge, blank]);
 
 	useEffect(() => {
 		if (tab.current !== null && output === undefined && url !== at) void bridge?.call({ op: "navigate", tab: tab.current, url });

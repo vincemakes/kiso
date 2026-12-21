@@ -15,7 +15,7 @@ export type What =
 	| { readonly kind: "files"; readonly dir: string }
 	/** a path of the folder, or `log:<work>/<seq>/<n>`; `mode` null: the file's own first mode */
 	| { readonly kind: "file"; readonly path: string; readonly mode: Mode | null }
-	/** http on localhost or 127.0.0.1 only (state/panels.ts) */
+	/** http on localhost or 127.0.0.1 only (state/panels.ts); in the desktop app any site, or "" until an address is typed */
 	| { readonly kind: "page"; readonly url: string };
 
 export interface Tab {

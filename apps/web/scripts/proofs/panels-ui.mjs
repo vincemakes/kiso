@@ -56,6 +56,7 @@ const openFile = async (name) => {
 };
 await app.click("[data-act=workbench]");
 check(await waitUntil(async () => (await app.count("[data-panel-body=start] [data-open]")) === 4) && (await tabs()) === "start", "the header's key opens a start page with its four tiles");
+check(await app.evaluate(`document.querySelector("[data-field=start]").placeholder === "Open a file or a local address" && document.querySelector("[data-open=page]") === null`), "a browser's field opens files and local addresses, and there is no Browser tile");
 await app.shot("workbench-start");
 await app.click("[data-open=changes]");
 check(await waitUntil(async () => (await app.count("[data-change='README.md']")) === 1) && (await tabs()) === "changes", "the start page turns into Changes: the file the run edited");

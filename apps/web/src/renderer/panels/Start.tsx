@@ -1,9 +1,10 @@
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fmt, span, t } from "../i18n/index.js";
 import { outputsOf } from "../rail/derive.js";
 import type { State } from "../state/model.js";
 import { changesOf, discoverUrls, previewUrl } from "../state/panels.js";
 import type { What } from "../state/sides.js";
+import { hasSiteView, readsAs, siteUrl } from "../state/siteview.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { atHits, ControlsContext } from "../stream/ComposerMenus.js";
 import { I, Mark } from "../stream/Icons.js";
@@ -33,11 +34,26 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 	const [text, setText] = useState("");
 	const [files, setFiles] = useState<readonly string[] | null>(null);
 	const [refused, setRefused] = useState(false);
-	const hits = text === "" || ADDRESS.test(text) || files === null ? [] : atHits(files, text);
+	// in the desktop app an address is any site (siteview.ts says what reads as one); elsewhere a page on this computer
+	const sites = hasSiteView();
+	const reads = sites ? readsAs(text.trim()) : ADDRESS.test(text) ? "address" : null;
+	const query = sites ? text.trim() : text;
+	const hits = query === "" || reads === "address" || files === null ? [] : atHits(files, query);
+	const site = reads === "site" || reads === "either" ? siteUrl(query) : null;
 	const file = (path: string): void => open({ kind: "file", path, mode: null });
-	const enter = (): void => {
-		if (!ADDRESS.test(text)) return void (hits[0] !== undefined && file(hits[0]));
-		const url = here() ? previewUrl(text, location.port) : null;
+	// what stands in the field; null once its tab has gone
+	const typed = useRef<string | null>("");
+	useEffect(() => ((typed.current = text), () => void (typed.current = null)), []);
+	const enter = async (): Promise<void> => {
+		if (reads !== "address") {
+			// before the files are known, a name that may be a site's is not guessed at
+			const found = files === null && site !== null ? atHits((await controls?.atFiles().catch(() => [])) ?? [], query) : hits;
+			if (site !== null && typed.current !== text) return;
+			if (found[0] !== undefined) file(found[0]);
+			else if (reads === "site" && site !== null) open({ kind: "page", url: site });
+			return;
+		}
+		const url = sites ? siteUrl(query) : here() ? previewUrl(text, location.port) : null;
 		setRefused(url === null);
 		if (url !== null) open({ kind: "page", url });
 	};
@@ -62,33 +78,36 @@ export function Start({ state, wkey, root, frames, inFolder }: Props): ReactNode
 		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <Lines added={sum("added")} removed={sum("removed")} /></>],
 		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length + commands === 0 ? t.start.nothingRun : [running > 0 ? fmt(t.start.running, { n: running }) : "", state.tasks.length > running ? fmt(t.start.finished, { n: state.tasks.length - running }) : "", commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : ""].filter((x) => x !== "").join(", ")],
 		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder })],
+		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, <I.globe key="i" />, t.start.anySite] as const] : []),
 	];
+	const hint = sites ? t.startFieldSite : here() ? t.startField : t.startFieldAway;
 	return (
 		<div data-panel-body="start">
 			<label className="startfield">
 				<I.search />
 				<input
 					value={text}
-					placeholder={here() ? t.startField : t.startFieldAway}
-					aria-label={here() ? t.startField : t.startFieldAway}
+					placeholder={hint}
+					aria-label={hint}
 					data-field="start"
 					onChange={(e) => {
-						setText(e.target.value);
+						setText((typed.current = e.target.value));
 						setRefused(false);
 						if (files === null) void controls?.atFiles().then(setFiles, () => setFiles([]));
 					}}
-					onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && enter()}
+					onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void enter()}
 				/>
 			</label>
-			{refused ? <div className="pnote warn">{here() ? t.previewRefused : t.previewAway}</div> : null}
-			{text !== "" && !ADDRESS.test(text) && files !== null ? (
+			{refused ? <div className="pnote warn">{sites ? t.siteRefused : here() ? t.previewRefused : t.previewAway}</div> : null}
+			{query !== "" && reads !== "address" && files !== null ? (
 				<div className="card tree">
-					{hits.length === 0 ? <div className="pnote">{t.atNone}</div> : null}
+					{hits.length === 0 && site === null ? <div className="pnote">{t.atNone}</div> : null}
 					{hits.map((p) => (
 						<button key={p} data-hit={p} onClick={() => file(p)}>
 							<b>{p}</b>
 						</button>
 					))}
+					{site !== null ? <button data-site={site} onClick={() => open({ kind: "page", url: site })}><b>{fmt(t.start.openSite, { url: site })}</b></button> : null}
 				</div>
 			) : null}
 			{served !== undefined ? (

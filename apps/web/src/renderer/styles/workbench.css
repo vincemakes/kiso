@@ -29,7 +29,8 @@
 .startfield { flex: none; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 13px; border-radius: 11px; background: var(--well); box-shadow: var(--well-rim); color: var(--mute); }
 .startfield input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 13.5px; color: var(--ink); }
 .startfield input::placeholder { color: var(--mute); opacity: 1; }
-.startfield:focus-within { box-shadow: 0 0 0 2px var(--blue); }
+/* inside the field: the pane around it scrolls, and would cut a ring drawn outside */
+.startfield:focus-within { box-shadow: inset 0 0 0 2px var(--blue); }
 [data-panel-body="start"] > .tree { padding: 4px; }
 [data-panel-body="start"] > .chips { padding: 0; }
 [data-panel-body="start"] > .chips button { background: var(--raise); box-shadow: var(--card); padding: 4px 12px; }
@@ -71,7 +72,7 @@
 .hit { position: absolute; inset: 0; border-radius: 12px; }
 .empty-card { padding: 14px; color: var(--mute); }
 
-.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.trio { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .trio button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; text-align: left; font-size: 13px; }
 .trio button + button { border-left: 0.5px solid var(--line); }
 .trio button:hover { background: var(--hover); }
