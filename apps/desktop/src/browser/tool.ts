@@ -33,6 +33,9 @@ interface Input {
 	readonly picture?: boolean;
 }
 
+/** how often a conversation in Full access is looked at for having left it */
+const TIER_MS = 1_000;
+
 /** What is known of a conversation. Its agent may be made again (another model or setting): this stays. */
 interface Known {
 	used: boolean;
@@ -40,6 +43,8 @@ interface Known {
 	readonly left: Command[];
 	/** while the system is asked for it */
 	asking: Promise<void>;
+	/** while it is in Full access, which is left without a word to the tool */
+	watch?: NodeJS.Timeout;
 }
 
 /** Each action's own fields, the one it needs first. */
@@ -84,39 +89,46 @@ export class BrowserTools {
 			if (it === undefined) this.#known.set(work.id, (it = { used: false, left: [], asking: Promise.resolve() }));
 			return it;
 		};
-		/** the calls for whose port the person was to be asked, and whether the permission tier leaves anyone to ask */
-		const toAsk = new Map<string, boolean>();
+		/** the calls the person was to be asked about; none in Full access, where main says that nobody has to be */
+		const toAsk = new Set<string>();
+		const full = (): boolean => work.tier() === "full-access";
 		const commands = (): Command[] => [...work.commands().map((pid) => ({ pid })), ...known().left];
 		work.heed((what, pid) => {
 			const of = known();
 			if (what === "over") {
 				this.#known.delete(work.id);
+				clearInterval(of.watch);
 				return void (of.used && this.#tell({ type: "work-ended", work: work.id }));
 			}
 			of.asking = of.asking.then(async () => {
 				if (pid !== undefined) of.left.push(...(await leftBy(pid)));
-				if (of.used && this.#known.get(work.id) === of) this.#tell({ type: "commands", work: work.id, commands: commands() });
+				if (of.used && this.#known.get(work.id) === of) this.#tell({ type: "commands", work: work.id, commands: commands(), full: full() });
 			});
 		});
 		const ask = async (call: BrowserCall): Promise<BrowserReply> => {
 			const of = known();
 			of.used = true;
 			await of.asking;
+			if (full()) of.watch ??= setInterval(() => {
+				if (full()) return;
+				clearInterval(of.watch);
+				delete of.watch;
+				this.#tell({ type: "commands", work: work.id, commands: commands(), full: false });
+			}, TIER_MS).unref();
 			const id = this.#nextId++;
 			return new Promise((resolve) => {
 				this.#asked.set(id, resolve);
-				this.#tell({ type: "browser", id, work: work.id, call, commands: commands() });
+				this.#tell({ type: "browser", id, work: work.id, call, commands: commands(), full: full() });
 			});
 		};
 		const call = async (input: Input, ctx: ToolContext): Promise<BrowserCall | string> => {
 			const wrong = wrongFields({ ...input });
 			if (wrong !== null) return wrong;
+			const allowed = toAsk.delete(ctx.callId ?? "");
 			const view: View = { width: input.width ?? 1280, scroll: input.scroll ?? 0, picture: input.picture !== false };
 			if (input.action === "open") {
 				const target = input.target!.trim();
 				const address = addressOf(target);
-				const allowed = toAsk.get(ctx.callId ?? "") === true;
-				toAsk.delete(ctx.callId ?? "");
 				if (address !== null) return { op: "open", url: address, file: false, allowed, ...view };
 				try {
 					return { op: "open", url: await work.address(target), file: true, allowed: false, ...view };
@@ -124,7 +136,7 @@ export class BrowserTools {
 					return `${target} was not opened: ${(error as Error).message}.`;
 				}
 			}
-			return input.action === "look" ? { op: "look", page: input.page!, ...view } : { op: "close", page: input.page! };
+			return input.action === "look" ? { op: "look", page: input.page!, allowed, ...view } : { op: "close", page: input.page! };
 		};
 		return {
 			name: "browser",
@@ -134,10 +146,11 @@ export class BrowserTools {
 					decide: async ({ name, input }, ctx) => {
 						if (name !== "browser") return { action: "abstain" };
 						const tier = work.tier();
-						const { action, target } = input as Partial<Input>;
-						const address = action === "open" && typeof target === "string" && wrongFields(input) === null ? addressOf(target.trim()) : null;
-						if (address !== null && tier !== "plan" && (await ask({ op: "judge", url: address })).ask === true) {
-							toAsk.set(ctx.callId ?? "", tier !== "full-access");
+						const { action, target, page } = input as Partial<Input>;
+						const address = action === "open" && typeof target === "string" ? addressOf(target.trim()) : null;
+						const judge: BrowserCall | null = address !== null ? { op: "judge", url: address } : action === "look" && typeof page === "string" ? { op: "judge", page } : null;
+						if (judge !== null && tier !== "plan" && wrongFields(input) === null && (await ask(judge)).ask === true) {
+							toAsk.add(ctx.callId ?? "");
 							return { action: "ask" };
 						}
 						return tier === "manual" ? { action: "abstain" } : { action: "allow" };

@@ -12,7 +12,7 @@ import { loaded, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab, t
  * alone decides which addresses that conversation may load. The answers are words for the model.
  *
  * Three kinds of address are let through: a file's, on a preview server of the host's; a server of a command the conversation runs; and a
- * port the person allowed in this conversation. The first two are proved again at every use, and every 2 seconds while the conversation has a
+ * port the person allowed in this conversation, or, only while it is in Full access, any port it opened there. The first two are proved again at every use, and every 2 seconds while the conversation has a
  * page open: until the next proof, up to 2 seconds, a port that changed hands stays reachable. When the system does not answer, nothing
  * is proved.
  */
@@ -34,6 +34,9 @@ interface Work {
 	readonly files: Map<string, boolean>;
 	/** ports the person allowed */
 	readonly allowed: Set<number>;
+	/** ports opened without a question in Full access, let through only while the conversation is in it */
+	readonly unasked: Set<number>;
+	full: boolean;
 	/** why a page is gone */
 	readonly gone: Map<string, string>;
 	/** the number of the question whose answer was applied last */
@@ -46,7 +49,7 @@ interface Answer {
 	readonly system: System | null;
 }
 
-type Judged = { readonly kind: "own" } | { readonly kind: "ask" | "refused"; readonly why: string };
+type Judged = { readonly kind: "own" | "unasked" } | { readonly kind: "ask" | "refused"; readonly why: string };
 
 class Busy extends Error {}
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -82,16 +85,18 @@ export class ModelPages {
 	}
 
 	/** The words for a call: never a throw, so the tool always has an answer. */
-	async answer(id: string, call: BrowserCall, commands: readonly Command[]): Promise<BrowserReply> {
+	async answer(id: string, call: BrowserCall, commands: readonly Command[], full: boolean): Promise<BrowserReply> {
 		const work = this.#work(id);
 		work.roots.set(commands, this.#asked);
+		work.full = full;
 		try {
-			if (call.op === "judge") {
+			if (call.op === "judge" && "url" in call) {
 				const judged = await this.#judge(id, work, call.url);
 				return { text: "why" in judged ? judged.why : "", ask: judged.kind === "ask" };
 			}
 			if (call.op === "open") return await this.#open(id, work, call);
 			const tab = this.#tabs.modelTabs(id).find((t) => t.id === call.page);
+			if (call.op === "judge") return { text: "", ask: tab !== undefined && (await this.#left(id, work, tab)) };
 			if (tab === undefined) return refuse(`There is no page ${call.page} in this conversation now: it ${work.gone.get(call.page) ?? "was closed, or Kiso was started again since"}. Open it again.`);
 			if (call.op === "look") return await this.#look(id, work, tab, call);
 			this.#tabs.close(tab.id);
@@ -101,11 +106,12 @@ export class ModelPages {
 		}
 	}
 
-	/** The commands the conversation runs now. What was proved through one that ended is refused from this moment, not from the next look;
+	/** The commands the conversation runs now, and whether it is in Full access. What was proved through one that ended is refused from this moment, not from the next look;
 	 *  what that one left running is proved anew. */
-	commands(id: string, commands: readonly Command[]): void {
+	commands(id: string, commands: readonly Command[], full: boolean): void {
 		const work = this.#works.get(id);
 		if (work === undefined) return;
+		work.full = full;
 		work.roots.set(commands, this.#asked);
 		work.owned = new Map([...work.owned].filter(([, roots]) => [...roots].every((root) => work.roots.has(root))));
 		this.#grant(id, work);
@@ -138,7 +144,7 @@ export class ModelPages {
 
 	#work(id: string): Work {
 		let work = this.#works.get(id);
-		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), gone: new Map(), proved: 0 }));
+		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), unasked: new Set(), full: false, gone: new Map(), proved: 0 }));
 		return work;
 	}
 
@@ -163,7 +169,7 @@ export class ModelPages {
 	}
 
 	#grant(id: string, work: Work): void {
-		const ports = [...work.owned.keys(), ...work.allowed];
+		const ports = [...work.owned.keys(), ...work.allowed, ...(work.full ? work.unasked : [])];
 		const files = [...work.files].flatMap(([origin, proved]) => (proved ? [origin] : []));
 		this.#tabs.grant(id, [...files, ...ports.flatMap((port) => NAMES.flatMap((name) => [`http://${name}:${port}`, `https://${name}:${port}`]))]);
 	}
@@ -178,7 +184,7 @@ export class ModelPages {
 	}
 
 	#granted(work: Work, url: URL): boolean {
-		return work.files.get(url.origin) === true || work.owned.has(portOf(url)) || work.allowed.has(portOf(url));
+		return work.files.get(url.origin) === true || work.owned.has(portOf(url)) || work.allowed.has(portOf(url)) || (work.full && work.unasked.has(portOf(url)));
 	}
 
 	/** Which kind of address it is, asked of the system now. */
@@ -199,7 +205,16 @@ export class ModelPages {
 		const on = system.listeners.get(port);
 		if (on?.has(process.pid) === true || on?.has(this.#host() ?? -1) === true) return no(kiso);
 		if (!(await answers(url.hostname, port))) return no(`Nothing answers at ${url.origin}. Start the server first.`);
+		if (work.full) return { kind: "unasked" };
 		return { kind: "ask", why: `The server at ${url.origin} was not started by a command this conversation runs` };
+	}
+
+	/** Whether a page stands on a port that only Full access opened, and the conversation has left it. */
+	async #left(id: string, work: Work, { page }: ModelTab): Promise<boolean> {
+		const url = new URL(page.getURL());
+		if (work.full || !work.unasked.has(portOf(url))) return false;
+		this.#prove(id, work, await this.#ask());
+		return !this.#granted(work, url);
 	}
 
 	async #open(id: string, work: Work, call: Extract<BrowserCall, { op: "open" }>): Promise<BrowserReply> {
@@ -207,8 +222,12 @@ export class ModelPages {
 		const judged = await this.#judge(id, work, call.url);
 		if (judged.kind === "refused") return refuse(judged.why);
 		if (judged.kind === "ask") {
-			if (!call.allowed) return refuse(`${judged.why}, and nobody was asked to allow it (in Full access Kiso asks no questions), so it is refused.`);
+			if (!call.allowed) return refuse(`${judged.why}, and nobody was asked to allow it, so it is refused.`);
 			work.allowed.add(portOf(new URL(call.url)));
+			this.#grant(id, work);
+		}
+		if (judged.kind === "unasked") {
+			work.unasked.add(portOf(new URL(call.url)));
 			this.#grant(id, work);
 		}
 		const already = this.#tabs.modelTabs(id);
@@ -227,14 +246,16 @@ export class ModelPages {
 	}
 
 	/** `file`: given right after an `open`, which proved the address a moment ago; whether it is a file's. */
-	async #look(id: string, work: Work, tab: ModelTab, view: View, file?: boolean): Promise<BrowserReply> {
+	async #look(id: string, work: Work, tab: ModelTab, view: View & { readonly allowed: boolean }, file?: boolean): Promise<BrowserReply> {
 		const { page } = tab;
 		const url = new URL(page.getURL());
 		if (file === undefined && url.protocol !== "about:") {
+			if (view.allowed && work.unasked.has(portOf(url))) work.allowed.add(portOf(url));
 			const answer = await this.#ask();
 			const { system } = answer;
 			this.#prove(id, work, answer);
 			if (!this.#granted(work, url)) {
+				if (system !== null && work.unasked.has(portOf(url))) return refuse(`${tab.id} is at ${url.origin}, which was opened in Full access. The conversation has left it, and nobody was asked to allow this server, so it is refused.`);
 				const why = system === null ? "the system did not say whose server it is" : system.listeners.has(portOf(url)) ? "another program listens there now" : "its server has ended";
 				return refuse(`${tab.id} is at ${url.origin}, which is no longer this conversation's: ${why}. Open the page again when its server runs.`);
 			}

@@ -66,16 +66,29 @@ test("another port asks the person, and only their yes reaches main as one", asy
 	// the same call id a second time carries no yes
 	await asked.run({ action: "open", target: PORT });
 	assert.equal(asked.told.at(-1).call.allowed, false);
-	const full = made("full-access", ask);
-	assert.equal((await full.decide({ action: "open", target: PORT })).action, "ask");
-	await full.run({ action: "open", target: PORT });
-	assert.equal(full.told.at(-1).call.allowed, false, "full access asks nobody, so nobody allowed it");
+	// so does a page that Full access opened, once the conversation has left it
+	assert.equal((await asked.decide({ action: "look", page: "t1" })).action, "ask");
+	assert.deepEqual(asked.told.at(-1).call, { op: "judge", page: "t1" });
+	await asked.run({ action: "look", page: "t1" });
+	assert.equal(asked.told.at(-1).call.allowed, true);
+});
+
+test("main is told of Full access with each call, and when the conversation leaves it", async () => {
+	const t = made("full-access");
+	assert.equal((await t.decide({ action: "open", target: PORT })).action, "allow");
+	await t.run({ action: "open", target: PORT });
+	assert.equal(t.told.at(-1).full, true);
+	assert.equal(t.told.at(-1).call.allowed, false, "nobody was asked, and it does not say so");
+	const count = t.told.length;
+	t.state.tier = "default";
+	await new Promise((ok) => setTimeout(ok, 1_300));
+	assert.deepEqual(t.told.slice(count), [{ type: "commands", work: "w", commands: [{ pid: 7 }], full: false }], "without a call, and once");
 });
 
 test("a file is opened at its server's address; one that is not to be is refused in words", async () => {
 	const t = made();
 	await t.run({ action: "open", target: "a.html", width: 390 });
-	assert.deepEqual(t.told.at(-1), { type: "browser", id: 0, work: "w", commands: [{ pid: 7 }], call: { op: "open", url: "http://127.0.0.1:9/a.html", file: true, allowed: false, width: 390, scroll: 0, picture: true } });
+	assert.deepEqual(t.told.at(-1), { type: "browser", id: 0, work: "w", commands: [{ pid: 7 }], full: false, call: { op: "open", url: "http://127.0.0.1:9/a.html", file: true, allowed: false, width: 390, scroll: 0, picture: true } });
 	const no = await t.run({ action: "open", target: "../x.txt" });
 	assert.equal(no.isError, true);
 	assert.match(no.content, /not an HTML file/);
@@ -104,7 +117,7 @@ test("main hears of a conversation's commands only once it used the browser", as
 	await t.run({ action: "look", page: "t1" });
 	t.heard("ended");
 	await settled();
-	assert.deepEqual(t.told.at(-1), { type: "commands", work: "w", commands: [{ pid: 7 }] });
+	assert.deepEqual(t.told.at(-1), { type: "commands", work: "w", commands: [{ pid: 7 }], full: false });
 	t.heard("over");
 	assert.deepEqual(t.told.at(-1), { type: "work-ended", work: "w" });
 });

@@ -189,8 +189,16 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 }
 {
 	const app = await start({ home: home(), workspace, env: { KISO_DESKTOP_BROWSER: "1", KISO_WEB_MODE: "full-access" } });
-	const full = await turn(app, "full", [browser({ action: "open", target: strange }), browser({ action: "open", target: "made.html", picture: false })]);
-	check(full.questions.length === 0 && /nobody was asked to allow it/.test(full.answers[0]) && /^Page/.test(full.answers[1]), `full access: a stranger's port is refused, a file opens (${full.answers[0]})`);
+	const full = await turn(app, "full", [browser({ action: "open", target: strange }), browser({ action: "open", target: "made.html", picture: false }), browser({ action: "open", target: app.origin })]);
+	check(full.questions.length === 0 && full.answers[0].includes('"Stranger", loaded') && /^Page/.test(full.answers[1]) && /Kiso's own address/.test(full.answers[2]), `full access: a stranger's port and a file open without a question, Kiso's own address does not (${full.answers[0].split("\n")[0]} | ${full.answers[2]})`);
+	const stood = /Page (t\w+)/.exec(full.answers[0])[1];
+	await app.eval(`fetch("/desk/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "full", mode: "default" }) }).then((r) => r.status)`);
+	const reach = () => app.main(`electron.webContents.getAllWebContents().find((w) => w.getURL() === ${JSON.stringify(strange)}).executeJavaScript('fetch("/x", { cache: "no-store" }).then(() => "reached", () => "refused")')`);
+	check(await waitUntil(async () => (await reach()) === "refused", 4_000), "full access left, with no use of the tool since: the page no longer reaches the stranger's server");
+	const no = await turn(app, "full", [browser({ action: "look", page: stood })], false);
+	check(no.questions.length === 1 && !no.answers.at(-1).includes("Stranger"), `a look at it asks, and a no is a no (${no.answers.at(-1).slice(0, 60)})`);
+	const yes = await turn(app, "full", [browser({ action: "look", page: stood }), browser({ action: "open", target: strange })]);
+	check(yes.questions.length === 1 && yes.answers.slice(-2).every((a) => a.includes('"Stranger", loaded')), `with a yes it is seen, and the port is asked about once (${yes.questions.length})`);
 	const host = app.host();
 	process.kill(host, "SIGKILL");
 	check(await waitUntil(async () => (await modelViews(app)).length === 0, 10_000), "the host killed: its pages are closed");

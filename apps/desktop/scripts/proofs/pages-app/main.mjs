@@ -48,8 +48,8 @@ async function proof() {
 	/** what the system answers, when a check says other than the truth */
 	let system = readSystem;
 	pages = new ModelPages(tabs, () => new Set([kiso.port]), () => kiso.pid, () => system());
-	const open = (work, url, commands, more = {}) => pages.answer(work, { op: "open", url, file: false, allowed: false, ...VIEW, ...more }, commands.map((pid) => ({ pid })));
-	const look = (work, id, commands, more = {}) => pages.answer(work, { op: "look", page: id, ...VIEW, ...more }, commands.map((pid) => ({ pid })));
+	const open = (work, url, commands, more = {}, full = false) => pages.answer(work, { op: "open", url, file: false, allowed: false, ...VIEW, ...more }, commands.map((pid) => ({ pid })), full);
+	const look = (work, id, commands, more = {}, full = false) => pages.answer(work, { op: "look", page: id, allowed: false, ...VIEW, ...more }, commands.map((pid) => ({ pid })), full);
 	const close = (work, id) => pages.answer(work, { op: "close", page: id }, []);
 
 	// ── the conversation's own server ──
@@ -124,6 +124,28 @@ async function proof() {
 	check(yes.error === undefined && (await pages.answer("one", { op: "judge", url: other.url("/long") }, [{ pid: mine.pid }])).ask === false, "allowed once, it is not asked again in this conversation");
 	check((await pages.answer("two", { op: "judge", url: other.url() }, [])).ask === true, "and it is in another one");
 	await close("one", idOf(yes));
+
+	// ── Full access ──
+	const judge = async (work, what, full) => (await pages.answer(work, { op: "judge", ...what }, [], full)).ask;
+	check((await judge("full", { url: other.url() }, true)) === false, "in Full access nobody is asked about another program's port");
+	const free = await open("full", other.url(), [], {}, true);
+	const freeId = idOf(free);
+	check(free.error === undefined && (await look("full", freeId, [], {}, true)).error === undefined, "it is opened, and looked at");
+	for (const [url, words] of [[kiso.url(), /Kiso's own address/], [kiso.url().replace("127.0.0.1", "localhost"), /Kiso's own address/], ["https://example.com/", /only this computer's own pages/], [`http://a:b@127.0.0.1:${other.port}/`, /user name or a password/]]) {
+		const no = await open("full", url, [], {}, true);
+		check(no.error === "refused" && words.test(no.text), `refused there too: ${url} (${no.text})`);
+	}
+	const inFree = tabs.modelTabs("full")[0].page;
+	const reachFree = () => inFree.executeJavaScript(`fetch("/again", { cache: "no-store" }).then(() => "reached", () => "refused")`);
+	check((await reachFree()) === "reached" && (await judge("full", { page: freeId }, true)) === false, "its page reaches its server");
+	pages.commands("full", [], false);
+	check((await reachFree()) === "refused", "Full access left: the page's requests are refused at once");
+	check((await judge("full", { page: freeId }, false)) === true && (await judge("full", { url: other.url() }, false)) === true, "a look at it is asked about, and so is the port");
+	const unasked = await look("full", freeId, []);
+	check(unasked.error === "refused" && /opened in Full access/.test(unasked.text) && unasked.picture === undefined, `without a yes it is refused (${unasked.text})`);
+	check((await open("full", other.url(), [])).error === "refused", "and so is opening it");
+	check((await look("full", freeId, [], { allowed: true })).error === undefined && (await reachFree()) === "reached" && (await judge("full", { page: freeId }, false)) === false, "with a yes it is looked at, and not asked about again");
+	pages.end("full");
 
 	// ── a file's page: its origin is the host's server ──
 	const file = await pages.answer("files", { op: "open", url: `http://127.0.0.1:${kiso.port}/`, file: true, allowed: false, ...VIEW }, []);
@@ -205,7 +227,7 @@ async function proof() {
 	check(reused.error !== undefined && /no longer this conversation's/.test(reused.text) && (await reach()) === "refused", "a process number that came back with another start time is not the command");
 	system = readSystem;
 	await look("one", first, [mine.pid]);
-	pages.commands("one", []);
+	pages.commands("one", [], false);
 	check((await reach()) === "refused", "a command that ended takes its server's permission with it at once");
 	await look("one", first, [mine.pid]);
 	check((await reach()) === "reached", "(it runs)");

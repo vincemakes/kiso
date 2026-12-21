@@ -11,11 +11,12 @@ export interface View {
 
 /** One step of the model's `browser` tool (browser/tool.ts asks, browser/pages.ts answers). */
 export type BrowserCall =
-	/** may this address be opened, or must the person be asked */
+	/** may this address be opened, or this page be looked at, or must the person be asked */
 	| { readonly op: "judge"; readonly url: string }
+	| { readonly op: "judge"; readonly page: string }
 	/** `file`: the host's preview server serves it; `allowed`: the person said yes to this port */
 	| ({ readonly op: "open"; readonly url: string; readonly file: boolean; readonly allowed: boolean } & View)
-	| ({ readonly op: "look"; readonly page: string } & View)
+	| ({ readonly op: "look"; readonly page: string; readonly allowed: boolean } & View)
 	| { readonly op: "close"; readonly page: string };
 
 /** The words for the model; `ask`, for a `judge`: the person has to be asked. `refused`: nothing was done; `failed`: a page may have run. */
@@ -32,9 +33,10 @@ export interface Command {
 	readonly started?: string;
 }
 
-/** `work`: the conversation; `commands`: the processes of the commands it runs now, and what ended ones left running. */
+/** `work`: the conversation; `commands`: the processes of the commands it runs now, and what ended ones left running; `full`: it is in Full
+ *  access now, where any port of this computer is opened without a question. */
 export type FromTools =
-	| { readonly type: "browser"; readonly id: number; readonly work: string; readonly call: BrowserCall; readonly commands: readonly Command[] }
-	/** one of them ended */
-	| { readonly type: "commands"; readonly work: string; readonly commands: readonly Command[] }
+	| { readonly type: "browser"; readonly id: number; readonly work: string; readonly call: BrowserCall; readonly commands: readonly Command[]; readonly full: boolean }
+	/** a command ended, or the conversation left Full access */
+	| { readonly type: "commands"; readonly work: string; readonly commands: readonly Command[]; readonly full: boolean }
 	| { readonly type: "work-ended"; readonly work: string };

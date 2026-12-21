@@ -36,7 +36,8 @@ import { readFileSync, statSync } from "node:fs";
 // sidebar's pull request card, together); they were 11,400, 430 and 9,400. src/main stays 5,300.
 // src/renderer 12,250, scripts/proofs 9,850 and src/main 5,350 from 2026-12-21, the second raise that day (owner approval 2026-12-21, relayed by the leader: the
 // Changes panel's file tree and the sidebar's pull request card, together); they were 11,850, 9,650 and 5,300. src/shared stays 450.
-const BUDGETS = { "src/main": 5350, "src/shared": 450, "src/renderer": 12250, "scripts/gates": 800, "scripts/proofs": 9850 };
+// src/main 5,450 from 2026-12-21 (owner approval 2026-12-21, relayed by the leader: the way for the desktop app's browser tool, with room for the sidebar's pull request card); it was 5,350.
+const BUDGETS = { "src/main": 5450, "src/shared": 450, "src/renderer": 12250, "scripts/gates": 800, "scripts/proofs": 9850 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;
