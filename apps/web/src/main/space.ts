@@ -347,7 +347,7 @@ export function createSpace(options: SpaceOptions): Space {
 		const unwatched = usages.watch(sessionId);
 		watching.set(sessionId, (watching.get(sessionId) ?? new Set()).add(push));
 		const open = waits.get(sessionId);
-		if (open !== undefined) push(open);
+		if (open !== undefined) push({ ...open, data: { ...(open.data as object), at: Date.now() } }); // stamped as it is sent, or the wait would start at 0 here
 		return () => (stop?.(), watching.get(sessionId)?.delete(push), unwatched());
 	};
 
