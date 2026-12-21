@@ -31,18 +31,9 @@ import { PRICING_TABLE_V1, canonicalizeUsageForModel } from "../usage/canonical.
 import { buildRentLedger, type RentParts } from "./rent.js";
 import { PROVIDER_ERROR_MESSAGE_MAX, TRACE_SCHEMA_VERSION, type Outcome, type ProviderErrorNote, type RequestTiming, type TraceRecord } from "./record.js";
 import { isModelOutput, type WaitClock } from "../request-wait.js";
+import { TRANSPORT_PROBE, isDeadlineError, type TransportMark } from "../idle-guard.js";
 
-/** The key an adapter reads its transport probe from (provider-openai's
- *  transport-probe.ts holds the other end): a symbol, so it never reaches
- *  a request body, a hash or the log. */
-export const TRANSPORT_PROBE: unique symbol = Symbol.for("kiso.transport-probe") as never;
-
-/** What an adapter's transport tells the probe. */
-export type TransportMark =
-	| { readonly kind: "sent" }
-	| { readonly kind: "headers"; readonly status: number; readonly requestId?: string }
-	| { readonly kind: "first_byte" }
-	| { readonly kind: "keepalive" };
+export { TRANSPORT_PROBE, type TransportMark };
 
 /** SMK0400-F1: what a provider error is allowed to leave in the ledger — a
  *  message capped, and with anything credential-shaped removed first: an
@@ -103,6 +94,7 @@ export interface RequestTracerDeps {
 function endedBy(outcome: Outcome, err: unknown): RequestTiming["endedBy"] {
 	if (outcome === "ok") return "done";
 	if (outcome === "aborted") return "cancel";
+	if (isDeadlineError(err)) return "deadline";
 	const message = typeof err === "object" && err !== null && typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : "";
 	return message.startsWith("stream stalled") ? "stall" : "error";
 }
@@ -152,7 +144,11 @@ export class RequestTracer {
 				timing.status = m.status;
 				if (typeof m.requestId === "string" && m.requestId !== "") providerRequestId = m.requestId.slice(0, 200);
 			} else if (m.kind === "first_byte") timing.firstByteMs ??= since();
-			else if (m.kind === "keepalive") timing.firstKeepAliveMs ??= since();
+			else if (m.kind === "keepalive") {
+				timing.lastKeepAliveMs = since();
+				timing.firstKeepAliveMs ??= timing.lastKeepAliveMs;
+				timing.keepAliveCount = (timing.keepAliveCount ?? 0) + 1;
+			}
 		};
 		const attempt = this.#wait?.state;
 		const stream = typeof upstream === "function" ? upstream({ ...options, [TRANSPORT_PROBE]: probe } as StreamOptions) : upstream;

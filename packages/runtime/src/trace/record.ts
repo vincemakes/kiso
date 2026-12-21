@@ -218,15 +218,19 @@ export interface TraceRecord {
 
 /** v8: the stages of one request. `firstModelEventMs` is the first thinking, text or tool call (ttftMs is the first adapter
  *  event of any kind, kept as it was). `endedBy`: done (the stream ended), stall (the idle guard gave up on it), cancel (the
- *  caller's abort), error (anything else the provider or the transport threw). */
+ *  caller's abort), error (anything else the provider or the transport threw), deadline (keep-alives came, the model said
+ *  nothing, and the guard's deadline ended it). `lastKeepAliveMs` and `keepAliveCount` stand beside the first: with the first
+ *  alone, a request that died after one keep-alive looks the same as one kept alive to the end. */
 export interface RequestTiming {
 	sentMs?: number;
 	headersMs?: number;
 	status?: number;
 	firstByteMs?: number;
 	firstKeepAliveMs?: number;
+	lastKeepAliveMs?: number;
+	keepAliveCount?: number;
 	firstModelEventMs?: number;
-	endedBy: "done" | "stall" | "cancel" | "error";
+	endedBy: "done" | "stall" | "deadline" | "cancel" | "error";
 }
 
 /** v8: `attempt` counts from 1 within one response; `retryReason` is absent on the first. */
@@ -360,8 +364,9 @@ export const TRACE_RECORD_FIELDS = [...TRACE_RECORD_FIELDS_V7, "timing", "wait",
 /** The fields the closed-set check does not require to be present. */
 export const TRACE_RECORD_OPTIONAL = ["purpose", "usageKnown", "servedModel", "providerError", "timing", "wait", "providerRequestId"] as const;
 
-const TIMING_STAGES = ["sentMs", "headersMs", "firstByteMs", "firstKeepAliveMs", "firstModelEventMs"] as const;
-const ENDED_BY = new Set<unknown>(["done", "stall", "cancel", "error"]);
+const TIMING_STAGES = ["sentMs", "headersMs", "firstByteMs", "firstKeepAliveMs", "lastKeepAliveMs", "firstModelEventMs"] as const;
+const TIMING_COUNTS = ["status", "keepAliveCount"] as const;
+const ENDED_BY = new Set<unknown>(["done", "stall", "deadline", "cancel", "error"]);
 
 /** SMK0400-F1: the shape of `providerError`. */
 export interface ProviderErrorNote {
@@ -473,9 +478,10 @@ export function validateTraceRecord(v: unknown): v is TraceRecord {
 	// v8: closed keys; every stage a non-negative number when stated; an integer status; a known end
 	if (v.timing !== undefined) {
 		const t = v.timing;
-		if (!isRecord(t) || !hasClosedKeys(t, [...TIMING_STAGES, "status", "endedBy"], [...TIMING_STAGES, "status"])) return false;
+		if (!isRecord(t) || !hasClosedKeys(t, [...TIMING_STAGES, ...TIMING_COUNTS, "endedBy"], [...TIMING_STAGES, ...TIMING_COUNTS])) return false;
 		if (!TIMING_STAGES.every((k) => t[k] === undefined || (isNumber(t[k]) && (t[k] as number) >= 0))) return false;
 		if (t.status !== undefined && !Number.isInteger(t.status)) return false;
+		if (t.keepAliveCount !== undefined && (!isNonNegInt(t.keepAliveCount) || t.keepAliveCount < 1)) return false; // none came: absent, never zero
 		if (!ENDED_BY.has(t.endedBy)) return false;
 	}
 	if (v.wait !== undefined) {

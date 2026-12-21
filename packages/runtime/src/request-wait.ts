@@ -17,7 +17,7 @@
 
 import type { Adapter, AdapterEvent, StreamOptions } from "@vincemakes/kiso-core";
 import { estimateTokens } from "./estimate-tokens.js";
-import type { StallHold } from "./idle-guard.js";
+import { isDeadlineError, type StallHold } from "./idle-guard.js";
 
 export interface RequestWait {
 	/** waiting: an attempt is out and the model has said nothing yet (or the
@@ -33,7 +33,7 @@ export interface RequestWait {
 	readonly reason: string | null;
 	/** the context this request carries, as the session measures it; null when unknown */
 	readonly contextTokens: number | null;
-	/** phase "held" only: how many times in a row, and for how long each */
+	/** phase "held" only: which end it was, how many times in a row, and for how long */
 	readonly hold?: StallHold;
 }
 
@@ -56,6 +56,7 @@ export function failureReason(err: unknown): string {
 	const e = (typeof err === "object" && err !== null ? err : {}) as { code?: unknown; message?: unknown; name?: unknown; status?: unknown };
 	const message = typeof e.message === "string" ? e.message : "";
 	if (message.startsWith("stream stalled")) return "no response";
+	if (isDeadlineError(err)) return "no output";
 	if (e.name === "AbortError") return "cancelled";
 	switch (e.code) {
 		case "rate_limit":

@@ -255,7 +255,9 @@ every profile (the test rigs use it).
 
 **A model that sends nothing.** Before an attempt's first model output (no thinking,
 text or tool call yet) the bound is `firstEventIdleMs` (default 120,000 ms), apart from
-`streamIdleMs`; SSE keep-alives never extend it. The first such silence in a turn is
+`streamIdleMs`. It measures silence: an SSE keep-alive comment from an OpenAI-compatible
+route starts it again, because some routes read a long context for minutes and send only
+those meanwhile. After the first output keep-alives count for nothing. The first such silence in a turn is
 resent as before. On the second in a row, a run with a person at the screen (the
 terminal, web, desktop) waits for their choice: retry, retry with 5 minutes for the
 first word (that one attempt only), or switch model; nothing is written to the log or
@@ -263,6 +265,16 @@ added to the conversation. A run with nobody to ask (`kiso -p`, subagents, backg
 tasks) gets three attempts and then ends with `the model sent nothing for …, 3 times in
 a row`; `kiso -p` exits 1. `KISO_FIRST_EVENT_MS` overrides every profile (the test rigs
 use it).
+
+**A request that is kept alive.** Nothing extends the deadline of 10 minutes for an
+attempt's first output (or `firstEventIdleMs`, where that is longer). A request that
+reaches it was alive to the end, so it is never resent by itself: with a person at the
+screen the run waits at once for their choice (retry, or switch model), and with nobody
+to ask the turn ends with `the model gave no output for 10m, though the connection
+stayed alive`. `KISO_FIRST_OUTPUT_DEADLINE_MS` overrides the 10 minutes in the terminal
+(the test rigs use it). The request trace keeps the first and the last keep-alive and
+their count, and says which of the two ended a request
+([request-trace.md](request-trace.md)).
 
 ## Signing in
 

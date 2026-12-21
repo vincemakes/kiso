@@ -52,9 +52,10 @@ function streamIdleFromEnv(): number | undefined {
 
 /** Piece C: the bound on the FIRST model event, from the environment — a
  *  positive number of milliseconds; anything else is ignored. The rigs use
- *  it to see a pre-output stall in seconds rather than two minutes. */
-function firstEventFromEnv(): number | undefined {
-	const raw = process.env.KISO_FIRST_EVENT_MS;
+ *  it to see a pre-output stall in seconds rather than two minutes, and the
+ *  deadline of a request that is kept alive rather than ten. */
+function firstEventFromEnv(name = "KISO_FIRST_EVENT_MS"): number | undefined {
+	const raw = process.env[name];
 	if (raw === undefined || raw === "") return undefined;
 	const n = Number(raw);
 	return Number.isFinite(n) && n > 0 ? n : undefined;
@@ -256,6 +257,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 	const idleFromEnv = streamIdleFromEnv(); // read once: a narrowed const, not a call per spread
 	const retriesFromEnv = maxRetriesFromEnv();
 	const firstEventEnv = firstEventFromEnv();
+	const deadlineEnv = firstEventFromEnv("KISO_FIRST_OUTPUT_DEADLINE_MS");
 	const definition: AgentDefinition = {
 		model,
 		store,
@@ -367,6 +369,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		...(idleFromEnv !== undefined ? { streamIdleMs: idleFromEnv } : {}),
 		...(retriesFromEnv !== undefined ? { maxRetries: retriesFromEnv } : {}),
 		...(firstEventEnv !== undefined ? { firstEventIdleMs: firstEventEnv } : {}),
+		...(deadlineEnv !== undefined ? { firstOutputDeadlineMs: deadlineEnv } : {}),
 		// ADR-0005 Amendment 2: the kernel announces each retry before its
 		// wait; the running row shows it. Composed with every extension's
 		// hooks by the runtime — an extension observing retries too is heard.

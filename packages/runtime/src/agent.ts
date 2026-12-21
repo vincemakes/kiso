@@ -108,8 +108,12 @@ export interface AgentDefinition {
 	 *  text or tool call yet — apart from streamIdleMs, which keeps watching a
 	 *  stream that has started (default 120 s). */
 	readonly firstEventIdleMs?: number;
+	/** The deadline (ms) of an attempt's first model output, which transport
+	 *  keep-alives do not extend (default 10 minutes; never under
+	 *  firstEventIdleMs). An attempt that reaches it is not resent by itself. */
+	readonly firstOutputDeadlineMs?: number;
 	/** The host can ask the person: when the model sends nothing on a turn
-	 *  twice in a row, the run is HELD before its next attempt (the wait's
+	 *  twice in a row, or once says nothing to the deadline, the run is HELD before its next attempt (the wait's
 	 *  phase "held") until `session.answerStall()` or a stop, instead of
 	 *  ending the turn. Ignored when `attended` is false. */
 	readonly holdOnStall?: boolean;
@@ -374,6 +378,7 @@ export class AgentRuntime {
 			...(this.#definition.streamIdleMs !== undefined ? { streamIdleMs: this.#definition.streamIdleMs } : {}),
 			...(this.#definition.onWait !== undefined ? { onWait: this.#definition.onWait } : {}),
 			...(this.#definition.firstEventIdleMs !== undefined ? { firstEventIdleMs: this.#definition.firstEventIdleMs } : {}),
+			...(this.#definition.firstOutputDeadlineMs !== undefined ? { firstOutputDeadlineMs: this.#definition.firstOutputDeadlineMs } : {}),
 			...(this.#definition.holdOnStall !== undefined ? { holdOnStall: this.#definition.holdOnStall } : {}),
 			...(this.#definition.toolRules !== undefined ? { toolRules: this.#definition.toolRules } : {}),
 			...(this.#definition.toolTable !== undefined ? { toolTable: this.#definition.toolTable } : {}),

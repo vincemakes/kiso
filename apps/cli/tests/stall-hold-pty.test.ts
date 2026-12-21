@@ -4,9 +4,12 @@
  *   - "retry" sends the request again, which the stub answers;
  *   - "switch model" stops the turn and opens the model menu.
  * Nothing about the hold is written to the log.
+ * A request that is kept alive to the deadline (2026-12-21) opens the same
+ * panel after ONE request, without the 5-minute choice.
  *
  * The stub runs OUT OF PROCESS (ptyRun is spawnSync): the first `SILENT`
- * requests get headers and then nothing; later ones get a short answer.
+ * requests get headers and then nothing (or, with STUB_BEAT, a keep-alive
+ * comment every 100 ms); later ones get a short answer.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -29,7 +32,13 @@ const server = createServer((req, res) => {
     hits += 1;
     try { writeFileSync(process.env.STUB_HIT_FILE, String(hits)); } catch {}
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-    if (hits <= silent) return; // headers, then nothing: the model never says a word
+    if (hits <= silent) { // headers, then nothing: the model never says a word
+      if (process.env.STUB_BEAT) {
+        const beat = setInterval(() => res.write(": keep-alive\\n\\n"), 100);
+        res.on("close", () => clearInterval(beat));
+      }
+      return;
+    }
     const chunk = (delta, finish) => 'data: ' + JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] }) + '\\n\\n';
     res.write(chunk({ role: "assistant", content: "Harbors are calm." }, null));
     res.write(chunk({}, "stop"));
@@ -45,13 +54,13 @@ afterEach(() => {
 	child = null;
 });
 
-function startStub(silent: number): { url: string; hits: () => number } {
+function startStub(silent: number, beat: boolean): { url: string; hits: () => number } {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-hold-stub-"));
 	const portFile = join(dir, "port");
 	const hitFile = join(dir, "hits");
 	const script = join(dir, "stub.mjs");
 	writeFileSync(script, STUB, "utf8");
-	child = spawn("node", [script], { env: { ...process.env, STUB_PORT_FILE: portFile, STUB_HIT_FILE: hitFile, STUB_SILENT: String(silent) }, stdio: "ignore" });
+	child = spawn("node", [script], { env: { ...process.env, STUB_PORT_FILE: portFile, STUB_HIT_FILE: hitFile, STUB_SILENT: String(silent), ...(beat ? { STUB_BEAT: "1" } : {}) }, stdio: "ignore" });
 	const deadline = Date.now() + 10_000;
 	while (!existsSync(portFile)) {
 		if (Date.now() > deadline) throw new Error("the hold stub never reported its port");
@@ -69,9 +78,9 @@ const screen = (raw: string): string => {
 	return t.visible().map((r) => r.replace(/\s+$/, "")).join("\n");
 };
 
-function world(silent: number) {
-	const stub = startStub(silent);
-	const { env, dirs } = isolatedEnv({ KISO_FIRST_EVENT_MS: "800", HOLD_KEY: "sk-hold" });
+function world(silent: number, beat = false) {
+	const stub = startStub(silent, beat);
+	const { env, dirs } = isolatedEnv({ KISO_FIRST_EVENT_MS: "800", KISO_FIRST_OUTPUT_DEADLINE_MS: "2000", HOLD_KEY: "sk-hold" });
 	writeFileSync(join(dirs.home, "config.json"), `${JSON.stringify({ models: { hold: { kind: "openai-compat", model: "hold-model", baseUrl: stub.url, apiKeyEnv: "HOLD_KEY" } }, model: "hold" })}\n`);
 	const events = (id: string): string[] =>
 		readFileSync(join(dirs.home, "sessions", `${id}.jsonl`), "utf8")
@@ -103,6 +112,45 @@ describe("the held run on a real PTY", () => {
 		expect(types.filter((t) => t === "model_output_abandoned"), "a silent attempt voids nothing").toHaveLength(0);
 		expect(types.filter((t) => t === "user_input"), "nothing was added for the hold").toHaveLength(1);
 		expect(types.at(-1)).toBe("terminal");
+	}, 120_000);
+
+	it("a request kept alive to the deadline is held after one attempt, with retry and switch model only", () => {
+		const w = world(1, true);
+		const raw = ptyRun(["--mode", "bypass", "hold-alive"], w.env as NodeJS.ProcessEnv, {
+			cwd: w.workdir,
+			feeds: [
+				["/mode to switch", "Say something.\r"],
+				["opens the model menu", "\r"], // the first row: retry
+				["Harbors are calm.", "exit\r"],
+			],
+			timeout: 60,
+			rows: ROWS,
+			cols: COLS,
+		});
+		expect(raw).toContain("the request stayed active for 2s, but the model said nothing");
+		expect(raw).toContain("a new request · may cost again");
+		expect(raw).not.toContain("give it 5 minutes");
+		expect(raw).not.toContain("the model sent nothing");
+		expect(screen(raw)).toContain("Harbors are calm.");
+		expect(w.stub.hits(), "never resent by itself").toBe(2);
+		expect(w.events("hold-alive").filter((t) => t === "user_input")).toHaveLength(1);
+	}, 120_000);
+
+	it("switch model on that panel is its second row", () => {
+		const w = world(5, true);
+		const raw = ptyRun(["--mode", "bypass", "hold-alive-switch"], w.env as NodeJS.ProcessEnv, {
+			cwd: w.workdir,
+			feeds: [
+				["/mode to switch", "Say something.\r"],
+				["opens the model menu", "\x1b[B\r"],
+				["or type provider/model", "\x1bexit\r"],
+			],
+			timeout: 60,
+			rows: ROWS,
+			cols: COLS,
+		});
+		expect(raw).toContain("or type provider/model");
+		expect(w.stub.hits()).toBe(1);
 	}, 120_000);
 
 	it("switch model stops the turn and opens the model menu", () => {

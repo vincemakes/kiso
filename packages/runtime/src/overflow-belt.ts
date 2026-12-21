@@ -25,6 +25,7 @@
  * caller's abort passes through untouched: it is not the provider's error.
  */
 import type { Adapter, AdapterEvent, StreamOptions, StructuredError } from "@vincemakes/kiso-core";
+import { isDeadlineError } from "./idle-guard.js";
 
 export interface OverflowMeasure {
 	/** The anchored context the request carries (the last bill + what was appended since). */
@@ -41,6 +42,7 @@ const PLAIN_STATUS: ReadonlySet<number> = new Set([401, 402, 403, 404, 429, 529]
 /** Whether a failure could be a request that did not fit, said badly. */
 function ambiguous(err: StructuredError): boolean {
 	if (err.code === "rate_limit" || err.code === "overloaded" || err.code === "context_overflow") return false;
+	if (isDeadlineError(err)) return false; // the connection was kept alive to the end: nothing refused the request
 	if (err.status !== undefined && PLAIN_STATUS.has(err.status)) return false;
 	return err.code !== "network" || err.retryable; // a host name that does not exist is not retryable
 }

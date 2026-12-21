@@ -89,7 +89,7 @@ const canonicalRecord: TraceRecord = {
 	// SMK0400-F1 (v7): every optional field present, so the gate sees it
 	providerError: { code: "rate_limit", status: 429, message: "slow down" },
 	// v8: the stage timings, the wait note and the provider's request id
-	timing: { sentMs: 2, headersMs: 840, status: 200, firstByteMs: 841, firstKeepAliveMs: 900, firstModelEventMs: 4210, endedBy: "done" },
+	timing: { sentMs: 2, headersMs: 840, status: 200, firstByteMs: 841, firstKeepAliveMs: 900, lastKeepAliveMs: 3900, keepAliveCount: 3, firstModelEventMs: 4210, endedBy: "done" },
 	wait: { attempt: 2, retryReason: "no response", waitedMs: 128_400 },
 	providerRequestId: "req_0142",
 	lineageLink: {
@@ -209,6 +209,9 @@ describe("E1 slice 1 — the record schema gate (proposal §1.1)", () => {
 		const timing = (t: unknown) => validateTraceRecord({ ...canonicalRecord, timing: t });
 		expect(timing({ endedBy: "stall" }), "every stage optional").toBe(true);
 		expect(timing({ firstByteMs: 3 }), "endedBy required").toBe(false);
+		expect(timing({ endedBy: "deadline", firstKeepAliveMs: 1, lastKeepAliveMs: 9, keepAliveCount: 2 }), "kept alive to the deadline").toBe(true);
+		expect(timing({ endedBy: "done", keepAliveCount: 1.5 }), "a count is an integer").toBe(false);
+		expect(timing({ endedBy: "done", keepAliveCount: 0 }), "none came: absent, never zero").toBe(false);
 		expect(timing({ endedBy: "timeout" }), "a known end only").toBe(false);
 		expect(timing({ endedBy: "done", sentMs: -1 }), "no negative stage").toBe(false);
 		expect(timing({ endedBy: "done", status: 200.5 }), "an integer status").toBe(false);
