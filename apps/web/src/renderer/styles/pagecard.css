@@ -19,9 +19,10 @@
 .pg-fold { flex: none; width: 24px; height: 28px; display: grid; place-items: center; }
 .pg-fold[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .pg-no { padding: 8px 14px; border-top: 0.5px solid var(--line); color: var(--warn); font-size: 12.5px; }
-.pg-view { position: relative; height: 398px; background: var(--sunk); border-block: 0.5px solid var(--line); }
+/* as wide as a computer's page is to its height, so that such a picture fills it in any column; every picture is shown to both its edges */
+.pg-view { position: relative; aspect-ratio: 1.6; min-height: 240px; width: 100%; background: var(--sunk); border-block: 0.5px solid var(--line); }
 .pg-pic { display: flex; justify-content: center; height: 100%; cursor: zoom-in; }
-.pg-pic .wide { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.pg-pic .wide { width: 100%; height: 100%; object-fit: contain; object-position: top; }
 .pg-pic .tall { height: 100%; object-fit: contain; }
 .pg-pic .gone, .pg-none { display: grid; place-items: center; height: 100%; color: var(--mute); font-size: 13px; }
 .pg-go { position: absolute; top: 50%; translate: 0 -50%; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--raise); box-shadow: var(--float); color: var(--ink); }
@@ -44,5 +45,4 @@
 }
 @container (max-width: 480px) {
 	.pg-row .tns > :not(:last-child) { display: none; }
-	.pg-view { height: 280px; }
 }
