@@ -2,7 +2,7 @@
 // table and servers that are processes of their own. Every sentence checked here is one the model reads.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { app, BaseWindow, nativeImage, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, nativeImage, WebContentsView } from "electron";
 import { readSystem } from "../../../dist/browser/owner.js";
 import { ModelPages } from "../../../dist/browser/pages.js";
 import { BrowserTabs } from "../../../dist/browser/tabs.js";
@@ -38,6 +38,10 @@ const colour = (picture, y) => {
 };
 
 void app.whenReady().then(proof);
+
+/** the native dialogs Electron was asked for: none of them opens here */
+const dialogs = [];
+dialog.showMessageBox = async (...given) => (dialogs.push(given.at(-1).message), { response: 0 });
 
 async function proof() {
 	const window = new BaseWindow({ width: 900, height: 700, show: false, closable: false });
@@ -296,6 +300,14 @@ async function proof() {
 	const asks = await open("one", mine.url("/asks"), [mine.pid]);
 	const asked = `${asks.text}\n${(await look("one", idOf(asks), [mine.pid])).text}`;
 	check(asked.includes("(alert), answered with Cancel: read me") && asked.includes("(confirm)") && asked.includes('"false"'), "a message is answered with Cancel, and said");
+	check(asked.includes("(confirm), answered with Cancel: sure?") && dialogs.length === 0, `no page of the model's opened a native dialog, this one's alert and confirm included (${dialogs.join(", ")})`);
+	for (const [whose, opened] of [["the person's own page", () => tabs.openPerson(mine.url("/asks"))], ["a page the person opened from the conversation", () => tabs.openOutput("one", mine.url("/asks"))]]) {
+		dialogs.length = 0;
+		const { tab } = opened();
+		await waitUntil(() => dialogs.length === 2, 5_000);
+		check(dialogs.join() === "read me,sure?", `${whose} still shows both of its messages (${dialogs.join(", ")})`);
+		tabs.close(tab);
+	}
 	await close("one", idOf(asks));
 	const pops = await open("one", mine.url("/pops"), [mine.pid]);
 	await sleep(1_000);

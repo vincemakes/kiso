@@ -167,7 +167,8 @@ export class BrowserTabs {
 	}
 
 	#add(owner: Owner, session: Session, agent: string | undefined): Tab {
-		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, navigateOnDragDrop: false, spellcheck: false } });
+		// a message of the model's page would else open on the person's screen before the debugger answers it; the person's own pages show theirs
+		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, disableDialogs: owner === "model", navigateOnDragDrop: false, spellcheck: false } });
 		const { width, height } = owner === "model" ? MODEL_SIZE : this.#window.getContentBounds();
 		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], size: { width: MODEL_SIZE.width }, status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() } };
 		this.#tabs.set(tab.id, tab);
