@@ -21,7 +21,10 @@
  * One manifest is outside the lockstep: apps/desktop, the Mac app, has a
  * version of its own (owner, 2026-12-17). It is not published to npm, is no
  * workspace of the root, and a release of the agent does not bump it; here
- * it only has to be a valid version. Its pins, if any, are still rule 2's.
+ * it only has to be a valid version. Rule 2 holds for its pins, with one
+ * more way to meet it: being no workspace, it may link this tree's own copy
+ * ("file:../../packages/…"), whose manifest must then be that package's, at
+ * the lockstep version. An exact pin would fetch the published copy instead.
  *
  * The manifest set comes from the root "workspaces" globs plus the root
  * itself, which is what makes it exact: the bench fixtures carry their
@@ -47,6 +50,13 @@ const README_HEAD = 12; // lines searched, 1-based
 /** The manifests with a version of their own. */
 const OWN = new Set(["apps/desktop/package.json"]);
 const VALID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
+
+/** The app's link to a package of this tree: the folder it names holds that package, at that version. */
+const linked = (rel, dep, range, version) => {
+	if (!OWN.has(rel) || !/^file:\.\.\/\.\.\/packages\/[a-z0-9-]+$/.test(range)) return false;
+	const at = join(ROOT, rel, "..", range.slice("file:".length), "package.json");
+	return existsSync(at) && read(at).name === dep && read(at).version === version;
+};
 
 const read = (p) => JSON.parse(readFileSync(p, "utf8"));
 
@@ -100,7 +110,7 @@ for (const { rel, pkg } of manifests) {
 	for (const kind of PIN_KINDS) {
 		for (const [dep, range] of Object.entries(pkg[kind] ?? {})) {
 			if (!dep.startsWith("@vincemakes/")) continue;
-			if (range !== expected) {
+			if (range !== expected && !linked(rel, dep, range, expected)) {
 				problems.push(`${rel}: ${kind}["${dep}"] pinned "${range}" — the lockstep is "${expected}" (exact, no range)`);
 			}
 		}
