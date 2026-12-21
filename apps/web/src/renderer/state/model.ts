@@ -1,6 +1,6 @@
 import type { SessionState, WireEvent } from "@vincemakes/kiso-protocol";
 import { fmt, t, tokens } from "../i18n/index.js";
-import type { AtFrame, CompactionFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
+import type { AtFrame, CompactionFrame, RunFailFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
 import { noticeOf } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
@@ -116,6 +116,8 @@ export interface Turn {
 	footer: Footer | null;
 	/** the seq of the run's `terminal`: where a fork from this reply is cut */
 	endSeq: number | null;
+	/** the run failed on the model's account (the run_fail frame): a card to act on */
+	fail?: RunFailFrame["kind"] | null;
 	/** the model has been asked and has said nothing yet (the `wait` frame); absent otherwise */
 	wait?: Wait | null;
 }
@@ -334,6 +336,10 @@ function frame(s: State, name: string, data: unknown): void {
 			const u = f.turn;
 			turn.live = { fresh: u.fresh, output: u.output, cacheRate: u.cacheRate, cacheRead: u.cacheRead, costUsd: u.costUsd, calls: u.calls };
 			s.context = { tokens: f.call.fresh === null || f.call.cacheRead === null ? null : f.call.fresh + f.call.cacheRead, window: f.window };
+			return;
+		}
+		case "run_fail": {
+			if (turn !== undefined) turn.fail = (data as RunFailFrame).kind;
 			return;
 		}
 		case "run_usage": {

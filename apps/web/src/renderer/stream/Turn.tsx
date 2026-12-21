@@ -13,6 +13,7 @@ import { artifactIcon, Check, Copy, Fork, I, Warn } from "./Icons.js";
 import { spanOf } from "../state/wait.js";
 import { useOpenArtifact } from "./Lightbox.js";
 import { useResized } from "./useResized.js";
+import { FailCard } from "./ModelCards.js";
 import type { ArtifactRef } from "../../shared/frames.js";
 
 interface Props {
@@ -28,6 +29,8 @@ interface Props {
 	readonly onRewind?: (() => void) | null;
 	/** the run is held because the model sent nothing, again: the person's choice */
 	readonly onStall?: (choice: "retry" | "extend" | "switch") => void;
+	/** the Work's last run: a refusal on the model's account is a card to act on there, a line on earlier runs */
+	readonly last?: boolean;
 }
 
 function Footer({ turn }: { readonly turn: TurnModel }): ReactNode {
@@ -110,9 +113,10 @@ function MeText({ text }: { readonly text: string }): ReactNode {
 
 /** How a run ended when it did not finish cleanly and was not stopped: a failed request (a spent key, a refused plan) is said in
  *  words, with what the provider answered, rather than leaving the reply blank. */
-function RunEnd({ turn }: { readonly turn: TurnModel }): ReactNode {
+function RunEnd({ turn, last }: { readonly turn: TurnModel; readonly last: boolean }): ReactNode {
 	const line = turn.outcome === null ? undefined : t.runEnd[turn.outcome];
 	if (line === undefined) return null;
+	if (last && turn.fail != null) return <FailCard kind={turn.fail} detail={fmt(line, { detail: turn.detail ?? "" })} />;
 	return (
 		<div className={`run-end${turn.outcome === "error" ? " bad" : ""}`} data-kind="run-end" data-outcome={turn.outcome}>
 			{fmt(line, { detail: turn.detail ?? "" })}
@@ -141,7 +145,7 @@ function StallCard({ held, onStall }: { readonly held: { readonly stalls: number
 }
 
 /** One run: the person's line, the process, the approvals still open, the answer, what it made, the live row or the footer. */
-export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onRewind, onStall }: Props): ReactNode {
+export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onRewind, onStall, last }: Props): ReactNode {
 	const { process: items, answer, openAsks } = split(turn);
 	const inProcess = items.filter((i) => !(i.kind === "ask" && i.decision === "open"));
 	const live = turn.phase === "running" && !interrupted;
@@ -169,11 +173,11 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 			))}
 			{live && turn.wait?.held != null && onStall !== undefined ? <StallCard key={turn.wait.attempt} held={turn.wait.held} onStall={onStall} /> : null}
 			{answer !== null ? <Answer text={answer.text} live={live} onSettled={setDrawn} /> : null}
-			{turn.phase === "ended" && !live && (answer === null || drawn) ? <RunEnd turn={turn} /> : null}
+			{turn.phase === "ended" && !live && (answer === null || drawn) ? <RunEnd turn={turn} last={last === true} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <Made turn={turn} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <Footer turn={turn} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <ReplyActs turn={turn} text={answer?.text ?? ""} /> : null}
 			</div>
 		</RunContext.Provider>
 	);
-}, (a, b) => a.turn === b.turn && a.rev === b.rev && a.tasks === b.tasks && a.interrupted === b.interrupted);
+}, (a, b) => a.turn === b.turn && a.rev === b.rev && a.tasks === b.tasks && a.interrupted === b.interrupted && a.last === b.last);

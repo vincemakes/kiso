@@ -29,7 +29,9 @@ import { readFileSync, statSync } from "node:fs";
 // for G1 and H1); it was 10,800.
 // src/shared 430 from 2026-12-20 (owner approval 2026-12-20, relayed by the leader: the model setup's request and reply types, PR 1's
 // with room for PR 2's); it was 400.
-const BUDGETS = { "src/main": 5200, "src/shared": 430, "src/renderer": 11400, "scripts/gates": 800, "scripts/proofs": 9000 };
+// scripts/proofs 9,100 from 2026-12-20 (owner approval 2026-12-20, relayed by the leader: the model setup's proof, PR 2); it was 9,000.
+// src/main 5,300 from 2026-12-21 (owner approval 2026-12-21, relayed by the leader: the model setup PR 2, so a Work opens with no model and its stream stays up); it was 5,200.
+const BUDGETS = { "src/main": 5300, "src/shared": 430, "src/renderer": 11400, "scripts/gates": 800, "scripts/proofs": 9100 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;

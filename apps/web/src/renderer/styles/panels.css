@@ -97,15 +97,26 @@
 .chip:hover { background: var(--track); }
 select.chip { appearance: none; padding-right: 14px; cursor: pointer; font: inherit; font-size: 13px; }
 .mlabel { padding: 6px 10px 2px; color: var(--mute); font-size: 11.5px; }
-.guide { width: min(560px, 100%); text-align: left; background: var(--raise); border-radius: 18px; box-shadow: var(--float); padding: 22px 24px; display: flex; flex-direction: column; gap: 10px; }
-.guide h2 { margin: 0; font-size: 18px; font-weight: 600; }
-.guide p { margin: 0 0 6px; color: var(--ink2); }
-.gprofile { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; border-radius: 10px; background: var(--sunk); text-align: left; }
-.gprofile:hover { background: var(--track); }
-.gprofile span { color: var(--mute); font-size: 12.5px; }
-.gprofile small { margin-left: auto; color: var(--warn); }
-.gdemo { align-self: flex-start; margin-top: 4px; color: var(--link); }
-.grow-row { display: flex; gap: 8px; }
+/* the model setup (plan 2026-12-20): the sheet's providers, the test's sentence, the home line and the cards */
+.ms-prov { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 2px 0 4px; }
+.ms-prov button { height: 34px; padding: 0 8px; border-radius: 8px; background: var(--sunk); color: var(--ink2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-prov button:hover { background: var(--track); }
+.ms-prov button.on { background: var(--raise); box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
+.ms-where { display: inline-block; margin-top: 6px; color: var(--link); font-size: 12.5px; }
+.ms-note { margin: 10px 0 0; color: var(--mute); font-size: 12.5px; }
+.ms-out { margin-top: 10px; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; }
+.ms-out.ok { background: var(--good-bg); color: var(--green); }
+.ms-out.bad { background: var(--warn-bg); color: var(--warn); }
+.nomodel-line { min-width: 0; color: var(--mute); font-size: 12.5px; text-align: right; line-height: 1.5; } /* wraps between its parts on a narrow screen, never over the chips */
+.nomodel-line .lk { font: inherit; padding: 0; background: none; white-space: nowrap; }
+.ask.nomodel, .ask.failcard { margin: 0 0 10px; }
+.ask.failcard { background: var(--warn-bg); }
+.ask.failcard .h svg { color: var(--warn); }
+.ask:is(.nomodel, .failcard) p { margin: 6px 0 10px; color: var(--mute); font-size: 13px; }
+.ask:is(.nomodel, .failcard) .btn { margin: 8px 8px 0 0; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.fail-detail { margin-top: 10px; color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
+.fail-detail summary { cursor: pointer; }
 [data-panel-body="open"].served { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .pageview { flex: 1; width: 100%; min-height: 60vh; border: 0; border-radius: 8px; box-shadow: var(--card); background: var(--white); }
 .mediaview { width: 100%; }

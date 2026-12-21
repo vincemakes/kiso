@@ -9,11 +9,11 @@ import type { SettingsPage } from "./Nav.js";
 import { Page } from "./parts.js";
 
 /** One of the three Settings pages. A change reaches conversations opened after it (the permission level, every conversation that set none of its own). */
-export function Settings({ page }: { readonly page: SettingsPage }): ReactNode {
+export function Settings({ page, bump = 0 }: { readonly page: SettingsPage; readonly bump?: number }): ReactNode {
 	const [s, setS] = useState<SettingsReply | null>(null);
 	const [failed, setFailed] = useState(false);
 	const take = useCallback((reply: Promise<SettingsReply>): void => void reply.then((r) => (setS(r), setFailed(false)), () => setFailed(true)), []);
-	useEffect(() => take(fetchSettings()), [take]);
+	useEffect(() => take(fetchSettings()), [take, bump]); // `bump`: read again after a model was added, changed or removed elsewhere (the sheet)
 	const change = (patch: SettingsPatch): void => take(saveSettings(patch));
 	return (
 		<Page key={page} id={page} title={t.settingsPages[page]}>

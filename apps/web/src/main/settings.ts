@@ -128,10 +128,14 @@ export class Settings {
 		this.write((own) => ({ recent: [path, ...(own.recent ?? []).filter((p) => p !== path)].slice(0, MAX_RECENT) }));
 	}
 
+	/** Told when a model exists now (the tour started, or one was saved): the host rebuilds the Works opened without one, before the reply, so a line sent on it reaches the model. */
+	onModel: () => Promise<unknown> = async () => {};
+
 	/** Start the scripted tour: no key, the terminal's own demo script, for Works opened from now on. */
 	async startDemo(): Promise<void> {
 		const { createFauxProvider } = await import("@vincemakes/kiso-evals");
 		this.#demo = (skip) => ({ kind: "adapter", adapter: createFauxProvider(demoScript().slice(skip)), model: "demo", route: "adapter" });
+		await this.onModel();
 	}
 
 	#read(): Own {
@@ -319,6 +323,7 @@ export class Settings {
 		if (done.saved && op["op"] !== "remove") {
 			this.#demo = null;
 			this.write((own) => (own.profile === undefined ? { profile: done.name } : {}));
+			await this.onModel();
 		}
 		return { saved: done.saved, ...(done.test !== undefined ? { test: done.test } : {}), settings: this.snapshot() };
 	}

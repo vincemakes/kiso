@@ -7,6 +7,8 @@ import { attach, lineOf, refusal } from "../state/attach.js";
 import { watchFolders } from "../state/envnote.js";
 import type { Attachment, View } from "../state/view.js";
 import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./ComposerMenus.js";
+import { NoModelCard } from "./ModelCards.js";
+import { openModelSheet } from "../home/ModelSheet.js";
 import { Menu, Row } from "./Menu.js";
 
 interface Props {
@@ -119,8 +121,30 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		el.style.height = `${el.scrollHeight}px`;
 		setWrapped((was) => (text === "" ? false : was || el.scrollHeight > 36));
 	}, [text]);
+	// plan 2026-12-20 section 3: with no model to answer, Send makes no request; the line stays here, a card says why, and the line goes
+	// by itself, once, as soon as a model can run (one added, or the demo started). A Send before the settings are known is held
+	// ("unknown"), the settings are asked for again (a first read can fail), and the first settings seen after it decide; none in
+	// 10 s and the line stays with the composer's note. Decided on every render, so no change of value has to be caught.
+	const settings = c?.settings ?? null;
+	const noModel = settings?.setup === "noprofile" || settings?.setup === "signin";
+	// kept in the Work's memo beside the draft: the box drawn before the Work has loaded gives way to the home screen's, and the hold goes with it
+	const [waiting, setWaiting] = useState<"unknown" | "model" | null>(view?.held ?? null);
+	useEffect(() => void (view !== undefined && (view.held = waiting)), [view, waiting]);
+	useEffect(() => {
+		if (waiting === null || settings === null) return;
+		if (noModel) return void (waiting !== "model" && setWaiting("model"));
+		setWaiting(null);
+		submit();
+	});
+	useEffect(() => {
+		if (waiting !== "unknown") return;
+		c?.reread();
+		const late = setTimeout(() => (setWaiting(null), setNote(t.cantReachNow)), 10_000);
+		return () => clearTimeout(late);
+	}, [waiting]);
 	const submit = (): void => {
 		if (!ready || down !== null || held !== null) return;
+		if (c != null && (settings === null || noModel) && !running) return setWaiting(settings === null ? "unknown" : "model");
 		const [was, kept] = [text, attached];
 		const sent = (running ? onSteer : onSend)(lineOf(text.trim(), attached));
 		void Promise.resolve(sent).catch((e: unknown) => (setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
@@ -192,6 +216,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				</div>
 			) : null}
 			{note !== null ? <div className="cnote" data-kind="attach-note">{note}</div> : null}
+			{waiting === "model" ? <NoModelCard onDemo={() => c?.reread()} /> : null}
 			<div className={`box${grown ? " grown" : ""}${drag ? " drag" : ""}`} onDragOver={over} onDragLeave={() => setDrag(false)} onDrop={drop} data-drag={drag ? "1" : "0"} data-grown={grown ? "1" : "0"}>
 				{attached.length > 0 || fresh.length > 0 ? (
 					<div className="atts" data-kind="attachments">
@@ -256,7 +281,13 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 				<i className="sgap" />
 				{end}
 				{c !== null ? <TierMenu c={c} /> : null}
-				{model}
+				{noModel ? (
+					<span className="nomodel-line" data-kind="no-model-line">
+						<span className="nm-yet">{t.noModelYet} · </span><button className="lk" onClick={() => openModelSheet()} data-act="add-model">{t.addModel}</button>
+					</span>
+				) : (
+					model
+				)}
 			</div>
 		</div>
 	);

@@ -8,4 +8,6 @@ export interface View {
 	draft: { readonly text: string; readonly attached: readonly Attachment[] } | null;
 	/** lines that could not be sent (finding #54), for the box to take: kept here until it does, so another Work's box never gets them */
 	back: { readonly text: string; readonly attached: readonly Attachment[] } | null;
+	/** a Send the box holds (plan 2026-12-20 section 3): the settings not read yet, or no model; kept here so a new box keeps holding it */
+	held?: "unknown" | "model" | null;
 }

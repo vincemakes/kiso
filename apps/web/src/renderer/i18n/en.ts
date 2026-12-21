@@ -1,4 +1,5 @@
 import { compaction } from "./compaction.js";
+import { models } from "./models.js";
 import { settings } from "./settings.js";
 import { updates } from "./updates.js";
 
@@ -351,16 +352,7 @@ export const en = {
 	whereLocal: "Local",
 	whereLocalTip: "Runs on this computer",
 	folderTip: "The folder this Work runs in (\u2318K)",
-	guideTitle: "Set up a model",
-	guideNoProfile: "No model is set up yet. Add a profile to the terminal's configuration (~/.kiso/config.json), or watch a short demo first.",
-	guideSignIn: "Choose a model, then give its key. The key is kept in the terminal's own credential file, shared with the terminal, and never shown here.",
-	guideKeyFor: "Key for {name}",
-	guideSave: "Save the key",
-	guideBack: "Back",
-	guideDemo: "Watch a demo, no key needed",
 	guideNotSignedIn: "no key yet",
-	guideSaved: "Saved.",
-	guideRefused: "That key was not accepted.",
 	failed: "failed",
 	loading: "Loading…",
 	latest: "↓ Latest",
@@ -376,6 +368,7 @@ export const en = {
 	foldersAddThis: "Add this folder",
 	foldersCancel: "Cancel",
 	...settings,
+	...models,
 	...updates,
 	noticeWaiting: "Kiso is waiting for you",
 	noticeWaitingBody: "{tool} in {folder}",
