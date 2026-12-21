@@ -71,7 +71,7 @@ const text = await q(`[...${card(ROW)}.querySelectorAll('.l, .gap')].map((e) => 
 check(text.includes('2- import { money } from "./format.js";\n2+ import { money, shortDate } from "./format.js";') && /\n21 unchanged lines\n/.test(text) && text.includes("30- \tconst due = invoice.dueAt.toString();\n30+ \t// a date people can read"), "lines have their number and their sign, and the unchanged ones between two parts are counted");
 const kinds = await q(`(() => { const of = (p) => [...new Set([...document.querySelectorAll('[data-change="' + p + '"] [data-tok]')].map((e) => e.dataset.tok))].sort().join(); return of('${ROW}') + '/' + of('src/invoices/shortDate.ts') + '/' + [...document.querySelectorAll('[data-change="src/invoices/shortDate.ts"] .l')].slice(2, 5).every((l) => l.querySelectorAll('[data-tok]').length === 1 && l.querySelector('[data-tok=com]') !== null); })()`);
 check(kinds === "com,kw,num,str/com,kw,num,str/true", `in the code's colours, a block comment's lines each as one (${kinds})`);
-check((await q(`${card("public/logo.png")}.dataset.read`)) === "binary" && /not shown/.test(await q(`${card("public/logo.png")}.textContent`)), "a binary file says that it is one");
+check((await q(`${card("public/logo.png")}.dataset.read`)) === "binary" && (await waitUntil(() => q(`(${card("public/logo.png", ".pic img")}?.naturalWidth ?? 0) === 30`))), "a changed picture is shown as the picture");
 await app.shot("changes-panel-light");
 await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
 await sleep(300);

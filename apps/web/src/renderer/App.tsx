@@ -362,7 +362,7 @@ export function App(): ReactNode {
 								wkey={target.key}
 								sessionId={target.sessionId}
 								sidebarOpen={open}
-								git={git}
+								git={git} onDialog={setDialog}
 								onGit={refreshGit}
 								onSide={setSide}
 								onShown={() => (narrow ? setSide(hidden) : side.width === "full" && setSide(widened))}
@@ -373,7 +373,7 @@ export function App(): ReactNode {
 					</div>
 				)}
 			</main>
-			{railOn && session !== null ? <Rail state={session.state} env={env} session={target.sessionId} where={target.key} onEnvChanged={() => setSettingsBump((n) => n + 1)} git={git} prs={prs} parts={parts} onCompactAt={(compactAt) => saveSettings({ compactAt, session: target.sessionId }, target.key).then(setSettings)} onCommit={() => setDialog("commit")} onPr={() => setDialog("pr")} onStopTask={(id) => stopTask(target.key, target.sessionId, id)} /> : null}
+			{railOn && session !== null ? <Rail state={session.state} env={env} session={target.sessionId} where={target.key} onEnvChanged={() => setSettingsBump((n) => n + 1)} git={git} prs={prs} parts={parts} onCompactAt={(compactAt) => saveSettings({ compactAt, session: target.sessionId }, target.key).then(setSettings)} onDialog={setDialog} onStopTask={(id) => stopTask(target.key, target.sessionId, id)} /> : null}
 			{sheet !== null ? <ModelSheet settings={settings} name={sheet.name} onSaved={(s) => (setSettings(s), setSettingsBump((n) => n + 1))} onClose={() => setSheet(null)} /> : null}
 			{dialog === "commit" && git?.branch != null ? (
 				<CommitDialog

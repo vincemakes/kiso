@@ -48,8 +48,8 @@ const withKey = (path: string, key: string | null, more: Record<string, string> 
 };
 /** The rail's Changes from git; `draft`: the pull request dialog's starting title and body. */
 export const fetchGit = (key: string | null): Promise<GitReply> => call(withKey("/desk/git", key));
-/** One changed file's lines, in the whole branch or since the last commit. */
-export const fetchDiff = (key: string | null, path: string, scope: string): Promise<DiffReply> => call(withKey("/desk/git", key, { diff: path, scope }));
+/** One changed file's lines, in the whole branch or since the last commit; `whole`: the unchanged ones too. */
+export const fetchDiff = (key: string | null, path: string, scope: string, whole = false): Promise<DiffReply> => call(withKey("/desk/git", key, { diff: path, scope, ...(whole ? { whole: "1" } : {}) }));
 /** The pull requests a Work opened or was linked to, with the state `gh` last gave. */
 export const fetchPrs = (key: string | null, session: string): Promise<{ readonly prs: readonly PrRow[] }> => call(withKey("/desk/prs", key, { session }));
 export const fetchPrDraft = (key: string | null): Promise<{ readonly title: string; readonly body: string }> => call(withKey("/desk/git", key, { draft: "1" }));

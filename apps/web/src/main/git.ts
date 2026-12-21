@@ -98,8 +98,8 @@ async function filesSince(cwd: string, from: string, dirty: ReadonlyMap<string, 
 
 const DIFF_CAP = 256 * 1024;
 /** One changed file's lines, from the start of the view asked for to the disk. The path must be one this folder lists as changed there, and
- *  none that no door reads (files.ts); a diff over the cap is only said to be too large. */
-async function diffOf(cwd: string, path: string, scope: string | null): Promise<DiffReply> {
+ *  none that no door reads (files.ts); `whole` gives its unchanged lines too; a diff over the cap is only said to be too large. */
+async function diffOf(cwd: string, path: string, scope: string | null, whole: boolean): Promise<DiffReply> {
 	if (path === "" || path.includes("\0") || (scope !== "branch" && scope !== "uncommitted")) throw new Refusal(400, "a changed file, and the view it is in, are expected");
 	const { fork, head } = await startsOf(cwd);
 	const from = scope === "branch" ? (fork ?? head) : head;
@@ -107,7 +107,7 @@ async function diffOf(cwd: string, path: string, scope: string | null): Promise<
 	if (!(await filesSince(cwd, from, dirty, only(path))).has(path)) throw new Refusal(404, "not a changed file of this folder");
 	if (isProtected(canonicalPath(join(canonicalPath(cwd), path)))) throw new Refusal(403, "protected");
 	const what = dirty.get(path) === "??" ? ["--no-index", "--", "/dev/null", path] : ["--relative", from, "--", only(path)];
-	const out = await read(cwd, ["-c", "diff.suppressBlankEmpty=false", "diff", ...PLAIN, "--unified=3", "--inter-hunk-context=0", ...what], 10_000).catch((e: Error) => {
+	const out = await read(cwd, ["-c", "diff.suppressBlankEmpty=false", "diff", ...PLAIN, `--unified=${whole ? DIFF_CAP : 3}`, "--inter-hunk-context=0", ...what], 10_000).catch((e: Error) => {
 		if (/maxBuffer/.test(e.message)) return null;
 		throw new Refusal(409, `git could not compare it: ${e.message}`);
 	});
@@ -116,8 +116,8 @@ async function diffOf(cwd: string, path: string, scope: string | null): Promise<
 	return at < 0 ? { kind: /^Binary files /m.test(out) ? "binary" : "text", text: "" } : { kind: "text", text: out.slice(at + 1) };
 }
 
-/** `GET /desk/git`: what changed; `?diff=<path>&scope=branch|uncommitted`, one file of it; `?draft`, the pull request dialog's starting text. */
-export const gitRead = (cwd: string, ask: URLSearchParams): Promise<unknown> => (ask.has("draft") ? prDraft(cwd) : ask.has("diff") ? diffOf(cwd, ask.get("diff") ?? "", ask.get("scope")) : gitOf(cwd));
+/** `GET /desk/git`: what changed; `?diff=<path>&scope=branch|uncommitted[&whole]`, one file of it; `?draft`, the pull request dialog's starting text. */
+export const gitRead = (cwd: string, ask: URLSearchParams): Promise<unknown> => (ask.has("draft") ? prDraft(cwd) : ask.has("diff") ? diffOf(cwd, ask.get("diff") ?? "", ask.get("scope"), ask.has("whole")) : gitOf(cwd));
 
 export async function gitOf(cwd: string): Promise<GitReply> {
 	const none: GitReply = { repo: false, branch: null, base: null, ahead: 0, files: [], uncommitted: [], dirty: false, canPr: false, pr: null };
