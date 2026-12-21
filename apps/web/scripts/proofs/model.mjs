@@ -150,6 +150,12 @@ check(li("- [ ] a\n- [x] b").map((i) => i.task).join() === "false,true" && li("1
 	check(wired().contextTokens === s.context.tokens && wired().billed, "a bill: the figure of the Context section");
 	reduce(s, { kind: "event", event: { type: "summarized", seq: 1, coversToSeq: 0, summary: "x" } });
 	check(wired().contextTokens === 9_000 && !wired().billed, "a compaction since: that bill no longer describes the context");
+	const bill = (cacheRead) => reduce(s, { kind: "frame", name: "usage", data: { turn: {}, call: { fresh: 0, cacheRead }, window: null } });
+	const clear = () => reduce(s, { kind: "frame", name: "compaction", data: { outcome: "cleared", seq: 2, thinking: true, idleMs: 7_200_000, pre: 377_700, post: 150_200 } });
+	(bill(377_700), clear());
+	check(!wired().billed, "a clear since: the same");
+	(bill(150_000), clear());
+	check(wired().contextTokens === 150_000 && wired().billed, "the clear told again on a reconnect does not end the newer bill");
 }
 // finding #47: an hour or more has its hour (no day unit); below an hour nothing changes
 const secs = (n) => n * 1000;

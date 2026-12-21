@@ -19,7 +19,7 @@ const endpoint = createServer((req, res) => {
 		const i = bodies.push(body) - 1;
 		const [delta, finish] = i < READS ? [read(`r${i}`, `f${i}.txt`), "tool_calls"] : i === READS ? [{ content: "I have read all ten files." }, "stop"] : i === READS + 1 ? [read("again", "f9.txt"), "tool_calls"] : [{ content: "The changelog has the new line." }, "stop"];
 		res.writeHead(200, { "content-type": "text/event-stream" });
-		res.end(chunk({ role: "assistant", reasoning_content: "a step of reasoning ".repeat(1_000) }) + chunk(delta) + chunk({}, finish, { prompt_tokens: i <= READS ? 250_000 : 110_000, completion_tokens: 40 }) + "data: [DONE]\n\n");
+		setTimeout(() => res.end(chunk({ role: "assistant", reasoning_content: "a step of reasoning ".repeat(1_000) }) + chunk(delta) + chunk({}, finish, { prompt_tokens: i <= READS ? 250_000 : 110_000, completion_tokens: 40 }) + "data: [DONE]\n\n"), i === READS + 1 ? 2_500 : 0); // the wait after the clear is long enough to read
 	});
 });
 await new Promise((r) => endpoint.listen(0, "127.0.0.1", r));
@@ -41,6 +41,12 @@ await app.front();
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 30_000);
 check((await app.count("[data-kind=notice]")) === 0, "opening the conversation clears nothing");
 await app.evaluate(`window.__kiso.send("Now add a line to the changelog")`);
+const wait = async () => (await app.text("[data-kind=wait]")) ?? "";
+await waitUntil(async () => /context/.test(await wait()), 2_000, 20);
+const waited = await wait();
+const size = Number(/· ~([\d.]+)k context/.exec(waited)?.[1]);
+const sent = (i) => JSON.stringify(JSON.parse(bodies[i]), (k, v) => (k === "reasoning_content" ? undefined : v)).length / 4000; // the runtime's estimate leaves the thinking out
+check(Math.abs(size - sent(READS + 1)) < 5 && size < sent(READS) - 10, `the wait right after the clear estimates what is sent now, not what the last bill was for (${waited}; before ${Math.round(sent(READS))}k, now ${Math.round(sent(READS + 1))}k)`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 30_000);
 const LINE = /^Cleared old tool output and thinking after a 2 h pause: about 2\d\dk to \d+k tokens$/;
 const lines = () => app.evaluate("[...document.querySelectorAll('[data-kind=notice]')].map((e) => e.textContent.trim())");

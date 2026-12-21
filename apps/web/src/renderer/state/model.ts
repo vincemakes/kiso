@@ -129,7 +129,7 @@ export interface State {
 	readonly taskBusy?: boolean;
 	/** the latest request's size as the log reports it (fresh + cached input), and the window the profile states */
 	context: { readonly tokens: number | null; readonly window: number | null };
-	/** the last bill's size while it still describes the context: a compaction after it ends that */
+	/** the last bill's size while it still describes the context: a compaction or a clear after it ends that */
 	billed: number | null;
 	/** the time of the latest `at` frame: where a thinking block starts */
 	lastAt: number | null;
@@ -366,7 +366,9 @@ function frame(s: State, name: string, data: unknown): void {
 			const f = data as CompactionFrame;
 			if (f.outcome === "cleared") {
 				// told again when a stream reconnects: the event's number keeps it one line
-				if (turn?.items.some((i) => i.id === `cleared${f.seq}`) === false) turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), tone: "stop", code: "" });
+				if (turn?.items.some((i) => i.id === `cleared${f.seq}`) !== false) return;
+				s.billed = null; // the last bill was for what is gone; a repeat must not end a newer one
+				turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), tone: "stop", code: "" });
 				return;
 			}
 			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
