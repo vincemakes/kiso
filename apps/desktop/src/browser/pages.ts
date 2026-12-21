@@ -33,8 +33,9 @@ interface Work {
 	readonly roots: Roots;
 	/** a port of the conversation's own servers, and the commands it was proved through */
 	owned: ReadonlyMap<number, ReadonlySet<number>>;
-	/** origins of preview servers its files were opened from, and whether each is proved now */
-	readonly files: Map<string, boolean>;
+	/** origins of preview servers its files were opened from, whether each is proved now, and the last question to the system before a file
+	 *  was opened there: the server may be newer than its answer, or an older one's, which says nothing of it */
+	readonly files: Map<string, { readonly proved: boolean; readonly since: number }>;
 	/** ports the person allowed */
 	readonly allowed: Set<number>;
 	/** ports opened without a question in Full access, let through only while the conversation is in it */
@@ -172,10 +173,11 @@ export class ModelPages {
 		work.proved = asked;
 		work.owned = system === null ? new Map() : ownedPorts(work.roots, system, asked);
 		const host = this.#host();
-		for (const origin of [...work.files.keys()]) {
+		for (const [origin, { since }] of [...work.files]) {
+			if (asked <= since) continue;
 			const on = system?.listeners.get(portOf(new URL(origin)));
 			const proved = on?.size === 1 && host !== undefined && on.has(host);
-			if (proved || system === null) work.files.set(origin, proved);
+			if (proved || system === null) work.files.set(origin, { proved, since });
 			else work.files.delete(origin);
 		}
 		this.#grant(id, work);
@@ -183,7 +185,7 @@ export class ModelPages {
 
 	#grant(id: string, work: Work): void {
 		const ports = [...work.owned.keys(), ...work.allowed, ...(work.full ? work.unasked : [])];
-		const files = [...work.files].flatMap(([origin, proved]) => (proved ? [origin] : []));
+		const files = [...work.files].flatMap(([origin, { proved }]) => (proved ? [origin] : []));
 		this.#tabs.grant(id, [...files, ...ports.flatMap((port) => NAMES.flatMap((name) => [`http://${name}:${port}`, `https://${name}:${port}`]))]);
 	}
 
@@ -197,7 +199,7 @@ export class ModelPages {
 	}
 
 	#granted(work: Work, url: URL): boolean {
-		return work.files.get(url.origin) === true || work.owned.has(portOf(url)) || work.allowed.has(portOf(url)) || (work.full && work.unasked.has(portOf(url)));
+		return work.files.get(url.origin)?.proved === true || work.owned.has(portOf(url)) || work.allowed.has(portOf(url)) || (work.full && work.unasked.has(portOf(url)));
 	}
 
 	/** Which kind of address it is, asked of the system now. */
@@ -231,7 +233,10 @@ export class ModelPages {
 	}
 
 	async #open(id: string, work: Work, call: Extract<BrowserCall, { op: "open" }>): Promise<BrowserReply> {
-		if (call.file) work.files.set(new URL(call.url).origin, false);
+		if (call.file) {
+			const { origin } = new URL(call.url);
+			work.files.set(origin, { proved: work.files.get(origin)?.proved ?? false, since: this.#asked });
+		}
 		const judged = await this.#judge(id, work, call.url);
 		if (judged.kind === "refused") return refuse(judged.why);
 		if (judged.kind === "ask") {

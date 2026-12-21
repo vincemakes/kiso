@@ -1,0 +1,92 @@
+// What main proves for the model's `browser` tool (src/browser/pages.ts) when the system's answers come out of order. The pages in
+// Chromium are scripts/proofs/pages.mjs's; here Electron and the tabs are stood in for, and each answer comes when a check gives it.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { createServer } from "node:net";
+import { after, before, test } from "node:test";
+
+const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
+registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
+const { ModelPages } = await import("../../dist/browser/pages.js");
+
+const HOST = 4242;
+const server = createServer();
+before(() => new Promise((ok) => server.listen(0, "127.0.0.1", ok)));
+after(() => server.close());
+
+/** `asked`: the questions to the system, each answered with whether the preview server is there, or null for no answer */
+function made(t) {
+	const asked = [];
+	const port = server.address().port;
+	const system = (there) => there === null ? null : { processes: new Map([[HOST, { pid: HOST, ppid: 1, started: "Mon" }]]), listeners: new Map(there ? [[port, new Set([HOST])]] : [[1, new Set([1])]]) };
+	const state = { granted: [], opened: 0 };
+	const tabs = { modelTabs: () => [], grant: (_work, origins) => (state.granted = origins), openModel: async () => (state.opened++, { error: "a stand-in" }) };
+	const pages = new ModelPages(tabs, () => new Set(), () => HOST, () => new Promise((ok) => asked.push((there) => ok(system(there)))));
+	t.after(() => pages.stop());
+	const origin = `http://127.0.0.1:${port}`;
+	const open = (file, full) => pages.answer("w", { op: "open", url: `${origin}/a.html`, file, allowed: false, scroll: 0, picture: false }, [], full);
+	return { asked, state, origin, pages, open, judge: () => pages.answer("w", { op: "judge", url: "http://127.0.0.1:1/" }, [], true) };
+}
+const settled = () => new Promise((ok) => setTimeout(ok, 20));
+
+test("a question asked before a file's server was there, answered after: the file still opens, in Full access as in Default", async (t) => {
+	for (const full of [true, false]) {
+		const { asked, state, origin, open, judge } = made(t);
+		const early = judge();
+		const file = open(true, full);
+		await settled();
+		asked[0](false);
+		await early;
+		asked[1](true);
+		assert.match((await file).text, /a stand-in/);
+		assert.equal(state.opened, 1);
+		assert.ok(state.granted.includes(origin));
+	}
+});
+
+test("a late answer does not take an open file's page its server, nor does a second open of it", async (t) => {
+	const { asked, state, origin, open, judge } = made(t);
+	const first = open(true, false);
+	await settled();
+	asked[0](true);
+	await first;
+	const early = judge();
+	const again = open(true, false);
+	await settled();
+	asked[1](true);
+	await early;
+	assert.ok(state.granted.includes(origin));
+	asked[2](true);
+	assert.match((await again).text, /a stand-in/);
+});
+
+test("an answer from after it that has no such server takes the permission, and so does none", async (t) => {
+	for (const [there, says] of [[false, /Nothing answers|Kiso's own|not started by/], [null, /did not say whose server/]]) {
+		const { asked, state, origin, open } = made(t);
+		const first = open(true, false);
+		await settled();
+		asked[0](true);
+		await first;
+		assert.ok(state.granted.includes(origin));
+		const again = open(true, false);
+		await settled();
+		asked[1](there);
+		assert.match((await again).text, says);
+		assert.ok(!state.granted.includes(origin));
+		assert.equal(state.opened, 1);
+	}
+});
+
+test("the host's own server that no file was opened from is refused as Kiso's own", async (t) => {
+	const { asked, open } = made(t);
+	const other = open(false, true);
+	await settled();
+	asked[0](true);
+	assert.match((await other).text, /Kiso's own address/);
+});
+
+test("an address that is none is refused in words", async (t) => {
+	const reply = await made(t).pages.answer("w", { op: "open", url: "http://[", file: false, allowed: false, scroll: 0, picture: false }, [], true);
+	assert.equal(reply.error, "refused");
+	assert.match(reply.text, /is not an HTML file of the folder or an http address/);
+});
