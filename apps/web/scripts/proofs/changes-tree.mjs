@@ -98,10 +98,10 @@ await app.shot("changes-tree-gap");
 put(LONG, rows({ 5: "export const row5 = 5.5;", 30: "export const row30 = 'thirty';", 55: "export const row55 = 'fifty-five';" }));
 await app.click("[data-act=changes-refresh]");
 check(await waitUntil(async () => /5\.5/.test(await q(`${card(LONG)}.textContent`)), 10_000) && (await numbers()) === [part(5), span(9, 26), part(30), "~34", part(55)].join(), "the file changed and was read again: its lines are new, and what was opened still is");
-await go("big.txt");
-await read("big.txt");
-await q(`${card("big.txt", ".gap")}.click()`);
-check(await waitUntil(async () => /19992 unchanged lines\. Too large/.test(await q(`${card("big.txt", ".gap")}.textContent`))) && (await q(`${card("big.txt", ".gap")}.disabled`)), "in a file too large to show whole, the gap says so and the changed parts stay");
+await (await go("big.txt"), read("big.txt"));
+// clicked while a refresh still reads the file's parts: their answer, held back here, comes after the whole file's and must not take the words away
+await q(`(() => { const f = window.fetch; window.fetch = async (u, o) => { const late = window.fresh && /diff=big\\.txt/.test(u) && !/whole/.test(u), r = await f(u, o); window.fresh ||= /desk.git/.test(u) && !/diff=/.test(u); if (late) { window.held = (window.held ?? 0) + 1; await new Promise((k) => setTimeout(k, 700)); setTimeout(() => (window.gave = (window.gave ?? 0) + 1), 100); } return r; }; document.querySelector('[data-act=changes-refresh]').click(); })()`);
+check((await waitUntil(() => q("window.held === 1"))) && (await q(`${card("big.txt", ".gap")}.click()`), await waitUntil(() => q("window.gave === 2"))) && /19992 unchanged lines\. Too large/.test(await q(`${card("big.txt", ".gap")}.textContent`)) && (await q(`${card("big.txt", ".gap")}.disabled`)), "in a file too large to show whole, the gap says so and the changed parts stay");
 await app.click("[data-act=changes-refresh]");
 check(await waitUntil(() => q(`!${card("big.txt", ".gap")}.disabled`), 10_000), "a refresh lets it be asked again");
 
