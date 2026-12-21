@@ -7,6 +7,7 @@ import { initialState, reduce, split, folded } from "../../dist/renderer/state/m
 import { isInterrupted, isLive } from "../../dist/renderer/state/live.js";
 import { holdBack, parse, render } from "../../dist/renderer/state/markdown.js";
 import { editDiff } from "../../dist/renderer/state/diff.js";
+import { noticesOf } from "../../dist/renderer/state/notice.js";
 import { waitLine, waitOf } from "../../dist/renderer/state/wait.js";
 import { peerOf } from "../../dist/renderer/state/peers.js";
 import { clock, span } from "../../dist/renderer/i18n/index.js";
@@ -68,7 +69,7 @@ check(split(mid.turns[0]).openAsks.length === 1 && mid.turns[0].items.some((i) =
 // a runtime notice inside a live run is a quiet line; the interrupted-run state follows the host's snapshot
 const n = initialState();
 [{ type: "user_input", seq: 0, content: "go" }, { type: "user_input", seq: 1, content: '<kiso-task id="t1" status="exited" code="0" duration="8s"/>\nRuntime notice - not the user.', source: "system" }].forEach((event) => reduce(n, { kind: "event", event }));
-check(n.turns.length === 1 && n.turns[0].items[0]?.kind === "notice" && n.turns[0].items[0].text === "A background task finished" && n.turns[0].items[0].tone === "", "a system notice is a line in the run, not a new turn");
+check(n.turns.length === 1 && n.turns[0].items[0]?.kind === "notice" && n.turns[0].items[0].text === "Background task finished" && n.turns[0].items[0].name === "" && n.turns[0].items[0].tone === "", "a system notice is a line in the run, not a new turn");
 reduce(n, { kind: "snapshot", state: { sessionId: "x", running: false, highWater: 1, openRun: "r1", pendingApprovals: [], uncertain: [] } });
 check(isInterrupted(n) && !isLive(n), "a running turn the host no longer runs is interrupted");
 const v = initialState();
@@ -136,26 +137,35 @@ check(li("- [ ] a\n- [x] b").map((i) => i.task).join() === "false,true" && li("1
 	const [, a, b] = st.turns[0].items;
 	check(st.turns[0].items[0].taskId === "t7" && a.subject === "Watch the build" && b.subject === undefined, "a task_stop step carries its task's name; an unknown id keeps the id");
 }
+// a notice's lines: one for each receipt; a log from before the receipts is read by its tags
+{
+	const read = (raw, items) => noticesOf(raw, items && { kind: "tasks", items }, (id) => (id === "t1" ? "Build" : null)).map((l) => [l.text, l.name, l.code].filter(Boolean).join("/")).join("|");
+	const old = '<kiso-task id="t1" status="failed" code="2" duration="8s"/>\ntail\n<kiso-task id="t2" kind="agent" role="scout" status="exited" reported="earlier"/>\n<kiso-task id="t3" kind="agent" role="writer" status="exited"/>\nIts answer.';
+	check(read(old) === "Background task failed/Build/exit 2|Background agent finished/writer", `no receipts: each tag, but not one reported earlier (${read(old)})`);
+	check(read(old, [{ taskId: "t1", transition: "failed" }]) === "Background task failed/Build/exit 2", "receipts: only what they name");
+	check(read('<kiso-task id="t8" status="stopped" code="143"/>', [{ taskId: "t8", transition: "stopped" }]) === "Background task stopped", "a stopped task has no exit code, and an unknown id no name");
+	check(read("Something else.\nMore.") === "Something else.", "a notice about no task keeps its first line");
+}
 // the waiting line: which words when, and whose figure the size is
 {
-	const wait = (over, bill) => waitLine(waitOf({ phase: "waiting", since: 0, attempt: 1, reason: null, contextTokens: 205_700, at: 100_000, ...over }, bill, 500_000), 500_000);
+	const wait = (over, bill) => waitLine(waitOf({ phase: "waiting", since: 0, attempt: 1, reason: null, contextTokens: 205_700, at: 100_000, ...over }, bill && { tokens: bill, from: "bill" }, 500_000), 500_000);
 	check(wait({}, 377_700) === "Waiting for model · 377.7k context · 1m 40s" && wait({}, null) === "Waiting for model · ~205.7k context · 1m 40s", "the size is the last bill's; the estimate, with its ~, only without one");
 	check(wait({ aliveAt: 56_000 }, 377_700) === "Still waiting · request active · 1m 40s" && wait({ aliveAt: 55_000 }, 377_700) === wait({}, 377_700), "active while a keep-alive came in the last 45 s, then today's words again");
 	check(wait({ attempt: 2, reason: "no response" }) === "Retrying · no response · attempt 2 · 1m 40s total" && wait({ attempt: 2, reason: "no response", aliveAt: 99_000 }) === "Still waiting · request active · attempt 2 · 1m 40s total", "a second attempt says its number, active or not");
 	const s = initialState();
 	const wired = () => (reduce(s, { kind: "frame", name: "wait", data: { phase: "waiting", since: 0, attempt: 1, reason: null, contextTokens: 9_000, at: 0 } }), s.turns[0].wait);
 	reduce(s, { kind: "event", event: { type: "user_input", seq: 0, content: "go" } });
-	check(wired().contextTokens === 9_000 && !wired().billed, "no bill yet: the estimate");
+	check(wired().contextTokens === 9_000 && wired().from === "estimate", "no bill yet: the estimate");
 	reduce(s, { kind: "frame", name: "usage", data: { turn: {}, call: { fresh: 67_700, cacheRead: 310_000 }, window: null } });
-	check(wired().contextTokens === s.context.tokens && wired().billed, "a bill: the figure of the Context section");
+	check(wired().contextTokens === s.context.tokens && wired().from === "bill", "a bill: the figure of the Context section");
 	reduce(s, { kind: "event", event: { type: "summarized", seq: 1, coversToSeq: 0, summary: "x" } });
-	check(wired().contextTokens === 9_000 && !wired().billed, "a compaction since: that bill no longer describes the context");
+	check(wired().contextTokens === 9_000 && wired().from === "estimate", "a compaction since: that bill no longer describes the context");
 	const bill = (cacheRead) => reduce(s, { kind: "frame", name: "usage", data: { turn: {}, call: { fresh: 0, cacheRead }, window: null } });
 	const clear = () => reduce(s, { kind: "frame", name: "compaction", data: { outcome: "cleared", seq: 2, thinking: true, idleMs: 7_200_000, pre: 377_700, post: 150_200 } });
-	(bill(377_700), clear());
-	check(!wired().billed, "a clear since: the same");
+	(bill(377_700), clear(), clear());
+	check(waitLine(wired(), Date.now()).startsWith("Waiting for model · ~150k context"), "a clear since, told once or twice: the figure of the clear's own line");
 	(bill(150_000), clear());
-	check(wired().contextTokens === 150_000 && wired().billed, "the clear told again on a reconnect does not end the newer bill");
+	check(wired().contextTokens === 150_000 && wired().from === "bill", "the clear told again on a reconnect does not end the newer bill");
 }
 // finding #47: an hour or more has its hour (no day unit); below an hour nothing changes
 const secs = (n) => n * 1000;

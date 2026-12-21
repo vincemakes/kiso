@@ -176,7 +176,11 @@ export async function startChrome() {
 		const front = () => cdp("Page.bringToFront");
 		// signed in and the Work opened, or signed out
 		await waitUntil(() => evaluate("window.__kiso !== undefined || document.querySelector('[data-kind=signedout]') !== null").catch(() => false), 30_000);
-		return { evaluate, shot, text, count, click, cdp, close, front };
+		/** The same view in both themes; it ends in the light one. */
+		const shotBoth = async (name) => {
+			for (const value of ["dark", "light"]) (await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] }), await sleep(200), await shot(`${name}-${value}`));
+		};
+		return { evaluate, shot, shotBoth, text, count, click, cdp, close, front };
 	};
 	const close = async () => {
 		if (browser) return (await browser.cdp("Target.disposeBrowserContext", { browserContextId: context }), browser.ws.close());

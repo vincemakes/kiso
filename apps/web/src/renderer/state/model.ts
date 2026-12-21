@@ -1,11 +1,11 @@
 import type { SessionState, WireEvent } from "@vincemakes/kiso-protocol";
 import { fmt, pauseWords, t, thousands, tokens } from "../i18n/index.js";
 import type { AtFrame, CompactionFrame, RunFailFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
-import { noticeOf } from "./notice.js";
+import { noticesOf, type Notice } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
 import { contentText, picturesAt, splitLine, type Attached } from "./line.js";
-import { waitOf, type Wait, type WaitFrame } from "./wait.js";
+import { waitOf, type Size, type Wait, type WaitFrame } from "./wait.js";
 
 export type { Attached };
 
@@ -69,18 +69,6 @@ export interface Ask {
 /** A line the person added while the run was live (a steer), with what they attached to it. */
 export interface Steer { readonly kind: "steer"; readonly id: string; readonly seq: number; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }
 
-/** A runtime notice the model was given (a task ended): drawn as a quiet line, never as the person's. */
-export interface Notice {
-	readonly kind: "notice";
-	readonly id: string;
-	readonly seq: number;
-	readonly text: string;
-	/** how it reads: a failure is red, a stop quiet, anything else plain */
-	readonly tone: "" | "fail" | "stop";
-	/** "exit 2" beside a failure, else "" */
-	readonly code: string;
-}
-
 export type Item = Thinking | Text | Step | Ask | Steer | Notice | Peer;
 
 export interface Footer {
@@ -129,8 +117,8 @@ export interface State {
 	readonly taskBusy?: boolean;
 	/** the latest request's size as the log reports it (fresh + cached input), and the window the profile states */
 	context: { readonly tokens: number | null; readonly window: number | null };
-	/** the last bill's size while it still describes the context: a compaction or a clear after it ends that */
-	billed: number | null;
+	/** the context's size as last told, by a bill or by a clear since it; a compaction ends it */
+	size: Size | null;
 	/** the time of the latest `at` frame: where a thinking block starts */
 	lastAt: number | null;
 	/** the event the next `at` frame belongs to */
@@ -146,7 +134,7 @@ export type Input =
 	| { readonly kind: "frame"; readonly name: string; readonly data: unknown }
 	| { readonly kind: "snapshot"; readonly state: SessionState };
 
-export const initialState = (): State => ({ turns: [], tasks: [], context: { tokens: null, window: null }, billed: null, lastAt: null, last: null, snapshot: null, version: 0 });
+export const initialState = (): State => ({ turns: [], tasks: [], context: { tokens: null, window: null }, size: null, lastAt: null, last: null, snapshot: null, version: 0 });
 
 
 const currentTurn = (s: State): Turn | undefined => s.turns.at(-1);
@@ -188,11 +176,13 @@ export function reduce(s: State, input: Input): State {
 			if ((e as { source?: string }).source === "system") {
 				// a runtime notice, not the person: a quiet line inside a live run, nothing otherwise
 				// ADR-0062: a line from another session is its own row, not a notice
-				const item: Notice | Peer = peerOf(e.seq, (e as { via?: Parameters<typeof peerOf>[1] }).via, text) ?? { kind: "notice", id: `n${e.seq}`, seq: e.seq, ...noticeOf(text, (id) => { const st = stepOfTask(s, id); const c = typeof st?.input?.["command"] === "string" ? st.input["command"] : ""; return c === "" ? null : titleOf(c, st?.input?.["description"]); }) };
-				if (turn !== undefined && turn.phase === "running") turn.items.push(item);
+				const via = (e as { via?: Parameters<typeof peerOf>[1] }).via;
+				const peer = peerOf(e.seq, via, text);
+				const items: readonly (Notice | Peer)[] = peer !== null ? [peer] : noticesOf(text, via, (id) => { const st = stepOfTask(s, id); const c = typeof st?.input?.["command"] === "string" ? st.input["command"] : ""; return c === "" ? null : titleOf(c, st?.input?.["description"]); }).map((line, i) => ({ kind: "notice", id: i === 0 ? `n${e.seq}` : `n${e.seq}-${i}`, seq: e.seq, ...line }));
+				if (turn !== undefined && turn.phase === "running") turn.items.push(...items);
 				// no run live: a task's end woke the Work, and this input starts its run, which opens on the notice
-				else s.turns.push({ id: `t${e.seq}`, user: "", woke: true, pictures: [], files: [], items: [item], phase: "running", startedAt: null, endedAt: null, outcome: null, detail: null, live: null, footer: null, endSeq: null });
-				note(item);
+				else s.turns.push({ id: `t${e.seq}`, user: "", woke: true, pictures: [], files: [], items: [...items], phase: "running", startedAt: null, endedAt: null, outcome: null, detail: null, live: null, footer: null, endSeq: null });
+				note(items[0]!);
 				return s;
 			}
 			if (turn !== undefined && turn.phase === "running") {
@@ -296,7 +286,7 @@ export function reduce(s: State, input: Input): State {
 			return s;
 		}
 		case "summarized":
-			return ((s.billed = null), s);
+			return ((s.size = null), s);
 		case "terminal": {
 			if (turn === undefined) return s;
 			turn.phase = "ended";
@@ -340,7 +330,7 @@ function frame(s: State, name: string, data: unknown): void {
 			const u = f.turn;
 			turn.live = { fresh: u.fresh, output: u.output, cacheRate: u.cacheRate, cacheRead: u.cacheRead, costUsd: u.costUsd, calls: u.calls };
 			s.context = { tokens: f.call.fresh === null || f.call.cacheRead === null ? null : f.call.fresh + f.call.cacheRead, window: f.window };
-			s.billed = s.context.tokens;
+			s.size = s.context.tokens === null ? null : { tokens: s.context.tokens, from: "bill" };
 			return;
 		}
 		case "run_fail": {
@@ -367,16 +357,16 @@ function frame(s: State, name: string, data: unknown): void {
 			if (f.outcome === "cleared") {
 				// told again when a stream reconnects: the event's number keeps it one line
 				if (turn?.items.some((i) => i.id === `cleared${f.seq}`) !== false) return;
-				s.billed = null; // the last bill was for what is gone; a repeat must not end a newer one
-				turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), tone: "stop", code: "" });
+				s.size = { tokens: f.post, from: "clear" }; // the last bill was for what is gone; a repeat must not end a newer one
+				turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), name: "", tone: "", code: "" });
 				return;
 			}
 			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
-			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, tone: "stop", code: "" });
+			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, name: "", tone: "", code: "" });
 			return;
 		}
 		case "wait":
-			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame, s.billed);
+			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame, s.size);
 			return;
 		case "tasks":
 			Object.assign(s, { tasks: (data as TasksFrame).tasks, taskBusy: (data as TasksFrame).busy });
