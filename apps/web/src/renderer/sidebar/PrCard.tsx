@@ -63,10 +63,15 @@ function PrCard({ row, at, onOver, onClose }: CardProps): ReactNode {
 	useEffect(() => void (all && box.current!.querySelectorAll("a")[SHOWN]?.focus()), [all]);
 	useEffect(() => {
 		const away = (e: PointerEvent): void => void (box.current?.contains(e.target as Node) === false && !at.contains(e.target as Node) && onClose(false));
-		const key = (e: globalThis.KeyboardEvent): void => void (e.key === "Escape" && onClose(box.current?.contains(document.activeElement) === true));
+		// Esc is the seen card's alone: the pointer can open it with the focus still in the composer, whose own Esc stops the run
+		const key = (e: globalThis.KeyboardEvent): void => {
+			if (e.key !== "Escape" || e.isComposing || getComputedStyle(box.current!).visibility === "hidden") return;
+			e.stopPropagation();
+			onClose(box.current!.contains(document.activeElement));
+		};
 		addEventListener("pointerdown", away);
-		addEventListener("keydown", key);
-		return () => (removeEventListener("pointerdown", away), removeEventListener("keydown", key));
+		addEventListener("keydown", key, true);
+		return () => (removeEventListener("pointerdown", away), removeEventListener("keydown", key, true));
 	});
 	const step = (e: KeyboardEvent): void => {
 		const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;

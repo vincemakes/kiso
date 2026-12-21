@@ -35,7 +35,7 @@ chmodSync(join(bin, "gh"), 0o755);
 const asked = (url) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith(`pr view ${url} --json state`)).length : 0);
 const stop = (reason) => ({ type: "stop", reason });
 const say = { events: [{ type: "text_delta", text: "Done." }, stop("end_turn")] };
-const script = [{ events: [...made.map((n) => ({ type: "tool_call_end", callId: `c${n}`, name: "shell", input: { command: `gh pr create --head ${n}` } })), stop("tool_use")] }, ...Array.from({ length: 12 }, () => say)];
+const script = [{ events: [...made.map((n) => ({ type: "tool_call_end", callId: `c${n}`, name: "shell", input: { command: `gh pr create --head ${n}` } })), stop("tool_use")] }, ...Array.from({ length: 10 }, () => say), { events: [{ type: "tool_call_end", callId: "long", name: "shell", input: { command: "sleep 20" } }, stop("tool_use")] }, say];
 const app = await launchApp({ data: scratch("prc-data"), workspace: scratch("prc-ws"), fauxScript: script, env: { PATH: `${bin}:${process.env.PATH}`, KISO_WEB_SESSION: "all", KISO_WEB_MODE: "full-access" } });
 const q = (js) => app.evaluate(js);
 const size = (width, height, mobile = false) => app.cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile });
@@ -145,6 +145,21 @@ await app.shot("pr-card-keyboard");
 await key("Escape", 27);
 await sleep(300);
 check((await app.count(".prcard")) === 0 && (await q(`document.activeElement === ${ico("all")}`)), "Esc in it goes back to the icon, and it stays shut");
+
+// a run going on, the focus in the box, the card open by the pointer: Esc is the card's first, then the run's
+const busy = () => app.count("[data-act=stop]");
+await q(`window.__kiso.send("a long one"); document.querySelector("textarea").focus()`);
+check(await waitUntil(async () => (await app.count(".step.running")) === 1, 10_000), "a run is going on");
+await rest(ico("all"));
+await open();
+await q("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }))");
+await sleep(200);
+check((await app.count(".prcard")) === 1 && (await q("document.activeElement.tagName")) === "TEXTAREA", "the focus is in the box; an input method's own Esc leaves the card");
+await key("Escape", 27);
+check((await shut()) && (await sleep(1500), await busy()) === 1, "the first Esc shuts the card, and the run goes on");
+await key("Escape", 27);
+check(await waitUntil(async () => (await busy()) === 0, 5000), "the second stops the run");
+await mouse(900, 700);
 
 // a phone: no hover, so the icon opens the card
 await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: true });
