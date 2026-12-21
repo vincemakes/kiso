@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, utilityProcess, type UtilityProcess } from "electron";
+import type { BrowserReply, FromTools } from "./browser/steps.js";
 import type { FromHost, ToHost } from "./messages.js";
 
 /** Beside `kiso web`'s 4317, and not 4318, where people run a second one. Fixed, so that the page keeps what it remembers (its address is its storage's name). */
@@ -28,11 +29,17 @@ export interface HostEvents {
 	/** It did not start, or it keeps ending: the person decides (`start` tries again). */
 	readonly failed: (why: string) => void;
 	readonly pickFolder: () => Promise<string | null>;
+	/** The model's browser tool, in a host started with it: a call, which is answered through `reply`, or news of a conversation. */
+	readonly tools: (message: FromTools, reply: (reply: BrowserReply) => void) => void;
+	/** The process ended, whatever comes next. */
+	readonly ended: () => void;
 }
 
 /** The host's process: started, started again when it ends by itself, asked, and stopped in order. */
 export class HostProcess {
 	readonly #events: HostEvents;
+	/** whether the model gets the browser tool */
+	readonly #browser: boolean;
 	/** a new one for each launch, kept over a restart; scripts use it, the page never sees it */
 	readonly #token = randomBytes(32).toString("hex");
 	readonly #log = join(app.getPath("logs"), "host.log");
@@ -44,8 +51,13 @@ export class HostProcess {
 	#nextId = 0;
 	#stopping = false;
 
-	constructor(events: HostEvents) {
+	constructor(events: HostEvents, browser: boolean) {
 		this.#events = events;
+		this.#browser = browser;
+	}
+
+	pid(): number | undefined {
+		return this.#child?.pid;
 	}
 
 	async start(env: Readonly<Record<string, string | undefined>> = this.#env): Promise<void> {
@@ -60,7 +72,7 @@ export class HostProcess {
 			serviceName: "kiso host",
 			stdio: "pipe",
 			// an upgrade of the npm package is not an upgrade of the app
-			env: { ...this.#env, KISO_WEB_PORT: String(this.#port), KISO_WEB_TOKEN: this.#token, KISO_NO_UPDATE_CHECK: "1" } as Record<string, string>,
+			env: { ...this.#env, KISO_WEB_PORT: String(this.#port), KISO_WEB_TOKEN: this.#token, KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0" } as Record<string, string>,
 		});
 		this.#child = child;
 		let why = "";
@@ -77,10 +89,13 @@ export class HostProcess {
 			} else if (message.type === "failed") log.write(`${(why = message.message)}\n`);
 			else if (message.type === "answer") this.#asked.get(message.id)?.(message.value);
 			else if (message.type === "pick-folder") void this.#events.pickFolder().then((path) => this.#tell({ type: "folder", path }));
+			// a host that is gone hears no answer; the next one did not ask
+			else this.#events.tools(message, (reply) => message.type === "browser" && this.#child === child && this.#tell({ type: "browser", id: message.id, reply }));
 		});
 		child.once("exit", () => {
 			log.end();
 			this.#child = undefined;
+			this.#events.ended();
 			for (const answer of this.#asked.values()) answer(undefined);
 			if (this.#stopping) return;
 			this.#ends = [...this.#ends.filter((at) => Date.now() - at < 60_000), Date.now()];

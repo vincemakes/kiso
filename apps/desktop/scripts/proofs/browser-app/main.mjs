@@ -4,7 +4,7 @@
 import { createServer } from "node:http";
 import { readdirSync } from "node:fs";
 import { app, BaseWindow, session, WebContentsView } from "electron";
-import { BrowserTabs, MODEL_TAB_LIMIT, PERSON_PARTITION } from "../../../dist/browser/tabs.js";
+import { BrowserTabs, MODEL_TAB_LIMIT, PERSON_PARTITION, safeKey } from "../../../dist/browser/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -53,14 +53,16 @@ const page = new WebContentsView();
 window.contentView.addChildView(page);
 await page.webContents.loadURL("about:blank");
 const events = [];
-const tabs = new BrowserTabs(window, page, () => new Set([kiso.port]), (e) => events.push(e));
+const heard = [];
+const tabs = new BrowserTabs(window, page, () => new Set([kiso.port]), (e) => events.push(e), (e) => heard.push(e));
+const modelPage = (tab, key = "s1") => tabs.modelTabs(key).find((t) => t.id === tab)?.page;
 tabs.grant("s1", [`http://127.0.0.1:${granted.port}`, `http://127.0.0.1:${kiso.port}`, `http://localhost:${kiso.port}`]);
 
 step("open");
 const opened = await tabs.openModel("s1", `${A}/`);
 check("tab" in opened, "a model tab opens on a granted origin");
 const id = opened.tab;
-const wc = tabs.modelPage(id);
+const wc = modelPage(id);
 const run = (code) => wc.executeJavaScript(code, true);
 check((await run("document.title")) === "/", "and its page loaded");
 
@@ -117,12 +119,11 @@ check(asked.notify === "denied" && asked.geo.startsWith("refused") && asked.clip
 await run(`location.href = "/dl"; 0`);
 await sleep(800);
 check(granted.hits.includes("/dl") && !readdirSync(downloads).some((f) => f.startsWith("x.")), "a download is refused");
-events.length = 0;
 await run(`(() => { const i = document.createElement("input"); i.type = "file"; document.body.append(i); i.click(); return 0; })()`);
-check(await waitUntil(() => events.some((e) => e.type === "failed" && /file chooser/.test(e.reason)), 3_000), "a file chooser is refused and reported");
+check(await waitUntil(() => tabs.modelTabs("s1")[0].said.some((s) => /file chooser/.test(s)), 3_000), "a file chooser is refused and reported");
 
 // new windows become tabs of the same partition, under the same rules; at most six
-const count = () => window.contentView.children.length - 1;
+const count = () => tabs.modelTabs("s1").length;
 const before = count();
 await run(`window.open("${A}/second"); window.open("${B}/popup"); 0`);
 await sleep(800);
@@ -137,12 +138,12 @@ check(!(await run("document.cookie")).includes("person"), "the model's tab does 
 check(!(await session.fromPartition(PERSON_PARTITION).cookies.get({ url: A })).some((c) => c.name === "model"), "the person's partition does not see the model's");
 const pid = wc.getOSProcessId();
 tabs.close(id);
-check((await waitUntil(() => wc.isDestroyed(), 5_000)) && !window.contentView.children.some((v) => v.webContents === wc), "a closed tab's page is destroyed and out of the window");
+check((await waitUntil(() => wc.isDestroyed(), 5_000)) && modelPage(id) === undefined, "a closed tab's page is destroyed");
 check(await waitUntil(() => { try { return !process.kill(pid, 0); } catch { return true; } }, 5_000), "and its process ended");
 tabs.closeAll(["model"], "the proof");
-check(window.contentView.children.length === 1, "every model tab closed");
+check(count() === 0, "every model tab closed");
 const again = await tabs.openModel("s1", `${A}/`);
-check((await tabs.modelPage(again.tab).executeJavaScript("localStorage.getItem('model') + document.cookie")) === "null", "the session's last tab took its storage with it");
+check((await modelPage(again.tab).executeJavaScript("localStorage.getItem('model') + document.cookie")) === "null", "the session's last tab took its storage with it");
 
 // the person's partition: any site, but never kiso's own host, under any name
 const open = await server();
@@ -168,10 +169,23 @@ tabs.close(personTab);
 open.close();
 
 // a crash closes the tab
-const crashed = tabs.modelPage(again.tab);
-events.length = 0;
+const crashed = modelPage(again.tab);
+heard.length = 0;
 crashed.forcefullyCrashRenderer();
-check(await waitUntil(() => events.some((e) => e.type === "closed" && e.reason === "crashed"), 5_000) && tabs.owner(again.tab) === undefined, "a crashed tab is closed and said so");
+check(await waitUntil(() => heard.some((e) => e.type === "closed" && e.reason === "crashed"), 5_000) && tabs.owner(again.tab) === undefined, "a crashed tab is closed and said so");
+
+check(window.contentView.children.length === 1 && !events.some((e) => e.tab === id || e.tab === again.tab), "kiso's window never held a model's tab, and its page heard nothing of one");
+
+// partition names: ids that the old name made one stay apart
+const long = "k".repeat(64);
+const ids = ["a:b", "ab", "a/b", "a.b", `${long}1`, `${long}2`, "", "~", "ä", safeKey("a:b")];
+check(new Set(ids.map(safeKey)).size === ids.length, "no two conversations' ids make one partition's name");
+for (const [key, mark] of [["a:b", "one"], ["ab", "two"]]) {
+	tabs.grant(key, [A]);
+	await modelPage((await tabs.openModel(key, `${A}/`)).tab, key).executeJavaScript(`localStorage.setItem("mark", localStorage.getItem("mark") ?? "${mark}"); 0`);
+}
+check((await modelPage(tabs.modelTabs("ab")[0].id, "ab").executeJavaScript('localStorage.getItem("mark")')) === "two", "and two of them do not share a store");
+tabs.closeAll(["model"], "the proof");
 
 for (const s of [granted, other, kiso]) s.close();
 check(other.hits.length === 0, `nothing reached the other port (${other.hits.join(", ")})`);

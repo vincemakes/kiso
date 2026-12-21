@@ -4,7 +4,7 @@ import { isEnvironmentNote, SessionStore, type Agent } from "@vincemakes/kiso-ru
 import { named, titleIfUnnamed, untitle } from "./names.js";
 import { createSessionService, InFlightError, toWireEvent, type SessionService } from "@vincemakes/kiso-server";
 import { createHttpHandler, type HttpHandlerOptions } from "@vincemakes/kiso-server/http";
-import type { Event, UserInputVia } from "@vincemakes/kiso-core";
+import type { Event, KisoExtension, UserInputVia } from "@vincemakes/kiso-core";
 import { sessionsFor, type SessionsHost } from "./sessions-tool.js";
 import type { WireFrame } from "@vincemakes/kiso-protocol";
 import { createWebAgent, routeOf, type ModelChoice, type PermissionMode } from "./agent.js";
@@ -52,6 +52,7 @@ export interface SpaceOptions {
 	readonly titles?: boolean;
 	/** ADR-0062 § 10c: the ask_user bridge; absent, Works carry no ask_user */
 	readonly ask?: AskBridge;
+	readonly browser?: (sessionId: string, tasks: TaskHub) => KisoExtension; // the desktop app's browser tool (browser-work.ts)
 	/** ADR-0062: the sessions extension is on; a new Work is created with it */
 	readonly sessions?: SessionsHost;
 	/** a deleted Work's tombstone: such an id is never opened (no lock, no meta written for it) */
@@ -249,6 +250,7 @@ export function createSpace(options: SpaceOptions): Space {
 				...(options.toolLimits !== undefined ? { toolLimits: options.toolLimits } : {}),
 				...(sessionsExt !== undefined ? { sessions: sessionsExt } : {}),
 				...(options.ask !== undefined ? { ask: await options.ask.extension() } : {}),
+				...(options.browser !== undefined ? { browser: options.browser(sessionId, tasks) } : {}),
 				// ADR-0067 (9.6): opening a Work only observes it; `activate` installs the rest once it is claimed
 				onCompaction: (data) => watching.get(sessionId)?.forEach((push) => push({ event: "compaction", data })),
 				// the wait for the model's next response, stamped with the host's clock (the page's may differ); kept for a stream that opens mid-wait

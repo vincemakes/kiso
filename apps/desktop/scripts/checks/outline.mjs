@@ -1,0 +1,46 @@
+// A page as text (src/browser/outline.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
+
+let next = 0;
+/** a tree written as [role, name, {properties, value, ignored}, ...children] to the debugger's flat list */
+function nodes(tree, parentId) {
+	const [role, name, more = {}, ...children] = tree;
+	const nodeId = String(++next);
+	const below = children.map((c) => nodes(c, nodeId));
+	const properties = Object.entries(more.properties ?? {}).map(([key, value]) => ({ name: key, value: { value } }));
+	return [{ nodeId, parentId, ignored: more.ignored, role: { value: role }, name: { value: name }, ...(more.value !== undefined ? { value: { value: more.value } } : {}), properties, childIds: below.map((b) => b[0].nodeId) }, ...below.flat()];
+}
+const lines = (...children) => outlineOf(nodes(["RootWebArea", "t", { properties: { focusable: true } }, ...children])).lines;
+
+test("headings, links, buttons and fields, each once, with their states", () => {
+	assert.deepEqual(
+		lines(
+			["heading", "Title", { properties: { level: 1 } }, ["StaticText", "Title"]],
+			["paragraph", "", {}, ["StaticText", "Read "], ["link", "the guide", {}, ["StaticText", "the guide"]], ["StaticText", "."]],
+			["button", "Save", { properties: { disabled: true } }],
+			["checkbox", "Agree", { properties: { checked: "false" } }],
+			["textbox", "Name", { value: "Ada", properties: { required: true } }, ["StaticText", "Ada"]],
+			["button", ""],
+		),
+		['heading 1 "Title"', "text: Read", 'link "the guide"', "text: .", 'button "Save" (disabled)', 'checkbox "Agree" (off)', 'textbox "Name" = "Ada" (required)', "button (no name)"],
+	);
+});
+
+test("the pieces of one line are joined, two blocks are not", () => {
+	assert.deepEqual(lines(["paragraph", "", {}, ["StaticText", "a"], ["strong", "", {}, ["StaticText", "b"]]], ["paragraph", "", {}, ["StaticText", "c"]]), ["text: a b", "text: c"]);
+});
+
+test("a long page is cut, and says by how much; long words are cut", () => {
+	const { lines: kept, left } = outlineOf(nodes(["RootWebArea", "", {}, ...Array.from({ length: MAX_ENTRIES + 7 }, (_, i) => ["button", `b${i}`])]));
+	assert.equal(kept.length, MAX_ENTRIES);
+	assert.equal(left, 7);
+	assert.ok(lines(["button", "x".repeat(5_000)])[0].length < 400);
+});
+
+test("a tree as deep as a page can be, or with a loop, ends", () => {
+	const deep = Array.from({ length: 50_000 }, (_, i) => ({ nodeId: String(i), ...(i > 0 ? { parentId: String(i - 1) } : {}), role: { value: "generic" }, childIds: [String(i + 1)] }));
+	assert.deepEqual(outlineOf(deep).lines, []);
+	assert.deepEqual(outlineOf([{ nodeId: "a", childIds: ["b"] }, { nodeId: "b", parentId: "a", childIds: ["a"] }]).lines, []);
+});

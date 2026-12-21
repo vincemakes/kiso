@@ -1,11 +1,11 @@
-// The app's own gates. Size: src is 2,000 lines and a file 400. Doors: src imports Electron, Node, its own files and the web app's host,
+// The app's own gates. Size: src is 2,400 lines and a file 400 (2,000 until 2026-12-21; owner approval, relayed by the leader: the model's browser tool). Doors: src imports Electron, Node, its own files and the web app's host,
 // nothing else; one file listens for a message from kiso's page (src/browser/bridge.ts), and the preload gives the page two things; nothing published to npm, and no CI job but the app's own, brings Electron in.
 // Names, paths and dependencies are checked by the web app's gates, run here (package.json).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const BUDGET = 2000;
+const BUDGET = 2400;
 const FILE_CAP = 400;
 const HOST = "@vincemakes/kiso-web/dist/main/env.js";
 const root = fileURLToPath(new URL("../../..", import.meta.url));

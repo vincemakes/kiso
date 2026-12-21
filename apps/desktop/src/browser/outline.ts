@@ -1,0 +1,96 @@
+/**
+ * A page as text, from the debugger's accessibility tree: headings, text, links, buttons and fields with their states, in the page's
+ * order. The whole page, not only what the picture shows. Pure (scripts/checks/outline.mjs).
+ */
+
+interface Value {
+	readonly value?: unknown;
+}
+export interface AxNode {
+	readonly nodeId: string;
+	readonly ignored?: boolean;
+	readonly role?: Value;
+	readonly name?: Value;
+	readonly value?: Value;
+	readonly properties?: readonly { readonly name: string; readonly value: Value }[];
+	readonly parentId?: string;
+	readonly childIds?: readonly string[];
+}
+
+export const MAX_ENTRIES = 400;
+const MAX_TEXT = 300;
+/** roles that are an entry by themselves; whatever else can take the focus and has a name is one too */
+const NAMED = new Set(["heading", "link", "button", "textbox", "searchbox", "checkbox", "radio", "switch", "combobox", "listbox", "option", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "slider", "spinbutton", "progressbar", "meter", "image", "img", "Iframe", "dialog", "alertdialog", "Date", "DateTime", "InputTime", "ColorWell", "DisclosureTriangle", "Video", "Audio"]);
+/** parts of a line of text, not lines of their own */
+const INLINE = new Set(["strong", "emphasis", "mark", "code", "superscript", "subscript", "deletion", "insertion", "time", "Abbr", "LabelText"]);
+/** its children's text is its value, or the choices are entries already */
+const FIELDS = new Set(["textbox", "searchbox", "spinbutton"]);
+const PAGE = new Set(["RootWebArea", "WebArea"]);
+
+const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : String(value.value).replace(/\s+/g, " ").trim());
+const cut = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s);
+
+/** In words: "checked", "disabled", "expanded". What is not said does not hold, but for a box or a disclosure, which say both. */
+function states(node: AxNode): string[] {
+	const has = new Map((node.properties ?? []).map((p) => [p.name, p.value.value]));
+	const out: string[] = [];
+	const checked = has.get("checked") ?? has.get("pressed");
+	if (checked !== undefined) out.push(checked === "mixed" ? "partly on" : checked === true || checked === "true" ? "on" : "off");
+	if (has.has("expanded")) out.push(has.get("expanded") === true ? "open" : "closed");
+	for (const name of ["disabled", "readonly", "required", "selected", "focused"]) if (has.get(name) === true) out.push(name);
+	const invalid = has.get("invalid");
+	if (invalid !== undefined && invalid !== false && invalid !== "false") out.push("invalid");
+	return out;
+}
+
+/** The lines, at most MAX_ENTRIES, and how many were left out. */
+export function outlineOf(nodes: readonly AxNode[]): { readonly lines: readonly string[]; readonly left: number } {
+	const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+	const out: string[] = [];
+	/** the last line when it is text, and the block it stands in: the pieces of one line are joined */
+	let open: { block: string; said: string } | undefined;
+	const flush = (): void => {
+		if (open !== undefined) out.push(`text: ${cut(open.said)}`);
+		open = undefined;
+	};
+	// a stack, not a call for each level: a page may be nested deeper than calls may
+	const stack = nodes.filter((n) => n.parentId === undefined || !byId.has(n.parentId)).map((node) => ({ node, block: node.nodeId, named: false })).reverse();
+	const seen = new Set<string>();
+	for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+		const { node } = at;
+		if (seen.has(node.nodeId)) continue;
+		seen.add(node.nodeId);
+		const role = text(node.role);
+		const name = text(node.name);
+		let { block, named } = at;
+		if (node.ignored !== true) {
+			if (role === "StaticText") {
+				if (!named && name !== "") {
+					if (open !== undefined && open.block === block && open.said.length + name.length < MAX_TEXT) open.said += ` ${name}`;
+					else {
+						flush();
+						open = { block, said: name };
+					}
+				}
+				continue;
+			}
+			const focusable = node.properties?.some((p) => p.name === "focusable" && p.value.value === true) === true;
+			if (NAMED.has(role) || (focusable && name !== "" && !PAGE.has(role))) {
+				flush();
+				const level = node.properties?.find((p) => p.name === "level")?.value.value;
+				const value = text(node.value);
+				const is = states(node);
+				out.push(`${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(name)}"`}${value === "" ? "" : ` = "${cut(value)}"`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
+				if (FIELDS.has(role)) continue;
+				named = name !== "" && role !== "dialog" && role !== "alertdialog";
+			}
+			if (!INLINE.has(role)) block = node.nodeId;
+		}
+		for (const id of [...(node.childIds ?? [])].reverse()) {
+			const child = byId.get(id);
+			if (child !== undefined) stack.push({ node: child, block, named });
+		}
+	}
+	flush();
+	return { lines: out.slice(0, MAX_ENTRIES), left: Math.max(0, out.length - MAX_ENTRIES) };
+}

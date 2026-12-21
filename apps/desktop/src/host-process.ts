@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { startFromEnv } from "@vincemakes/kiso-web/dist/main/env.js";
+import { BrowserTools } from "./browser/tool.js";
 import type { FromHost, ToHost } from "./messages.js";
 
 /**
@@ -32,8 +33,12 @@ function inWords(error: unknown): string {
 	return `Kiso could not use ${place}${why === undefined ? "" : `: ${why}`}.\n\n${message}`;
 }
 
+/** Main said whether the model gets the browser tool (KISO_DESKTOP_BROWSER); the commands the model runs need not know. */
+const browser = process.env["KISO_DESKTOP_BROWSER"] === "1" ? new BrowserTools(tell) : undefined;
+delete process.env["KISO_DESKTOP_BROWSER"];
+
 try {
-	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder });
+	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder, browser: browser?.for });
 	const stop = async (): Promise<void> => {
 		// a command that does not end when it is told to holds nobody up
 		await Promise.race([host.stopRuns().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3_000))]);
@@ -44,6 +49,7 @@ try {
 		if (data.type === "folder") answered(data.path);
 		else if (data.type === "running") tell({ type: "answer", id: data.id, value: host.running() });
 		else if (data.type === "code") tell({ type: "answer", id: data.id, value: host.connectCode() });
+		else if (data.type === "browser") browser?.answer(data.id, data.reply);
 		else if (data.type === "stop") void stop();
 	});
 	tell({ type: "ready", origin: host.origin, port: host.port });
