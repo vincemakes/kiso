@@ -211,7 +211,7 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 {
 	const app = await start({ home: home(), workspace, env: { KISO_DESKTOP_BROWSER: "1", KISO_WEB_MODE: "full-access" } });
 	const full = await turn(app, "full", [browser({ action: "open", target: strange }), browser({ action: "open", target: "made.html", picture: false }), browser({ action: "open", target: app.origin })]);
-	check(full.questions.length === 0 && full.answers[0].includes('"Stranger", loaded') && /^Page/.test(full.answers[1]) && /Kiso's own address/.test(full.answers[2]), `full access: a stranger's port and a file open without a question, Kiso's own address does not (${full.answers[0].split("\n")[0]} | ${full.answers[2]})`);
+	check(full.questions.length === 0 && full.answers[0].includes('"Stranger", loaded') && /^Page/.test(full.answers[1]) && /Kiso's own address/.test(full.answers[2]), `full access: a stranger's port and a file open without a question, Kiso's own address does not (${full.questions.length} questions ${JSON.stringify(full.questions).slice(0, 300)} | ${full.answers.map((a) => a.split("\n")[0]).join(" | ")})`);
 	const stood = /Page (t\w+)/.exec(full.answers[0])[1];
 	await app.eval(`fetch("/desk/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "full", mode: "default" }) }).then((r) => r.status)`);
 	const reach = () => app.main(`electron.webContents.getAllWebContents().find((w) => w.getURL() === ${JSON.stringify(strange)}).executeJavaScript('fetch("/x", { cache: "no-store" }).then(() => "reached", () => "refused")')`);
