@@ -3,8 +3,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { leftBy, leftIn, ownedPorts, readSystem, rootOf, Roots, systemOf } from "../../dist/browser/owner.js";
+
+// A machine where nothing else listens is one that did not answer (readSystem): kiso's host always does, and here this stands for it.
+const always = createServer();
+before(() => new Promise((ok) => always.listen(0, "127.0.0.1", ok)));
+after(() => always.close());
 
 const rows = (...list) => new Map(list.map(([pid, ppid, started = "Mon"]) => [pid, { pid, ppid, started }]));
 const base = [[1, 0], [100, 1], [200, 100], [210, 200], [220, 210], [300, 1], [400, 401], [401, 400]];
@@ -102,8 +107,8 @@ test("no listener at all, or no process, is a question that failed", () => {
 
 test("a look at the system from before a command started says nothing of it", () => {
 	const roots = new Roots();
-	const before = base.filter(([pid]) => pid !== 200 && pid !== 210 && pid !== 220);
+	const earlier = base.filter(([pid]) => pid !== 200 && pid !== 210 && pid !== 220);
 	roots.set([{ pid: 200 }], 4);
-	assert.deepEqual([...ownedPorts(roots, system({ 5173: [300] }, before), 4).keys()], []);
+	assert.deepEqual([...ownedPorts(roots, system({ 5173: [300] }, earlier), 4).keys()], []);
 	assert.deepEqual([...ownedPorts(roots, system({ 5173: [220] }), 5).keys()], [5173], "it is not taken for gone");
 });
