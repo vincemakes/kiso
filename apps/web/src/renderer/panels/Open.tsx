@@ -15,7 +15,9 @@ import { coloured } from "./tokens.js";
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const MARKDOWN = /\.(md|markdown)$/i;
 const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "pdf"], [/\.(mp4|webm|mov)$/i, "video"], [/\.(mp3|wav)$/i, "audio"]];
-const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modeRendered, source: t.modeSource, changes: t.modeChanges, page: t.modePage, image: "", pdf: "", video: "", audio: "" };
+/** a document's own words are its Text; anything else's are its Code */
+const DOCUMENT = /\.(md|markdown|txt|csv|tsv|log)$/i;
+const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modePreview, source: t.modeCode, changes: t.modeChanges, page: t.modePreview, image: "", pdf: "", video: "", audio: "" };
 
 /** The address of `path` on its own preview server (main/preview.ts), closed again with the view. */
 export function usePreview(wkey: string | null, path: string, on: boolean, thumb = false): { readonly url: string | null; readonly why: string | null } {
@@ -37,11 +39,11 @@ export function usePreview(wkey: string | null, path: string, on: boolean, thumb
 }
 
 /**
- * One item, opened from a chip or a thumbnail: markdown Rendered / Source / Changes; a page as the Page (on its own preview
+ * One item, opened from a chip or a thumbnail: markdown Preview / Text / Changes; a page as its Preview (on its own preview
  * server, in a frame that may run scripts and nothing else; in the desktop app a real view, in the outputs' own partition and held to that
- * server: OutputView) / Source / Changes; a pdf in the browser's viewer and video or audio,
+ * server: OutputView) / Code / Changes; a pdf in the browser's viewer and video or audio,
  * from the same kind of server; an image fitted to the width (a click shows it at 100%), an image a tool returned included
- * (`log:<work>/<seq>/<n>`); code and other text as its Changes when the run changed it, else its Source.
+ * (`log:<work>/<seq>/<n>`); code and other text as its Changes when the run changed it, else its Code or Text.
  */
 interface Props {
 	readonly state: State;
@@ -88,7 +90,7 @@ export function Open({ state, wkey, root, path, chosen, onMode, onShow }: Props)
 				{modes.length > 1
 					? modes.map((m) => (
 							<button key={m} className={m === mode ? "on" : ""} onClick={() => onMode(m)} data-mode={m}>
-								{LABEL[m]}
+								{m === "source" && DOCUMENT.test(path) ? t.modeText : LABEL[m]}
 							</button>
 						))
 					: null}

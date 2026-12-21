@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Sidebar, subtree } from "./sidebar/Sidebar.js";
 import { Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
@@ -129,23 +129,26 @@ export function App(): ReactNode {
 	const started = (session?.state.turns.length ?? 0) > 0;
 	// the rail's Changes from git and the Context parts: read when the Work or its settings change and when a run ends; a pull
 	// request whose checks are still running is read again every 20 s
-	const [git, setGit] = useState<GitReply | null>(null);
+	// kept with the folder it was read in, so one folder's changes are never shown, or opened, as another's
+	const [gitRead, setGitRead] = useState<{ readonly key: string | null; readonly git: GitReply | null } | null>(null);
+	const git = gitRead?.key === target.key ? gitRead.git : null;
+	const folder = useRef(target.key); folder.current = target.key;
 	const prs = usePrRows(target.key, target.sessionId, git);
 	const [parts, setParts] = useState<ContextParts | null>(null);
 	const [dialog, setDialog] = useState<"commit" | "pr" | null>(null);
 	const [sheet, setSheet] = useSheetRequests(); // the "Add a model" sheet, opened from the home line, a card or Settings
-	const refreshGit = useCallback(() => void fetchGit(target.key).then(setGit, () => setGit(null)), [target.key]);
+	const refreshGit = useCallback(() => fetchGit(target.key).catch(() => null).then((git) => void (folder.current === target.key && setGitRead({ key: target.key, git }))), [target.key]);
 	const lastPhase = session?.state.turns.at(-1)?.phase ?? null;
 	const turns = session?.state.turns.length ?? 0;
 	useEffect(() => {
 		if (signedIn !== true || view !== "work") return;
-		refreshGit();
+		void refreshGit();
 		void fetchContext(target.key, target.sessionId).then(setParts, () => setParts(null));
 	}, [target, view, signedIn, settingsBump, settings, lastPhase, turns, refreshGit]);
 	const pending = git?.pr != null && git.pr.state === "OPEN" && git.pr.checks.done < git.pr.checks.total;
 	useEffect(() => {
 		if (!pending) return;
-		const timer = setInterval(refreshGit, 20_000);
+		const timer = setInterval(() => void refreshGit(), 20_000);
 		return () => clearInterval(timer);
 	}, [pending, refreshGit]);
 	const prOfRow = useCallback((row: WorkRow) => fetchGit(row.key === history?.current.key ? null : row.key).then((g) => (g.pr !== null && g.pr.state === "OPEN" ? { number: g.pr.number, url: g.pr.url } : null)), [history?.current.key]);
@@ -359,6 +362,8 @@ export function App(): ReactNode {
 								wkey={target.key}
 								sessionId={target.sessionId}
 								sidebarOpen={open}
+								git={git}
+								onGit={refreshGit}
 								onSide={setSide}
 								onShown={() => (narrow ? setSide(hidden) : side.width === "full" && setSide(widened))}
 								onFull={() => setSide(widened)}
@@ -373,7 +378,7 @@ export function App(): ReactNode {
 			{dialog === "commit" && git?.branch != null ? (
 				<CommitDialog
 					branch={git.branch}
-					files={git.files.filter((f) => f.dirty)}
+					files={git.uncommitted.filter((f) => f.dirty)}
 					draft={(session?.state.turns.at(-1)?.user ?? "").split("\n")[0]!.slice(0, 72)}
 					onCommit={(message, paths) => postCommit(target.key, message, paths).then(() => (setDialog(null), refreshGit()))}
 					onCancel={() => setDialog(null)}

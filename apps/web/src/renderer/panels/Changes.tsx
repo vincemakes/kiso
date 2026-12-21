@@ -1,38 +1,181 @@
-import type { ReactNode } from "react";
-import { t } from "../i18n/index.js";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import type { DiffReply, GitFile, GitReply } from "../../shared/git.js";
+import { fmt, t } from "../i18n/index.js";
+import { fetchDiff } from "../state/desk.js";
+import { patchLines, type DiffLine } from "../state/diff.js";
 import type { State } from "../state/model.js";
-import { changesOf, type Change } from "../state/panels.js";
+import { changesOf, filesIn, scopeOf, scopesOf, totalOf, type Change } from "../state/panels.js";
+import type { Scope, What } from "../state/sides.js";
+import { I } from "../stream/Icons.js";
+import { Menu, Row } from "../stream/Menu.js";
 import { Lines } from "../stream/Step.js";
+import { useOpenTab } from "./context.js";
+import { colouredLine } from "./tokens.js";
 
-/** The files the latest run changed, each as the lines added and removed (from the edit and write calls on the log). */
-export function Changes({ state, root }: { readonly state: State; readonly root: string | null }): ReactNode {
-	const changes = changesOf(state, root);
-	if (changes.length === 0) return <div className="empty">{t.noChanges}</div>;
+/** the files listed at first and with each "Show more": a branch with thousands stays light */
+const LISTED = 300;
+/** a file with more changed lines than this starts folded */
+const LONG = 1000;
+const LINE_PX = 21;
+
+interface Props {
+	readonly state: State;
+	readonly root: string | null;
+	readonly wkey: string | null;
+	readonly git: GitReply | null;
+	/** the view chosen in the tab, and the file it was opened at */
+	readonly what: What & { readonly kind: "changes" };
+	readonly onScope: (scope: Scope) => void;
+	readonly onRead: () => Promise<void>;
+}
+
+/**
+ * What changed, a card for each file: on the whole branch or since the last commit (from git, each file's lines read when its card comes into
+ * view), or in the latest run (from the edit and write calls on the log, the only view of a folder without git).
+ */
+export function Changes({ state, root, wkey, git, what, onScope, onRead }: Props): ReactNode {
+	const openTab = useOpenTab();
+	const list = useRef<HTMLDivElement>(null);
+	// what the person folded or opened, by path
+	const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
+	const [max, setMax] = useState(LISTED);
+	const [reading, setReading] = useState(false);
+	const read = (): void => (setReading(true), void onRead().finally(() => setReading(false)));
+	// its tab came to the front: only the one in front is drawn
+	useEffect(read, []);
+	const [ready, at] = [git !== null, what.path];
+	useEffect(() => {
+		if (!ready || at === undefined) return;
+		setFolds((f) => ({ ...f, [at]: false }));
+		cardIn(list.current, at)?.scrollIntoView({ block: "start" });
+	}, [what, ready]);
+	if (git === null) return <div className="empty">{t.changes.reading}</div>;
+	const run = changesOf(state, root);
+	const scope = scopeOf(git, what.scope);
+	const files = filesIn(git, scope);
+	const shown = files.slice(0, Math.max(max, files.findIndex((f) => f.path === at) + 1));
+	const count = (s: Scope): number => (s === "run" ? run : filesIn(git, s)).length;
+	const note = (s: Scope): string => `${fmt(s === "branch" && git.branch === git.base ? t.changes.note.ahead : t.changes.note[s], { base: git.base ?? "" })} · ${count(s) === 1 ? t.nFile : fmt(t.nFiles, { n: count(s) })}`;
+	const name = <><span>{t.changes.name[scope]}</span><span className="sum"><Lines {...totalOf(scope === "run" ? run : files)} /></span></>;
+	const fold = (path: string, long: boolean) => ({ folded: folds[path] ?? long, onFold: () => setFolds((f) => ({ ...f, [path]: !(f[path] ?? long) })) });
+	// a page or a document opens drawn; other text as itself, not as its changes again
+	const onFile = (path: string) => () => openTab({ kind: "file", path, mode: /\.(md|markdown|html?)$/i.test(path) ? null : "source" });
 	return (
-		<div data-panel-body="diff">
-			{changes.map((c) => (
-				<ChangeView key={c.path} c={c} />
-			))}
-			<div className="pnote">{t.changesNote}</div>
+		<div data-panel-body="diff" data-scope={scope}>
+			<div className="chg-h">
+				{git.repo ? (
+					<Menu act="changes-scope" label={<>{name}<I.chevron /></>}>
+						{(close) => scopesOf(git).map((s) => <Row key={s} name={t.changes.name[s]} under={note(s)} on={s === scope} data-scope-row={s} onPick={() => (onScope(s), close())} />)}
+					</Menu>
+				) : (
+					<b>{name}</b>
+				)}
+				<span className="way">{scope === "branch" && git.branch !== null && git.branch !== git.base ? `${git.branch} → ${git.base}` : ""}</span>
+				{git.repo ? (
+					<button className="sbtn" aria-label={t.changes.refresh} title={t.changes.refresh} onClick={read} disabled={reading} data-act="changes-refresh">
+						<I.refresh />
+					</button>
+				) : null}
+			</div>
+			<div className="chg-list" ref={list}>
+				{count(scope) === 0 ? <div className="empty">{scope === "run" ? t.noChanges : t.changes.none[scope]}</div> : null}
+				{scope === "run"
+					? run.map((c) => <ChangeView key={c.path} c={c} onFile={onFile(c.path)} {...fold(c.path, c.lines.length > LONG)} />)
+					: shown.map((f) => <GitCard key={`${scope}/${f.path}`} f={f} git={git} scope={scope} wkey={wkey} landed={f.path === at} onFile={onFile(f.path)} {...fold(f.path, (f.added ?? 0) + (f.removed ?? 0) > LONG)} />)}
+				{files.length > shown.length ? <button className="more-line" onClick={() => setMax(shown.length + LISTED)} data-act="more-cards">{fmt(t.railShowMore, { n: files.length - shown.length })}</button> : null}
+				{scope === "run" && run.length > 0 ? <div className="pnote">{t.changesNote}</div> : null}
+			</div>
 		</div>
 	);
 }
 
-/** One file's change: its path, whether the run created it, and the lines added and removed. */
-export function ChangeView({ c }: { readonly c: Change }): ReactNode {
+const cardIn = (list: Element | null, path: string): Element | undefined => Array.from(list?.children ?? []).find((e) => (e as HTMLElement).dataset["change"] === path);
+
+interface CardProps {
+	readonly box?: Ref<HTMLDivElement>;
+	/** what came back for it, once read */
+	readonly read?: string | undefined;
+	readonly path: string;
+	/** "new", "deleted" or "modified", where a word says it */
+	readonly word?: string | undefined;
+	readonly added?: number;
+	readonly removed?: number;
+	readonly folded?: boolean;
+	readonly onFold?: () => void;
+	readonly onFile?: (() => void) | undefined;
+	readonly children: ReactNode;
+}
+
+/** One file: its header, which folds it and stays in view while its lines scroll, and under it what changed. */
+function Card({ box, read, path, word, added = 0, removed = 0, folded = false, onFold, onFile, children }: CardProps): ReactNode {
+	const cut = path.lastIndexOf("/") + 1;
+	const name = <span className="fpath" title={path}><span>{path.slice(0, cut)}</span><b>{path.slice(cut)}</b></span>;
 	return (
-		<div className="diff" data-change={c.path}>
+		<div ref={box} className="diff" data-change={path} data-read={read} data-folded={folded || undefined}>
 			<div className="h">
-				{c.path}
-				{c.created ? ` · ${t.created}` : ""}
-				{"  "}
-				{c.exact ? <Lines {...c} /> : t.deltaModified}
+				{onFold === undefined ? name : <button className="fold" onClick={onFold} aria-expanded={!folded} data-act="fold-file"><I.chevron />{name}</button>}
+				<span className="sum">{word === undefined ? null : `${word} `}<Lines added={added} removed={removed} /></span>
+				{onFile === undefined ? null : <button className="sbtn" aria-label={t.changes.openFile} title={t.changes.openFile} onClick={onFile} data-act="open-file"><I.external /></button>}
 			</div>
-			{c.lines.map((l, i) => (
-				<div key={i} className={l.kind === "add" ? "a" : l.kind === "del" ? "d" : ""}>
-					{`${l.kind === "add" ? "+" : l.kind === "del" ? "-" : " "} ${l.text}`}
-				</div>
-			))}
+			{folded ? null : children}
 		</div>
+	);
+}
+
+/** A file's lines: the number, the sign and the text in its code colours. Drawn again only when a line differs: a live run draws its panel often. */
+const Body = memo(
+	({ path, lines }: { readonly path: string; readonly lines: readonly DiffLine[] }): ReactNode =>
+		lines.map((l, i) =>
+			l.kind === "gap" ? (
+				<div key={i} className="gap">{l.text === "1" ? t.changes.gapOne : fmt(t.changes.gap, { n: l.text })}</div>
+			) : (
+				<div key={i} className={`l${l.kind === "add" ? " a" : l.kind === "del" ? " d" : ""}`}>
+					<i>{l.n}</i>
+					<i>{l.kind === "add" ? "+ " : l.kind === "del" ? "- " : "  "}</i>
+					<span>{colouredLine(path, l.text)}</span>
+				</div>
+			),
+		),
+	(a, b) => a.path === b.path && a.lines.length === b.lines.length && a.lines.every((l, i) => l === b.lines[i] || (l.text === b.lines[i]!.text && l.kind === b.lines[i]!.kind && l.n === b.lines[i]!.n)),
+);
+
+/** One file the run changed: its path, whether the run created it, and the lines added and removed. */
+export function ChangeView({ c, ...card }: { readonly c: Change } & Pick<CardProps, "folded" | "onFold" | "onFile">): ReactNode {
+	return (
+		<Card path={c.path} word={c.created ? t.created : c.exact ? undefined : t.deltaModified} {...(c.exact ? { added: c.added, removed: c.removed } : {})} {...card}>
+			<Body path={c.path} lines={c.lines} />
+		</Card>
+	);
+}
+
+/** One file from git: read when its card comes into view, and again there when the changes were read again. What it showed stays until then. */
+function GitCard({ f, git, scope, wkey, landed, folded, onFold, onFile }: { readonly f: GitFile; readonly git: GitReply; readonly scope: Scope; readonly wkey: string | null; readonly landed: boolean; readonly folded: boolean; readonly onFold: () => void; readonly onFile: () => void }): ReactNode {
+	const box = useRef<HTMLDivElement>(null);
+	const [near, setNear] = useState(false);
+	const [got, setGot] = useState<{ readonly of: GitReply; readonly reply: DiffReply | null; readonly why: string } | null>(null);
+	useEffect(() => {
+		// a little ahead on the way down only: a card that grows above the view would push it
+		const seen = new IntersectionObserver((all) => setNear(all.at(-1)!.isIntersecting), { root: box.current!.closest(".chg-list"), rootMargin: "0px 0px 300px" });
+		seen.observe(box.current!);
+		return () => seen.disconnect();
+	}, []);
+	useEffect(() => {
+		if (!near || folded || got?.of === git) return;
+		let alive = true;
+		const put = (reply: DiffReply | null, why = ""): void => void (alive && setGot({ of: git, reply, why }));
+		// a card that only flies past is not read
+		const timer = setTimeout(() => void fetchDiff(wkey, f.path, scope).then(put, (e: Error) => put(null, e.message)), 60);
+		return () => ((alive = false), clearTimeout(timer));
+	}, [near, folded, git, got]);
+	// its lines came in: the file it was opened at is still the one on top
+	const first = got !== null;
+	useEffect(() => void (first && landed && box.current!.scrollIntoView({ block: "start" })), [first]);
+	const lines = useMemo(() => patchLines(got?.reply?.text ?? ""), [got?.reply?.text]);
+	const r = got?.reply ?? null;
+	const said = got === null ? null : r === null ? fmt(t.changes.failed, { why: got.why }) : r.kind !== "text" ? t.changes[r.kind] : lines.length === 0 ? t.changes.same : null;
+	return (
+		<Card box={box} read={got === null ? undefined : (r?.kind ?? "failed")} path={f.path} word={f.state === "modified" ? undefined : f.state === "new" ? t.created : t.gitState.deleted} added={f.added ?? 0} removed={f.removed ?? 0} folded={folded} onFold={onFold} onFile={f.state === "deleted" ? undefined : onFile}>
+			{got === null ? <div style={{ height: LINE_PX * Math.min(LONG, (f.added ?? 0) + (f.removed ?? 0) + 6) }} /> : said !== null ? <div className="pnote">{said}</div> : <Body path={f.path} lines={lines} />}
+		</Card>
 	);
 }
