@@ -3,6 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Event } from "@vincemakes/kiso-core";
+import { microcompactBoundarySeq } from "@vincemakes/kiso-runtime/internal";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import { activeStoreDir, observedRevisionFromLog, setActiveStoreDir } from "../src/state.js";
 
@@ -243,6 +245,20 @@ describe("O1: compaction removes what the model can no longer see", () => {
 		expect(r.isError).toBe(true);
 		await call("read_file", { path: "src/range.js" });
 		expect(observedRevisionFromLog(SID, F(), "write")).toBe(rev(F()));
+	});
+
+	it("after the clear at a cold start the refusal says to read the file again; a file among the newest 4 reads is not affected", async () => {
+		for (const n of [1, 2, 3, 4]) writeFileSync(join(process.cwd(), "src", `kept${n}.js`), `export const v = ${n};\n`);
+		await call("read_file", { path: "src/range.js" });
+		for (const n of [1, 2, 3, 4]) await call("read_file", { path: `src/kept${n}.js` });
+		const events = readFileSync(join(store, `${SID}.jsonl`), "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as { event: Event }).event);
+		append(SID, { type: "microcompacted", beforeSeq: microcompactBoundarySeq(events), clearThinking: true });
+		const refused = await call("write_file", { path: "src/range.js", content: "export {};\n" });
+		expect(refused.isError).toBe(true);
+		expect(refused.content).toContain("first read the whole file from its first line");
+		for (const n of [1, 2, 3, 4]) expect((await call("write_file", { path: `src/kept${n}.js`, content: "export {};\n" })).isError).toBe(false);
+		await call("read_file", { path: "src/range.js" });
+		expect((await call("write_file", { path: "src/range.js", content: "export {};\n" })).isError).toBe(false);
 	});
 
 	it("after a summary covering the history an edit is refused until a fresh read", async () => {

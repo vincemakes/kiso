@@ -321,6 +321,7 @@ export class Run implements AsyncIterable<Event> {
 				tools: () => this.#config.registry.snapshot().specs,
 				...(wireReasoning !== undefined ? { reasoning: wireReasoning } : {}),
 				signal,
+				fresh: !this.#resume,
 				...(this.#config.maxRetries !== undefined ? { maxRetries: this.#config.maxRetries } : {}),
 			});
 			const loopConfig = () =>

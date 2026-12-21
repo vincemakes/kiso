@@ -78,7 +78,7 @@ export interface OpenAICompatScope {
  * of this package, so nested installs resolve it next to here, never
  * through a hoisted root.
  */
-export function createOpenAICompatProvider(config: OpenAICompatProviderConfig = {}): Adapter {
+export function createOpenAICompatProvider(config: OpenAICompatProviderConfig = {}): Adapter & ReplaysThinking {
 	const client = new OpenAI({
 		...(config.apiKey !== undefined ? { apiKey: config.apiKey } : {}),
 		...(config.baseUrl !== undefined ? { baseURL: config.baseUrl } : {}),
@@ -107,9 +107,16 @@ export interface OpenAICompatAdapterOptions {
 	readonly scope?: OpenAICompatScope;
 }
 
-export function createOpenAICompatAdapter(client: OpenAI, adapterOpts: OpenAICompatAdapterOptions = {}): Adapter {
+/** The thinking of one assistant message as a request to `model` carries it ("" when it is withheld). The request is built
+ *  with the same rule, so a caller that measures or clears thinking (ADR-0055 Amendment 6) reads it here, not from a provider's name. */
+export interface ReplaysThinking {
+	replayedThinking(message: Message & { role: "assistant" }, model: string): string;
+}
+
+export function createOpenAICompatAdapter(client: OpenAI, adapterOpts: OpenAICompatAdapterOptions = {}): Adapter & ReplaysThinking {
 	const ownScope = adapterOpts.scope;
 	return {
+		replayedThinking: (message, model) => reasoningFor(message, model, ownScope),
 		async *stream(options: StreamOptions): AsyncIterable<AdapterEvent> {
 			// The explicit streaming params type keeps the `stream: true`
 			// literal overload — a widened `stream: boolean` would type the

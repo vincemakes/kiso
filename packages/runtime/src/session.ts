@@ -34,6 +34,7 @@ import {
 	SUMMARY_FRAMING,
 	type AbortSignalLike,
 	type Adapter,
+	type AssistantMessage,
 	type Event,
 	type KisoExtension,
 	type Message,
@@ -89,6 +90,8 @@ import { composeHooks, composeSystemPrompt, runBasePrompt } from "./compose.js";
 import { checkpointBoundarySeq } from "./checkpoint.js";
 import { ABORTED_BEFORE_EXECUTION, unansweredAbortedCalls } from "./aborted-calls.js";
 import { breakEvenFactor, type CompactAt, type Compaction, compactionFor, guardedPruneSeq, outputReserve } from "./compaction-policy.js";
+import { clearEvent, COLD_CLEAR_AFTER_MS, type ColdClear, decideColdClear, replayedThinkingOf, shareLeft, sizeWithThinking, withEvent } from "./cold-clear.js";
+import { openRunId } from "./recovery.js";
 import { Run } from "./run.js";
 import { TaskDelivery, type TaskDeliveryOptions } from "./tasks/delivery.js";
 import { PeerDelivery, type PeerDeliveryOptions, type PeerOutcome } from "./peer-delivery.js";
@@ -766,6 +769,9 @@ export class AgentSession {
 		readonly reasoning?: { readonly thinking?: "adaptive" | "enabled" | "disabled"; readonly effort?: string };
 		readonly signal?: AbortSignalLike;
 		readonly maxRetries?: number;
+		/** ADR-0055 Amendment 6: the run was started by a new input, so its first request may be preceded by a cold clear. A
+		 *  resumed run is not: it is the same run, however long it lay. */
+		readonly fresh?: boolean;
 	}): ((events: readonly Event[], messages: readonly Message[], why: "request" | "overflow") => Promise<readonly EventInput[]>) | undefined {
 		return this.#checkpointPoint(run);
 	}
@@ -774,9 +780,21 @@ export class AgentSession {
 	#checkpointPoint(run: Parameters<AgentSession["compactionPoint"]>[0]): ((events: readonly Event[], messages: readonly Message[], why: "request" | "overflow") => Promise<readonly EventInput[]>) | undefined {
 		const policy = this.#config.contextPolicy?.tiers;
 		if (policy === undefined) return undefined;
+		let first = run.fresh === true;
 		return async (events, messages, why) => {
 			// read at each request: the person may have moved the trigger since the last one
 			const c = this.compaction()!;
+			const clear = first && why === "request" ? this.#coldClear(events, Date.now()) : null;
+			first = false;
+			if (clear !== null) {
+				// the clear goes first: a summary sends the whole context cold and can stall the same way, so it follows only when
+				// what is left is still past the trigger, and is asked for over the cleared conversation
+				const event = clearEvent(clear);
+				const cleared = withEvent(events, event);
+				if (clear.after <= c.trigger || !this.#worthTrying(cleared, clear.after, c)) return [event];
+				const summarized = await this.#summarizeInRun(cleared, projectMessages(cleared), clear.after, c, "trigger", run);
+				return summarized === null ? [event] : [event, summarized];
+			}
 			const used = this.#carried(events, messages);
 			if (why === "request" && (used <= c.trigger || !this.#worthTrying(events, used, c))) return [];
 			const summarized = await this.#summarizeInRun(events, messages, used, c, why === "overflow" ? "overflow" : "trigger", run);
@@ -786,6 +804,59 @@ export class AgentSession {
 			const beforeSeq = guardedPruneSeq(events, breakEvenFactor(pricing?.inputPerM, pricing?.cacheReadPerM));
 			return beforeSeq === undefined ? [] : [{ type: "microcompacted", beforeSeq }];
 		};
+	}
+
+	/** ADR-0055 Amendment 6: the clear a new message would make now, or null. A host asks before it offers anything of its own
+	 *  for a cold conversation. Null while a run is open: resuming it clears nothing. */
+	coldClear(now: number = Date.now()): ColdClear | null {
+		if (this.#config.contextPolicy?.tiers === undefined || openRunId(this.#store.load(this.id)) !== undefined) return null;
+		return this.#coldClear(this.log.all, now);
+	}
+
+	#coldClear(events: readonly Event[], now: number): ColdClear | null {
+		return decideColdClear(events, { idleMs: this.#lastUsageAt === undefined ? undefined : now - this.#lastUsageAt, used: () => this.#coldSize(events), replayed: this.#replayed() });
+	}
+
+	/** The thinking the live adapter sends back, by its own rule; none when it does not say. */
+	#replayed(): (m: AssistantMessage) => string {
+		const own = replayedThinkingOf(this.#adapter);
+		return (m) => own?.(m, this.#model) ?? "";
+	}
+
+	/** The context after a long pause. An attempt that was cut off or never billed ends the anchor, and the estimate alone can
+	 *  read low, so the last known bill counts too when nothing has shrunk the conversation since. */
+	#coldSize(events: readonly Event[]): number {
+		const anchored = this.contextAnchor(events);
+		if (anchored !== undefined) return anchored;
+		const billed = events.filter((e) => e.type !== "model_output_abandoned" && !(e.type === "usage" && !e.known));
+		return Math.max(sizeWithThinking(events, this.#replayed()), this.contextAnchor(billed, -1) ?? 0);
+	}
+
+	/** The clear that the `microcompacted` event at `seq` made at a run's start, for the line a person sees; null for a prune
+	 *  made inside a run. Read from the log, so the line is the same live and when the conversation is opened again. */
+	coldClearAt(seq: number): ColdClear | null {
+		const records = this.#store.load(this.id);
+		const at = records.findIndex((r) => r.event.seq === seq);
+		const event = records[at]?.event;
+		if (event?.type !== "microcompacted") return null;
+		let billedAt: number | undefined;
+		for (let i = at - 1; i >= 0; i--) {
+			const { runId, ts, event: e } = records[i]!;
+			if (runId === records[at]!.runId && (e.type === "stop" || e.type === "model_output_abandoned")) return null; // the run had asked already
+			if (e.type === "usage" && e.known) {
+				billedAt = ts;
+				break;
+			}
+		}
+		// a prune after the provider refused the run's first request comes before any answer too, but not after an hour
+		if (billedAt === undefined || records[at]!.ts - billedAt <= COLD_CLEAR_AFTER_MS) return null;
+		const events = records.slice(0, at).map((r) => r.event);
+		const clear = { beforeSeq: event.beforeSeq, clearThinking: event.clearThinking === true };
+		// a model switched to since may send no thinking back: what was cleared as thinking still counts as thinking here
+		const own = replayedThinkingOf(this.#adapter);
+		const replayed = own !== undefined || !clear.clearThinking ? this.#replayed() : (m: AssistantMessage): string => (m.continuation === undefined ? (m.reasoning ?? "") : "");
+		const before = this.#coldSize(events);
+		return { ...clear, idleMs: records[at]!.ts - billedAt, before, after: Math.round(before * shareLeft(events, clear, replayed).share) };
 	}
 
 	/** What the next request carries: the bill, else the estimate. After a

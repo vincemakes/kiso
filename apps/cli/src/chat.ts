@@ -34,6 +34,7 @@ import { askView, coldResumeLine, coldResumeView, deletionRiskHint, editFileHunk
 import { canonicalTargetPath, isProtectedPath, protectedIdentity, shellProgressPath } from "@vincemakes/kiso-tools-node";
 import { heldLine, Hold } from "./hold.js";
 import { replaySince } from "./replay.js";
+import { coldClearLine } from "./cold-clear-line.js";
 import { deliveryLines, lastBinding, type LastBinding, liveTasks, sessionStoreRef, lostToldOf, mergedConfig, queuedSwitchLines, setExitTasks, tasksFor, taskWhatOf, setRunInFlight } from "./state.js";
 import { budgetSpentLine, cappedWaitLine, taskCounts, taskNoticeLines, taskNoticeRows, tasksForDisplay } from "./task-notice.js";
 import { current as inRunCompaction, takeKept as takeKeptCompaction } from "./in-run-compaction.js";
@@ -367,12 +368,17 @@ export function coldAfter(idleMs: number | undefined, missed: number | null, usa
  * next request re-sends the whole prefix uncached. Compacting first turns
  * that one expensive request into a summary call. Anchored only: a session
  * no bill describes has no known size, and no age to call cold.
+ *
+ * Not offered when the next message will clear the old tool output and
+ * thinking anyway (ADR-0055 Amendment 6): a summary now would send the whole
+ * cold context, which that clear is there to avoid. The runtime's own
+ * decision is asked, so the two cannot disagree.
  */
 export function coldResumeOffer(session: AgentSession, now: number = Date.now()): { tokens: number; minutes: number } | null {
 	const tokens = session.contextAnchor();
 	const at = session.lastUsageAt;
 	if (tokens === undefined || at === undefined) return null;
-	if (tokens <= microcompactThresholdFor() || now - at < COLD_AFTER_MS) return null;
+	if (tokens <= microcompactThresholdFor() || now - at < COLD_AFTER_MS || session.coldClear(now) !== null) return null;
 	return { tokens, minutes: Math.floor((now - at) / 60_000) };
 }
 
@@ -1087,13 +1093,14 @@ export async function consumeRun(
 			const r = displayCtxRatio(session);
 			const ctx = Number.isFinite(r) ? ` · ctx now ~${Math.round(r * 100)}% used` : "";
 			const pipe = ev.type === "summarized" ? `✦ compacted mid-run — the conversation before this point is a summary now${ctx}` : `✦ pruned old tool output mid-run${ctx}`;
+			const cleared = ev.type === "microcompacted" ? coldClearLine(session, ev.seq) : null;
 			// the compaction round (owner, 2026-10-06): the COMPACTED row says
 			// the numbers — how big the context was, how big it is now, the
 			// share of the window used — where it said a sentence. A pipe keeps
 			// the sentence.
 			const kept = ev.type === "summarized" ? takeKeptCompaction() : null;
 			if (kept !== null) body.metaNotice(pipe, [{ label: "COMPACTED", sentence: `mid-run \u00b7 ~${kUnit(kept.pre)} \u2192 ~${kUnit(kept.post)}${Number.isFinite(r) ? ` \u00b7 ctx now ${Math.round(r * 100)}%` : ""}` }]);
-			else body.notice(pipe);
+			else body.notice(cleared ?? pipe);
 		}
 		if (ev.type !== "thinking") {
 			if (thinkingSince !== null) {
@@ -1976,7 +1983,7 @@ async function chatIn(offs: Off[], session: AgentSession, faux: boolean, input: 
 	const drawNew = (events: readonly import("@vincemakes/kiso-core").Event[], since: number): boolean => {
 		shown = Math.max(since, events.at(-1)?.seq ?? -1);
 		hold?.caughtUp();
-		if (!replaySince(body, events as Parameters<typeof replaySince>[1], since, tasksForDisplay(tasksFor(session.id)))) return false;
+		if (!replaySince(body, events as Parameters<typeof replaySince>[1], since, tasksForDisplay(tasksFor(session.id)), (seq) => coldClearLine(session, seq))) return false;
 		drawn += 1;
 		input.setGhost?.(null); // a follow-up to a turn that is no longer the last
 		return true;

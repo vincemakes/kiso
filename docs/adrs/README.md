@@ -123,6 +123,9 @@ not another recalibration)
   Amendment 5 (2026-12-11, owner-accepted): the tiers are the one automatic
   compactor; the E6 run-start arms and the standing prune for library
   callers leave the runtime (one sentence of Amendment 1 A4 overturned).
+  Amendment 6 (2026-12-21, owner-accepted): old tool output and thinking are
+  cleared before the first request of a run that starts after an hour's pause
+  with over 200k tokens of context; no model call, never inside a run.
 - 0056 — One resident line per MCP server, or one proxy tool — **Accepted**,
   2026-09-17, ratified by the owner. The entire
   built-in tool surface measures 3,772 B (~943 tokens) — the denominator

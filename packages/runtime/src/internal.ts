@@ -18,6 +18,7 @@ export * from "./run.js";
 export * from "./recovery.js";
 export * from "./compose.js";
 export * from "./compaction-policy.js";
+export * from "./cold-clear.js";
 export * from "./summarize.js";
 export * from "./store.js";
 export * from "./pictures.js";

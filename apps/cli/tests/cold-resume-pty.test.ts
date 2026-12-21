@@ -123,6 +123,25 @@ function seedInterrupted(home: string, id: string, minutesAgo: number): void {
 	writeFileSync(join(home, "sessions", `${id}.jsonl`), `${lines.join("\n")}\n`);
 }
 
+/** Ten reads and an answer, billed at 210k: a new message after an hour clears six of the reads (ADR-0055 Amendment 6). */
+function seedReads(home: string, id: string, minutesAgo: number): void {
+	const ts = Date.now() - minutesAgo * 60_000;
+	const lines: string[] = [];
+	const rec = (event: Record<string, unknown>) => lines.push(JSON.stringify({ runId: "run-0", ts, event: { ...event, seq: lines.length } }));
+	rec({ type: "user_input", content: "read them all" });
+	for (let i = 0; i < 10; i++) {
+		rec({ type: "tool_call_end", callId: `c${i}`, name: "read_file", input: { path: `f${i}.txt` } });
+		rec({ type: "stop", reason: "tool_use" });
+		rec({ type: "tool_result", callId: `c${i}`, content: "a line of the file\n".repeat(1_000), isError: false });
+	}
+	rec({ type: "text_delta", text: "read" });
+	rec({ type: "usage", inputTokens: 210_000, outputTokens: 900, cacheRead: 0, cacheWrite: null, known: true });
+	rec({ type: "stop", reason: "end_turn" });
+	rec({ type: "terminal", outcome: { kind: "completed" } });
+	mkdirSync(join(home, "sessions"), { recursive: true });
+	writeFileSync(join(home, "sessions", `${id}.jsonl`), `${lines.join("\n")}\n`);
+}
+
 const VALID_SUMMARY = ["## Goal", "g", "## Constraints", "c", "## User requests", "u", "## Files and changes", "f", "## Errors and fixes", "none", "## Current work", "w", "## Next steps", "n"].join("\n");
 
 /** The faux script resumes at its durable position (six finished rounds):
@@ -210,6 +229,21 @@ describe("0.40.0 — a resumed session whose cache has gone cold is offered a co
 		expect(screen).not.toContain("keep the full history");
 		expect(screen).not.toContain("compact first?");
 		expect(kinds(dirs.home, "unattended")).toContain("summarized");
+	}, 60_000);
+
+	it("where the next message clears the old output, nothing is asked; the row says what went, then and when it is opened again", () => {
+		const { env, dirs } = isolatedEnv();
+		seedReads(dirs.home, "reads", 121);
+		const p = join(dirs.home, "faux.json");
+		writeFileSync(p, JSON.stringify(Array.from({ length: 30 }, () => ({ events: [{ type: "text_delta", text: "answered after the clear" }, { type: "stop", reason: "end_turn" }] }))), "utf8");
+		const row = /CLEARED\s+old tool output after a 2 h pause: about 211k to \d+k\s+tokens/;
+		const live = pty({ ...env, KISO_FAUX_SCRIPT: p }, ["chat", "reads"], [["· ctx 105%", "go on\r"]], ["answered after the clear"]);
+		expect(live).not.toContain("compact first?");
+		expect(words(live).replace(/\s+/g, " ")).toMatch(row);
+		expect(kinds(dirs.home, "reads").slice(-5)).toEqual(expect.arrayContaining(["microcompacted", "terminal"]));
+		expect(kinds(dirs.home, "reads")).not.toContain("summarized");
+		const again = pty({ ...env, KISO_FAUX_SCRIPT: p }, ["chat", "reads"], [], ["CLEARED"]);
+		expect(words(again).replace(/\s+/g, " ")).toMatch(row);
 	}, 60_000);
 
 	it("a session billed a minute ago is warm — no offer", () => {

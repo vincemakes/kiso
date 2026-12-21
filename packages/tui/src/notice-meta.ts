@@ -41,6 +41,8 @@ const SHAPES: readonly Shape[] = [
 	// context is a COMPACTED row, not a bare sentence
 	[/^✦ compaction discarded — (.*)$/s, "COMPACTED", (m) => `discarded \u00b7 ${m[1]!}`, () => ({ text: "discarded", tone: "fail" })],
 	[/^✦ pruned (.*)$/s, "PRUNED", (m) => m[1]!],
+	// ADR-0055 Amendment 6: old output and thinking cleared before the first request after a long pause
+	[/^✦ cleared (old tool output.*)$/s, "CLEARED", (m) => m[1]!],
 	[/^✦ window learned — (.*)$/s, "WINDOW", (m) => `learned — ${m[1]!}`],
 	// the main-sync round: a background task's delivery (ADR-0058, main's
 	// task-notice.ts) is a session event like the others
