@@ -107,6 +107,8 @@ export function usePrCard(onOpen: () => void) {
 	const [card, setCard] = useState<{ readonly row: WorkRow; readonly at: HTMLElement } | null>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const quiet = useRef(false);
+	/** the icon the pointer moved on last: a list that moves brings another one under a still pointer, and that opens nothing */
+	const aimed = useRef<Element | null>(null);
 	const later = (what: () => void, ms: number): void => (clearTimeout(timer.current), void (timer.current = setTimeout(what, ms)));
 	useEffect(() => () => clearTimeout(timer.current), []);
 	const show = (row: WorkRow, at: HTMLElement): void => (clearTimeout(timer.current), onOpen(), setCard({ row, at }));
@@ -122,7 +124,13 @@ export function usePrCard(onOpen: () => void) {
 		const label = `${prs.n > 1 ? fmt(t.prsOf, { n: prs.n }) : fmt(t.prOf, { n: prs.number })}${prs.kind === "unknown" ? "" : ` · ${t.prShort[prs.kind]}`}`;
 		return (
 			<span className={`pr-ico prk${same(row) ? " open" : ""}`} role="link" tabIndex={0} aria-label={label} aria-expanded={same(row)} data-pr-state={prs.kind} data-act="row-pr"
-				onPointerEnter={(e) => { const at = e.currentTarget; if (e.pointerType === "mouse") same(row) ? over(true) : later(() => show(row, at), REST_MS); }}
+				onPointerEnter={() => ((aimed.current = null), same(row) && over(true))}
+				onPointerMove={(e) => {
+					const at = e.currentTarget;
+					if (e.pointerType !== "mouse" || aimed.current === at || (e.movementX === 0 && e.movementY === 0)) return;
+					aimed.current = at;
+					if (!same(row)) later(() => show(row, at), REST_MS);
+				}}
 				onPointerLeave={(e) => e.pointerType === "mouse" && over(false)}
 				onFocus={(e) => (!quiet.current && e.currentTarget.matches(":focus-visible") && show(row, e.currentTarget), (quiet.current = false))}
 				onBlur={(e) => same(row) && (e.relatedTarget as Element | null)?.closest?.(".prcard") == null && hide()}

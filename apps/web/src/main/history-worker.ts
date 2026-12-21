@@ -30,7 +30,8 @@ function metaOf(dir: string, id: string): LogMeta | null {
 		if (records.length === 0) return null;
 		const [origin, by] = [readForkOrigin(dir, id), readStartedBy(dir, id)];
 		const counts = { events: records.length, runs: new Set(records.map((r) => r.runId)).size, createdAt: records[0]!.ts, updatedAt: records.at(-1)!.ts };
-		return { id, title: readSessionName(dir, id) ?? titleOf(records), ...counts, prs: prsOfLog(records.map((r) => r.event)), ...(origin === null ? {} : { forkedFrom: origin.session }), ...(by === null ? {} : { startedBy: by.slice(by.lastIndexOf("/") + 1) }), ...(readOneOff(dir, id) ? { oneOff: true as const } : {}) };
+		const prs = prsOfLog(records.map((r) => r.event));
+		return { id, title: readSessionName(dir, id) ?? titleOf(records), ...counts, ...(prs.length === 0 ? {} : { prs }), ...(origin === null ? {} : { forkedFrom: origin.session }), ...(by === null ? {} : { startedBy: by.slice(by.lastIndexOf("/") + 1) }), ...(readOneOff(dir, id) ? { oneOff: true as const } : {}) };
 	} catch (error) {
 		const at = statSync(join(dir, `${id}.jsonl`), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 		return { id, title: readSessionName(dir, id) ?? id, events: 0, runs: 0, createdAt: at, updatedAt: at, unreadable: (error as Error).message, ...(error instanceof StoreCorruptionError || error instanceof UnsupportedLogVersionError ? {} : { again: true as const }) };
