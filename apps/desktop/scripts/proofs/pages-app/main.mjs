@@ -12,6 +12,10 @@ const { check, verdict } = checker("pages");
 process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));
 app.commandLine.appendSwitch("use-mock-keychain");
 app.enableSandbox();
+// the proof runs on a desk someone works at: it never takes the keyboard, and a Cmd+W meant for another window cannot end it
+if (process.platform === "darwin") app.setActivationPolicy("accessory");
+// someone closed the window or quit the app: the proof is not over
+app.on("before-quit", () => (console.log("FAIL the app was told to quit before its end"), app.exit(1)));
 const children = new Set();
 process.on("exit", () => children.forEach((c) => c.kill("SIGKILL")));
 
@@ -36,7 +40,9 @@ const colour = (picture, y) => {
 void app.whenReady().then(proof);
 
 async function proof() {
-	const window = new BaseWindow({ width: 900, height: 700, show: true });
+	const window = new BaseWindow({ width: 900, height: 700, show: false, closable: false });
+	window.showInactive();
+	window.on("close", () => console.log("FAIL the proof's window was closed"));
 	const page = new WebContentsView();
 	window.contentView.addChildView(page);
 	await page.webContents.loadURL("about:blank");
@@ -128,6 +134,14 @@ async function proof() {
 	check(new RegExp(`not a server this conversation started:\\n- \\S+ http://127.0.0.1:${other.port}/data`).test(both) && both.split(`:${other.port}/data`).length === 1 + 2 * 1 && !both.includes("ERR_BLOCKED_BY_CLIENT") && (await other.hits()).length === 0, "with the record on, a refused address is still refused, and said once, as a refusal");
 	check(!(await look("one", idOf(logs), [mine.pid], { picture: false })).text.includes("it broke"), "nothing is said twice");
 	await close("one", idOf(logs));
+
+	const t9 = Date.now();
+	const huge = await open("one", mine.url("/huge"), [mine.pid], { picture: false });
+	await sleep(300);
+	const sizes = `${huge.text}\n${(await look("one", idOf(huge), [mine.pid], { picture: false })).text}`;
+	if (process.env.KISO_PROOF_TRACE) console.error(sizes.slice(0, 3_000));
+	check(sizes.includes("error: (a text of 20000000 characters, too long to be read)") && sizes.includes("text: (a text of 20000000 characters") && /https:\/\/example\.com\/\(an-address-of-10000\d\d-characters\)/.test(sizes) && !sizes.includes("zzz"), `a text of 20 MB is not kept, in the console, the page or an address (${Date.now() - t9} ms)`);
+	await close("one", idOf(huge));
 
 	// ── what is taken out ──
 	const kept = await open("one", mine.url("/secrets?token=in-the-address&tab=2"), [mine.pid]);

@@ -6,15 +6,18 @@ import { fileURLToPath } from "node:url";
 import { alive, below, checker, program, scratch, sleep } from "./lib.mjs";
 
 const { check, verdict } = checker("pages end");
-const child = spawn(program().file, [fileURLToPath(new URL("./pages-app", import.meta.url)), `--user-data-dir=${join(scratch("pages"), "profile")}`], { stdio: ["ignore", "inherit", "pipe"] });
+const child = spawn(program().file, [fileURLToPath(new URL("./pages-app", import.meta.url)), `--user-data-dir=${join(scratch("pages"), "profile")}`], { stdio: ["ignore", "pipe", "pipe"] });
 let said = "";
+let told = "";
+child.stdout.on("data", (d) => (told += d, process.stdout.write(d)));
 child.stderr.on("data", (d) => (said += d));
 const kids = new Set();
 const watch = setInterval(() => below(child.pid).forEach((p) => kids.add(p.pid)), 200);
 const code = await new Promise((ok) => child.once("exit", ok));
 clearInterval(watch);
 if (code !== 0 || process.env.KISO_PROOF_TRACE) console.log(said.slice(-3_000));
-check(code === 0, "every step of the tool's in Chromium");
+// an app that is quit half way ends with 0 as well: its own verdict is what counts
+check(code === 0 && told.includes("RESULT pages: PASS"), "every step of the tool's in Chromium, to the last");
 await sleep(1_000);
 check(kids.size > 2 && ![...kids].some(alive), `none of its ${kids.size} processes is left (${[...kids].filter(alive).join(", ")})`);
 verdict();
