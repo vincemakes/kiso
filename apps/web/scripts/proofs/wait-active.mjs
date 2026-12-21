@@ -4,7 +4,7 @@
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checker, launchApp, scratch, sleep, waitUntil } from "./lib.mjs";
+import { checker, launchApp, scratch, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("wait-active");
 const chunk = (delta, finish = null, usage) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "mock-1", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
@@ -26,13 +26,6 @@ const app = await launchApp({ data, workspace: scratch("active-ws"), env: { KISO
 await app.front();
 const line = (tab = app) => tab.text("[data-kind=wait]").then((s) => s ?? "");
 const secs = (s) => Number(/(\d+)s(?: total)?$/.exec(s)?.[1] ?? -1);
-const dark = async (name) => {
-	await app.shot(`${name}-light`);
-	await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
-	await sleep(200);
-	await app.shot(`${name}-dark`);
-	await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
-};
 await app.evaluate(`window.__kiso.send("Read the long file.")`);
 check(await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 20_000), "the first line is answered and billed");
 await app.evaluate(`window.__kiso.send("Go on.")`);
@@ -46,12 +39,12 @@ const [here, there] = [secs(await line()), secs(await line(other))];
 check(there >= 4 && Math.abs(here - there) <= 1, `a tab opened mid-wait shows the wait's own time, not a new one (${here}s and ${there}s)`);
 await other.close();
 await app.front();
-await dark("wait-active");
+await app.shotBoth("wait-active");
 check(await waitUntil(async () => (await app.count("[data-kind=stall]")) === 1, 12_000) && hits === 2, `at the deadline the run waits for the person after one request (${hits - 1} sent)`);
 check((await app.text("[data-kind=stall] .h")) === "The request stayed active for 8s, but the model said nothing", `the card says what happened ("${await app.text("[data-kind=stall] .h")}")`);
 check((await app.evaluate(`[...document.querySelectorAll('[data-kind=stall] button')].map((b) => b.textContent).join()`)) === "Retry,Switch model", "two choices: 5 minutes would be less than it was just given");
 check(/^No output · waiting for you · \d+s total$/.test(await line()), `the live line says so ("${await line()}")`);
-await dark("wait-deadline");
+await app.shotBoth("wait-deadline");
 await app.click("[data-act=stall-retry]");
 check(await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 15_000) && hits === 3 && (await app.count("[data-kind=stall]")) === 0, "Retry sends one more request, which is answered");
 await app.close();
