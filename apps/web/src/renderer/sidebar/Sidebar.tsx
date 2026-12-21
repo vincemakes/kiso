@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { fmt, t } from "../i18n/index.js";
 import { byFolder, groupWorks, type FolderGroup } from "../state/works.js";
 import type { WorkRow } from "../../shared/history.js";
-import { breathe } from "../stream/beat.js"; import { Chevron, Gear, I, Mark, Plus, PullRequest } from "../stream/Icons.js";
+import { breathe } from "../stream/beat.js"; import { Chevron, Gear, I, Mark, Plus } from "../stream/Icons.js";
 import { Dialog } from "../rail/GitDialogs.js";
 import { byPerson } from "../rail/blur.js";
 import { SideMenu, viewRead, VIEW, type View } from "./SideMenu.js";
+import { usePrCard } from "./PrCard.js";
 import { useRowTip } from "./RowTip.js";
 
 export type WorkAct = "pin" | "unpin" | "archive" | "unarchive" | "delete" | "delete-tree";
@@ -147,6 +148,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	const [view, setView] = useState(viewRead);
 	const [sideMenu, setSideMenu] = useState<DOMRect | null>(null);
 	const rowTip = useRowTip();
+	const prCard = usePrCard(rowTip.off);
 	const pickView = (next: View): void => {
 		setView(next);
 		setSideMenu(null);
@@ -228,11 +230,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			) : (
 				<button className={`item ${className}${active?.key === row.key && active.id === row.id ? " on" : ""}`} onClick={() => onOpen(row)} data-work={row.id} data-state={row.state}>
 					<span className="tt">{row.unreadable !== undefined ? fmt(t.unreadable, { title: row.title }) : row.title === "" ? t.untitled : row.title}</span>
-					{row.pr !== undefined ? (
-						<span className="pr-ico" role="link" data-pr-state={row.pr.state?.toLowerCase() ?? "unknown"} title={`${fmt(t.prOf, { n: row.pr.number })}${row.pr.state === undefined ? "" : ` · ${t.prStates.split("|")[["OPEN", "MERGED", "CLOSED"].indexOf(row.pr.state)]}`}`} data-act="row-pr" onClick={(e) => (e.stopPropagation(), open(row.pr!.url, "_blank", "noopener"))}>
-							<PullRequest />
-						</span>
-					) : null}
+					{prCard.icon(row)}
 					{nested.length > 0 ? (
 						<span className={`kid-fold${shut ? " shut" : ""}`} role="button" aria-label={t.foldNested} aria-expanded={!shut} data-act="fold-nested" onClick={(e) => (e.stopPropagation(), foldKids(row))}>
 							<Chevron />
@@ -321,7 +319,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 				<Plus />
 				{t.newTask}
 			</button>
-			<div className="hlist" {...rowTip.list}>
+			<div className="hlist" {...rowTip.list} onScroll={() => (rowTip.off(), prCard.hide())}>
 				{error !== null && deleting === null && linking === null ? <div className="side-err" data-kind="work-error">{error}</div> : null}
 				{groupWorks(listed).map((group) => (
 					<section key={group.label} className={folds.includes(group.label) ? "shut" : ""}>
@@ -395,6 +393,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			</div>
 			</div>
 			{rowTip.tip}
+			{prCard.card}
 		</aside>
 	);
 }

@@ -3,11 +3,12 @@ import { dirname, join } from "node:path";
 import { parentPort } from "node:worker_threads";
 import { type SessionMeta, SessionStore } from "@vincemakes/kiso-runtime";
 import { spoken } from "./attached.js";
+import { type Pr, prsOfLog } from "./prs.js";
 import { readForkOrigin, readOneOff, readSessionName, readStartedBy, sessionTitle, StoreCorruptionError, type StoreRecord, UnsupportedLogVersionError } from "@vincemakes/kiso-runtime/internal";
 
 /** A Work as the list shows it; `unreadable` says why its log could not be read, `again` that the log itself is not why (too many open
  *  files, a disk away for a moment): the row is not kept, and the log is read again at the next list. */
-export type LogMeta = SessionMeta & { readonly unreadable?: string; readonly again?: true };
+export type LogMeta = SessionMeta & { /** the pull requests its log made */ readonly prs?: readonly Pr[]; readonly unreadable?: string; readonly again?: true };
 
 /**
  * Lists one session folder off the host's thread. A title and the counts come from the whole log, so each log's finished row is kept
@@ -29,7 +30,7 @@ function metaOf(dir: string, id: string): LogMeta | null {
 		if (records.length === 0) return null;
 		const [origin, by] = [readForkOrigin(dir, id), readStartedBy(dir, id)];
 		const counts = { events: records.length, runs: new Set(records.map((r) => r.runId)).size, createdAt: records[0]!.ts, updatedAt: records.at(-1)!.ts };
-		return { id, title: readSessionName(dir, id) ?? titleOf(records), ...counts, ...(origin === null ? {} : { forkedFrom: origin.session }), ...(by === null ? {} : { startedBy: by.slice(by.lastIndexOf("/") + 1) }), ...(readOneOff(dir, id) ? { oneOff: true as const } : {}) };
+		return { id, title: readSessionName(dir, id) ?? titleOf(records), ...counts, prs: prsOfLog(records.map((r) => r.event)), ...(origin === null ? {} : { forkedFrom: origin.session }), ...(by === null ? {} : { startedBy: by.slice(by.lastIndexOf("/") + 1) }), ...(readOneOff(dir, id) ? { oneOff: true as const } : {}) };
 	} catch (error) {
 		const at = statSync(join(dir, `${id}.jsonl`), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 		return { id, title: readSessionName(dir, id) ?? id, events: 0, runs: 0, createdAt: at, updatedAt: at, unreadable: (error as Error).message, ...(error instanceof StoreCorruptionError || error instanceof UnsupportedLogVersionError ? {} : { again: true as const }) };

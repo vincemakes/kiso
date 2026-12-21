@@ -24,6 +24,15 @@ const PLAIN = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"];
 /** a path as it is written: `app/[id]/page.tsx` is one file, not a pattern */
 const only = (path: string): string => `:(literal)${path}`;
 
+const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+export type Rollup = readonly { readonly status?: string; readonly conclusion?: string; readonly state?: string }[];
+/** A pull request's checks, counted: a check run says `status` and `conclusion`, an older commit status only `state`. */
+export const checksOf = (all: Rollup = []): { readonly done: number; readonly total: number; readonly failed: number } => ({
+	total: all.length,
+	done: all.filter((c) => c.status === "COMPLETED" || (c.state !== undefined && c.state !== "PENDING" && c.state !== "EXPECTED")).length,
+	failed: all.filter((c) => FAILED.has(c.conclusion ?? c.state ?? "")).length,
+});
+
 let ghSignedIn: Promise<boolean> | null = null;
 /** `gh auth status`, asked once per host process: a sign-in does not come and go between two clicks. */
 const ghReady = (cwd: string): Promise<boolean> => (ghSignedIn ??= tryRun(cwd, "gh", ["auth", "status"], 5000).then((o) => o !== null));
@@ -134,9 +143,8 @@ export async function gitOf(cwd: string): Promise<GitReply> {
 	if (canPr) {
 		const json = await tryRun(cwd, "gh", ["pr", "view", "--json", "number,title,url,state,statusCheckRollup"], 6000);
 		if (json !== null) {
-			const p = JSON.parse(json) as { number: number; title: string; url: string; state: string; statusCheckRollup?: readonly { status?: string; conclusion?: string }[] };
-			const checks = p.statusCheckRollup ?? [];
-			pr = { number: p.number, title: p.title, url: p.url, state: p.state, checks: { total: checks.length, done: checks.filter((c) => c.status === "COMPLETED").length, failed: checks.filter((c) => c.conclusion === "FAILURE").length } };
+			const p = JSON.parse(json) as { number: number; title: string; url: string; state: string; statusCheckRollup?: Rollup };
+			pr = { number: p.number, title: p.title, url: p.url, state: p.state, checks: checksOf(p.statusCheckRollup) };
 		}
 	}
 	return { repo: true, branch, base, ahead, files, uncommitted, dirty: dirty.size > 0, canPr, pr };
