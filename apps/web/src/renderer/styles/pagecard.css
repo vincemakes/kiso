@@ -1,0 +1,48 @@
+/* what the model's browser saw: one card after its group of steps (stream/PageCard.tsx) */
+.pgcard { margin: 10px 0 14px; container-type: inline-size; }
+.pg-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 9px; }
+.pgcard.open .pg-row { padding-left: 14px; }
+.pgcard .tns { margin: 0; }
+.pgcard .tn { padding: 0; cursor: pointer; color: var(--faint); }
+.pgcard .tn-img { object-position: top; }
+.pg-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pg-name, .pg-at { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; font-size: 13.5px; color: var(--ink); }
+.pg-name b, .pg-bad span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pg-name b { flex: 0 1 auto; font-weight: 600; }
+.pg-name .dot { margin: 0; flex: none; }
+.pg-at { font-size: 12px; color: var(--mute); }
+.pg-at code { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; background: none; font: 12px var(--mono); color: var(--ink2); }
+.pg-at > span { flex: none; }
+.pg-bad { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; color: var(--warn); font-size: 12px; }
+.pg-bad .i16 { width: 13px; height: 13px; }
+.pg-row .pill { flex: none; }
+.pg-fold { flex: none; width: 24px; height: 28px; display: grid; place-items: center; }
+.pg-fold[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.pg-no { padding: 8px 14px; border-top: 0.5px solid var(--line); color: var(--warn); font-size: 12.5px; }
+.pg-view { position: relative; height: 398px; background: var(--sunk); border-block: 0.5px solid var(--line); }
+.pg-pic { display: flex; justify-content: center; height: 100%; cursor: zoom-in; }
+.pg-pic .wide { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.pg-pic .tall { height: 100%; object-fit: contain; }
+.pg-pic .gone, .pg-none { display: grid; place-items: center; height: 100%; color: var(--mute); font-size: 13px; }
+.pg-go { position: absolute; top: 50%; translate: 0 -50%; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--raise); box-shadow: var(--float); color: var(--ink); }
+.pg-go.prev { left: 12px; }
+.pg-go.next { right: 12px; }
+.pg-go:disabled { opacity: 0.4; }
+.pg-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px 10px 12px; color: var(--mute); font-size: 12.5px; }
+.pg-strip > span:last-child { flex: none; }
+.pg-strip .tns { flex: 0 1 auto; min-width: 0; padding: 3px; overflow-x: auto; }
+.pgcard .tn.on { outline: 2px solid var(--ink); outline-offset: 1px; }
+.pg-list { padding: 4px 14px 12px; border-top: 0.5px solid var(--line); max-height: 260px; overflow-y: auto; font: 12px/1.6 var(--mono); color: var(--ink2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.pg-view + .pg-list { border-top: 0; }
+.pg-list h5 { margin: 8px 0 2px; font: 600 12.5px var(--sans); color: var(--warn); }
+.pnote.anew { padding: 8px 12px; background: var(--raise); border-bottom: 0.5px solid var(--line); }
+/* a narrow column (the Workbench beside it, a phone): the problems on a line of their own, then the newest picture only */
+@container (max-width: 620px) {
+	.pg-name { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+	.pg-bad { flex-basis: 100%; }
+	.pg-bad span { white-space: normal; }
+}
+@container (max-width: 480px) {
+	.pg-row .tns > :not(:last-child) { display: none; }
+	.pg-view { height: 280px; }
+}

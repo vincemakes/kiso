@@ -10,6 +10,7 @@ import { Chevron } from "./Icons.js";
 import { Delta, Step } from "./Step.js";
 import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
 import { RunContext, WorkContext } from "./links.js";
+import { PageCard } from "./PageCard.js";
 import { SessionCard } from "./SessionCard.js";
 import { AskCard } from "./AskCard.js";
 import { MessagedRow, PeerGroup, PeerRow } from "./PeerRows.js";
@@ -163,6 +164,7 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 				return (
 					<Fragment key={seg.id}>
 						<Group id={seg.id} items={seg.items} turn={turn} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} live={live && last} />
+						<PageCard items={seg.items} all={turn.items} live={live && last} />
 						{cards}
 					</Fragment>
 				);

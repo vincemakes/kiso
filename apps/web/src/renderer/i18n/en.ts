@@ -1,5 +1,6 @@
 import { compaction } from "./compaction.js";
 import { models } from "./models.js";
+import { pages } from "./pages.js";
 import { settings } from "./settings.js";
 import { updates } from "./updates.js";
 
@@ -34,6 +35,9 @@ export const en = {
 		delegate: ["delegated a task", "delegated {n} times"],
 		message: ["sent a message", "sent {n} messages"],
 		start_session: ["started a Work", "started {n} Works"],
+		browser: ["looked at a page", "looked at a page {n} times"],
+		browser_eval: ["ran a script in a page", "ran {n} scripts in a page"],
+		browser_close: ["closed a page", "closed {n} pages"],
 		"*": ["used {tool}", "used {tool} {n} times"],
 	} as Readonly<Record<string, readonly [string, string]>>,
 	didMore: "and {n} more actions",
@@ -78,7 +82,7 @@ export const en = {
 	footer: "{time} · {fresh} in · {output} out · {cache}% cache",
 	footerNoCache: "{time} · {fresh} in · {output} out",
 	footerRate: " · {rate} tok/s",
-	verb: { read_file: "Read", list_dir: "List", search_text: "Search", write_file: "Write", edit_file: "Edit", shell: "Run", task_stop: "Stop task", ask_user: "Ask", list_sessions: "List sessions", read_skill: "Read skill", delegate: "Delegate", message: "Message", start_session: "Start Work" } as Readonly<Record<string, string>>,
+	verb: { read_file: "Read", list_dir: "List", search_text: "Search", write_file: "Write", edit_file: "Edit", shell: "Run", task_stop: "Stop task", ask_user: "Ask", list_sessions: "List sessions", read_skill: "Read skill", delegate: "Delegate", message: "Message", start_session: "Start Work", browser_open: "Open page", browser_look: "Look at page", browser_eval: "Run in page", browser_close: "Close page" } as Readonly<Record<string, string>>,
 	interrupted: "This run stopped before it finished.",
 	stepInterrupted: "Interrupted",
 	resume: "Resume",
@@ -383,6 +387,7 @@ export const en = {
 	foldersCancel: "Cancel",
 	...settings,
 	...models,
+	...pages,
 	...updates,
 	noticeWaiting: "Kiso is waiting for you",
 	noticeWaitingBody: "{tool} in {folder}",

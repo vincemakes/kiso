@@ -4,6 +4,7 @@ import { App } from "./App.js";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/stream.css";
+import "./styles/pagecard.css";
 import "./styles/composer.css";
 import "./styles/sidebar.css";
 import "./styles/settings.css";

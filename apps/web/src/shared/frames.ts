@@ -39,6 +39,17 @@ export interface ToolOutputFrame {
 	readonly created?: true;
 	/** what the call made that can be shown: image blocks of its result, artifact files it wrote, or that a command named and changed */
 	readonly artifacts?: readonly ArtifactRef[];
+	readonly look?: PageLook;
+}
+
+/** What one look of the model's browser found. The three lists hold what is new since its last look at that page. */
+export interface PageLook {
+	readonly url: string;
+	readonly title: string;
+	readonly file?: string; // the folder's, when it was opened from one
+	readonly errors: readonly string[];
+	readonly failed: readonly string[];
+	readonly refused: readonly string[];
 }
 
 /**

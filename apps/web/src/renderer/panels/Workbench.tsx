@@ -130,9 +130,9 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 			case "files":
 				return <Files state={state} wkey={wkey} root={root} dir={what.dir} onDir={(dir) => set({ kind: "files", dir })} onFile={(path) => onSide(opened({ kind: "file", path, mode: null }))} />;
 			case "file":
-				return <Open state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => set({ ...what, mode })} onShow={() => show({ path: what.path })} />;
+				return <Open anew={what.anew} state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => set({ ...what, mode })} onShow={() => show({ path: what.path })} />;
 			case "page":
-				return <Preview url={what.url} running={served.includes(what.url)} onNav={(url) => set({ kind: "page", url })} onShow={() => show({ url: what.url })} />;
+				return <Preview anew={what.anew} url={what.url} running={served.includes(what.url)} onNav={(url) => set({ kind: "page", url })} onShow={() => show({ url: what.url })} />;
 		}
 	};
 	return (

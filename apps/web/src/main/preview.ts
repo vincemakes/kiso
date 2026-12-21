@@ -1,6 +1,6 @@
 import { appendFileSync, createReadStream, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { basename, dirname, extname, join, sep } from "node:path";
 
 /**
@@ -69,6 +69,17 @@ export function framable(address: string): Promise<boolean> {
 		req.on("timeout", () => req.destroy(new Error("timeout")));
 		req.on("error", () => resolve(false));
 		req.end();
+	});
+}
+
+/** Whether anything still listens at an address on this computer, asked before the person's tab goes there. */
+export function answers(address: string): Promise<boolean> {
+	const url = URL.canParse(address) ? new URL(address) : null;
+	if (url === null || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return Promise.resolve(false);
+	return new Promise((resolve) => {
+		const socket = connect({ host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port || (url.protocol === "https:" ? 443 : 80)), timeout: 2000 });
+		const end = (is: boolean) => (): void => (socket.destroy(), resolve(is));
+		socket.once("connect", end(true)).once("error", end(false)).once("timeout", end(false));
 	});
 }
 
