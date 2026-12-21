@@ -14,7 +14,7 @@ import { webSanitize } from "./sanitize.js";
 import { StampCache, TimeIndex } from "./times.js";
 import { artifactsOf, LogImages, type CallInfo } from "./artifacts.js";
 import type { AtFrame, ToolOutputFrame } from "../shared/frames.js";
-import { runFail } from "./model-setup.js";
+import { modelOrStandIn, runFail } from "./model-setup.js";
 import type { AskBridge } from "./ask-bridge.js";
 
 /** ADR-0062 § 10c: what the model reads for a question a restart cut off, so it asks again (the card cannot come back alone). */
@@ -76,6 +76,8 @@ export interface Space {
 	 *  run's own request as the prefix (Session.followUp); "" when off, not the latest run, not completed, or it failed. */
 	readonly followUp: (sessionId: string, seq: number) => Promise<string>;
 	readonly reopen: (sessionId: string) => Promise<"now" | "next">; // rebuilt so its next run reads its settings: now when idle, else once its run settles
+	/** a model exists now (the tour started, or one was saved): the Works opened without one are rebuilt on it */
+	readonly modelFound: () => Promise<unknown>;
 	/** ADR-0062: a message waits in this Work's inbox: open it (refused when another process holds it) and have it look */
 	readonly poke: (sessionId: string) => Promise<"handed" | "woke" | "waiting">;
 	/** The model sent nothing, twice, and the run waits for the person: send it again ("extend": 5 minutes for its first word); false when not held */
@@ -94,14 +96,15 @@ const DELTAS = new Set<Event["type"]>(["thinking", "text_delta"]);
 export function createSpace(options: SpaceOptions): Space {
 	const store = new SessionStore(options.dir);
 	const tasks = createTaskHub(options.dir);
-	// the Work's own route (a Work can switch its model in the composer): what its usage is canonicalized and priced on
-	const route = (sessionId: string): string => {
+	// the Work's own model (a Work can switch it in the composer), null when none: its route prices its usage, its window sizes its context
+	const modelOf = (sessionId: string): ModelChoice | null => {
 		try {
-			return routeOf(options.model({ sessionId, sessionsDir: options.dir }));
+			return options.model({ sessionId, sessionsDir: options.dir });
 		} catch {
-			return "unknown";
+			return null;
 		}
 	};
+	const route = (sessionId: string): string => ((m) => (m === null ? "unknown" : routeOf(m)))(modelOf(sessionId));
 
 	const opened = new Set<string>();
 	const sessions = new Map<string, Awaited<ReturnType<Agent["session"]>>>();
@@ -178,6 +181,7 @@ export function createSpace(options: SpaceOptions): Space {
 		}
 		return followUps.get(at)!;
 	};
+	const standIns = new Set<string>(); // Works opened before any model existed (model-setup.ts): rebuilt once one does
 	const stale = new Set<string>(); // Works whose model changed mid-run: rebuilt when the run settles, before the next can start
 	const reopen = (id: string): Promise<"now" | "next"> =>
 		service.reopen(id).then(() => (stale.delete(id), "now" as const), (e: unknown) => (e instanceof InFlightError ? (stale.add(id), "next" as const) : Promise.reject(e)));
@@ -237,7 +241,7 @@ export function createSpace(options: SpaceOptions): Space {
 			return createWebAgent({
 				store,
 				workspace: options.workspace,
-				model: options.model({ sessionId, sessionsDir: options.dir }),
+				model: modelOrStandIn(() => options.model({ sessionId, sessionsDir: options.dir }), (none) => void (none ? standIns.add(sessionId) : standIns.delete(sessionId))),
 				tier: () => options.tierOf(sessionId),
 				sessionId,
 				tasks,
@@ -259,15 +263,7 @@ export function createSpace(options: SpaceOptions): Space {
 		},
 	});
 
-	// the Work's own model (a Work can switch it in the composer), for its context window
-	const windowOf = (sessionId: string): number | null => {
-		try {
-			const m = options.model({ sessionId, sessionsDir: options.dir });
-			return m.kind === "profile" ? (m.contextWindow ?? null) : null;
-		} catch {
-			return null;
-		}
-	};
+	const windowOf = (sessionId: string): number | null => ((m) => (m?.kind === "profile" ? (m.contextWindow ?? null) : null))(modelOf(sessionId));
 	const times = new TimeIndex(store);
 	const stamps = new StampCache(store);
 	const usages = new UsageIndex();
@@ -375,6 +371,7 @@ export function createSpace(options: SpaceOptions): Space {
 		handler,
 		opened: () => opened,
 		followUp, reopen,
+		modelFound: () => Promise.all([...standIns].map((id) => reopen(id).catch(() => {}))), // a running Work takes it once its run settles
 		answerStall: (sessionId, choice) => sessions.get(sessionId)?.answerStall(choice) ?? false,
 		stallHeld: (sessionId) => (waits.get(sessionId)?.data as { phase?: string } | undefined)?.phase === "held",
 		// the first line taken back takes its title with it: the next line names the Work (owner's dogfood, F15)

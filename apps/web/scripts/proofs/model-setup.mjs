@@ -5,7 +5,7 @@
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, checker, launchApp, waitUntil } from "./lib.mjs";
+import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
 
 const { check, verdict } = checker("model-setup");
 const asks = [];
@@ -34,6 +34,9 @@ const desk = (path, body) => fetch(`${app.host().origin}${path}`, { method: "POS
 
 check(await waitUntil(async () => (await app.count("[data-kind=no-model-line]")) === 1) && (await app.count("[data-kind=guide]")) === 0 && (await app.count("textarea")) === 1, "a clean home: the input box, no setup card, one quiet line under it");
 check(((await app.text("[data-kind=no-model-line]")) ?? "") === "No model yet · Add a model", "the line: no model yet, add one");
+const read = await fetch(`${app.host().origin}/v1/sessions/m1/state`, { headers: { authorization: `Bearer ${app.host().token}` } }), link = () => q("JSON.stringify(window.__kiso.link())");
+const settled = (await waitUntil(async () => JSON.parse(await link()).state.kind === "open")) && (await link()) === (await sleep(2000), await link());
+check(read.status === 200 && settled, `no model yet, the Work still opens: its state reads (${read.status}) and its stream stays up (${await link()})`);
 await fill("textarea", "hello from before");
 await app.click("[data-act=send]");
 check(await waitUntil(async () => (await app.count("[data-kind=no-model]")) === 1) && (await q("document.querySelector('textarea').value")) === "hello from before" && asks.length === 0, "send with no model: no request, the message stays in the box, a card says why");

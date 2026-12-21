@@ -3,6 +3,7 @@ import type { WireFrame } from "@vincemakes/kiso-protocol";
 import type { RunFailFrame } from "../shared/frames.js";
 import { AuthError, ConfigError, PROFILE_NAME, addProfile, authForProfile, loadUserConfig, outcomeOf, probeProfile, profileCredentialId, providerIdOf, removeProfile, setCredential, type ModelProfile, type ProbeOutcome } from "@vincemakes/kiso-code/config";
 import { Refusal } from "./files.js";
+import type { ModelChoice } from "./agent.js";
 import { MAX_KEY, MIN_KEY } from "./login.js";
 
 /**
@@ -89,4 +90,18 @@ function originOf(profile: ModelProfile): string {
 export function runFail(event: Extract<Event, { type: "terminal" }>): WireFrame[] {
 	const kind = event.outcome.kind === "error" ? outcomeOf(event.outcome.error).outcome : null;
 	return kind === "key-refused" || kind === "no-credit" || kind === "model-not-found" ? [{ event: "run_fail", data: { seq: event.seq, kind } satisfies RunFailFrame }] : [];
+}
+
+/** The model a Work opens on. With none yet (plan 2026-12-20) the Work still opens, so its state reads and its stream stays up, on a
+ *  stand-in that refuses every run with the same words; `none` is told which it was. */
+export function modelOrStandIn(read: () => ModelChoice, none: (yes: boolean) => void): ModelChoice {
+	try {
+		const model = read();
+		none(false);
+		return model;
+	} catch (e) {
+		none(true);
+		const refused = { code: "invalid_request", retryable: false, message: e instanceof Error ? e.message : String(e) };
+		return { kind: "adapter", adapter: { stream: () => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(refused) }) }) }, model: "none", route: "none" };
+	}
 }

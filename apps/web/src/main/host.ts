@@ -114,6 +114,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const token = options.token ?? randomBytes(32).toString("hex");
 	const home = options.home ?? kisoHome();
 	const spaces = new Map<string, Space>();
+	options.settings.onModel = () => Promise.all([...spaces.values()].map((space) => space.modelFound()));
 	// ADR-0062 § 10c: ask_user's questions, waiting for the page (KISO_WEB_ASK=off leaves the tool out)
 	const asks = new AskBridge();
 	const spaceOptions = (key: string, workspace: string, dir: string, prefix: string): Parameters<typeof createSpace>[0] => ({
