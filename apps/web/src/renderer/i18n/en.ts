@@ -3,23 +3,12 @@ import { models } from "./models.js";
 import { pages } from "./pages.js";
 import { settings } from "./settings.js";
 import { updates } from "./updates.js";
+import { waiting } from "./waiting.js";
 
 /** The interface's strings. English only in v1; a locale is another file of this shape. */
 export const en = {
 	working: "Working",
-	waitModel: "Waiting for model",
-	waitContext: "~{n} context",
-	waitRetry: "Retrying · {reason} · attempt {n} · {time} total",
-	waitError: "error",
-	waitHeld: "No response · waiting for you · {time} total",
-	stallTitle: "The model sent nothing for {span}, {times} in a row",
-	stallTwice: "twice",
-	stallTimes: "{n} times",
-	stallBody: "Nothing has been added to the conversation. Choose what happens next, or press Esc to stop.",
-	stallRetry: "Retry",
-	stallExtend: "Give it 5 minutes and retry",
-	stallExtendNote: "Each choice sends a new request, which may cost again.",
-	stallSwitch: "Switch model",
+	...waiting,
 	did: {
 		shell: ["ran a command", "ran {n} commands"],
 		read_file: ["read a file", "read {n} files"],

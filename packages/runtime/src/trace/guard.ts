@@ -148,6 +148,7 @@ export class RequestTracer {
 				timing.lastKeepAliveMs = since();
 				timing.firstKeepAliveMs ??= timing.lastKeepAliveMs;
 				timing.keepAliveCount = (timing.keepAliveCount ?? 0) + 1;
+				this.#wait?.keptAlive();
 			}
 		};
 		const attempt = this.#wait?.state;

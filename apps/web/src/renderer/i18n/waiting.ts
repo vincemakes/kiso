@@ -1,0 +1,22 @@
+/** The wait for the model's next response, and the card of a run that is held for the person. */
+export const waiting = {
+	waitModel: "Waiting for model",
+	waitContext: "{n} context",
+	waitContextAbout: "~{n} context",
+	waitActive: "Still waiting · request active · {time}",
+	waitActiveAgain: "Still waiting · request active · attempt {n} · {time} total",
+	waitRetry: "Retrying · {reason} · attempt {n} · {time} total",
+	waitError: "error",
+	waitHeld: "No response · waiting for you · {time} total",
+	waitHeldDeadline: "No output · waiting for you · {time} total",
+	stallDeadline: "The request stayed active for {span}, but the model said nothing",
+	stallOnce: "The model sent nothing for {span}",
+	stallTitle: "The model sent nothing for {span}, {times} in a row",
+	stallTwice: "twice",
+	stallTimes: "{n} times",
+	stallBody: "Nothing has been added to the conversation. Choose what happens next, or press Esc to stop.",
+	stallRetry: "Retry",
+	stallExtend: "Give it 5 minutes and retry",
+	stallExtendNote: "Each choice sends a new request, which may cost again.",
+	stallSwitch: "Switch model",
+};

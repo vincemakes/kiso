@@ -33,6 +33,9 @@ export interface RequestWait {
 	readonly reason: string | null;
 	/** the context this request carries, as the session measures it; null when unknown */
 	readonly contextTokens: number | null;
+	/** when this attempt's transport last sent a keep-alive (ms since the epoch); absent while none came. It says the request is
+	 *  alive and nothing about the model: a gateway sends them too. */
+	readonly aliveAt?: number;
 	/** phase "held" only: which end it was, how many times in a row, and for how long */
 	readonly hold?: StallHold;
 }
@@ -74,6 +77,9 @@ export function failureReason(err: unknown): string {
 	}
 }
 
+/** A viewer is told of a keep-alive at most this often. */
+const ALIVE_EVERY_MS = 5_000;
+
 /** One response's wait, shared by the guard below and the request tracer. */
 export class WaitClock {
 	#since: number | null = null;
@@ -108,6 +114,12 @@ export class WaitClock {
 		return { attempt: this.#attempt, reason: this.#reason, since: this.#since };
 	}
 
+	/** The attempt's transport sent a keep-alive. */
+	keptAlive(now = Date.now()): void {
+		const w = this.#state;
+		if (w?.phase === "waiting" && now - (w.aliveAt ?? 0) >= ALIVE_EVERY_MS) this.#set({ ...w, aliveAt: now });
+	}
+
 	/** The model said its first thing on this attempt. */
 	answering(): void {
 		if (this.#state?.phase === "waiting") this.#set({ ...this.#state, phase: "streaming" });
@@ -116,7 +128,10 @@ export class WaitClock {
 	/** The attempt failed: the next one (if the kernel makes it) keeps the clock. */
 	failed(err: unknown): void {
 		this.#reason = failureReason(err);
-		if (this.#state !== null) this.#set({ ...this.#state, phase: "waiting", reason: this.#reason });
+		if (this.#state !== null) {
+			const { aliveAt: _, ...rest } = this.#state; // that request is gone
+			this.#set({ ...rest, phase: "waiting", reason: this.#reason });
+		}
 	}
 
 	/** The run is held for the person: every state shown until `released` says so. */

@@ -180,6 +180,7 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 					...(model.reasoning !== undefined ? { reasoning: model.reasoning } : {}),
 				}),
 		...(Number(process.env["KISO_FIRST_EVENT_MS"]) > 0 ? { firstEventIdleMs: Number(process.env["KISO_FIRST_EVENT_MS"]) } : {}), // the rigs' knob, as the CLI's
+		...(Number(process.env["KISO_FIRST_OUTPUT_DEADLINE_MS"]) > 0 ? { firstOutputDeadlineMs: Number(process.env["KISO_FIRST_OUTPUT_DEADLINE_MS"]) } : {}),
 	};
 	return options.onSession === undefined ? createAgent(definition) : new WebAgent(definition, options);
 }
