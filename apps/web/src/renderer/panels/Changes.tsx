@@ -197,7 +197,7 @@ function GitCard({ f, git, scope, wkey, onDrawn, folded, onFold, onFile }: { rea
 	const [got, setGot] = useState<{ readonly of: GitReply; readonly reply: DiffReply | null; readonly why: string; readonly whole: boolean } | null>(null);
 	// the unchanged lines opened, by the first one's number: with any open the whole file is read, so all its lines are of one moment
 	const [gaps, setGaps] = useState<ReadonlySet<number>>(new Set());
-	const [stuck, setStuck] = useState<string | null>(null);
+	const [stuck, setStuck] = useState<{ readonly of: GitReply; readonly why: string } | null>(null);
 	const onGap = useCallback((line: number) => setGaps((all) => new Set([...all, line])), []);
 	const whole = gaps.size > 0;
 	useEffect(() => {
@@ -212,9 +212,9 @@ function GitCard({ f, git, scope, wkey, onDrawn, folded, onFold, onFile }: { rea
 		const put = (reply: DiffReply | null, why = ""): void => {
 			if (!alive) return;
 			// the whole file is too much, or did not come: its parts stay as they are
-			if (whole && reply?.kind !== "text") return void (setGaps(new Set()), setStuck(reply === null ? fmt(t.changes.failed, { why }) : t.changes.large));
-			// read anew: what did not open before may open now
-			setGot({ of: git, reply, why, whole }), setStuck((s) => (got?.of === git ? s : null));
+			if (whole && reply?.kind !== "text") return void (setGaps(new Set()), setStuck({ of: git, why: reply === null ? fmt(t.changes.failed, { why }) : t.changes.large }));
+			// read anew: what did not open before may open now; what did not open of this same reading stays said
+			setGot({ of: git, reply, why, whole }), setStuck((s) => (s?.of === git ? s : null));
 		};
 		// a card that only flies past is not read
 		const timer = setTimeout(() => void fetchDiff(wkey, f.path, scope, whole).then(put, (e: Error) => put(null, e.message)), 60);
@@ -229,7 +229,7 @@ function GitCard({ f, git, scope, wkey, onDrawn, folded, onFold, onFile }: { rea
 	return (
 		<Card box={box} read={got === null ? undefined : (r?.kind ?? "failed")} path={f.path} word={wordOf(f)} added={f.added ?? 0} removed={f.removed ?? 0} folded={folded} onFold={onFold} onFile={f.state === "deleted" ? undefined : onFile}>
 			{got !== null && f.state !== "deleted" && IMAGE.test(f.path) ? <Picture path={f.path} wkey={wkey} git={got.of} onDrawn={onDrawn} /> : null}
-			{got === null ? <div style={{ height: LINE_PX * Math.min(LONG, (f.added ?? 0) + (f.removed ?? 0) + 6) }} /> : said !== null ? r?.kind === "binary" && f.state !== "deleted" && IMAGE.test(f.path) ? null : <div className="pnote">{said}</div> : <Body path={f.path} lines={lines} stuck={stuck} onGap={onGap} />}
+			{got === null ? <div style={{ height: LINE_PX * Math.min(LONG, (f.added ?? 0) + (f.removed ?? 0) + 6) }} /> : said !== null ? r?.kind === "binary" && f.state !== "deleted" && IMAGE.test(f.path) ? null : <div className="pnote">{said}</div> : <Body path={f.path} lines={lines} stuck={stuck?.why ?? null} onGap={onGap} />}
 		</Card>
 	);
 }
