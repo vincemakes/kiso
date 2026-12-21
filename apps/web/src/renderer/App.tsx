@@ -378,7 +378,7 @@ export function App(): ReactNode {
 			{dialog === "commit" && git?.branch != null ? (
 				<CommitDialog
 					branch={git.branch}
-					files={git.files.filter((f) => f.dirty)}
+					files={git.uncommitted.filter((f) => f.dirty)}
 					draft={(session?.state.turns.at(-1)?.user ?? "").split("\n")[0]!.slice(0, 72)}
 					onCommit={(message, paths) => postCommit(target.key, message, paths).then(() => (setDialog(null), refreshGit()))}
 					onCancel={() => setDialog(null)}

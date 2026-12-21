@@ -25,11 +25,15 @@ put("app/i/page.ts", "one\n");
 put("still.txt", "still\n");
 put("gone.txt", "was here\n");
 put("sub/in.txt", "in\n");
+put("left.txt", "left\n");
 git(ws, "add", "."), git(ws, "commit", "-qm", "base"), git(ws, "checkout", "-qb", "feat/x");
 put("app/[id]/page.ts", `${rows.with(1, "const v2 = 'two';").toSpliced(30, 1).join("\n")}\n`);
 git(ws, "commit", "-qam", "one");
 put("app/i/page.ts", "two\n");
-git(ws, "commit", "-qam", "two");
+rmSync(join(ws, "left.txt"));
+put("came.txt", "one\n");
+git(ws, "add", "."), git(ws, "commit", "-qm", "two");
+put("came.txt", "one\ntwo\n");
 put("made here.ts", "// by a command\nexport {};\n");
 rmSync(join(ws, "gone.txt"));
 put("pic.bin", Buffer.from([1, 0, 2, 0]));
@@ -43,7 +47,10 @@ check(got.join("|") === ["1 const v1 = 1;", "2-const v2 = 2;", "2+const v2 = 'tw
 check(lines(await ask(ws, "made here.ts")).join("|") === "1+// by a command|2+export {};" && lines(await ask(ws, "gone.txt", "uncommitted")).join() === "1-was here", "a file a command made, and one it removed");
 const all = await gitRead(ws, new URLSearchParams());
 const names = (files) => files.map((f) => f.path).sort().join();
-check(names(all.uncommitted) === "big.txt,gone.txt,home/key.txt,made here.ts,pic.bin,sub/new.txt" && names(all.files) === `app/[id]/page.ts,app/i/page.ts,${names(all.uncommitted)}`, "the two lists: the whole branch, and what is in no commit yet");
+check(names(all.uncommitted) === "big.txt,came.txt,gone.txt,home/key.txt,made here.ts,pic.bin,sub/new.txt" && names(all.files) === "app/[id]/page.ts,app/i/page.ts,big.txt,came.txt,gone.txt,home/key.txt,left.txt,made here.ts,pic.bin,sub/new.txt", "the two lists: the whole branch, and what is in no commit yet");
+const state = (files, path) => files.find((f) => f.path === path)?.state;
+const states = ["left.txt", "came.txt", "gone.txt", "made here.ts", "app/i/page.ts"].map((p) => `${p} ${state(all.files, p)}/${state(all.uncommitted, p)}`).join();
+check(states === "left.txt deleted/undefined,came.txt new/modified,gone.txt deleted/deleted,made here.ts new/new,app/i/page.ts modified/undefined" && lines(await ask(ws, "left.txt")).join() === "1-left", `each view says what became of a file since its own start: one deleted in a commit, one added there and edited since (${states})`);
 
 const refused = {};
 for (const path of ["still.txt", "app", "app/*/page.ts", ".", "", "../x", "/etc/hosts", "no.txt", "a\0b", "--output=x"]) refused[path] = (await ask(ws, path)).status;

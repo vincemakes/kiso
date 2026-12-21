@@ -72,16 +72,23 @@ async function startsOf(cwd: string): Promise<{ readonly base: string | null; re
 	return { base, ref, fork: ref === null ? null : await tryRun(cwd, "git", ["merge-base", ref, "HEAD"]), head };
 }
 
-/** Every file that differs between `from` and the disk, with its lines; `spec` keeps to one path. */
+/** Every file that differs between `from` and the disk, with its lines and what became of it since then; `spec` keeps to one path. */
 async function filesSince(cwd: string, from: string, dirty: ReadonlyMap<string, string>, spec = "."): Promise<Map<string, GitFile>> {
-	const numstat = await read(cwd, ["diff", "--numstat", "-z", ...PLAIN, "--relative", from, "--", spec]).catch(() => "");
+	const out = await read(cwd, ["diff", "--raw", "--numstat", "-z", ...PLAIN, "--relative", from, "--", spec]).catch(() => "");
 	const files = new Map<string, GitFile>();
-	for (const entry of numstat.split("\0").filter((l) => l !== "")) {
-		const [a, r, path] = entry.split("\t") as [string, string, string];
-		files.set(path, { path, added: a === "-" ? null : Number(a), removed: r === "-" ? null : Number(r), state: "modified", dirty: dirty.has(path) });
+	// first every file's letter (":<modes> <ids> D", then its path), then every file's lines ("<added>\t<removed>\t<path>")
+	const parts = out.split("\0");
+	const became = new Map<string, GitFile["state"]>();
+	let i = 0;
+	for (; parts[i]?.startsWith(":"); i += 2) became.set(parts[i + 1]!, parts[i]!.endsWith("A") ? "new" : parts[i]!.endsWith("D") ? "deleted" : "modified");
+	for (const entry of parts.slice(i).filter((l) => l !== "")) {
+		const [a, r] = entry.split("\t") as [string, string];
+		const path = entry.slice(a.length + r.length + 2);
+		files.set(path, { path, added: a === "-" ? null : Number(a), removed: r === "-" ? null : Number(r), state: became.get(path) ?? "modified", dirty: dirty.has(path) });
 	}
 	for (const [path, code] of dirty) {
-		const state = code.includes("?") || code.includes("A") ? "new" : code.includes("D") ? "deleted" : "modified";
+		const known = code === "??" ? undefined : files.get(path)?.state;
+		const state = known ?? (code.includes("?") || code.includes("A") ? "new" : code.includes("D") ? "deleted" : "modified");
 		// git counts no line of a file it does not track yet: its lines are all added, as the run's line counts them
 		const counted = files.get(path) ?? (code === "??" ? { path, added: linesIn(join(cwd, path)), removed: 0 } : { path, added: null, removed: null });
 		files.set(path, { ...counted, state, dirty: true });

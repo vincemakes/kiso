@@ -50,7 +50,7 @@ check((await app.count("[data-field=change]")) === 0 && top.text.startsWith(`${b
 await app.shot("changes-git-folded");
 await app.click("[data-field=changes-row]");
 const row = (p) => q(`[...document.querySelectorAll('[data-field=change]')].find((e) => e.title === ${JSON.stringify(p)})?.textContent ?? ''`);
-check((await app.count("[data-field=change]")) === 4 && /\+2\s*−1/.test(await row("a.txt")) && /new/.test(await row("c.txt")), "opened: Changes is git's, four files (a.txt +2 −1, the untracked c.txt new)");
+check((await app.count("[data-field=change]")) === 4 && /\+2\s*−1/.test(await row("a.txt")) && /new/.test(await row("c.txt")) && /new/.test(await row("b.txt")), "opened: Changes is git's, four files (a.txt +2 −1, new: the untracked c.txt and b.txt, which the branch added)");
 await app.shot("changes-git-opened");
 check((await app.count("[data-act=commit]")) === 1 && (await app.count("[data-act=create-pr]")) === 0, "with uncommitted files the action is Commit…, not a pull request");
 
