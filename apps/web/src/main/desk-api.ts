@@ -11,7 +11,7 @@ import { forkWork } from "./fork.js";
 import { answerCard, answerHeld, workLinks } from "./start-session-tool.js";
 import { WORK_ACTS, workAct, type WorkAct } from "./works.js";
 import { commit, gitRead, openPr, tryRun } from "./git.js";
-import { prOfUrl, type PrStates } from "./prs.js";
+import { kindOf, prOfUrl, type PrStates } from "./prs.js";
 import { existing, Refusal, resolveInside } from "./files.js";
 import { artifactKind } from "./artifacts.js";
 import { framable, type Previews } from "./preview.js";
@@ -22,7 +22,7 @@ import { changeFolders, foldersOf, stopRoots } from "./work-folders.js";
 import { environmentRows, openRow, workPrs } from "./environment.js";
 import type { PrRow } from "../shared/git.js";
 
-const PRS_SHOWN = 10;
+const PRS_SHOWN = 10, PRS_ALL = 50; // in the rail; in the sidebar's card
 import type { History } from "./history.js";
 import type { Notice, Presence } from "./approvals.js";
 import type { ModelChoice } from "./agent.js";
@@ -124,11 +124,11 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			if (space === null) return json(404, {});
 			const session = url.searchParams.get("session") ?? "";
 			if (!SAFE_ID.test(session) || !space.store.ids().includes(session)) return json(404, {});
-			const rows: PrRow[] = workPrs(space, session, ctx.settings.prLinksOf(session)).slice(0, PRS_SHOWN).map((pr) => {
+			const prs = workPrs(space, session, ctx.settings.marksOf(session).pr, ctx.settings.prLinksOf(session)).slice(0, url.searchParams.has("all") ? PRS_ALL : PRS_SHOWN), rows: PrRow[] = prs.map((pr) => {
 				const info = ctx.prStates.infoOf(pr.url);
-				return { number: pr.number, url: pr.url, repo: /github\.com\/([\w.-]+\/[\w.-]+)\//.exec(pr.url)?.[1] ?? "", ...(info === undefined ? {} : info) };
+				return { number: pr.number, url: pr.url, repo: /github\.com\/([\w.-]+\/[\w.-]+)\//.exec(pr.url)?.[1] ?? "", kind: kindOf(info), ...info };
 			});
-			return json(200, { prs: rows });
+			return json(200, { prs: rows, asking: ctx.prStates.asking(prs) });
 		}
 		if (path === "/desk/commit" || path === "/desk/pr") {
 			if (!post) return json(405, {});

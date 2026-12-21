@@ -10,6 +10,7 @@
 	.row .frow { padding-right: 44px; }
 	.row .item .dot { visibility: visible !important; margin-right: 0; }
 	.item:has(.pr-ico, .kid-fold) .dot { position: static; }
+	.item .pr-ico { min-width: 44px; height: 44px; justify-content: center; margin-right: 0; }
 	/* a row's whole title and a link's address are hover's alone: the header names the open Work, a long press shows the address */
 	.row-tip, .lk .hov { display: none !important; }
 	/* a finger's size; Allow and Deny a thumb apart */
