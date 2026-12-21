@@ -174,7 +174,10 @@ export class BrowserTabs {
 		page.on("did-stop-loading", () => tell({ type: "loading", tab: tab.id, loading: false }));
 		page.on("did-fail-load", (_event, code, reason, url, isMainFrame) => isMainFrame && code !== -3 && tell({ type: "failed", tab: tab.id, url, reason }));
 		// the model's never in the person's window; the others under kiso's page and out of sight until they are put in front
-		if (owner === "model") this.#unseen ??= new BaseWindow({ ...MODEL_SIZE, show: false, focusable: false });
+		if (owner === "model") {
+			this.#unseen ??= new BaseWindow({ ...MODEL_SIZE, show: false, focusable: false });
+			this.#unseen.excludedFromShownWindowsMenu = true;
+		}
 		(owner === "model" ? this.#unseen! : this.#window).contentView.addChildView(view, 0);
 		this.#place(tab);
 		return tab;

@@ -16,7 +16,7 @@ export interface BrowserWork {
 	readonly address: (path: string) => Promise<string>;
 	/** the processes of the commands the Work runs now */
 	readonly commands: () => readonly number[];
-	readonly heed: (heard: (what: "ended" | "deleted") => void) => void;
+	readonly heed: (heard: (what: "ended" | "over", pid?: number) => void) => void;
 }
 export type BrowserFor = (work: BrowserWork) => KisoExtension;
 

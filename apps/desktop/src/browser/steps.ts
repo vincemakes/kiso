@@ -26,9 +26,15 @@ export interface BrowserReply {
 	readonly picture?: Uint8Array;
 }
 
-/** `work`: the conversation; `commands`: the processes of the commands it runs now. */
+/** A process of a command: `started`, when it is known already, is what the system said of it (owner.ts). */
+export interface Command {
+	readonly pid: number;
+	readonly started?: string;
+}
+
+/** `work`: the conversation; `commands`: the processes of the commands it runs now, and what ended ones left running. */
 export type FromTools =
-	| { readonly type: "browser"; readonly id: number; readonly work: string; readonly call: BrowserCall; readonly commands: readonly number[] }
+	| { readonly type: "browser"; readonly id: number; readonly work: string; readonly call: BrowserCall; readonly commands: readonly Command[] }
 	/** one of them ended */
-	| { readonly type: "commands"; readonly work: string; readonly commands: readonly number[] }
+	| { readonly type: "commands"; readonly work: string; readonly commands: readonly Command[] }
 	| { readonly type: "work-ended"; readonly work: string };

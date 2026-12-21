@@ -1,6 +1,6 @@
 import { connect } from "node:net";
 import type { WebContents } from "electron";
-import type { BrowserCall, BrowserReply, View } from "./steps.js";
+import type { BrowserCall, BrowserReply, Command, View } from "./steps.js";
 import type { TabEvent } from "./calls.js";
 import { outlineOf, type AxNode } from "./outline.js";
 import { ownedPorts, readSystem, Roots, type System } from "./owner.js";
@@ -73,7 +73,7 @@ export class ModelPages {
 	}
 
 	/** The words for a call: never a throw, so the tool always has an answer. */
-	async answer(id: string, call: BrowserCall, commands: readonly number[]): Promise<BrowserReply> {
+	async answer(id: string, call: BrowserCall, commands: readonly Command[]): Promise<BrowserReply> {
 		const work = this.#work(id);
 		work.roots.set(commands);
 		try {
@@ -92,13 +92,15 @@ export class ModelPages {
 		}
 	}
 
-	/** The commands the conversation runs now. What was proved through one that ended is refused from this moment, not from the next look. */
-	commands(id: string, pids: readonly number[]): void {
+	/** The commands the conversation runs now. What was proved through one that ended is refused from this moment, not from the next look;
+	 *  what that one left running is proved anew. */
+	commands(id: string, commands: readonly Command[]): void {
 		const work = this.#works.get(id);
 		if (work === undefined) return;
-		work.roots.set(pids);
+		work.roots.set(commands);
 		work.owned = new Map([...work.owned].filter(([, roots]) => [...roots].every((root) => work.roots.has(root))));
 		this.#grant(id, work);
+		void this.#watch();
 	}
 
 	/** What happened to a model's tab (tabs.ts). */

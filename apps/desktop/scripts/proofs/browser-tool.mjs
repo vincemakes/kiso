@@ -130,10 +130,41 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 	check(/^Page/.test(three.answers[1]) && three.answers[1].includes('"Home"'), `a server in a command that went on in the background is the conversation's too (${three.answers[0].slice(0, 120).replace(/\n/g, " ")} | ${three.answers[1].split("\n")[0]})`);
 	check(three.questions.length === 2 && /^Page/.test(three.answers[2]) && three.answers[3].includes("Stranger") && three.answers[4].includes("Stranger"), `another conversation's server and a stranger's are asked about, once each (${three.questions.length} questions)`);
 
+	const left = await turn(app, "left", [
+		shell(`${node} ${JSON.stringify(SERVER)} ${PORTS[2]} >/dev/null 2>&1 &`),
+		shell("sleep 1"),
+		browser({ action: "open", target: `localhost:${PORTS[2]}`, picture: false }),
+		browser({ action: "close", page: "t1", width: 400 }),
+	]);
+	check(left.answers[2].includes('"Home", loaded') && left.questions.length === 0, `a server that a command left running with \`&\` is the conversation's (${left.answers[2].split("\n")[0]})`);
+	check(/`close` does not take `width`/.test(left.answers[3]), `a field of another action is refused by name (${left.answers[3]})`);
+
 	const four = await turn(app, "four", [browser({ action: "open", target: strange })], false);
 	check(four.questions.length === 1 && !four.answers[0].includes("Stranger"), `a no is a no, and the yes of one conversation is not another's (${four.answers[0].slice(0, 120)})`);
 
-	check((await app.main("electron.BaseWindow.getAllWindows().filter((w) => w.isVisible()).length")) === front && (await modelViews(app)).length >= 4, `the person sees no window of it (${(await modelViews(app)).length} pages open)`);
+	const act = (session, what) => app.eval(`fetch("/desk/work", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session: "${session}", act: "${what}" }) }).then(async (r) => r.status + " " + (await r.text()))`);
+	const open = (await modelViews(app)).length;
+	const put = await act("left", "archive");
+	check(await waitUntil(async () => (await modelViews(app)).length === open - 1, 5_000), `an archived conversation's page is closed, the others stay (${put})`);
+
+	// ── the window nobody sees ──
+	const windows = () => app.main(`electron.BaseWindow.getAllWindows().map((w) => ({ seen: w.isVisible(), focus: w.isFocused(), can: w.isFocusable(), listed: !w.excludedFromShownWindowsMenu, size: w.contentView.children.length }))`);
+	const unseen = async (when) => { const all = await windows(); const its = all.filter((w) => !w.listed); check(all.length === 2 && its.length === 1 && !its[0].seen && !its[0].focus && !its[0].can && its[0].size > 0, `${when}: the pages' window is not shown, not listed and cannot be typed into${all.length === 2 ? "" : ` (${JSON.stringify(all)})`}`); return all.find((w) => w.listed)?.seen; };
+	await unseen("with pages open");
+	await app.main(`(electron.BaseWindow.getAllWindows().find((w) => !w.excludedFromShownWindowsMenu).close(), 0)`);
+	await sleep(800);
+	check((await unseen("the window closed")) === false && alive(app.pid), "closing the window hides it and the app goes on, as before");
+	await app.main(`(electron.app.emit("activate"), 0)`);
+	await sleep(800);
+	check((await unseen("the Dock icon pressed")) === true, "the app's own window comes back");
+	await app.main(`(electron.Menu.sendActionToFirstResponder("arrangeInFront:"), electron.app.hide(), 0)`);
+	await sleep(800);
+	await app.main("(electron.app.show(), 0)");
+	await sleep(800);
+	await unseen("Bring All to Front, then the app hidden and shown");
+
+	const shown = await app.main("electron.BaseWindow.getAllWindows().filter((w) => w.isVisible()).length");
+	check(shown === 1 && (await modelViews(app)).length >= 4, `the person sees Kiso's one window (${shown} now, ${front} at the start), with ${(await modelViews(app)).length} pages open`);
 	// a background task outlives the app by design (ADR-0058): its runner and what that runs are not counted
 	const all = below(app.pid);
 	const tasksOf = new Set(all.filter((p) => p.command.includes("task-runner")).flatMap((p) => [p.pid, ...below(p.pid).map((q) => q.pid)]));
@@ -141,8 +172,8 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 	await app.quit(true);
 	await app.exited;
 	await sleep(1_500);
-	const left = kids.filter(alive);
-	check(kids.length > 4 && left.length === 0, `after a quit none of its ${kids.length} processes is left (${left.join(", ")})`);
+	const stay = kids.filter(alive);
+	check(kids.length > 4 && stay.length === 0, `after a quit with pages open none of its ${kids.length} processes is left (${stay.join(", ")})`);
 	const answer = (port) => fetch(`http://127.0.0.1:${port}/hits`).then(() => true, () => false);
 	console.log(`(the background task's server ${(await answer(PORTS[0])) ? "goes on" : "ended"}, the promoted command's ${(await answer(PORTS[1])) ? "goes on" : "ended"})`);
 }

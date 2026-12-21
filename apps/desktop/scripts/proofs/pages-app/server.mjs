@@ -12,6 +12,7 @@ const pages = {
 	"/asks": `<title>Asks</title><script>setTimeout(() => { alert("read me"); document.title = String(confirm("sure?")); }, 50)</script><h1>Asked</h1>`,
 	"/pops": `<title>Pops</title><h1>Pops</h1><script>window.open("/")</script>`,
 	"/reaches": `<title>Reaches</title><h1>Reaches</h1><img src="https://example.com/a.png?token=secret"><script>fetch("http://127.0.0.1:OTHER/data?token=secret").catch(() => 0)</script>`,
+	"/moves": `<title>Moves</title><style>body{margin:0;background:#f00;transition:background .2s}body.on{background:#00f}</style><h1 id="n"></h1><script>let frames = 0, ticks = 0, over = ""; const say = () => (n.textContent = "frames " + frames + " ticks " + ticks + over); const step = () => { frames++; say(); requestAnimationFrame(step); }; step(); setInterval(() => ticks++, 20); document.addEventListener("transitionend", () => (over = " turned")); requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("on")));</script>`,
 	"/phone": `<title>Phone</title><meta name="viewport" content="width=device-width"><h1 id="w"></h1><script>const say = () => (w.textContent = "wide " + innerWidth); addEventListener("resize", say); say()</script>`,
 };
 const server = createServer((req, res) => {

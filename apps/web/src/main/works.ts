@@ -66,6 +66,7 @@ export async function workAct(space: Space, settings: Settings, session: string,
 	}
 	const busy = busyOf(space, session);
 	if (busy !== null && act !== "unarchive") throw new Refusal(409, `${act === "delete" ? "This Work cannot be deleted" : "This Work cannot be archived"} while ${busy}: stop it first`);
+	if (act === "archive") space.tasks.over(session);
 	if (act === "archive" || act === "unarchive") return settings.mark(session, "archived", act === "archive");
 	await remove(space, settings, session);
 }

@@ -1,7 +1,7 @@
 // The model's `browser` tool as the host registers it (src/browser/tool.ts): its schema, who is asked, and what reaches main.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressOf, BrowserTools, DESCRIPTION, PARAMETERS } from "../../dist/browser/tool.js";
+import { addressOf, BrowserTools, DESCRIPTION, PARAMETERS, wrongFields } from "../../dist/browser/tool.js";
 
 function made(tier = "default", replies = {}) {
 	const told = [];
@@ -16,11 +16,29 @@ function made(tier = "default", replies = {}) {
 	const ctx = { callId: "c1", signal: new AbortController().signal };
 	return { told, state, heard: (w) => heard(w), decide: (input, c = ctx) => approvals[0].decide({ name: "browser", input }, c), run: (input, c = ctx) => tool.execute(input, c), tool };
 }
+const settled = () => new Promise((ok) => setTimeout(ok, 20));
 const PORT = "http://localhost:3000/";
 
 test("only what is built is offered", () => {
 	assert.deepEqual(PARAMETERS.properties.action.enum, ["open", "look", "close"]);
 	assert.doesNotMatch(DESCRIPTION + JSON.stringify(PARAMETERS), /eval|console|network|expression/i);
+});
+
+test("each action takes its own fields and no others, and a line names the wrong one", async () => {
+	const own = { open: { target: "a.html" }, look: { page: "t1" }, close: { page: "t1" } };
+	const view = { width: 400, scroll: 5, picture: false };
+	for (const [action, needed] of Object.entries(own)) {
+		assert.equal(wrongFields({ action, ...needed, ...(action === "close" ? {} : view) }), null, action);
+		assert.match(wrongFields({ action }), new RegExp(`needs \`${Object.keys(needed)[0]}\``));
+	}
+	for (const [input, name] of [[{ action: "open", target: "a.html", page: "t1" }, "page"], [{ action: "look", page: "t1", target: "a.html" }, "target"], [{ action: "close", page: "t1", width: 400 }, "width"], [{ action: "close", page: "t1", scroll: 0 }, "scroll"], [{ action: "close", page: "t1", picture: false }, "picture"], [{ action: "open", url: "a.html" }, "url"], [{ action: "look", page: "t1", screenshot: true }, "screenshot"]]) {
+		const t = made("default", { judge: { text: "", ask: true } });
+		assert.equal((await t.decide(input)).action, "allow", "nobody is asked about a call that is refused");
+		const { content, errorKind } = await t.run(input);
+		assert.match(content, new RegExp(`does not take \`${name}\``));
+		assert.equal(errorKind, "precondition");
+		assert.equal(t.told.length, 0, "and it reaches no page");
+	}
 });
 
 test("an address as people write it, or a file", () => {
@@ -55,7 +73,7 @@ test("another port asks the person, and only their yes reaches main as one", asy
 test("a file is opened at its server's address; one that is not to be is refused in words", async () => {
 	const t = made();
 	await t.run({ action: "open", target: "a.html", width: 390 });
-	assert.deepEqual(t.told.at(-1), { type: "browser", id: 0, work: "w", commands: [7], call: { op: "open", url: "http://127.0.0.1:9/a.html", file: true, allowed: false, width: 390, scroll: 0, picture: true } });
+	assert.deepEqual(t.told.at(-1), { type: "browser", id: 0, work: "w", commands: [{ pid: 7 }], call: { op: "open", url: "http://127.0.0.1:9/a.html", file: true, allowed: false, width: 390, scroll: 0, picture: true } });
 	const no = await t.run({ action: "open", target: "../x.txt" });
 	assert.equal(no.isError, true);
 	assert.match(no.content, /not an HTML file/);
@@ -79,10 +97,12 @@ test("a picture goes with the result; a stop ends the wait", async () => {
 test("main hears of a conversation's commands only once it used the browser", async () => {
 	const t = made();
 	t.heard("ended");
+	await settled();
 	assert.equal(t.told.length, 0);
 	await t.run({ action: "look", page: "t1" });
 	t.heard("ended");
-	assert.deepEqual(t.told.at(-1), { type: "commands", work: "w", commands: [7] });
-	t.heard("deleted");
+	await settled();
+	assert.deepEqual(t.told.at(-1), { type: "commands", work: "w", commands: [{ pid: 7 }] });
+	t.heard("over");
 	assert.deepEqual(t.told.at(-1), { type: "work-ended", work: "w" });
 });

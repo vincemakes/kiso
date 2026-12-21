@@ -1,5 +1,6 @@
 import type { BrowserWork, Extension, ToolContext, ToolResult } from "@vincemakes/kiso-web/dist/main/env.js";
-import type { BrowserCall, BrowserReply, FromTools, View } from "./steps.js";
+import { leftBy } from "./owner.js";
+import type { BrowserCall, BrowserReply, Command, FromTools, View } from "./steps.js";
 
 /**
  * The host's half of the model's `browser` tool (design-browser-h1): what the model reads of it, when the person is asked, and the way to
@@ -32,6 +33,19 @@ interface Input {
 	readonly picture?: boolean;
 }
 
+/** Each action's own fields, the one it needs first. */
+const FIELDS: Readonly<Record<Input["action"], readonly string[]>> = { open: ["target", "width", "scroll", "picture"], look: ["page", "width", "scroll", "picture"], close: ["page"] };
+
+/** What is wrong with a call's fields, or null. The schema is one flat object, which every provider takes, so it cannot say this. */
+export function wrongFields(input: Readonly<Record<string, unknown>>): string | null {
+	const { action, ...given } = input;
+	const [needed, ...others] = FIELDS[action as Input["action"]];
+	const own = `it takes ${[needed, ...others].map((f) => `\`${f}\``).join(", ")}`;
+	const foreign = Object.keys(given).filter((f) => f !== needed && !others.includes(f));
+	if (foreign.length > 0) return `\`${String(action)}\` does not take ${foreign.map((f) => `\`${f}\``).join(", ")}: ${own}.`;
+	return String(given[needed!] ?? "").trim() === "" ? `\`${String(action)}\` needs \`${needed}\`: ${needed === "page" ? "the id `open` gave" : "an HTML file of the folder, or an address on this computer"}.` : null;
+}
+
 /** An address as people and servers write one, or null for a file. */
 export function addressOf(target: string): string | null {
 	if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i.test(target)) return `http://${target}`;
@@ -58,23 +72,32 @@ export class BrowserTools {
 		let used = false;
 		/** the calls for whose port the person was to be asked, and whether the permission tier leaves anyone to ask */
 		const toAsk = new Map<string, boolean>();
-		work.heed((what) => {
-			if (!used) return;
-			this.#tell(what === "ended" ? { type: "commands", work: work.id, commands: work.commands() } : { type: "work-ended", work: work.id });
+		/** what ended commands left running; `asking` while the system is asked */
+		const left: Command[] = [];
+		let asking = Promise.resolve();
+		const commands = (): Command[] => [...work.commands().map((pid) => ({ pid })), ...left];
+		work.heed((what, pid) => {
+			if (what === "over") return void (used && this.#tell({ type: "work-ended", work: work.id }));
+			asking = asking.then(async () => {
+				if (pid !== undefined) left.push(...(await leftBy(pid)));
+				if (used) this.#tell({ type: "commands", work: work.id, commands: commands() });
+			});
 		});
-		const ask = (call: BrowserCall): Promise<BrowserReply> => {
+		const ask = async (call: BrowserCall): Promise<BrowserReply> => {
 			used = true;
+			await asking;
 			const id = this.#nextId++;
 			return new Promise((resolve) => {
 				this.#asked.set(id, resolve);
-				this.#tell({ type: "browser", id, work: work.id, call, commands: work.commands() });
+				this.#tell({ type: "browser", id, work: work.id, call, commands: commands() });
 			});
 		};
 		const call = async (input: Input, ctx: ToolContext): Promise<BrowserCall | string> => {
+			const wrong = wrongFields({ ...input });
+			if (wrong !== null) return wrong;
 			const view: View = { width: input.width ?? 1280, scroll: input.scroll ?? 0, picture: input.picture !== false };
 			if (input.action === "open") {
-				if (input.target === undefined || input.target.trim() === "") return "`open` needs `target`: an HTML file of the folder, or an address on this computer.";
-				const target = input.target.trim();
+				const target = input.target!.trim();
 				const address = addressOf(target);
 				const allowed = toAsk.get(ctx.callId ?? "") === true;
 				toAsk.delete(ctx.callId ?? "");
@@ -85,8 +108,7 @@ export class BrowserTools {
 					return `${target} was not opened: ${(error as Error).message}.`;
 				}
 			}
-			if (input.page === undefined) return `\`${input.action}\` needs \`page\`: the id \`open\` gave.`;
-			return input.action === "look" ? { op: "look", page: input.page, ...view } : { op: "close", page: input.page };
+			return input.action === "look" ? { op: "look", page: input.page!, ...view } : { op: "close", page: input.page! };
 		};
 		return {
 			name: "browser",
@@ -97,7 +119,7 @@ export class BrowserTools {
 						if (name !== "browser") return { action: "abstain" };
 						const tier = work.tier();
 						const { action, target } = input as Partial<Input>;
-						const address = action === "open" && typeof target === "string" ? addressOf(target.trim()) : null;
+						const address = action === "open" && typeof target === "string" && wrongFields(input) === null ? addressOf(target.trim()) : null;
 						if (address !== null && tier !== "plan" && (await ask({ op: "judge", url: address })).ask === true) {
 							toAsk.set(ctx.callId ?? "", tier !== "full-access");
 							return { action: "ask" };

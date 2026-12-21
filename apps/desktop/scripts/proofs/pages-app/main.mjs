@@ -48,8 +48,8 @@ async function proof() {
 	/** what the system answers, when a check says other than the truth */
 	let system = readSystem;
 	pages = new ModelPages(tabs, () => new Set([kiso.port]), () => kiso.pid, () => system());
-	const open = (work, url, commands, more = {}) => pages.answer(work, { op: "open", url, file: false, allowed: false, ...VIEW, ...more }, commands);
-	const look = (work, id, commands, more = {}) => pages.answer(work, { op: "look", page: id, ...VIEW, ...more }, commands);
+	const open = (work, url, commands, more = {}) => pages.answer(work, { op: "open", url, file: false, allowed: false, ...VIEW, ...more }, commands.map((pid) => ({ pid })));
+	const look = (work, id, commands, more = {}) => pages.answer(work, { op: "look", page: id, ...VIEW, ...more }, commands.map((pid) => ({ pid })));
 	const close = (work, id) => pages.answer(work, { op: "close", page: id }, []);
 
 	// ── the conversation's own server ──
@@ -76,6 +76,17 @@ async function proof() {
 	check(phone.text.includes('"wide 390"') && nativeImage.createFromBuffer(Buffer.from(phone.picture)).getSize().width === 390, "a phone's width reaches the page");
 	await close("one", idOf(phone));
 	check((await close("one", longId)).text === `Closed ${longId}.` && /no page .* now: it was closed/.test((await look("one", longId, [mine.pid])).text), "a closed page is gone, in words");
+
+	// ── a page that moves, in the window nobody sees ──
+	const moves = await open("one", mine.url("/moves"), [mine.pid]);
+	const counts = (reply) => /frames (\d+) ticks (\d+)/.exec(reply.text).slice(1).map(Number);
+	const [f0, k0] = counts(moves);
+	const at = Date.now();
+	const later = await look("one", idOf(moves), [mine.pid]);
+	const [f1, k1] = counts(later);
+	check(f1 - f0 > 10 && k1 - k0 > 5, `animation frames and timers run there (${f1 - f0} frames and ${k1 - k0} ticks in ${Date.now() - at} ms)`);
+	check(moves.text.includes("turned") && colour(moves.picture, 700) === "blue", "and a transition of 200 ms is over in the first picture");
+	await close("one", idOf(moves));
 
 	// ── a page that writes to its server while loading ──
 	const writes = await open("one", mine.url("/writes"), [mine.pid]);
@@ -107,10 +118,10 @@ async function proof() {
 	await close("one", idOf(missing));
 
 	// ── a port the person allows ──
-	const judged = await pages.answer("one", { op: "judge", url: other.url() }, [mine.pid]);
+	const judged = await pages.answer("one", { op: "judge", url: other.url() }, [{ pid: mine.pid }]);
 	check(judged.ask === true, "another program's port is the person's to allow");
 	const yes = await open("one", other.url(), [mine.pid], { allowed: true });
-	check(yes.error === undefined && (await pages.answer("one", { op: "judge", url: other.url("/long") }, [mine.pid])).ask === false, "allowed once, it is not asked again in this conversation");
+	check(yes.error === undefined && (await pages.answer("one", { op: "judge", url: other.url("/long") }, [{ pid: mine.pid }])).ask === false, "allowed once, it is not asked again in this conversation");
 	check((await pages.answer("two", { op: "judge", url: other.url() }, [])).ask === true, "and it is in another one");
 	await close("one", idOf(yes));
 

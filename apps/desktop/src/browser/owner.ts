@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { Command } from "./steps.js";
 
 /**
  * Whether a local server belongs to a conversation (plan-desktop-browser-2026-12-20, section 4.3, "Grants"): every process listening on
@@ -39,9 +40,9 @@ export class Roots {
 	/** pid to its start time; undefined until it is first looked up, null when it was not there then */
 	readonly #started = new Map<number, string | null | undefined>();
 
-	set(pids: readonly number[]): void {
-		for (const pid of [...this.#started.keys()]) if (!pids.includes(pid)) this.#started.delete(pid);
-		for (const pid of pids) if (!this.#started.has(pid)) this.#started.set(pid, undefined);
+	set(commands: readonly Command[]): void {
+		for (const pid of [...this.#started.keys()]) if (!commands.some((c) => c.pid === pid)) this.#started.delete(pid);
+		for (const { pid, started } of commands) if (!this.#started.has(pid)) this.#started.set(pid, started);
 	}
 
 	has(pid: number): boolean {
@@ -74,7 +75,7 @@ export function ownedPorts(roots: Roots, system: System): Map<number, ReadonlySe
 	return owned;
 }
 
-const run = (file: string, args: readonly string[]): Promise<string> => new Promise((resolve) => execFile(file, args, { timeout: 2_000, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }, (error, out) => resolve(error === null ? out : "")));
+const run = (file: string, args: readonly string[]): Promise<string> => new Promise((resolve) => execFile(file, args, { timeout: 2_000, encoding: "utf8", maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }, (error, out) => resolve(error === null ? out : "")));
 
 /** Both questions, off main's thread; null when the system does not answer, and then nothing is anyone's. */
 export async function readSystem(): Promise<System | null> {
@@ -90,3 +91,15 @@ export async function readSystem(): Promise<System | null> {
 	}
 	return { listeners, processes };
 }
+
+/**
+ * What a command that has just ended left running (`npm run dev &`): kiso starts each command as the leader of a process group of its own,
+ * and a process that lost its parent keeps its group. A group's number is free again once its last member ends, so it is read here once,
+ * and what stays is known by its own number and start time from then on. `table`: rows of pid, group and start time.
+ */
+export function leftIn(group: number, table: string): Command[] {
+	const rows = [...table.matchAll(/^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/gm)].map(([, pid, pgid, started]) => ({ pid: Number(pid), pgid: Number(pgid), started: started! }));
+	// the leader has ended: a process of that number is another's, and the group with it
+	return rows.some((r) => r.pid === group) ? [] : rows.filter((r) => r.pgid === group).map(({ pid, started }) => ({ pid, started }));
+}
+export const leftBy = async (command: number): Promise<Command[]> => leftIn(command, await run("/bin/ps", ["-axo", "pid=,pgid=,lstart="]));
