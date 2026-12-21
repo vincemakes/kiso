@@ -1,5 +1,5 @@
 import type { SessionState, WireEvent } from "@vincemakes/kiso-protocol";
-import { fmt, t, tokens } from "../i18n/index.js";
+import { fmt, pauseWords, t, thousands, tokens } from "../i18n/index.js";
 import type { AtFrame, CompactionFrame, RunFailFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
 import { noticeOf } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
@@ -364,6 +364,11 @@ function frame(s: State, name: string, data: unknown): void {
 		}
 		case "compaction": {
 			const f = data as CompactionFrame;
+			if (f.outcome === "cleared") {
+				// told again when a stream reconnects: the event's number keeps it one line
+				if (turn?.items.some((i) => i.id === `cleared${f.seq}`) === false) turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), tone: "stop", code: "" });
+				return;
+			}
 			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
 			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, tone: "stop", code: "" });
 			return;

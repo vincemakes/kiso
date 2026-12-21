@@ -11,4 +11,6 @@ export const compaction = {
 	compactAssumed: "This model states no window; {window} is assumed.",
 	compactDiscarded: "Compaction discarded — the checkpoint did not shrink the context (~{pre} → ~{post}; it wrote ~{wrote})",
 	compactFailed: "Compaction failed — the context is unchanged",
+	compactCleared: "Cleared old tool output and thinking after a {pause} pause: about {pre} to {post} tokens",
+	compactClearedOutput: "Cleared old tool output after a {pause} pause: about {pre} to {post} tokens",
 };
