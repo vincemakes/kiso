@@ -46,7 +46,7 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
 		case "file":
 			return [titles[what.path] || nameOf(what.path), <FileIcon key="i" path={what.path.startsWith("log:") ? "image.png" : what.path} />];
 		case "page":
-			return [what.url.replace(/^https?:\/\//, ""), <I.globe key="i" />];
+			return [what.url.replace(/^https?:\/\//, "") || t.start.browser, <I.globe key="i" />];
 	}
 }
 
@@ -75,6 +75,11 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, onSide, o
 	useEffect(() => {
 		document.querySelector(".ptabs .ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
 	}, [front, inFront, tabs.length, width, titles]);
+	// a page tab with no address yet asks for one, unless its tab was reached by the keys or the pointer: then it keeps the focus
+	const blank = inFront?.kind === "page" && inFront.url === "";
+	useEffect(() => {
+		if (blank && document.activeElement?.closest(".ptabs") == null) document.querySelector<HTMLElement>(`[data-pane="${front}"] [data-field=url]`)?.focus();
+	}, [front, blank]);
 	// a tab the strip's edge cuts hides its close key: it would close something whose name cannot be read
 	const ids = tabs.map((x) => x.id).join();
 	useEffect(() => {

@@ -134,6 +134,8 @@ input.hdr-title.edit:hover { background: transparent; }
 /* the Workbench's strip: a tab for everything open; it scrolls, and + stays beside it. The terminal's own row of tasks wears the same */
 .ptabs, .ttabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .ptabs::-webkit-scrollbar, .ttabs::-webkit-scrollbar { display: none; }
+/* room for the front tab's edge, which a strip that scrolls would cut; the margin takes the room back, so nothing moves */
+.ptabs { padding: 3px; margin: -3px; scroll-padding: 3px; }
 .ptabs + .sbtn { margin-right: auto; flex: none; }
 .trow { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 10px; }
 .ttabs { flex: 1; flex-wrap: wrap; padding: 1px; }

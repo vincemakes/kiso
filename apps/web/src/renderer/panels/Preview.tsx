@@ -50,7 +50,7 @@ function SiteView(props: Props): ReactNode {
  * The bar both have: reload, the address (`check` says what it may open), open outside, show the model; then the page itself. A real
  * view (`view`) has back and forward too, its reload stops a page still loading, and main opens it outside at the address it knows.
  */
-function Bar({ at, running, onNav, onShow, check, refused, note, failed, reload, view, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly children: ReactNode }): ReactNode {
+function Bar({ url, at, running, onNav, onShow, check, refused, note, failed, reload, view, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly children: ReactNode }): ReactNode {
 	const [input, setInput] = useState(at);
 	const [bad, setBad] = useState(false);
 	useEffect(() => setInput(at), [at]);
@@ -63,7 +63,7 @@ function Bar({ at, running, onNav, onShow, check, refused, note, failed, reload,
 		}
 	};
 	return (
-		<div className={view === undefined ? "browser" : "browser site"} data-panel-body="web">
+		<div className={view === undefined || url === "" ? "browser" : "browser site"} data-panel-body="web">
 			<div className="urlbar">
 				{view === undefined ? null : (
 					<>
@@ -80,24 +80,24 @@ function Bar({ at, running, onNav, onShow, check, refused, note, failed, reload,
 						<I.close />
 					</button>
 				) : (
-					<button title={t.reload} aria-label={t.reload} onClick={reload} data-act="reload">
+					<button title={t.reload} aria-label={t.reload} onClick={reload} disabled={url === ""} data-act="reload">
 						<I.refresh />
 					</button>
 				)}
 				<span className="u">
 					{running ? <i className="dot" /> : null}
-					<input value={input} aria-label={t.address} title={note} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
+					<input value={input} placeholder={view === undefined ? undefined : t.address} aria-label={t.address} title={note} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
 				</span>
 				{view === undefined ? (
 					<a href={at} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
 						<I.external />
 					</a>
 				) : (
-					<button title={t.openInBrowser} aria-label={t.openInBrowser} onClick={view.outside} data-act="open-external">
+					<button title={t.openInBrowser} aria-label={t.openInBrowser} onClick={view.outside} disabled={url === ""} data-act="open-external">
 						<I.external />
 					</button>
 				)}
-				<button className="pill show" title={t.show.address} onClick={onShow} data-act="show-model">
+				<button className="pill show" title={t.show.address} onClick={onShow} disabled={url === ""} data-act="show-model">
 					<I.eye />
 					{t.show.model}
 				</button>
