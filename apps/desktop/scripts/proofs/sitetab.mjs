@@ -50,7 +50,8 @@ const shot = async () => {
 const blue = ([r, g, b]) => r < 80 && g > 80 && g < 140 && b > 220;
 
 await app.send("hello");
-check(await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 30_000), "a conversation with its Workbench");
+const began = await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 30_000);
+check(began, `a conversation with its Workbench${await app.seen(began)}`);
 await app.eval(`document.querySelector("[data-act=workbench]").click()`);
 await sleep(600);
 await type("start", `${S}/one`);
