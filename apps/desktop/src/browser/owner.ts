@@ -39,20 +39,24 @@ export function rootOf(pid: number, roots: ReadonlySet<number>, processes: Reado
 export class Roots {
 	/** pid to its start time; undefined until it is first looked up, null when it was not there then */
 	readonly #started = new Map<number, string | null | undefined>();
+	/** the last question to the system before each was known: its answer, and an older one's, says nothing of it */
+	readonly #since = new Map<number, number>();
 
-	set(commands: readonly Command[]): void {
+	/** `asked`: how many times the system had been asked by now. */
+	set(commands: readonly Command[], asked = 0): void {
 		for (const pid of [...this.#started.keys()]) if (!commands.some((c) => c.pid === pid)) this.#started.delete(pid);
-		for (const { pid, started } of commands) if (!this.#started.has(pid)) this.#started.set(pid, started);
+		for (const { pid, started } of commands) if (!this.#started.has(pid)) (this.#started.set(pid, started), this.#since.set(pid, asked));
 	}
 
 	has(pid: number): boolean {
 		return this.#started.has(pid);
 	}
 
-	/** The ones that are still the process they were. */
-	live(processes: ReadonlyMap<number, ProcessRow>): Set<number> {
+	/** The ones that are still the process they were, in the answer to question number `asked`. */
+	live(processes: ReadonlyMap<number, ProcessRow>, asked = Infinity): Set<number> {
 		const live = new Set<number>();
 		for (const [pid, known] of this.#started) {
+			if (asked <= this.#since.get(pid)!) continue;
 			const now = processes.get(pid)?.started ?? null;
 			if (known === undefined) this.#started.set(pid, now);
 			if (now !== null && (known === undefined || known === now)) live.add(pid);
@@ -64,8 +68,8 @@ export class Roots {
 }
 
 /** Every port whose listeners all descend from a live root, with the roots they descend from. */
-export function ownedPorts(roots: Roots, system: System): Map<number, ReadonlySet<number>> {
-	const live = roots.live(system.processes);
+export function ownedPorts(roots: Roots, system: System, asked?: number): Map<number, ReadonlySet<number>> {
+	const live = roots.live(system.processes, asked);
 	const owned = new Map<number, ReadonlySet<number>>();
 	if (live.size === 0) return owned;
 	for (const [port, pids] of system.listeners) {

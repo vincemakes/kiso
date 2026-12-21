@@ -176,6 +176,21 @@ async function proof() {
 	check(seventh.error !== undefined && /At most 6 pages/.test(seventh.text) && seventh.text.includes(first), "a seventh page is refused, with the six to choose from");
 	for (const t of tabs.modelTabs("one")) if (t.id !== first) await close("one", t.id);
 
+	// ── an answer of the system's that comes late ──
+	{
+		const page = tabs.modelTabs("one")[0].page;
+		const reach = () => page.executeJavaScript(`fetch("/again", { cache: "no-store" }).then(() => "reached", () => "refused")`);
+		const old = await readSystem();
+		old.listeners.delete(mine.port);
+		let release;
+		system = () => ((system = readSystem), new Promise((ok) => (release = () => ok(old))));
+		check(await waitUntil(() => release !== undefined, 5_000), "(the 2-second watch asks, and its answer waits)");
+		check((await look("one", first, [mine.pid])).error === undefined && (await reach()) === "reached", "a look asks after it and is answered first");
+		release();
+		await sleep(50);
+		check((await reach()) === "reached", "the older answer, when it comes, takes nothing away");
+	}
+
 	// ── the end of a permission ──
 	const live = tabs.modelTabs("one")[0].page;
 	const reach = () => live.executeJavaScript(`fetch("/again", { cache: "no-store" }).then(() => "reached", () => "refused")`);

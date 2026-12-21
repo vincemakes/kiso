@@ -36,6 +36,14 @@ interface Work {
 	readonly allowed: Set<number>;
 	/** why a page is gone */
 	readonly gone: Map<string, string>;
+	/** the number of the question whose answer was applied last */
+	proved: number;
+}
+
+/** An answer of the system's, and which question it answers: they can come out of order. */
+interface Answer {
+	readonly asked: number;
+	readonly system: System | null;
 }
 
 type Judged = { readonly kind: "own" } | { readonly kind: "ask" | "refused"; readonly why: string };
@@ -61,6 +69,7 @@ export class ModelPages {
 	/** the host's process, whose preview servers serve the files */
 	readonly #host: () => number | undefined;
 	readonly #read: () => Promise<System | null>;
+	#asked = 0;
 	readonly #timer: NodeJS.Timeout;
 	#watching = false;
 
@@ -75,7 +84,7 @@ export class ModelPages {
 	/** The words for a call: never a throw, so the tool always has an answer. */
 	async answer(id: string, call: BrowserCall, commands: readonly Command[]): Promise<BrowserReply> {
 		const work = this.#work(id);
-		work.roots.set(commands);
+		work.roots.set(commands, this.#asked);
 		try {
 			if (call.op === "judge") {
 				const judged = await this.#judge(id, work, call.url);
@@ -97,7 +106,7 @@ export class ModelPages {
 	commands(id: string, commands: readonly Command[]): void {
 		const work = this.#works.get(id);
 		if (work === undefined) return;
-		work.roots.set(commands);
+		work.roots.set(commands, this.#asked);
 		work.owned = new Map([...work.owned].filter(([, roots]) => [...roots].every((root) => work.roots.has(root))));
 		this.#grant(id, work);
 		void this.#watch();
@@ -129,13 +138,20 @@ export class ModelPages {
 
 	#work(id: string): Work {
 		let work = this.#works.get(id);
-		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), gone: new Map() }));
+		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), gone: new Map(), proved: 0 }));
 		return work;
 	}
 
-	/** Prove everything again, and let through what is proved. */
-	#prove(id: string, work: Work, system: System | null): void {
-		work.owned = system === null ? new Map() : ownedPorts(work.roots, system);
+	async #ask(): Promise<Answer> {
+		const asked = ++this.#asked;
+		return { asked, system: await this.#read().catch(() => null) };
+	}
+
+	/** Prove everything again, and let through what is proved. An answer older than the last one applied changes nothing. */
+	#prove(id: string, work: Work, { asked, system }: Answer): void {
+		if (asked < work.proved) return;
+		work.proved = asked;
+		work.owned = system === null ? new Map() : ownedPorts(work.roots, system, asked);
 		const host = this.#host();
 		for (const origin of [...work.files.keys()]) {
 			const on = system?.listeners.get(portOf(new URL(origin)));
@@ -156,9 +172,9 @@ export class ModelPages {
 		const open = [...this.#works].filter(([id]) => this.#tabs.modelTabs(id).length > 0);
 		if (this.#watching || open.length === 0) return;
 		this.#watching = true;
-		const system = await this.#read().catch(() => null);
+		const answer = await this.#ask();
 		this.#watching = false;
-		for (const [id, work] of open) if (this.#works.get(id) === work) this.#prove(id, work, system);
+		for (const [id, work] of open) if (this.#works.get(id) === work) this.#prove(id, work, answer);
 	}
 
 	#granted(work: Work, url: URL): boolean {
@@ -175,8 +191,9 @@ export class ModelPages {
 		const port = portOf(url);
 		const kiso = `${url.origin} is Kiso's own address, which its browser never opens.`;
 		if (this.#kisoPorts().has(port)) return no(kiso);
-		const system = await this.#read().catch(() => null);
-		this.#prove(id, work, system);
+		const answer = await this.#ask();
+		const { system } = answer;
+		this.#prove(id, work, answer);
 		if (this.#granted(work, url)) return { kind: "own" };
 		if (system === null) return no("The system did not say whose server this is, so it is refused. Try again.");
 		const on = system.listeners.get(port);
@@ -214,8 +231,9 @@ export class ModelPages {
 		const { page } = tab;
 		const url = new URL(page.getURL());
 		if (file === undefined && url.protocol !== "about:") {
-			const system = await this.#read().catch(() => null);
-			this.#prove(id, work, system);
+			const answer = await this.#ask();
+			const { system } = answer;
+			this.#prove(id, work, answer);
 			if (!this.#granted(work, url)) {
 				const why = system === null ? "the system did not say whose server it is" : system.listeners.has(portOf(url)) ? "another program listens there now" : "its server has ended";
 				return refuse(`${tab.id} is at ${url.origin}, which is no longer this conversation's: ${why}. Open the page again when its server runs.`);

@@ -99,3 +99,11 @@ test("no listener at all, or no process, is a question that failed", () => {
 	assert.equal(systemOf("", table), null);
 	assert.equal(systemOf("p10\nn127.0.0.1:80\n", ""), null);
 });
+
+test("a look at the system from before a command started says nothing of it", () => {
+	const roots = new Roots();
+	const before = base.filter(([pid]) => pid !== 200 && pid !== 210 && pid !== 220);
+	roots.set([{ pid: 200 }], 4);
+	assert.deepEqual([...ownedPorts(roots, system({ 5173: [300] }, before), 4).keys()], []);
+	assert.deepEqual([...ownedPorts(roots, system({ 5173: [220] }), 5).keys()], [5173], "it is not taken for gone");
+});
