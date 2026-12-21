@@ -4,6 +4,7 @@ import { fmt, t } from "../i18n/index.js";
 import { ArrowUp, I, Plus } from "./Icons.js";
 import { LinkLine, type Down } from "./LinkLine.js";
 import { attach, lineOf, refusal } from "../state/attach.js";
+import { useBox } from "../state/box.js";
 import { watchFolders } from "../state/envnote.js";
 import type { Attachment, View } from "../state/view.js";
 import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./ComposerMenus.js";
@@ -45,9 +46,7 @@ const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path;
  */
 export function Composer({ running, suggestion = null, onSend, onSteer, onStop, inline = false, down = null, held = null, hint = null, view, children, end = null }: Props): ReactNode {
 	const c = useContext(ControlsContext);
-	const [text, setText] = useState(view?.draft?.text ?? "");
-	const [attached, setAttached] = useState<readonly Attachment[]>(view?.draft?.attached ?? []);
-	useEffect(() => void (view !== undefined && (view.draft = text === "" && attached.length === 0 ? null : { text, attached })), [view, text, attached]);
+	const { text, attached, waiting, setText, setAttached, setWaiting } = useBox(view); // the line, its attachments and a held Send: the Work's, not this box's
 	const [note, setNote] = useState<string | null>(null);
 	// folders added since the last message: a view of what has happened already, so they alone are nothing to send
 	const fresh = useSyncExternalStore(watchFolders, () => c?.folders.fresh() ?? NONE);
@@ -127,11 +126,9 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	// 10 s and the line stays with the composer's note. Decided on every render, so no change of value has to be caught.
 	const settings = c?.settings ?? null;
 	const noModel = settings?.setup === "noprofile" || settings?.setup === "signin";
-	// kept in the Work's memo beside the draft: the box drawn before the Work has loaded gives way to the home screen's, and the hold goes with it
-	const [waiting, setWaiting] = useState<"unknown" | "model" | null>(view?.held ?? null);
-	useEffect(() => void (view !== undefined && (view.held = waiting)), [view, waiting]);
+	// A line that Send would not take now (the link is down, a verdict waits) stays held until it does: let go of, it would be lost to the person.
 	useEffect(() => {
-		if (waiting === null || settings === null) return;
+		if (waiting === null || settings === null || waits) return;
 		if (noModel) return void (waiting !== "model" && setWaiting("model"));
 		setWaiting(null);
 		submit();
