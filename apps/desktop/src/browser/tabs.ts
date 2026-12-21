@@ -48,7 +48,6 @@ interface Tab {
 
 export interface RefusedRequest {
 	readonly url: string;
-	readonly reason: string;
 	readonly at: number;
 }
 /** What a model's tab is, for browser/pages.ts. */
@@ -142,7 +141,7 @@ export class BrowserTabs {
 			const decision = decideRequest(details, context());
 			const tab = [...this.#tabs.values()].find((t) => t.owner === "model" && t.view.webContents.id === details.webContentsId);
 			if (details.resourceType === "mainFrame" && decision.allow) tab?.refused.splice(0);
-			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: details.url, reason: decision.reason, at: Date.now() });
+			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: details.url, at: Date.now() });
 			answer({ cancel: !decision.allow });
 		});
 		this.#agents.set(key, agent);
