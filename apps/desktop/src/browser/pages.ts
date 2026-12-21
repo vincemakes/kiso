@@ -335,7 +335,7 @@ export class ModelPages {
 		if (barred !== undefined) return barred;
 		const done = await loaded(page, file === undefined ? LOAD_MS : SETTLE_MS);
 		try {
-			const at = await this.#frame(page, view);
+			const at = await this.#frame(tab, view);
 			let seen = await this.#seen(page, view.picture);
 			// the page went elsewhere between the picture and the outline: once more
 			if (seen.moved) seen = await this.#seen(page, view.picture);
@@ -346,7 +346,7 @@ export class ModelPages {
 			const text = withNote([
 				`Page ${tab.id}: ${clean(page.getURL())} "${cutTo(clean(page.getTitle()), 200)}", ${done ? "loaded" : "still loading"}${status >= 400 ? `, HTTP ${status}` : ""}`,
 				...(seen.moved ? ["The page is still going from one address to another: the picture and the outline may not be of the same one."] : []),
-				`${view.picture ? "The picture shows" : "A picture would show"} ${view.width} x ${MODEL_SIZE.height} pixels from ${at.top} down; the page is ${at.height} high.${at.top < view.scroll ? ` It cannot be scrolled to ${view.scroll}.` : ""}`,
+				`${view.picture ? "The picture shows" : "A picture would show"} ${tab.size.width} x ${MODEL_SIZE.height} pixels from ${at.top} down; the page is ${at.height} high.${at.top < view.scroll ? ` It cannot be scrolled to ${view.scroll}.` : ""}`,
 				...(file === true ? ["The page is served from its file: it has no storage (localStorage, cookies) and reaches no other server. That is the preview's limit, not a fault of the project."] : []),
 				...refusals(tab.refused, clean),
 				...record.take(page.getURL(), clean),
@@ -362,9 +362,11 @@ export class ModelPages {
 		}
 	}
 
-	/** Its width, and how far down it stands. */
-	async #frame(page: WebContents, view: View): Promise<{ readonly top: number; readonly height: number }> {
-		await inTime(page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width: view.width, height: MODEL_SIZE.height, deviceScaleFactor: 1, mobile: false }));
+	/** Its width, kept until another is given, and how far down it stands. */
+	async #frame(tab: ModelTab, view: View): Promise<{ readonly top: number; readonly height: number }> {
+		const { page } = tab;
+		tab.size.width = view.width ?? tab.size.width;
+		await inTime(page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width: tab.size.width, height: MODEL_SIZE.height, deviceScaleFactor: 1, mobile: false }));
 		// in a world of its own: what the page made of `scrollTo` is not asked
 		const run = await apart(page);
 		await run(`scrollTo({ top: ${view.scroll}, behavior: "instant" })`);

@@ -2,7 +2,7 @@
 // table and servers that are processes of their own. Every sentence checked here is one the model reads.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { app, BaseWindow, nativeImage, WebContentsView } from "electron";
+import { app, BaseWindow, dialog, nativeImage, WebContentsView } from "electron";
 import { readSystem } from "../../../dist/browser/owner.js";
 import { ModelPages } from "../../../dist/browser/pages.js";
 import { BrowserTabs } from "../../../dist/browser/tabs.js";
@@ -38,6 +38,10 @@ const colour = (picture, y) => {
 };
 
 void app.whenReady().then(proof);
+
+/** the native dialogs Electron was asked for: none of them opens here */
+const dialogs = [];
+dialog.showMessageBox = async (...given) => (dialogs.push(given.at(-1).message), { response: 0 });
 
 async function proof() {
 	const window = new BaseWindow({ width: 900, height: 700, show: false, closable: false });
@@ -81,6 +85,12 @@ async function proof() {
 	check(past.text.includes("from 15200 down") && past.text.includes("cannot be scrolled to 99999"), "and past the end says where it stands");
 	const phone = await open("one", mine.url("/phone"), [mine.pid], { width: 390 });
 	check(phone.text.includes('"wide 390"') && nativeImage.createFromBuffer(Buffer.from(phone.picture)).getSize().width === 390, "a phone's width reaches the page");
+	const same = [];
+	for (const scroll of [0, 300]) same.push(await pages.answer("one", { op: "look", page: idOf(phone), allowed: false, scroll, picture: true }, [{ pid: mine.pid }]));
+	check(same.every((r) => r.text.includes("shows 390 x 800") && r.text.includes('"wide 390"') && nativeImage.createFromBuffer(Buffer.from(r.picture)).getSize().width === 390), "two looks that name no width keep the phone's, and say it");
+	const wider = await look("one", idOf(phone), [mine.pid], { width: 700, picture: false });
+	const still = await pages.answer("one", { op: "look", page: idOf(phone), allowed: false, scroll: 0, picture: false }, [{ pid: mine.pid }]);
+	check(wider.text.includes("would show 700 x 800") && still.text.includes("would show 700 x 800"), "and then the last one given");
 	await close("one", idOf(phone));
 	check((await close("one", longId)).text === `Closed ${longId}.` && /no page .* now: it was closed/.test((await look("one", longId, [mine.pid])).text), "a closed page is gone, in words");
 
@@ -159,6 +169,13 @@ async function proof() {
 	const typed = await run("one", idOf(kept), `document.querySelector("input").value = "typed-just-now-1"; document.querySelector("input").value`);
 	check(!typed.text.includes("typed-just-now"), "nor what the script itself wrote there");
 	await close("one", idOf(kept));
+	const plain = await open("one", mine.url("/plain"), [mine.pid], { picture: false });
+	await sleep(300);
+	const lines = [plain, await look("one", idOf(plain), [mine.pid], { picture: false }), await run("one", idOf(plain), `"jwt=plain-in-script " + document.querySelector("p").textContent`)].map((r) => r.text).join("\n");
+	if (process.env.KISO_PROOF_TRACE) console.error(lines);
+	check(!/plain[- ]in/.test(lines), "a secret written as name=value or name: value is not said, in a log, the text, a message or a script's answer");
+	check(["token=[hidden]", "token count=12", "tokens: 420", "API key: [hidden]", "secret = '[hidden]'", "jwt=[hidden]"].every((s) => lines.includes(s)), "and the lines around them stay");
+	await close("one", idOf(plain));
 
 	// ── a script of the model's ──
 	const evals = idOf(await open("one", mine.url(), [mine.pid], { picture: false }));
@@ -283,6 +300,14 @@ async function proof() {
 	const asks = await open("one", mine.url("/asks"), [mine.pid]);
 	const asked = `${asks.text}\n${(await look("one", idOf(asks), [mine.pid])).text}`;
 	check(asked.includes("(alert), answered with Cancel: read me") && asked.includes("(confirm)") && asked.includes('"false"'), "a message is answered with Cancel, and said");
+	check(asked.includes("(confirm), answered with Cancel: sure?") && dialogs.length === 0, `no page of the model's opened a native dialog, this one's alert and confirm included (${dialogs.join(", ")})`);
+	for (const [whose, opened] of [["the person's own page", () => tabs.openPerson(mine.url("/asks"))], ["a page the person opened from the conversation", () => tabs.openOutput("one", mine.url("/asks"))]]) {
+		dialogs.length = 0;
+		const { tab } = opened();
+		await waitUntil(() => dialogs.length === 2, 5_000);
+		check(dialogs.join() === "read me,sure?", `${whose} still shows both of its messages (${dialogs.join(", ")})`);
+		tabs.close(tab);
+	}
 	await close("one", idOf(asks));
 	const pops = await open("one", mine.url("/pops"), [mine.pid]);
 	await sleep(1_000);

@@ -46,6 +46,8 @@ interface Tab {
 	readonly refused: RefusedRequest[];
 	/** what the page asked of the person and nobody was shown, since it was last read */
 	readonly said: string[];
+	/** how wide the model looks at it */
+	readonly size: { width: number };
 	/** the document's HTTP status */
 	status: number;
 	/** what a model's page logged and asked for since it was last read */
@@ -59,7 +61,7 @@ export interface RefusedRequest {
 	readonly at: number;
 }
 /** What a model's tab is, for browser/pages.ts. */
-export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "record" | "use"> & { readonly page: WebContents };
+export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use"> & { readonly page: WebContents };
 
 interface Agent {
 	readonly session: Session;
@@ -165,9 +167,10 @@ export class BrowserTabs {
 	}
 
 	#add(owner: Owner, session: Session, agent: string | undefined): Tab {
-		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, navigateOnDragDrop: false, spellcheck: false } });
+		// a message of the model's page would else open on the person's screen before the debugger answers it; the person's own pages show theirs
+		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, disableDialogs: owner === "model", navigateOnDragDrop: false, spellcheck: false } });
 		const { width, height } = owner === "model" ? MODEL_SIZE : this.#window.getContentBounds();
-		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() } };
+		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], size: { width: MODEL_SIZE.width }, status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() } };
 		this.#tabs.set(tab.id, tab);
 		const page = view.webContents;
 		const tell = owner === "model" ? this.#heard : this.#emit;
@@ -237,6 +240,7 @@ export class BrowserTabs {
 		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return { error: `at most ${ALL_MODEL_TABS} tabs in all` };
 		const tab = this.#add("model", agent.session, key);
 		tab.use.calls++;
+		tab.size.width = width;
 		const page = tab.view.webContents;
 		// a page's own peer connections pass no request to judge: none leaves over UDP
 		page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");

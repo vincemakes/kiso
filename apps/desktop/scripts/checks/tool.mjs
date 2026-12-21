@@ -108,6 +108,12 @@ test("main is told of Full access with each call, and when the conversation leav
 	assert.deepEqual(t.told.slice(count), [{ type: "commands", work: "w", commands: [{ pid: 7 }], full: false }], "without a call, and once");
 });
 
+test("a look that names no width asks for none: the page keeps its own", async () => {
+	const t = made();
+	await t.run({ action: "look", page: "t1", scroll: 5 });
+	assert.deepEqual(t.told.at(-1).call, { op: "look", page: "t1", allowed: false, scroll: 5, picture: true });
+});
+
 test("a file is opened at its server's address; one that is not to be is refused in words", async () => {
 	const t = made();
 	await t.run({ action: "open", target: "a.html", width: 390 });
