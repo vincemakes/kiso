@@ -134,7 +134,7 @@ some events become committed *history*. The table is the contract.
 | stop | control fact (turn boundary; renders nothing) | frozen | |
 | terminal | control fact (renders nothing; the one terminal per run) | frozen | |
 | compacted | control fact (replaces covered results in place; renders nothing itself) | frozen · **deprecate-with-upgrade** (ADR-0051 §1: never-writable by 1.0+ bins) | |
-| microcompacted | control fact (replaces eligible results in place) | frozen | |
+| microcompacted | control fact (replaces eligible results in place; with `clearThinking: true`, plain-text thinking up to the same boundary becomes an empty text) | frozen | |
 | summarized | control fact **with rendering payload** (its summary message renders at the boundary position — the one control fact that produces content) | frozen | |
 | tool_execution_started | control fact (durable side-effect start) | frozen | |
 | tool_execution_succeeded | control fact (durable receipt) | frozen | |

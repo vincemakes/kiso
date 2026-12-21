@@ -192,4 +192,33 @@ describe("D: byte-identical projection discipline", () => {
 		expect(JSON.stringify(withField)).toBe(JSON.stringify(build(false)));
 		expect(JSON.stringify(withField)).not.toContain("context_overflow");
 	});
+	it("⑨ ADR-0051 Amendment 10 (R6): a boundary without clearThinking keeps every thought, and one with it is stable after a reload and as the log grows", () => {
+		const build = (withField: boolean): EventLog => {
+			const log = new EventLog();
+			log.append({ type: "user_input", content: "go" });
+			log.append({ type: "thinking", text: "old thought" });
+			log.append({ type: "tool_call_end", callId: "c1", name: "read_file", input: { path: "a.ts" } });
+			log.append({ type: "stop", reason: "tool_use" });
+			log.append({ type: "tool_result", callId: "c1", content: "body", isError: false });
+			log.append({ type: "thinking", text: "new thought" });
+			log.append({ type: "text_delta", text: "done" });
+			log.append({ type: "stop", reason: "end_turn" });
+			log.append(withField ? { type: "microcompacted", beforeSeq: 4, clearThinking: true } : { type: "microcompacted", beforeSeq: 4 });
+			return log;
+		};
+		const reload = (log: EventLog): string => JSON.stringify(projectMessages(JSON.parse(JSON.stringify(log.all)) as Parameters<typeof projectMessages>[0]));
+		// the bytes a log without the field has always projected to
+		expect(reload(build(false))).toBe(
+			'[{"role":"user","content":"go"},{"role":"assistant","blocks":[{"type":"tool_use","callId":"c1","name":"read_file","input":{"path":"a.ts"}}],"reasoning":"old thought"},{"role":"tool","callId":"c1","content":"[old tool output cleared: read_file a.ts]","isError":false},{"role":"assistant","blocks":[{"type":"text","text":"done"}],"reasoning":"new thought"}]',
+		);
+		const log = build(true);
+		const cleared = JSON.stringify(projectMessages(log.all));
+		expect(cleared).toBe(JSON.stringify(projectMessages(build(false).all)).replace("old thought", ""));
+		expect(reload(log)).toBe(cleared);
+		log.append({ type: "user_input", content: "more" });
+		log.append({ type: "thinking", text: "a later thought" });
+		log.append({ type: "text_delta", text: "ok" });
+		log.append({ type: "stop", reason: "end_turn" });
+		expect(JSON.stringify(projectMessages(log.all)).startsWith(cleared.slice(0, -1))).toBe(true);
+	});
 });

@@ -398,11 +398,16 @@ export interface UserInputReplaced {
  * do-not-compact tag) with a fixed placeholder derived from the stream
  * itself. The decision is a PERSISTED FACT — replaying the same events
  * derives the same messages, byte for byte, after a crash or resume.
+ *
+ * `clearThinking` (ADR-0051 Amendment 10): the plain-text thinking at or
+ * before `beforeSeq` is cleared too, to an empty text. Signed or opaque
+ * thinking rides the stop's `continuation` and is never touched.
  */
 export interface MicroCompactEvent {
 	readonly seq: number;
 	readonly type: "microcompacted";
 	readonly beforeSeq: number;
+	readonly clearThinking?: true;
 }
 
 /**
@@ -958,7 +963,7 @@ const EVENT_VALIDATORS = {
 	permission_expired: (v: Record<string, unknown>) => typeof v.decisionId === "string" && typeof v.reason === "string",
 	uncertain_pending: (v: Record<string, unknown>) =>
 		typeof v.executionId === "string" && typeof v.callId === "string" && typeof v.name === "string" && typeof v.error === "string",
-	microcompacted: (v: Record<string, unknown>) => isNonNegativeInt(v.beforeSeq),
+	microcompacted: (v: Record<string, unknown>) => isNonNegativeInt(v.beforeSeq) && (v.clearThinking === undefined || v.clearThinking === true),
 	// ADR-0044: coversToSeq is a seq boundary BEFORE this event (a summary
 	// covers only what preceded it), and the summary is non-empty text.
 	summarized: (v: Record<string, unknown>) =>

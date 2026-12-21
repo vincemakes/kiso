@@ -31,7 +31,7 @@
 import { describe, expect, it } from "vitest";
 import OpenAI from "openai";
 import type { Adapter, StreamOptions } from "@vincemakes/kiso-core";
-import { projectMessages } from "@vincemakes/kiso-core";
+import { EventLog, projectMessages } from "@vincemakes/kiso-core";
 import { createOpenAICompatAdapter } from "@vincemakes/kiso-provider-openai";
 
 function fakeOpenAI(params: { onCreate?: (p: unknown) => void }) {
@@ -297,5 +297,37 @@ describe("bootstrap P1/P2: reasoning_content round-trip (DeepSeek thinking mode)
 		// And the tail fields after the messages array are byte-identical.
 		const endOfMsgs2 = s2.indexOf(msgs2) + msgs2.length;
 		expect(s2.slice(endOfMsgs2)).toBe(s1.slice(endOfMsgs1));
+	});
+	it("ADR-0051 Amendment 10: a clear that covers ALL thinking keeps the field, and the next thought changes no earlier byte", async () => {
+		const send = async (events: Parameters<typeof projectMessages>[0]): Promise<Array<Record<string, unknown>>> => {
+			let captured: unknown;
+			const adapter = createOpenAICompatAdapter(fakeOpenAI({ onCreate: (p) => (captured = p) }));
+			for await (const _ev of adapter.stream({ model: "deepseek-v4-flash", messages: projectMessages(events) })) {
+				// drain
+			}
+			return (captured as { messages: Array<Record<string, unknown>> }).messages;
+		};
+		const log = new EventLog();
+		log.append({ type: "user_input", content: "read the file" });
+		log.append({ type: "thinking", text: "I should look first." });
+		log.append({ type: "tool_call_end", callId: "c1", name: "read_file", input: { path: "a.txt" } });
+		log.append({ type: "stop", reason: "tool_use" });
+		log.append({ type: "tool_result", callId: "c1", content: "file contents", isError: false });
+		log.append({ type: "text_delta", text: "It says hello." });
+		log.append({ type: "stop", reason: "end_turn" });
+		log.append({ type: "microcompacted", beforeSeq: 4, clearThinking: true });
+		log.append({ type: "user_input", content: "and then?" });
+		const first = await send(log.all);
+		expect(first.filter((m) => m.role === "assistant").map((m) => m.reasoning_content)).toEqual(["", ""]);
+
+		log.append({ type: "thinking", text: "A new thought." });
+		log.append({ type: "text_delta", text: "Then this." });
+		log.append({ type: "stop", reason: "end_turn" });
+		log.append({ type: "user_input", content: "go on" });
+		const second = await send(log.all);
+		expect(second.filter((m) => m.role === "assistant").map((m) => m.reasoning_content)).toEqual(["", "", "A new thought."]);
+		expect(JSON.stringify(second.slice(0, first.length))).toBe(JSON.stringify(first));
+		// a crash and a replay from disk send the same bytes
+		expect(JSON.stringify(await send(JSON.parse(JSON.stringify(log.all)) as Parameters<typeof projectMessages>[0]))).toBe(JSON.stringify(second));
 	});
 });

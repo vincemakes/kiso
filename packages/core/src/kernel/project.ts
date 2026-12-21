@@ -210,8 +210,13 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 	const { replaced, summary, status } = resolveHistory(events);
 	// C area: callId → {name, input} for the microcompact placeholder.
 	const callMeta = new Map<string, { name: string; input: Readonly<Record<string, unknown>> | null }>();
+	// ADR-0051 Amendment 10: thinking at or before this seq is cleared. Read
+	// ahead of the pass because a message carries its joined reasoning and no
+	// event number: once it is built, what to clear can no longer be told.
+	let clearedThinkingTo = -1;
 	for (const ev of events) {
 		if (ev.type === "tool_call_end") callMeta.set(ev.callId, { name: ev.name, input: ev.input });
+		else if (ev.type === "microcompacted" && ev.clearThinking === true) clearedThinkingTo = Math.max(clearedThinkingTo, ev.beforeSeq);
 	}
 	// ADR-0055 Amendment 2: a checkpoint REPLACES every earlier one. The
 	// summarized event with the greatest coversToSeq covers (−1,
@@ -539,7 +544,12 @@ export function projectMessages(events: readonly (Event | EventInput)[]): readon
 				// a mid-turn reasoning with a same-turn result buffered
 				// must NOT split the message (the fresh2 400 family).
 				if (blocks.length === 0 && text === null && resultBuf.length > 0) flushResults();
-				pendingReasoning = (pendingReasoning ?? "") + ev.text;
+				// Cleared thinking adds an EMPTY text, never nothing: an adapter
+				// sends the reasoning field on every assistant message or on none,
+				// so a field that vanished here would come back with the next
+				// thought and rewrite the whole request each time. An event with
+				// no seq (seed history) is left alone, as its tool results are.
+				pendingReasoning = (pendingReasoning ?? "") + (((ev as { seq?: number }).seq ?? Infinity) <= clearedThinkingTo ? "" : ev.text);
 				break;
 			case "summarized":
 				// ADR-0044: this event produced nothing itself — its summary

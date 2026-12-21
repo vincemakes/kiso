@@ -781,3 +781,37 @@ at a glance whether it is affected:
 
 **When to overturn.** At the real 1.0 this amendment ends; from then
 Amendment 1's MAJOR rule applies without exception.
+
+## Amendment 10 (2026-12-21, Accepted by the owner 2026-12-21): `microcompacted.clearThinking`
+
+A clear could replace old tool results only. On a route that sends plain
+thinking back with every request, old thinking is the larger share of a long
+conversation. The `microcompacted` event gains one optional field:
+
+```
+microcompacted { beforeSeq, clearThinking?: true }
+```
+
+1. **What it does.** A `thinking` event whose seq is at or before the highest
+   `beforeSeq` that carries the field contributes an EMPTY text to its
+   assistant message. The tool results of the event are cleared as before.
+2. **Empty, never absent.** The OpenAI-compatible adapter sends the
+   reasoning field on every assistant message when any has it, and on none
+   otherwise. If a clear removed the last one, the field would vanish from
+   the whole request and come back with the next thought; each change
+   rewrites the prefix and breaks the provider's cache.
+3. **Plain text only.** Signed or opaque thinking travels in the stop's
+   `continuation` (Amendment 5), which this field does not touch.
+4. **Rule 1.** (i) A log without the field projects byte-identically; (ii)
+   the validator accepts it absent or `true` and nothing else; (iii) no
+   existing byte changes meaning. The R6 fixture case is `prompt-cache.test.ts`
+   ⑨.
+5. **Older readers.** An older kiso ignores the field and sends the thinking
+   again: a larger request, and still a valid one. Raw thinking stays in the
+   log.
+6. **Where the boundary may stand.** Results can land while their message
+   still streams, so a boundary may have thinking of the same message on both
+   sides. Each thinking event is judged by its own seq, which gives the same
+   bytes on every replay.
+7. **Cost.** Core 2,125 to 2,128 of 2,200 lines. Who writes the field, and when,
+   is runtime policy and not part of this contract.
