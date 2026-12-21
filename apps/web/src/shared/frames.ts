@@ -104,9 +104,9 @@ export interface TasksFrame {
 	readonly busy: boolean;
 }
 
-/** `event: compaction` — an in-run compaction that kept nothing (not durable): it did not shrink the context (the estimated sizes
- *  before, after, and of what it wrote), or it failed. One the person stopped is not told. */
-export type CompactionFrame = { readonly outcome: "discarded"; readonly pre: number; readonly post: number; readonly wrote: number } | { readonly outcome: "failed" };
+/** `event: compaction` — an in-run compaction that kept nothing (not durable): it did not shrink the context (estimated sizes before, after, and of
+ *  what it wrote), or it failed; one the person stopped is not told. Or, from the log: old output cleared before a run's first request (0055 Amendment 6). */
+export type CompactionFrame = { readonly outcome: "discarded"; readonly pre: number; readonly post: number; readonly wrote: number } | { readonly outcome: "failed" } | { readonly outcome: "cleared"; readonly seq: number; readonly thinking: boolean; readonly idleMs: number; readonly pre: number; readonly post: number };
 
 /** cache / (fresh + cache), as a percentage; null when unmeasured. */
 export function cacheRate(fresh: number | null, cache: number | null): number | null {

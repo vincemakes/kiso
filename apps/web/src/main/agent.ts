@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Agent, createAgent, kisoHome, readEnvironment, type AgentDefinition, type RequestWait, type SessionStore } from "@vincemakes/kiso-runtime";
+import { Agent, createAgent, kisoHome, readEnvironment, type AgentDefinition, type AgentSession, type RequestWait, type SessionStore } from "@vincemakes/kiso-runtime";
 import type { CompactionFrame } from "../shared/frames.js";
 import { adapterOptionsFor, compactAt, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
 import type { Adapter, KisoExtension } from "@vincemakes/kiso-core";
@@ -182,4 +182,10 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		...(Number(process.env["KISO_FIRST_EVENT_MS"]) > 0 ? { firstEventIdleMs: Number(process.env["KISO_FIRST_EVENT_MS"]) } : {}), // the rigs' knob, as the CLI's
 	};
 	return options.onSession === undefined ? createAgent(definition) : new WebAgent(definition, options);
+}
+
+/** The line for the clear before a cold first request (ADR-0055 Amendment 6), read from the log; none for a prune made inside a run. */
+export function clearedFrames(session: Pick<AgentSession, "coldClearAt"> | undefined, seq: number): readonly { readonly event: "compaction"; readonly data: CompactionFrame }[] {
+	const c = session?.coldClearAt(seq) ?? null;
+	return c === null ? [] : [{ event: "compaction", data: { outcome: "cleared", seq, thinking: c.clearThinking, idleMs: c.idleMs, pre: c.before, post: c.after } }];
 }

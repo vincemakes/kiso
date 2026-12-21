@@ -7,7 +7,7 @@ import { createHttpHandler, type HttpHandlerOptions } from "@vincemakes/kiso-ser
 import type { Event, KisoExtension, UserInputVia } from "@vincemakes/kiso-core";
 import { sessionsFor, type SessionsHost } from "./sessions-tool.js";
 import type { WireFrame } from "@vincemakes/kiso-protocol";
-import { createWebAgent, routeOf, type ModelChoice, type PermissionMode } from "./agent.js";
+import { clearedFrames, createWebAgent, routeOf, type ModelChoice, type PermissionMode } from "./agent.js";
 import { createTaskHub, taskFrames, type TaskHub } from "./tasks.js";
 import { runRate, UsageIndex } from "./usage.js";
 import { webSanitize } from "./sanitize.js";
@@ -337,7 +337,7 @@ export function createSpace(options: SpaceOptions): Space {
 			};
 			return [{ event: "tool_output", data: frame }];
 		}
-		return [];
+		return event.type === "microcompacted" ? clearedFrames(sessions.get(sessionId), event.seq) : [];
 	};
 
 	const taskSource = taskFrames({ hub: tasks, dir: options.dir, opened: (id) => opened.has(id), events: (id) => service.events(id), held: (id) => store.holder(id) !== null, session: (id) => sessions.get(id) });

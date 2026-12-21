@@ -34,6 +34,13 @@ export const ago = (at: number, now: number): string => {
 export const tokens = (n: number | null): string =>
 	n === null ? "?" : n < 1000 ? String(n) : n < 999_950 ? `${(Math.round(n / 100) / 10).toFixed(1)}k` : `${String(Math.round(n / 10_000) / 100)}M`;
 
+/** An estimate in whole thousands, and a pause in words, as the terminal's line for a clear says them (apps/cli cold-clear-line.ts). */
+export const thousands = (n: number): string => `${Math.round(n / 1000)}k`;
+export const pauseWords = (ms: number): string => {
+	const [min, h] = [Math.round(ms / 60_000), Math.round(ms / 3_600_000)];
+	return min < 120 ? `${min} min` : h < 48 ? `${h} h` : `${Math.round(h / 24)} day`;
+};
+
 /** A context window as the terminal's windowLabel writes it: 1M, 1.05M, 200k; a figure that is not round by tokens(). */
 export const windowLabel = (n: number): string => (n >= 1_000_000 && n % 10_000 === 0 ? `${n / 1_000_000}M` : n % 1000 === 0 ? `${n / 1000}k` : tokens(n));
 
