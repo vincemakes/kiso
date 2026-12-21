@@ -31,7 +31,7 @@ import { PRICING_TABLE_V1, canonicalizeUsageForModel } from "../usage/canonical.
 import { buildRentLedger, type RentParts } from "./rent.js";
 import { PROVIDER_ERROR_MESSAGE_MAX, TRACE_SCHEMA_VERSION, type Outcome, type ProviderErrorNote, type RequestTiming, type TraceRecord } from "./record.js";
 import { isModelOutput, type WaitClock } from "../request-wait.js";
-import { TRANSPORT_PROBE, isDeadlineError, type TransportMark } from "../idle-guard.js";
+import { NO_RESPONSE_PREFIX, TRANSPORT_PROBE, isDeadlineError, type TransportMark } from "../idle-guard.js";
 
 export { TRANSPORT_PROBE, type TransportMark };
 
@@ -96,7 +96,7 @@ function endedBy(outcome: Outcome, err: unknown): RequestTiming["endedBy"] {
 	if (outcome === "aborted") return "cancel";
 	if (isDeadlineError(err)) return "deadline";
 	const message = typeof err === "object" && err !== null && typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : "";
-	return message.startsWith("stream stalled") ? "stall" : "error";
+	return message.startsWith("stream stalled") || message.startsWith(NO_RESPONSE_PREFIX) ? "stall" : "error"; // the second: a turn's last silent attempt with nobody there
 }
 
 export class RequestTracer {

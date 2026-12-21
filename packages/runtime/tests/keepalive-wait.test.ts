@@ -242,6 +242,17 @@ describe("the guard passes every probe mark on", () => {
 		expect(got).toEqual([...sent, { kind: "keepalive" }]);
 	});
 
+	it("the last silent attempt of an unattended turn is a stall in the trace, not an error", async () => {
+		const root = mkdtempSync(join(tmpdir(), "kiso-keepalive-"));
+		const tracer = new RequestTracer({ root, sessionId: "s1", runId: "run-1", provider: "openai-compat", model: "m", log: [{ seq: 1, type: "user_input", content: "hi" }] });
+		tracer.init();
+		const g = traceGuard(tracer, idleGuard(scripted().adapter, 50, { stalls: new StallBudget(1) }));
+		expect((await attempt(g).result).err).toMatchObject({ code: "timeout", retryable: false });
+		await new Promise<void>((r) => setImmediate(r));
+		const rec = JSON.parse(readFileSync(join(root, "traces", "s1.jsonl"), "utf8").trim().split("\n").at(-1)!) as { timing: Record<string, unknown> };
+		expect(rec.timing.endedBy).toBe("stall");
+	});
+
 	it("the trace through the guard tells the first and last keep-alive, the count, and the deadline", async () => {
 		const root = mkdtempSync(join(tmpdir(), "kiso-keepalive-"));
 		const tracer = new RequestTracer({ root, sessionId: "s1", runId: "run-1", provider: "openai-compat", model: "m", log: [{ seq: 1, type: "user_input", content: "hi" }] });
