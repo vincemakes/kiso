@@ -314,3 +314,105 @@ describe("C: the loop appends the boundary when over the threshold", () => {
 		expect(tools.find((m) => m.callId === "r2")?.content).toBe("line\n".repeat(200));
 	});
 });
+
+describe("ADR-0051 Amendment 10: clearThinking", () => {
+	const reasoningOf = (log: EventLog): (string | undefined)[] => projectMessages(log.all).flatMap((m) => (m.role === "assistant" ? [m.reasoning] : []));
+	/** rounds of thinking, one read, and its result: the result of round i has seq 4 * i + 4 */
+	const rounds = (n: number): EventLog => {
+		const log = new EventLog();
+		log.append({ type: "user_input", content: "go" });
+		for (let i = 0; i < n; i++) {
+			log.append({ type: "thinking", text: `thought ${i}` });
+			log.append({ type: "tool_call_end", callId: `r${i}`, name: "read_file", input: { path: `f${i}.ts` } });
+			log.append({ type: "stop", reason: "tool_use" });
+			log.append({ type: "tool_result", callId: `r${i}`, content: "line", isError: false });
+		}
+		return log;
+	};
+
+	it("thinking up to the boundary becomes an empty text, never a missing field; later thinking stays", () => {
+		const log = rounds(3);
+		log.append({ type: "microcompacted", beforeSeq: 8, clearThinking: true });
+		expect(reasoningOf(log)).toEqual(["", "", "thought 2"]);
+	});
+
+	it("the highest boundary WITH the field decides: a later or higher one without it clears no thinking", () => {
+		const log = rounds(3);
+		log.append({ type: "microcompacted", beforeSeq: 8, clearThinking: true });
+		log.append({ type: "microcompacted", beforeSeq: 4, clearThinking: true });
+		log.append({ type: "microcompacted", beforeSeq: 12 });
+		expect(reasoningOf(log)).toEqual(["", "", "thought 2"]);
+	});
+
+	it("a message that never had thinking gains no field, and a continuation is left as it is", () => {
+		const continuation = { scope: { providerId: "anthropic", apiId: "anthropic-messages", modelId: "m" }, entries: [{ kind: "anthropic.content_block", required: true, data: "signed" }] };
+		const log = new EventLog();
+		log.append({ type: "user_input", content: "go" });
+		log.append({ type: "text_delta", text: "plain" });
+		log.append({ type: "stop", reason: "end_turn" });
+		log.append({ type: "user_input", content: "more" });
+		log.append({ type: "thinking", text: "shown" });
+		log.append({ type: "text_delta", text: "answer" });
+		log.append({ type: "stop", reason: "end_turn", continuation } as never);
+		log.append({ type: "microcompacted", beforeSeq: 6, clearThinking: true });
+		const [plain, signed] = projectMessages(log.all).filter((m) => m.role === "assistant");
+		expect(plain).not.toHaveProperty("reasoning");
+		expect(signed).toMatchObject({ reasoning: "", continuation });
+	});
+
+	it("seed history without event numbers is left alone, as its tool results are", () => {
+		const messages = projectMessages([
+			{ type: "user_input", content: "go" },
+			{ type: "thinking", text: "seeded" },
+			{ type: "text_delta", text: "ok" },
+			{ type: "stop", reason: "end_turn" },
+			{ type: "microcompacted", beforeSeq: 100, clearThinking: true },
+		]);
+		expect(messages[1]).toMatchObject({ reasoning: "seeded" });
+	});
+
+	it("a tool that finishes while its message still streams: the message stays whole, and every prefix agrees with the whole log", () => {
+		// the result of c1 lands between two thoughts of ONE message, so the
+		// boundary has thinking of that message on both sides
+		const events = [
+			{ type: "user_input", content: "go" },
+			{ type: "thinking", text: "before " },
+			{ type: "tool_call_end", callId: "c1", name: "read_file", input: { path: "a.ts" } },
+			{ type: "tool_result", callId: "c1", content: "body a", isError: false },
+			{ type: "thinking", text: "after" },
+			{ type: "tool_call_end", callId: "c2", name: "read_file", input: { path: "b.ts" } },
+			{ type: "stop", reason: "tool_use" },
+			{ type: "tool_result", callId: "c2", content: "body b", isError: false },
+			{ type: "microcompacted", beforeSeq: 3, clearThinking: true },
+			{ type: "user_input", content: "more" },
+			{ type: "thinking", text: "next" },
+			{ type: "text_delta", text: "done" },
+			{ type: "stop", reason: "end_turn" },
+			{ type: "user_input", content: "last" },
+		] as const;
+		const log = new EventLog();
+		// projected after each event, as the loop does
+		const steps = events.map((e) => (log.append(e), JSON.stringify(projectMessages(log.all))));
+		const at = events.findIndex((e) => e.type === "microcompacted");
+		expect(JSON.parse(steps[at]!)).toEqual([
+			{ role: "user", content: "go" },
+			{
+				role: "assistant",
+				reasoning: "after",
+				blocks: [
+					{ type: "tool_use", callId: "c1", name: "read_file", input: { path: "a.ts" } },
+					{ type: "tool_use", callId: "c2", name: "read_file", input: { path: "b.ts" } },
+				],
+			},
+			{ role: "tool", callId: "c1", content: "[old tool output cleared: read_file a.ts]", isError: false },
+			{ role: "tool", callId: "c2", content: "body b", isError: false },
+		]);
+		for (let i = 0; i < events.length; i++) {
+			const reloaded = projectMessages(JSON.parse(JSON.stringify(log.all.slice(0, i + 1))) as Parameters<typeof projectMessages>[0]);
+			expect(JSON.stringify(reloaded), `prefix ${i}`).toBe(steps[i]);
+		}
+		// from the clear on, a request sent at a settled point is a prefix of every later one
+		const last = steps.at(-1)!;
+		for (const i of [at, at + 1, events.length - 2]) expect(last.startsWith(steps[i]!.slice(0, -1)), `request at ${i}`).toBe(true);
+	});
+});

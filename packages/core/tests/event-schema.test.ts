@@ -365,3 +365,10 @@ describe("isKisoEvent per-variant schema (A group)", () => {
 		expect(isKisoEvent({ ...base, cause: 1 })).toBe(false);
 		expect(isKisoEvent({ ...base, cause: null })).toBe(false);
 	});
+
+it("ADR-0051 Amendment 10: clearThinking is optional, and a present one is exactly true", () => {
+	const base = { seq: 10, type: "microcompacted", beforeSeq: 8 };
+	expect(isKisoEvent(base)).toBe(true);
+	expect(isKisoEvent({ ...base, clearThinking: true })).toBe(true);
+	for (const bad of [false, null, 1, "true", {}]) expect(isKisoEvent({ ...base, clearThinking: bad }), String(bad)).toBe(false);
+});

@@ -87,6 +87,9 @@ not another recalibration)
   Amendment 9 (2026-12-12, owner-accepted): until the real 1.0, removals
   of retired SDK names ship gathered in one 0.x MINOR with a full "For
   hosts: breaking" section; first use 0.60.0.
+  Amendment 10 (2026-12-21, owner-accepted): `microcompacted` gains the
+  optional `clearThinking`; old plain-text thinking projects as an empty
+  text, never a missing field.
 - 0052 — Durable Turn Commit — the boundary between model-intent validity
   and real-world effect — Accepted, the EC-1 effect classification round,
   2026-08-19. The seven invariants, the three-boundary chain, the
