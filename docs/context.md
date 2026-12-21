@@ -41,7 +41,8 @@ the limit is first retried like any other, at most twice.
 
 **No longer a standing trigger** (ADR-0055 Amendment 1, A4): repeated
 mid-history clearing breaks the prompt cache on every clear. The
-`microcompacted` event and its projection stay; in-run compaction uses a prune
+`microcompacted` event and its projection stay, with two uses: the clear after
+a long pause (below), and in-run compaction, which uses a prune
 only when the provider refused the context and a summary cannot complete, and
 only where the break-even rule says it
 pays. The standing threshold for library callers
@@ -65,6 +66,14 @@ The decision is a persisted fact, not runtime state: the same events always
 derive the same messages — a crash/resume replays the boundary and lands on
 the byte-identical projection (see the byte discipline below). No counting
 API, no price table, no tokens spent on the compaction itself.
+
+**After a long pause** (ADR-0055 Amendment 6): when a new message or a wake
+starts a run more than 60 minutes after the last billed request, and the
+context is over 200,000 tokens, the old tool results are cleared before the
+first request if that drops at least 20% of the context. The newest 4 results
+stay. On routes that send plain thinking back, thinking up to the same point
+goes too. No model is called, the log keeps everything, and one line says what
+was cleared. An interrupted run that is resumed is not cleared.
 
 **The model-summary layer (`/compact`, ADR-0044)**: the mechanical clearing
 works on tool results only — the CONVERSATION still grows. `/compact`

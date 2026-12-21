@@ -27,6 +27,7 @@ describe("§7.12 — kiso's notices become meta rows", () => {
 		const cases: [string, string, string][] = [
 			["✦ compacted mid-run — the conversation before this point is a summary now · ctx now ~40% used", "COMPACTED", "mid-run — the conversation before this point is a summary now · ctx now ~40% used"],
 			["✦ pruned old tool output mid-run", "PRUNED", "old tool output mid-run"],
+			["✦ cleared old tool output after a 61 min pause: about 250k to 180k tokens", "CLEARED", "old tool output after a 61 min pause: about 250k to 180k tokens"],
 			["✦ window learned — deepseek-v4-flash is 1M", "WINDOW", "learned — deepseek-v4-flash is 1M"],
 			["run failed — rate_limit 429 (retryable): slow down", "FAILED", "rate_limit 429 (retryable): slow down"],
 			["shell FAILED — the side effect may have applied. boom", "UNCERTAIN", "shell — the side effect may have applied. boom"],

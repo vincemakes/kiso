@@ -46,6 +46,9 @@ export interface ReplayBody {
 
 type Ev = { readonly type: string; readonly seq?: number } & Record<string, unknown>;
 
+/** The line of the `microcompacted` event at this seq, or null when it has none (cold-clear-line.ts). */
+type ClearLine = (seq: number) => string | null;
+
 /** How many turns stay on screen in full. */
 const FULL_TURNS = 2;
 
@@ -75,7 +78,7 @@ export function turnsOf(events: readonly Ev[]): Ev[][] {
 
 /** One turn through the Body — consumeRun's mapping, minus everything that
  *  needs the live process (clocks, tailers, usage, the recap). */
-function replayTurn(body: ReplayBody, turn: readonly Ev[], tasks: readonly TaskInfo[]): void {
+function replayTurn(body: ReplayBody, turn: readonly Ev[], tasks: readonly TaskInfo[], clearLine: ClearLine = () => null): void {
 	let thinking = false;
 	let said = false;
 	const results = new Set<string>();
@@ -143,6 +146,11 @@ function replayTurn(body: ReplayBody, turn: readonly Ev[], tasks: readonly TaskI
 				body.textEnd();
 				if (e.cause === undefined) body.notice("stream interrupted — the draft above is abandoned"); // #38: a refused request (cause) has no draft to announce
 				break;
+			case "microcompacted": {
+				const line = typeof e.seq === "number" ? clearLine(e.seq) : null;
+				if (line !== null) body.notice(line);
+				break;
+			}
 			default:
 				break;
 		}
@@ -162,7 +170,7 @@ const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : 
  * stays. A first part without an ask (the other process finished an answer begun here) is drawn as it is. Returns false, and draws
  * nothing, when there is nothing to show.
  */
-export function replaySince(body: ReplayBody, events: readonly Ev[], since: number, tasks: readonly TaskInfo[] = []): boolean {
+export function replaySince(body: ReplayBody, events: readonly Ev[], since: number, tasks: readonly TaskInfo[] = [], clearLine?: ClearLine): boolean {
 	const added = events.filter((e) => typeof e.seq === "number" && e.seq > since);
 	const turns = turnsOf(added);
 	const first = added.findIndex((e) => askOf(e) !== null);
@@ -171,8 +179,8 @@ export function replaySince(body: ReplayBody, events: readonly Ev[], since: numb
 	const compacted = added.some((e) => e.type === "summarized");
 	if (turns.length === 0 && !answered && !compacted) return false;
 	body.notice("Continued in another kiso process since your last turn:");
-	if (answered) replayTurn(body, lead, tasks);
-	for (const t of turns) replayTurn(body, t, tasks);
+	if (answered) replayTurn(body, lead, tasks, clearLine);
+	for (const t of turns) replayTurn(body, t, tasks, clearLine);
 	if (compacted) body.notice("The other process compacted this conversation.");
 	return true;
 }
@@ -181,7 +189,7 @@ export function replaySince(body: ReplayBody, events: readonly Ev[], since: numb
  * Replay a session's durable events into the body. Returns the number of
  * turns it found (0: a fresh session — nothing is drawn).
  */
-export function replayInto(body: ReplayBody, events: readonly Ev[], W = 80, tasks: readonly TaskInfo[] = []): number {
+export function replayInto(body: ReplayBody, events: readonly Ev[], W = 80, tasks: readonly TaskInfo[] = [], clearLine?: ClearLine): number {
 	// The latest checkpoint: the turns it covers are what the model will
 	// read as its summary, not as turns.
 	let checkpoint: { coversToSeq: number; summary: string } | null = null;
@@ -204,14 +212,14 @@ export function replayInto(body: ReplayBody, events: readonly Ev[], W = 80, task
 	if (checkpoint !== null) {
 		const summary = checkpoint.summary;
 		body.fold(`checkpoint · summarizes ${plural(covered.length, "earlier turn")} · ctrl+r to read`, () => {
-			for (const t of covered) replayTurn(body, t, tasks);
+			for (const t of covered) replayTurn(body, t, tasks, clearLine);
 		}, summary);
 	}
 	if (earlier.length > 0) {
 		body.fold(`${plural(earlier.length, "earlier turn")} · ctrl+r to read`, () => {
-			for (const t of earlier) replayTurn(body, t, tasks);
+			for (const t of earlier) replayTurn(body, t, tasks, clearLine);
 		});
 	}
-	for (const t of shown) replayTurn(body, t, tasks);
+	for (const t of shown) replayTurn(body, t, tasks, clearLine);
 	return total;
 }

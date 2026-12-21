@@ -62,6 +62,7 @@ import { MEMORY_MAX_NOTES, forgetNote, memoryListing, projectMemory, readNotes }
 import { openingFacts } from "./opening.js";
 import { resumeTail } from "./resume-tail.js";
 import { replayInto } from "./replay.js";
+import { coldClearLine } from "./cold-clear-line.js";
 import { armByteTrace } from "./byte-trace.js";
 import { tmpdir, homedir } from "node:os";
 import { clipboardImage } from "./clipboard.js";
@@ -1132,7 +1133,7 @@ async function chatLoop(
 			// prompt inside a conversation with thousands of events — the
 			// durable log was right there and none of it was shown. Empty for
 			// a fresh session, so `kiso chat` is byte-identical.
-			showResumeTail(session.log.all, session.id);
+			showResumeTail(session);
 			// R2 (owner, 2026-08-27): the resume list is NOT on the opening
 			// screen. `/resume` is where you go looking for a session; the
 			// opening's job is to say what THIS one is.
@@ -1161,7 +1162,7 @@ async function chatLoop(
 			void announceUpdate();
 		} else {
 			body.notice(`session ${id} (switched — previous: ${prev}, /resume ${prev} returns)\n`);
-			showResumeTail(session.log.all, session.id);
+			showResumeTail(session);
 			if (currentFaux) session.setAdapter(createFauxProvider(readFauxScript().slice(fauxSkip(id))));
 		}
 		// XP-1 §3.3.6: a /clear-fresh session INHERITS the live selection,
@@ -1314,11 +1315,12 @@ async function readSecret(prompt: string): Promise<string> {
  * there is no viewer and no cell renderer, so the plain text tail stays
  * (DC-51: one call, one cell).
  */
-function showResumeTail(events: Parameters<typeof resumeTail>[0], sessionId?: string): void {
+function showResumeTail(session: AgentSession): void {
+	const events = session.log.all;
 	const W = process.stdout.columns ?? 80;
 	// the tasks round: a task notice in the history reads its task's journal
 	// (Amendment 8: a lost task's row names what it ran — from the same list)
-	if (dock.active) replayInto(body, events as Parameters<typeof replayInto>[1], W, tasksForDisplay(tasksFor(sessionId)));
+	if (dock.active) replayInto(body, events as Parameters<typeof replayInto>[1], W, tasksForDisplay(tasksFor(session.id)), (seq) => coldClearLine(session, seq));
 	else bodyLog(resumeTail(events, W).join("\n"));
 }
 
@@ -1747,7 +1749,7 @@ async function main(): Promise<void> {
 				if (faux && arg === undefined) session.setAdapter(createFauxProvider(readFauxScript().slice(fauxSkip(id))));
 				// REL-0152-D5 — the same tail on the explicit-id form. NOT on
 				// the -p path above: that one's stdout is a machine's input.
-				showResumeTail(session.log.all, session.id);
+				showResumeTail(session);
 				await resume(session, prompt, faux, input);
 				break;
 			}

@@ -1149,3 +1149,110 @@ the middle of a phase than at its end, the phase end returns as a delay
 under the one number, never as a second number. If an endpoint is shown to
 take more than its window less its stated output, the reserve is corrected
 for that endpoint, as D1 does for one.
+
+## Amendment 6 (2026-12-21, Accepted by the owner 2026-12-21): old output and thinking are cleared before a cold first request
+
+### What was wrong
+
+A conversation left alone for hours has lost its prompt cache, and its next
+request makes the provider read all of it again before the first word. On one
+hosted route, measured on 2026-12-21 with ten invented conversations at each
+size, the median wait for the first word was 88 s at 150k tokens, 128 s at
+290k and 165 s at 380k. In the records of 49 contexts of over 200k tokens that
+got a message after more than an hour, old tool results were about 22% of the
+context (median); with the old thinking they were about 48%.
+
+### Decision
+
+**D1. The rule.** When a new message or a wake starts a run, one
+`microcompacted` event is appended before the run's first request, if all
+three hold:
+
+1. the last known bill of the conversation is more than 60 minutes old;
+2. the context is over 200,000 tokens;
+3. the clear drops at least 20% of the estimated context.
+
+It clears the results of `read_file`, `list_dir`, `search_text` and `shell`,
+except the newest 4 and those tagged do-not-compact, and the thinking up to
+the same event (`clearThinking`, ADR-0051 Amendment 10). It calls no model, is
+never made on a timer and never inside a run.
+
+**D2. The hour is a default, not a provider's property.** It comes from one
+route and one model, where most requests after an hour paid for the whole
+context again, and some, about one in six between one and two hours, still did
+not. More records may move it or set it for each model.
+
+**D3. What counts as the size and the pause.** The size is the last bill and
+what came after it. An attempt that was cut off or has no bill is neither a
+bill nor a sign that the context got small: after a run that ended in stalls,
+the last known bill still sets the pause and is the least the size can be.
+
+**D4. Thinking goes only where it is sent.** The OpenAI-compatible adapter
+answers, for one message and a model, which thinking it sends back
+(`replayedThinking`), and builds its requests with the same function. The
+runtime asks the adapter that will run. An adapter without the method gets a
+clear of tool results only. Signed and opaque thinking is never touched.
+
+**D5. The thinking's size is counted in this decision only.**
+`estimateTokens` counts no thinking and stays so: the trigger, the growth step
+and the shrink check compare its figures with each other.
+
+**D6. The clear goes before a summary.** Past the compaction trigger the clear
+is made first. A summary follows only if what is left is still past the
+trigger, and it is asked for over the cleared conversation. If it fails, the
+clear stays.
+
+**D7. The terminal's question.** The terminal asks "compact first?" when a
+conversation is resumed cold. It no longer asks when the next message will
+clear: a summary at that point sends the whole context cold, which the clear
+is there to avoid. The host reads `session.coldClear()`, the decision the run
+itself makes. Where nothing will be cleared, the question stands unchanged.
+
+**D8. One line for the person.** For example: "cleared old tool output and
+thinking after a 2 h pause: about 377k to 150k tokens". It is read from the
+log (`session.coldClearAt(seq)`), so it is there when the conversation is
+opened again. There is no setting in this version.
+
+### Limits
+
+- **A resumed run does not clear.** An interrupted run that is resumed is the
+  same run, and rule D1 is for the start of one. It sends its whole context,
+  however long it lay. A new message after a run that ended in an error does
+  clear.
+- **Only hosts with `contextPolicy.tiers`.** The event is made at the
+  compaction point, which the kernel gets only then. Both first-party hosts
+  set it.
+- **The model may read a file again.** Its old reads are gone from the
+  context, and `write_file` refuses to replace a file whose whole read was
+  cleared, saying to read it first. Files among the newest 4 reads are not
+  affected.
+- **The reasons in old thinking are gone** from the model's context. They stay
+  in the log and on the screen. How much this costs an answer is not measured.
+- It makes the request smaller. It does not promise that a provider answers.
+
+### What it reverses
+
+- **Amendment 5, in part:** "a session without tiers has no automatic
+  compaction" stands, and so does the one trigger for summaries. But a prune
+  is again made without a refusal from the provider, at this one point. The
+  standing threshold does not return: the break-even rule of Amendment 1, A4
+  is about breaking a live cache, and after the pause there is most often none.
+- **The decision of 2026-12-20 to shelve compaction of idle conversations, in
+  part:** nothing is done to a conversation while it is idle. The next message
+  does it.
+
+**For hosts.** Not breaking by type. `AgentSession` gains `coldClear()` and
+`coldClearAt()`. A host with tiers will see a `microcompacted` event before
+the first request of a run that starts after a long pause. An adapter may
+implement `replayedThinking(message, model)`.
+
+**Evidence.** `packages/evals/tests/cold-clear.test.ts` runs the rule over the
+real OpenAI-compatible adapter and compares request bytes: each limit of the
+rule, the reuse of the first request's bytes by the second, a process killed
+after the event, stalled runs, the order with a summary, and a change of model
+between the two kinds of adapter. No request was made to a provider.
+
+**When to overturn this.** If records show caches living past the hour on a
+route in use, the hour moves or is set for each model. If answers after a
+clear measure worse than answers over the whole context, thinking is kept and
+only tool results go.
