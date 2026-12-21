@@ -11,7 +11,8 @@ const answered = (app, text) => waitUntil(async () => ((await app.eval("[...docu
 {
 	const app = await start({ ...place(), script: [says("Before."), says("After.")] });
 	await app.send("one");
-	check(await answered(app, "Before."), "a run");
+	const ran = await answered(app, "Before.");
+	check(ran, `a run${await app.seen(ran)}`);
 	const first = app.host();
 	process.kill(first, "SIGKILL");
 	check(await waitUntil(() => app.host() !== undefined && app.host() !== first, 10_000), "the host killed: another one runs");
@@ -20,7 +21,8 @@ const answered = (app, text) => waitUntil(async () => ((await app.eval("[...docu
 	check(await waitUntil(async () => (await app.eval("fetch('/desk/recent').then((r) => r.status)")) === 200), "the page is still signed in");
 	await sleep(3_000);
 	await app.send("two");
-	check(await waitUntil(async () => (await app.eval("document.querySelectorAll('[data-kind=me]').length")) === 2, 10_000), "and goes on in the same conversation");
+	const on = await waitUntil(async () => (await app.eval("document.querySelectorAll('[data-kind=me]').length")) === 2, 10_000);
+	check(on, `and goes on in the same conversation${await app.seen(on)}`);
 	check((await app.eval("window.sameePage")) === 1, "without being read again");
 
 	await app.main("(electron.webContents.getAllWebContents()[0].forcefullyCrashRenderer(), 0)");

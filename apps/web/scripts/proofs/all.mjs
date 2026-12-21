@@ -2,7 +2,7 @@
 // KISO_WEB_PROOF_LOG, else kiso-web-proofs.log in the temporary directory (not written if it cannot be).
 //   node scripts/proofs/all.mjs fast | full | name ...
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,10 @@ import { startChrome } from "./lib.mjs";
 
 // fast: no browser, no kill -9 (a few seconds to a minute); full: everything (headless Chrome), for the end of a milestone, before a push, before a release
 const FAST = ["guard", "usage-once", "logs-read", "steer-waits", "sides", "signin", "devices", "memory", "remote", "history", "history-listeners", "desk", "files", "panels", "settings", "stream", "stream default", "model", "usage", "policy", "control", "tasks", "shell-artifacts", "env-log", "sessions", "one-off", "follow-host", "messages", "ask-replaced", "update-notice", "update-focus", "version", "wake", "start", "rows-ui", "steer-ui", "send-now", "verdicts", "ask-ui", "rewind-ui", "start-refused", "approvals-ui", "rewind-title", "effort-prefs", "compact-at", "uncertain-live", "notify-deleted", "deleted-work", "elsewhere", "sidebar-title"];
-const FULL = [...FAST, "crash", "browser", "stream-ui", "composer-ui", "attach-ui", "theme-ui", "menus-ui", "changes-git", "header-ui", "fork-ui", "tool-names", "delete-tree", "delete-gap", "rename-ui", "tip-ui", "busy-ui", "sidebar-menu", "work-pr", "pr-rows", "rail-lists", "tasks-ui", "tasks-fold", "followup", "session-title", "groups", "chips", "pictures", "preview-pages", "preview-isolation", "thumbs", "switch-reconnect", "sidebar-ui", "phone-ui", "phone-folder", "compact-ui", "rail-ui", "panels-ui", "layout-ui", "edges-ui", "composer-row", "home-ui", "unadmitted", "interrupt", "reconnect", "link-ui", "env-ui", "memory-ui", "version-ui", "sides-ui", "switch-state", "rate-live", "title-durable", "title-busy", "handoff", "handoff-terminal", "handoff-notices", "open-state", "work-cache", "long-work", "unreadable-ui", "tasks-ui", "two-tabs", "wait-ui", "stall-ui", "walk-fixes"];
+const FULL = [...FAST, "crash", "browser", "stream-ui", "composer-ui", "attach-ui", "theme-ui", "menus-ui", "changes-git", "header-ui", "fork-ui", "tool-names", "delete-tree", "delete-gap", "rename-ui", "tip-ui", "busy-ui", "sidebar-menu", "work-pr", "pr-rows", "rail-lists", "tasks-ui", "tasks-fold", "followup", "session-title", "groups", "chips", "pictures", "preview-pages", "preview-isolation", "thumbs", "switch-reconnect", "sidebar-ui", "phone-ui", "phone-folder", "compact-ui", "rail-ui", "panels-ui", "layout-ui", "edges-ui", "composer-row", "home-ui", "first-send", "model-setup", "start-ui", "ime-ui", "unadmitted", "interrupt", "reconnect", "link-ui", "env-ui", "memory-ui", "version-ui", "sides-ui", "switch-state", "rate-live", "title-durable", "title-busy", "handoff", "handoff-terminal", "handoff-notices", "open-state", "work-cache", "long-work", "unreadable-ui", "tasks-ui", "two-tabs", "wait-ui", "stall-ui", "walk-fixes"];
+// a proof in no list would never run in CI; the three that are not proofs: this file, lib, and what delete-tree loads into its host
+const unlisted = readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".mjs") && !["all.mjs", "lib.mjs", "stall-delete.mjs", ...FULL.map((e) => `${e.split(" ")[0]}.mjs`)].includes(f));
+if (unlisted.length > 0) (console.log(`FAIL  in no list of all.mjs: ${unlisted.join(", ")}`), process.exit(1));
 const log = process.env.KISO_WEB_PROOF_LOG ?? join(tmpdir(), "kiso-web-proofs.log");
 /** Append to the log (or start it); false when it cannot be written: no log is better than no proofs. */
 const save = (text, fresh = false) => { try { mkdirSync(dirname(log), { recursive: true }); (fresh ? writeFileSync : appendFileSync)(log, text); return true; } catch { return false; } };
