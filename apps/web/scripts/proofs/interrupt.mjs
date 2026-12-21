@@ -84,8 +84,9 @@ await sleep(2500);
 await app.evaluate('window.__kiso.send("what happened?")');
 check(await waitUntil(async () => (await app.count("[data-kind=me]")) === 2 && (await app.text("[data-kind=footer]")) !== null && (await app.count("[data-kind=footer]")) === 2), "the second run ended");
 const rows = await app.evaluate("JSON.stringify([...document.querySelectorAll('[data-kind=me]')].map(d => d.textContent))");
-check(rows === '["start it","what happened?"]' && /sleep 1\.5; echo done finished/.test(await app.evaluate("document.body.textContent")), "the task notice is not a message of the person's; it reads Task t1 finished inside the run");
+check(rows === '["start it","what happened?"]' && /Background task finished:\s*sleep 1\.5; echo done/.test(await app.evaluate("document.body.textContent")), "the task notice is not a message of the person's; it says inside the run that the task finished, by name");
 const note = await app.evaluate("(() => { const s = getComputedStyle(document.querySelector('[data-kind=notice]')); return s.color + ' ' + s.fontSize; })()");
-check(note === "rgb(27, 28, 32) 14px", `the notice is in the streamed text's colour and 14px, not grey (${note})`);
+// owner, 2026-12-21: quiet, 13px; this reverses the 2026-11-10 ruling's colour and size (15fe08e2), and keeps its "text only, no mark"
+check(note !== "" && !note.startsWith("rgb(27, 28, 32)") && note.endsWith(" 13px"), `the notice is quieter than the streamed text, at 13px (${note})`);
 await app.close();
 verdict();

@@ -7,6 +7,7 @@ import { initialState, reduce, split, folded } from "../../dist/renderer/state/m
 import { isInterrupted, isLive } from "../../dist/renderer/state/live.js";
 import { holdBack, parse, render } from "../../dist/renderer/state/markdown.js";
 import { editDiff } from "../../dist/renderer/state/diff.js";
+import { noticesOf } from "../../dist/renderer/state/notice.js";
 import { peerOf } from "../../dist/renderer/state/peers.js";
 import { clock, span } from "../../dist/renderer/i18n/index.js";
 
@@ -67,7 +68,7 @@ check(split(mid.turns[0]).openAsks.length === 1 && mid.turns[0].items.some((i) =
 // a runtime notice inside a live run is a quiet line; the interrupted-run state follows the host's snapshot
 const n = initialState();
 [{ type: "user_input", seq: 0, content: "go" }, { type: "user_input", seq: 1, content: '<kiso-task id="t1" status="exited" code="0" duration="8s"/>\nRuntime notice - not the user.', source: "system" }].forEach((event) => reduce(n, { kind: "event", event }));
-check(n.turns.length === 1 && n.turns[0].items[0]?.kind === "notice" && n.turns[0].items[0].text === "A background task finished" && n.turns[0].items[0].tone === "", "a system notice is a line in the run, not a new turn");
+check(n.turns.length === 1 && n.turns[0].items[0]?.kind === "notice" && n.turns[0].items[0].text === "Background task finished" && n.turns[0].items[0].name === "" && n.turns[0].items[0].tone === "", "a system notice is a line in the run, not a new turn");
 reduce(n, { kind: "snapshot", state: { sessionId: "x", running: false, highWater: 1, openRun: "r1", pendingApprovals: [], uncertain: [] } });
 check(isInterrupted(n) && !isLive(n), "a running turn the host no longer runs is interrupted");
 const v = initialState();
@@ -134,6 +135,15 @@ check(li("- [ ] a\n- [x] b").map((i) => i.task).join() === "false,true" && li("1
 	ev({ type: "tool_call_end", callId: "c3", name: "task_stop", input: { id: "t99" } });
 	const [, a, b] = st.turns[0].items;
 	check(st.turns[0].items[0].taskId === "t7" && a.subject === "Watch the build" && b.subject === undefined, "a task_stop step carries its task's name; an unknown id keeps the id");
+}
+// a notice's lines: one for each receipt; a log from before the receipts is read by its tags
+{
+	const read = (raw, items) => noticesOf(raw, items && { kind: "tasks", items }, (id) => (id === "t1" ? "Build" : null)).map((l) => [l.text, l.name, l.code].filter(Boolean).join("/")).join("|");
+	const old = '<kiso-task id="t1" status="failed" code="2" duration="8s"/>\ntail\n<kiso-task id="t2" kind="agent" role="scout" status="exited" reported="earlier"/>\n<kiso-task id="t3" kind="agent" role="writer" status="exited"/>\nIts answer.';
+	check(read(old) === "Background task failed/Build/exit 2|Background agent finished/writer", `no receipts: each tag, but not one reported earlier (${read(old)})`);
+	check(read(old, [{ taskId: "t1", transition: "failed" }]) === "Background task failed/Build/exit 2", "receipts: only what they name");
+	check(read('<kiso-task id="t8" status="stopped" code="143"/>', [{ taskId: "t8", transition: "stopped" }]) === "Background task stopped", "a stopped task has no exit code, and an unknown id no name");
+	check(read("Something else.\nMore.") === "Something else.", "a notice about no task keeps its first line");
 }
 // finding #47: an hour or more has its hour (no day unit); below an hour nothing changes
 const secs = (n) => n * 1000;

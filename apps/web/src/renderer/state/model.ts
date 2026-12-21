@@ -1,7 +1,7 @@
 import type { SessionState, WireEvent } from "@vincemakes/kiso-protocol";
 import { fmt, t, tokens } from "../i18n/index.js";
 import type { AtFrame, CompactionFrame, RunFailFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
-import { noticeOf } from "./notice.js";
+import { noticesOf } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
 import { contentText, picturesAt, splitLine, type Attached } from "./line.js";
@@ -75,8 +75,10 @@ export interface Notice {
 	readonly id: string;
 	readonly seq: number;
 	readonly text: string;
-	/** how it reads: a failure is red, a stop quiet, anything else plain */
-	readonly tone: "" | "fail" | "stop";
+	/** the task's title or the agent's role after the text, else "" */
+	readonly name: string;
+	/** a failure's text is red */
+	readonly tone: "" | "fail";
 	/** "exit 2" beside a failure, else "" */
 	readonly code: string;
 }
@@ -186,11 +188,13 @@ export function reduce(s: State, input: Input): State {
 			if ((e as { source?: string }).source === "system") {
 				// a runtime notice, not the person: a quiet line inside a live run, nothing otherwise
 				// ADR-0062: a line from another session is its own row, not a notice
-				const item: Notice | Peer = peerOf(e.seq, (e as { via?: Parameters<typeof peerOf>[1] }).via, text) ?? { kind: "notice", id: `n${e.seq}`, seq: e.seq, ...noticeOf(text, (id) => { const st = stepOfTask(s, id); const c = typeof st?.input?.["command"] === "string" ? st.input["command"] : ""; return c === "" ? null : titleOf(c, st?.input?.["description"]); }) };
-				if (turn !== undefined && turn.phase === "running") turn.items.push(item);
+				const via = (e as { via?: Parameters<typeof peerOf>[1] }).via;
+				const peer = peerOf(e.seq, via, text);
+				const items: readonly (Notice | Peer)[] = peer !== null ? [peer] : noticesOf(text, via, (id) => { const st = stepOfTask(s, id); const c = typeof st?.input?.["command"] === "string" ? st.input["command"] : ""; return c === "" ? null : titleOf(c, st?.input?.["description"]); }).map((line, i) => ({ kind: "notice", id: i === 0 ? `n${e.seq}` : `n${e.seq}-${i}`, seq: e.seq, ...line }));
+				if (turn !== undefined && turn.phase === "running") turn.items.push(...items);
 				// no run live: a task's end woke the Work, and this input starts its run, which opens on the notice
-				else s.turns.push({ id: `t${e.seq}`, user: "", woke: true, pictures: [], files: [], items: [item], phase: "running", startedAt: null, endedAt: null, outcome: null, detail: null, live: null, footer: null, endSeq: null });
-				note(item);
+				else s.turns.push({ id: `t${e.seq}`, user: "", woke: true, pictures: [], files: [], items: [...items], phase: "running", startedAt: null, endedAt: null, outcome: null, detail: null, live: null, footer: null, endSeq: null });
+				note(items[0]!);
 				return s;
 			}
 			if (turn !== undefined && turn.phase === "running") {
@@ -360,7 +364,7 @@ function frame(s: State, name: string, data: unknown): void {
 		case "compaction": {
 			const f = data as CompactionFrame;
 			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
-			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, tone: "stop", code: "" });
+			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, name: "", tone: "", code: "" });
 			return;
 		}
 		case "wait":

@@ -1,5 +1,6 @@
 import { compaction } from "./compaction.js";
 import { models } from "./models.js";
+import { notices } from "./notices.js";
 import { pages } from "./pages.js";
 import { settings } from "./settings.js";
 import { updates } from "./updates.js";
@@ -389,10 +390,7 @@ export const en = {
 	...models,
 	...pages,
 	...updates,
-	noticeWaiting: "Kiso is waiting for you",
-	noticeWaitingBody: "{tool} in {folder}",
-	noticeDone: "Kiso finished",
-	noticeDoneBody: "A Work in {folder} is done",
+	...notices,
 	denied_step: "not allowed",
 } as const;
 

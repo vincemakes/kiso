@@ -155,8 +155,9 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 						</Fragment>
 					) : seg.item.kind === "notice" ? (
 						<div key={seg.item.id} className={`note ${seg.item.tone}`} data-kind="notice">
-							{seg.item.text}
-							{seg.item.code === "" ? null : <small>{seg.item.code}</small>}
+							<span className="what">{seg.item.name === "" ? seg.item.text : `${seg.item.text}:`}</span>
+							{seg.item.name === "" ? null : <span className="name" title={seg.item.name}>{seg.item.name}</span>}
+							{seg.item.code === "" ? null : <span className="code">· {seg.item.code}</span>}
 						</div>
 					) : null;
 				const cards = "cards" in seg ? seg.cards.map((c) => (c.name === "message" ? <MessagedRow key={c.id} step={c} /> : c.name === "ask_user" ? <AskCard key={c.id} step={c} /> : <SessionCard key={c.id} step={c} />)) : null;
