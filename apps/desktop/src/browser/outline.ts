@@ -2,7 +2,7 @@
  * A page as text, from the debugger's accessibility tree: headings, text, links, buttons and fields with their states, in the page's
  * order. The whole page, not only what the picture shows. Pure (scripts/checks/outline.mjs).
  */
-import { HIDDEN, type Clean } from "./redact.js";
+import { HIDDEN, kept, type Clean } from "./redact.js";
 
 interface Value {
 	readonly value?: unknown;
@@ -30,7 +30,7 @@ const FIELDS = new Set(["textbox", "searchbox", "spinbutton"]);
 const HOLDERS = new Set([...FIELDS, "combobox"]);
 const PAGE = new Set(["RootWebArea", "WebArea"]);
 
-const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : String(value.value).replace(/\s+/g, " ").trim());
+const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : kept(String(value.value)).replace(/\s+/g, " ").trim());
 const cut = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s);
 
 /** In words: "checked", "disabled", "expanded". What is not said does not hold, but for a box or a disclosure, which say both. */

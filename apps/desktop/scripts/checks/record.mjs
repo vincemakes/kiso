@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_LOGGED, MAX_REQUESTS, PageRecord } from "../../dist/browser/record.js";
-import { cleaner } from "../../dist/browser/redact.js";
+import { cleaner, MAX_KEPT } from "../../dist/browser/redact.js";
 
 const PAGE = "http://localhost:3000/a";
 const said = (record, clean = cleaner()) => record.take(PAGE, clean).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));
@@ -105,4 +105,21 @@ test("a secret is taken out before a long message is cut", () => {
 	const key = `gh${"p_"}${"a1B2".repeat(9)}`;
 	log(r, "error", text(`${"x".repeat(2_030)} ${key}`));
 	assert.doesNotMatch(said(r).join("\n"), /ghp_/);
+});
+
+test("what is far too long is not kept, never cut as it came, and says how long it was", () => {
+	const r = new PageRecord();
+	const key = `gh${"p_"}${"a1B2".repeat(9)}`;
+	const huge = key + "x".repeat(30_000_000);
+	log(r, "error", text(huge));
+	r.heard("Runtime.exceptionThrown", { exceptionDetails: { text: "Uncaught", exception: { type: "object", description: `Error: ${huge}\n    at a` } } });
+	ask(r, "1", `http://localhost:3000/a?q=${huge}`).ok(404);
+	log(r, "error", text(`${"y".repeat(MAX_KEPT - 100)} ${key}`));
+	const cleaned = [];
+	const lines = said(r, (t) => (cleaned.push(t.length), cleaner()(t)));
+	assert.ok(Math.max(...cleaned) <= MAX_KEPT, "no longer text is held, or cleaned");
+	assert.equal(lines[1], `- TIME error: (a text of ${huge.length} characters, too long to be read)`);
+	assert.match(lines[2], /error: \(a text of 300000\d\d characters/);
+	assert.match(lines.at(-1), /GET \/\(an-address-of-300000\d\d-characters\) Fetch, 404/);
+	assert.doesNotMatch(lines.join("\n"), /ghp_/);
 });

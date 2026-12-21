@@ -42,7 +42,7 @@ const READ_FIELDS = `(() => {
 /** The values of its password, one-time-code and card fields, and of those named like a secret. */
 export async function secretsOf(page: WebContents): Promise<string[]> {
 	const fields = await (await apart(page))<[string, string, string, string][]>(READ_FIELDS);
-	return fields.filter(([type, filled, names]) => type === "password" || /password|one-time-code|\bcc-/i.test(filled) || secretField(names)).map(([, , , value]) => value);
+	return fields.filter(([type, filled, names]) => type === "password" || /password|one-time-code|\bcc-/i.test(filled) || secretField(names)).map(([, , , value]) => value).filter((value) => value.length <= MAX_READ);
 }
 
 /** The value of a script of the model's as JSON; or what came instead, in words, and whether it may still run. */

@@ -1,12 +1,13 @@
 import { originKey } from "./policy.js";
-import { cutTo, HIDDEN, secretName, type Clean } from "./redact.js";
+import { cutTo, HIDDEN, kept, keptAddress, secretName, type Clean } from "./redact.js";
 import type { RefusedRequest } from "./tabs.js";
 
 /**
  * What a model's page logged and asked for since it was last looked at, from its debugger. It only listens: what a page may load is
  * decided in one place, tabs.ts, and what was refused there is said from there. Pure (scripts/checks/record.mjs).
  *
- * Texts are kept as they came, and cleaned and cut when they are read: the values to take out are known only then.
+ * Texts are kept as they came, or not at all when they are too long, and cleaned and cut when they are read: the values to take out are
+ * known only then.
  */
 
 export const MAX_LOGGED = 50;
@@ -160,7 +161,8 @@ export class PageRecord {
 		return out;
 	}
 
-	#log(level: string, text: string): void {
+	#log(level: string, whole: string): void {
+		const text = kept(whole);
 		// Electron's own to its developers, in an app that is not packaged; not the page's
 		if (/^(%c)?Electron Security Warning/.test(text)) return;
 		const last = ++this.#count;
@@ -172,7 +174,7 @@ export class PageRecord {
 
 	/** The newest are kept, and what failed before what did not. */
 	#ask(id: string, request: Request): void {
-		this.#requests.set(id, request);
+		this.#requests.set(id, { ...request, url: keptAddress(request.url) });
 		if (this.#requests.size <= MAX_REQUESTS) return;
 		const least = [...this.#requests].find(([, r]) => r.done === true && (r.status ?? 0) < 400) ?? [...this.#requests][0]!;
 		this.#requests.delete(least[0]);

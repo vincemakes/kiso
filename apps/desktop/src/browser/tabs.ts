@@ -3,6 +3,7 @@ import { BaseWindow, session as sessions, shell, WebContentsView, type Event, ty
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
 import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
 import { PageRecord } from "./record.js";
+import { kept, keptAddress } from "./redact.js";
 
 /**
  * The sites' views in the window (plan-desktop-browser-2026-12-20, sections 4.2 and 4.3). Two kinds of partition, both in memory:
@@ -148,7 +149,7 @@ export class BrowserTabs {
 			const decision = decideRequest(details, context());
 			const tab = [...this.#tabs.values()].find((t) => t.owner === "model" && t.view.webContents.id === details.webContentsId);
 			if (details.resourceType === "mainFrame" && decision.allow) tab?.refused.splice(0);
-			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: details.url, at: Date.now() });
+			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: keptAddress(details.url), at: Date.now() });
 			answer({ cancel: !decision.allow });
 		});
 		this.#agents.set(key, agent);
@@ -253,7 +254,7 @@ export class BrowserTabs {
 				if (method === "Page.fileChooserOpened") say("a file chooser was refused");
 				if (method !== "Page.javascriptDialogOpening") return;
 				// leaving a page is always allowed; every other question is answered with Cancel
-				if (params.type !== "beforeunload") say(`the page showed a message (${params.type}), answered with Cancel: ${String(params.message)}`);
+				if (params.type !== "beforeunload") say(`the page showed a message (${params.type}), answered with Cancel: ${kept(String(params.message))}`);
 				void page.debugger.sendCommand("Page.handleJavaScriptDialog", { accept: params.type === "beforeunload" }).catch(() => undefined);
 			});
 			// the network's is listened to and not asked to stop anything: the one listener above judges (section 7 of the design)

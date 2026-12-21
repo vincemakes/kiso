@@ -103,6 +103,17 @@ export function cleanJson(json: string, clean: Clean): string {
 	}
 }
 
+/** A text of a page's as long as it may be to be kept and cleaned in main; a longer one is neither, and its place says how long it was. It is
+ *  never cut here: it has not been cleaned yet. */
+export const MAX_KEPT = 100_000;
+export const kept = (text: string): string => (text.length > MAX_KEPT ? `(a text of ${text.length} characters, too long to be read)` : text);
+/** The same for an address, which keeps its server. */
+export function keptAddress(url: string): string {
+	if (url.length <= MAX_KEPT) return url;
+	const { protocol, host } = URL.parse(url) ?? { protocol: "unknown:", host: "" };
+	return `${protocol}//${host}/(an-address-of-${url.length}-characters)`;
+}
+
 /** At most `max` bytes of a text that has been cleaned; what is left out is said. */
 export function cutTo(text: string, max: number): string {
 	const bytes = Buffer.from(text);
