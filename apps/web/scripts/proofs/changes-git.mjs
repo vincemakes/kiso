@@ -40,7 +40,7 @@ writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$1 $2" in\n"auth status") exit 
 chmodSync(join(bin, "gh"), 0o755);
 const use = { type: "usage", inputTokens: 3000, outputTokens: 50, cacheRead: 0, cacheWrite: null, known: true };
 const turn = (text) => ({ events: [{ type: "text_delta", text }, use, { type: "stop", reason: "end_turn" }] });
-const app = await launchApp({ data: scratch("git-data"), workspace: ws, fauxScript: [turn("Looked."), turn("Again.")], env: { PATH: `${bin}:${process.env.PATH}`, KISO_WEB_SESSION: "gitw", ...ID } });
+const app = await launchApp({ data: scratch("git-data"), workspace: ws, fauxScript: [turn("Looked."), turn("Again."), turn("Routes.")], env: { PATH: `${bin}:${process.env.PATH}`, KISO_WEB_SESSION: "gitw", ...ID } });
 const q = (js) => app.evaluate(js);
 const text = (sel) => app.text(sel).then((v) => v ?? "");
 await q(`window.__kiso.send("look at the branch")`);
@@ -90,5 +90,25 @@ const sum = parts.filter(([k]) => k !== "free").reduce((n, [, v]) => n + v, 0);
 check(["conversation", "system", "tools"].every((k) => parts.some(([p]) => p === k)) && Math.abs(sum - 3000) <= 150, `the breakdown lists the conversation, the system prompt and the tools, and they add up to the measured 3,000 (${sum})`);
 const oneLine = await q("[...document.querySelectorAll('[data-part]')].every((e, i, all) => { const n = e.querySelector('span'); return getComputedStyle(n).whiteSpace === 'nowrap' && n.title === n.textContent && (i === 0 || all[i - 1].getBoundingClientRect().bottom <= e.getBoundingClientRect().top + 0.5); })");
 check(oneLine, "each part's name keeps to one line (cut, its full text on hover), so no row runs into the next (owner 2026-11-03: Project instructions wrapped over Tools)");
+
+// a ticked path is one file, not a pattern: `[id]` also matches a folder named `i`
+const routes = (state) => ["[id]", "i"].map((d) => join(ws, "app", d, `${state}.ts`));
+for (const f of [...routes("edited"), ...routes("gone")]) (mkdirSync(join(f, ".."), { recursive: true }), writeFileSync(f, "one\n"));
+git(ws, "add", ".");
+git(ws, "commit", "-qm", "routes");
+for (const f of [...routes("edited"), ...routes("fresh")]) writeFileSync(f, "two\n");
+for (const f of routes("gone")) rmSync(f);
+await q(`window.__kiso.send("the routes")`);
+await waitUntil(async () => (await app.count("[data-act=commit]")) === 1, 30_000);
+await app.click("[data-act=commit]");
+const listed = await waitUntil(async () => (await app.count("[data-commit-file]")) === 6);
+for (const state of ["edited", "gone", "fresh"]) await app.click(`[data-commit-file='app/i/${state}.ts']`);
+await q(`(() => { const el = document.querySelector('[data-field=commit-message]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'the id route'); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await app.click("[data-act=git-confirm]");
+const closed = await waitUntil(async () => (await app.count("[data-kind=git-dialog]")) === 0);
+const held = git(ws, "show", "--name-status", "--no-renames", "--format=%s", "HEAD").split("\n");
+const left = git(ws, "status", "--porcelain", "--untracked-files=all").split("\n").map((l) => l.trim());
+check(listed && closed && held[0] === "the id route", "six changed files, the three under app/[id] ticked: the commit is made");
+for (const [state, code, open] of [["edited", "M", "M"], ["gone", "D", "D"], ["fresh", "A", "??"]]) check(held.includes(`${code}\tapp/[id]/${state}.ts`) && !held.includes(`${code}\tapp/i/${state}.ts`) && left.includes(`${open} app/i/${state}.ts`), `a path with brackets commits that file alone (${state}): app/i/${state}.ts, not ticked, stays uncommitted`);
 await app.close();
 verdict();

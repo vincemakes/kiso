@@ -96,8 +96,9 @@ export async function commit(cwd: string, message: string, paths: readonly strin
 	const listed = await statusOf(cwd);
 	const strange = paths.filter((p) => !listed.has(p));
 	if (strange.length > 0) throw new Refusal(400, `not a changed file of this folder: ${strange.join(", ")}`);
-	await run(cwd, "git", ["add", "--", ...paths]);
-	await run(cwd, "git", ["commit", "-m", message, "--", ...paths]).catch((e: Error) => {
+	const ticked = paths.map((p) => `:(literal)${p}`); // as written: `app/[id]/page.ts` is one file, not a pattern
+	await run(cwd, "git", ["add", "--", ...ticked]);
+	await run(cwd, "git", ["commit", "-m", message, "--", ...ticked]).catch((e: Error) => {
 		throw new Refusal(409, `git refused the commit: ${e.message}`);
 	});
 	return { sha: (await run(cwd, "git", ["rev-parse", "--short", "HEAD"])).trim() };
