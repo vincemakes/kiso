@@ -7,7 +7,7 @@ import electron = require("electron");
  * - `kisoPathOf`: where a file the person dropped or chose is on this computer, so that a file of any size can go to the model by its
  *   path. An empty string for a file that has no place on disk (a pasted picture). Nothing is read here.
  * - `kisoBrowser`: the page tab's real view (src/browser/bridge.ts). Main checks who calls, from which frame and origin, the call's
- *   shape and the tab, whatever is sent here. Only while the app's switch for it is on (KISO_DESKTOP_VIEW=1).
+ *   shape and the tab, whatever is sent here. Not when the app's switch for it is off (KISO_DESKTOP_VIEW=0).
  */
 const own = electron.ipcRenderer.sendSync("kiso:own-origin") as { origin?: string; view?: boolean } | undefined;
 if (typeof own?.origin === "string" && own.origin !== "" && own.origin === location.origin) {
