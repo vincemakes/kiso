@@ -3,7 +3,7 @@ import type { FileReply } from "../../shared/files.js";
 import { fmt, t } from "../i18n/index.js";
 import { fetchFile, Refused } from "../state/api.js";
 import type { State } from "../state/model.js";
-import { changesOf, writesOf } from "../state/panels.js";
+import { changesOf, IMAGE, writesOf } from "../state/panels.js";
 import { hasSiteView, useSiteView } from "../state/siteview.js";
 import type { Mode } from "../state/sides.js";
 import { Markdown } from "../stream/Answer.js";
@@ -12,7 +12,6 @@ import { useImageSrc } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
 import { coloured } from "./tokens.js";
 
-const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const MARKDOWN = /\.(md|markdown)$/i;
 const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "pdf"], [/\.(mp4|webm|mov)$/i, "video"], [/\.(mp3|wav)$/i, "audio"]];
 /** a document's own words are its Text; anything else's are its Code */

@@ -17,7 +17,7 @@ const { patchLines } = await import("../../dist/renderer/state/diff.js");
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=p", "-c", "user.email=p@x", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const put = (path, text) => (mkdirSync(join(ws, path, ".."), { recursive: true }), writeFileSync(join(ws, path), text));
 const ask = (cwd, diff, scope = "branch") => gitRead(cwd, new URLSearchParams({ diff, scope })).then((r) => r, (e) => ({ status: e.status, why: e.message }));
-const lines = (r) => patchLines(r.text).map((l) => `${l.n ?? ""}${{ add: "+", del: "-", ctx: " ", gap: "~" }[l.kind]}${l.text}`);
+const lines = (r) => patchLines(r.text).map((l) => `${l.kind === "gap" ? "" : (l.n ?? "")}${{ add: "+", del: "-", ctx: " ", gap: "~" }[l.kind]}${l.text}`);
 
 const rows = Array.from({ length: 40 }, (_, i) => `const v${i + 1} = ${i + 1};`);
 git(ws, "init", "-q", "-b", "main");
@@ -47,6 +47,8 @@ const got = lines(page);
 check(got.join("|") === ["1 const v1 = 1;", "2-const v2 = 2;", "2+const v2 = 'two';", ...[3, 4, 5].map((n) => `${n} const v${n} = ${n};`), "~22", ...[28, 29, 30].map((n) => `${n} const v${n} = ${n};`), "31-const v31 = 31;", ...[31, 32, 33].map((n) => `${n} const v${n + 1} = ${n + 1};`)].join("|"), `a file with a pattern's signs in its name, alone: its lines numbered in the file they are in, 22 unchanged ones between its two parts (${got.length})`);
 check(lines(await ask(ws, "made here.ts")).join("|") === "1+// by a command|2+export {};" && lines(await ask(ws, "gone.txt", "uncommitted")).join() === "1-was here", "a file a command made, and one it removed");
 const all = await gitRead(ws, new URLSearchParams());
+const full = lines(await gitRead(ws, new URLSearchParams({ diff: "app/[id]/page.ts", scope: "branch", whole: "1" })));
+check(full.length === 41 && !full.some((l) => l.includes("~")) && full.filter((l) => /[-+]/.test(l[l.search(/\D/)])).length === 3, `asked for whole, the file comes with its unchanged lines too (${full.length} lines)`);
 const names = (files) => files.map((f) => f.path).sort().join();
 check(names(all.uncommitted) === "big.txt,came.txt,gone.txt,home/key.txt,made here.ts,pic.bin,sub/new.txt" && names(all.files) === "app/[id]/page.ts,app/i/page.ts,big.txt,came.txt,gone.txt,home/key.txt,left.txt,made here.ts,pic.bin,sub/new.txt", "the two lists: the whole branch, and what is in no commit yet");
 const state = (files, path) => files.find((f) => f.path === path)?.state;

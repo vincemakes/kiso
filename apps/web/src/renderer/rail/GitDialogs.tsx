@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { GitFile } from "../../shared/git.js";
 import { fmt, t } from "../i18n/index.js";
+import type { GitStep } from "../state/panels.js";
 
 /** A dialog over the window: Esc or Cancel closes it; nothing it holds is done until its confirm. `kind` names it for the proofs. */
 export function Dialog({ kind = "git", danger = false, title, sub, busy, off = false, noCancel = false, error, confirm, alt, onConfirm, onCancel, children }: { readonly alt?: { readonly label: string; readonly onClick: () => void } | undefined; readonly off?: boolean; readonly noCancel?: boolean; readonly kind?: string; readonly danger?: boolean; readonly title: string; readonly sub: string; readonly busy: boolean; readonly error: string | null; readonly confirm: string; readonly onConfirm: () => void; readonly onCancel: () => void; readonly children: ReactNode }): ReactNode {
@@ -61,6 +62,13 @@ export function CommitDialog({ branch, files, draft, onCommit, onCancel }: { rea
 		</Dialog>
 	);
 }
+
+/** The key that opens one of the two dialogs, in the Overview and in Changes. */
+export const GitKey = ({ step, className, onDialog }: { readonly step: GitStep; readonly className: string; readonly onDialog: (dialog: GitStep) => void }): ReactNode => (
+	<button className={className} onClick={() => onDialog(step)} data-act={step === "pr" ? "create-pr" : "commit"}>
+		{step === "pr" ? t.prOpen : t.commitOpen}
+	</button>
+);
 
 /** A pull request: its title and description, drafted from the branch's commits and editable; confirm pushes the branch and opens it. */
 export function PrDialog({ branch, base, ahead, draft, onCreate, onCancel }: { readonly branch: string; readonly base: string; readonly ahead: number; readonly draft: () => Promise<{ readonly title: string; readonly body: string }>; readonly onCreate: (title: string, body: string) => Promise<void>; readonly onCancel: () => void }): ReactNode {

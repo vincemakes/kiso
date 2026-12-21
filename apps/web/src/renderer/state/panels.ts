@@ -62,6 +62,53 @@ export const scopeOf = (git: GitReply, asked?: Scope): Scope => ((all) => (asked
 export const filesIn = (git: GitReply, scope: Scope): readonly GitFile[] => [...(scope === "branch" ? git.files : scope === "uncommitted" ? git.uncommitted : [])].sort((a, b) => (a.path < b.path ? -1 : 1));
 export const totalOf = (files: readonly { readonly added: number | null; readonly removed: number | null }[]): { readonly added: number; readonly removed: number } => ({ added: files.reduce((n, f) => n + (f.added ?? 0), 0), removed: files.reduce((n, f) => n + (f.removed ?? 0), 0) });
 
+/** What a folder's changes wait for: a commit, then a pull request where one can be opened and none is. */
+export type GitStep = "commit" | "pr";
+export const stepOf = (git: GitReply | null): GitStep | null => (git?.repo !== true ? null : git.dirty ? "commit" : git.pr === null && git.canPr && git.ahead > 0 ? "pr" : null);
+
+/** A changed file as the tree lists it. */
+export interface TreeFile {
+	readonly path: string;
+	readonly added: number;
+	readonly removed: number;
+	/** "new" or "deleted", where a word says it */
+	readonly word: string | undefined;
+}
+export interface TreeRow {
+	/** the folder, from the Work's own and with its last slash; a file's row has `file` */
+	readonly dir: string;
+	readonly name: string;
+	readonly depth: number;
+	readonly file?: TreeFile;
+	/** the files in the folder */
+	readonly count: number;
+}
+/** The rows of the changed files' tree. `files` in the order of their paths, so a folder's stand together; a folder that holds one folder and
+ *  nothing else shares its row (`src/renderer`); what lies in a folded one has no row. */
+export function treeRows(files: readonly TreeFile[], folded: ReadonlySet<string>, base = "", depth = 0): TreeRow[] {
+	const out: TreeRow[] = [];
+	for (let i = 0; i < files.length; ) {
+		const path = files[i]!.path;
+		const cut = path.indexOf("/", base.length) + 1;
+		if (cut === 0) {
+			out.push({ dir: base, name: path.slice(base.length), depth, file: files[i++]!, count: 1 });
+			continue;
+		}
+		let dir = path.slice(0, cut);
+		let end = i;
+		while (end < files.length && files[end]!.path.startsWith(dir)) end += 1;
+		// in order, so what the first and the last share, all do
+		for (let next = cut; next > 0 && files[end - 1]!.path.startsWith(path.slice(0, next)); next = path.indexOf("/", next) + 1) dir = path.slice(0, next);
+		out.push({ dir, name: dir.slice(base.length, -1), depth, count: end - i });
+		if (!folded.has(dir)) out.push(...treeRows(files.slice(i, end), folded, dir, depth + 1));
+		i = end;
+	}
+	return out;
+}
+
+/** A picture by its name. */
+export const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
+
 /** The path a step wrote, as the folder sees it (`root` is the folder's real path; absolute paths inside it are made relative). */
 export function relativeTo(root: string | null, path: string): string {
 	return root !== null && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path.replace(/^\.\//, "");

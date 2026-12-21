@@ -3,7 +3,7 @@ import { t } from "../i18n/index.js";
 import { fetchFile, fetchTree } from "../state/api.js";
 import type { GitReply } from "../../shared/git.js";
 import type { State } from "../state/model.js";
-import { discoverUrls, writesOf } from "../state/panels.js";
+import { discoverUrls, writesOf, type GitStep } from "../state/panels.js";
 import { isRunning } from "../state/taskname.js";
 import { changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
 import { nameOf, titleIn } from "../stream/Artifacts.js";
@@ -27,6 +27,8 @@ interface Props {
 	/** the folder's changes from git (null: not read yet), and reading them again */
 	readonly git: GitReply | null;
 	readonly onGit: () => Promise<void>;
+	/** the commit dialog, or the pull request's */
+	readonly onDialog: (dialog: GitStep) => void;
 	readonly onSide: (change: (s: Side) => Side) => void;
 	/** the composer is about to take something: make room for it */
 	readonly onShown: () => void;
@@ -59,7 +61,7 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
  * the Work's `Side` (state/sides.ts). The tab in front is drawn; one with a live frame stays drawn behind the others, so its
  * page keeps where it was.
  */
-export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onSide, onShown, onFull, onClose }: Props): ReactNode {
+export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose }: Props): ReactNode {
 	const { tabs, front, width } = side;
 	const [root, setRoot] = useState<string | null>(null);
 	const [inFolder, setInFolder] = useState<number | null>(null);
@@ -122,7 +124,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 			case "outputs":
 				return <Outputs state={state} wkey={wkey} root={root} frames={frames} />;
 			case "changes":
-				return <Changes state={state} root={root} wkey={wkey} git={git} what={what} onScope={(scope) => set({ kind: "changes", scope })} onRead={onGit} />;
+				return <Changes state={state} root={root} wkey={wkey} git={git} what={what} onWhat={set} onRead={onGit} onDialog={onDialog} />;
 			case "term":
 				return <Term state={state} wkey={wkey} sessionId={sessionId} chosen={what.task} onChoose={(task) => set({ kind: "term", task })} />;
 			case "files":
