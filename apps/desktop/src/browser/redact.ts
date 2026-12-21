@@ -2,8 +2,8 @@ import { findSecret } from "@vincemakes/kiso-secrets";
 
 /**
  * What is taken out of a page's words before the model reads them: the values of password, one-time-code and card fields and of fields
- * named like a secret, wherever they stand; what an address or an object holds under such a name; `Authorization` and `Cookie`; and what
- * looks like a token (kiso-secrets). Best effort: a script can write a secret in a way that nothing here knows, and a picture is not
+ * named like a secret, wherever they stand; what an address, an object or a plain `name=value` holds under such a name; `Authorization`
+ * and `Cookie`; and what looks like a token (kiso-secrets). Best effort: a script can write a secret in a way that nothing here knows, and a picture is not
  * cleaned at all. Always before a text is cut, or half a token would be left that no longer looks like one. Pure (scripts/checks/redact.mjs).
  */
 
@@ -58,6 +58,29 @@ const RULES: readonly { readonly find: RegExp; readonly named?: (name: string) =
 	{ find: /(?<q>\\*["'])(?<n>[\w.$ -]{1,100})\k<q>\s*:\s*(?=(?<p>\\*["'])(?<v>[^]*?)(?:(?<!\\)\k<p>|$)|(?<w>-?\d[\d.]*))/dg, named: secretName },
 ];
 
+/** `name=value` and `name: value` as a log line or a sentence has them: the name is what stands right before the sign, so "token count=12" is a
+ *  count. In an address the rule above knows better where a value ends. */
+const PLAIN = /(?<![\w.$%-]|[?&#;](?=[^\s:=]{0,100}=))(?<n>(?:api|access|private|secret|client|auth|encryption|signing) key|session id|card number|one[ -]time code|[\w.$-]{1,100})(?:(?:\\*["'])?[ \t]{0,8}=|[ \t]{0,8}:)(?![=>])[ \t]{0,8}/gi;
+/** Its value: without quotes it ends at a space. Words that say how a secret is, and not what, are left, and what is hidden already; so is the start of an object or a
+ *  list, whose own names are looked at. */
+const PLAIN_VALUE = /(?!(?:null|undefined|true|false|none|empty|missing|required|invalid|expired|\[hidden\])[,;.)\]}]*(?:[\s"'`<>\\{[]|$)|[{[](?:[\s"'`{[\]}]|$))(?:(?<p>\\*["'`])(?<v>[^]*?)(?:(?<!\\)\k<p>|$)|(?<w>(?:(?:bearer|basic)[ \t]+)?(?:[^\s"'`<>\\]|\\(?!["'`\\]))+))/diy;
+
+function* plain(text: string): Generator<[number, number]> {
+	let past = 0;
+	for (const { groups, index, 0: all } of text.matchAll(PLAIN)) {
+		// read once: a long word full of names would be read again from each of them
+		if (index < past || !secretName(groups!["n"]!)) continue;
+		PLAIN_VALUE.lastIndex = index + all.length;
+		const found = PLAIN_VALUE.exec(text);
+		const at = found?.indices!.groups!["v"] ?? found?.indices!.groups!["w"];
+		if (at === undefined) continue;
+		past = at[1];
+		// the comma after it is the line's
+		const end = found!.groups!["w"] === undefined ? at[1] : at[0] + found!.groups!["w"].replace(/[,;]{1,3}$/, "").length;
+		if (end > at[0]) yield [at[0], end];
+	}
+}
+
 /** A page's words with its secrets taken out. */
 export type Clean = (text: string) => string;
 
@@ -71,6 +94,7 @@ export function cleaner(values: Iterable<string> = []): Clean {
 				const at = indices!.groups!["v"] ?? indices!.groups!["w"];
 				if (at !== undefined && at[1] > at[0] && named?.(groups!["n"] ?? "") !== false) spans.push(at);
 			}
+		for (const at of plain(text)) spans.push(at);
 		if (known !== undefined) for (const { index, 0: value } of text.matchAll(known)) spans.push([index, index + value.length]);
 		for (let from = 0, left = MAX_TOKENS, found = findSecret(text); found !== null; found = findSecret(text.slice(from))) {
 			// each is a search of all that follows: a text that is a list of tokens is hidden from here on

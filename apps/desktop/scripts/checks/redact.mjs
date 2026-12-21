@@ -34,6 +34,42 @@ test("headers, and names in an object written as text, at any depth of quoting",
 	assert.equal(clean("The token is missing. Reset your password"), "The token is missing. Reset your password");
 });
 
+test("a plain name=value or name: value, as a log line has it", () => {
+	const hides = (text, out) => assert.equal(clean(text), out.replaceAll("*", HIDDEN), text);
+	hides("session restored, token=ses_2d66aad4", "session restored, token=*");
+	hides("token: ses_2d66 for ada", "token: * for ada");
+	hides("password = hunter and more", "password = * and more");
+	hides("user.accessToken=q1 page=2", "user.accessToken=* page=2");
+	hides("API key: abc, the card number: 4111", "API key: *, the card number: *");
+	hides("one-time code: 123456", "one-time code: *");
+	hides(`token="a b\\"c" n='1'`, `token="*" n='1'`);
+	hides("secret: 'a b' next", "secret: '*' next");
+	hides('"token" = "a b", next', '"token" = "*", next');
+	hides("saved: token=abc", "saved: token=*");
+	hides("(password:x1)", "(password:*");
+	hides("token: Bearer abc next", "token: * next");
+	hides("sent Authorization: Bearer abc\nnext", "sent Authorization: *\nnext");
+	hides('sent {"Authorization":"Bearer abc"} ok', 'sent {"Authorization":"*"} ok');
+	hides("auth: Bearer abcdefgh1 ok", "auth: Bearer * ok");
+	hides("credentials: { user: ada, password: x1 }", "credentials: { user: ada, password: * }");
+	hides("password=[abc]", "password=*");
+	hides("#token: abc", "#token: *");
+	hides("Reset password: step 2", "Reset password: * 2");
+	assert.equal(clean(`{id: 7, token: ${HIDDEN}}`), `{id: 7, token: ${HIDDEN}}`, "what is hidden already is left, and the bracket after it");
+	const once = clean('token=abc "secret" = "x" jwt: y');
+	assert.equal(clean(once), once, "a second time changes nothing");
+});
+
+test("ordinary lines stay as they are", () => {
+	for (const line of ["token count=12", "tokens: 420", "max_tokens=4096, tokens=5", "token usage: 5", "Token: missing", "password: required.", "token: undefined, user: ada", '{"token":null,"n":1}', "secret=false", "if (token === saved)", "token == null", "token => use(token)", "password length: 8", "client id: 7", "sessions: 3", "key=ArrowUp", "author: Ada", "12:30:05 GET /a 404", "The token is missing: sign in again", "password:\nname: Ada", "credentials: {}", "secret: ["]) assert.equal(clean(line), line);
+});
+
+test("a long text of nothing but names or signs is read in time", () => {
+	const from = Date.now();
+	for (const piece of ["token=", "token: ", "a", "a ", " ", "token   ", "x:'", "token='", "token=\\", "&a", ";a:", "api ", "=", "token=a&", "token:null,", "a:b=c&d;", "token.a:"]) clean(piece.repeat(Math.ceil(100_000 / piece.length)));
+	assert.ok(Date.now() - from < 2_000, `${Date.now() - from} ms`);
+});
+
 test("the known values of fields, as they are written in a text, an address and JSON", () => {
 	const value = 'pä ss"w/9 long';
 	const known = cleaner([value, "4111 1111 1111 1111"]);
@@ -57,12 +93,13 @@ test("what hides one part leaves no part of another", () => {
 });
 
 test("a value of `eval`: by its names, its strings, and in JSON", () => {
-	const json = JSON.stringify({ user: "Ada", apiKey: "k", list: [{ session_id: 77 }], tokens: 5, token: null, passwords: 2, text: `see ${GH}`, inner: JSON.stringify({ accessToken: "zz" }), [GH]: 1, client_secret: ["a"] });
+	const json = JSON.stringify({ user: "Ada", apiKey: "k", list: [{ session_id: 77 }], tokens: 5, token: null, passwords: 2, text: `see ${GH}`, inner: JSON.stringify({ accessToken: "zz" }), line: "token=ab1 for Ada", credentials: { of: { n: 1 } }, [GH]: 1, client_secret: ["a"] });
 	const out = JSON.parse(cleanJson(json, clean).replaceAll(/:\[hidden\]/g, `:"${HIDDEN}"`));
 	assert.equal(out.user, "Ada");
 	assert.equal(out.tokens, 5);
 	assert.equal(out.token, null);
-	for (const [k, v] of [["apiKey", HIDDEN], ["client_secret", HIDDEN], ["text", `see ${HIDDEN}`], ["inner", `{"accessToken":"${HIDDEN}"}`]]) assert.equal(out[k], v, k);
+	for (const [k, v] of [["apiKey", HIDDEN], ["client_secret", HIDDEN], ["text", `see ${HIDDEN}`], ["inner", `{"accessToken":"${HIDDEN}"}`], ["line", `token=${HIDDEN} for Ada`]]) assert.equal(out[k], v, k);
+	assert.equal(out.credentials.of.n, 1, "what stands deeper under a name is looked at by its own");
 	assert.equal(out.list[0].session_id, HIDDEN);
 	assert.ok(!cleanJson(json, clean).includes(GH));
 	assert.equal(cleanJson(`"${GH}`, clean), `"${HIDDEN}`, "what is no JSON is cleaned as text, and no error quotes it");
