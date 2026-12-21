@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { PrKind } from "../../shared/git.js";
 
 const svg = (children: ReactNode, size = 15): ReactNode => (
 	<svg className="ico" viewBox="0 0 24 24" style={{ width: size, height: size }}>
@@ -33,7 +34,13 @@ export const Copy = (): ReactNode => svg(<><rect x="8" y="8" width="12" height="
 export const Check = (): ReactNode => svg(<path d="m5 12.5 4.5 4.5L19 7.5" />, 14);
 /** Fork: Lucide's `split` (ISC), turned a quarter clockwise so the stem comes in from the left and the branches part to the right (owner 2026-11-03). */
 export const Fork = (): ReactNode => svg(<g transform="rotate(90 12 12)"><path d="M16 3h5v5" /><path d="M8 3H3v5" /><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" /><path d="m15 9 6-6" /></g>, 14);
-export const PullRequest = (): ReactNode => svg(<><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="18" r="2.2" /><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-4.5M12.5 4.5 10 7l2.5 2.5" /></>, 14);
+const PR_TIP = { arrow: <path d="M18 15.8V10a3 3 0 0 0-3-3h-4.5M12.5 4.5 10 7l2.5 2.5" />, cross: <path d="M18 15.8v-5M15.8 3.8l4.4 4.4M20.2 3.8l-4.4 4.4" />, dots: <path d="M18 11.4v.01M18 7v.01" strokeWidth="2.4" /> };
+/** A pull request by its state: two branches and an arrow; a cross where it cannot go in; dots for a draft; joined once merged. */
+export const PrIcon = ({ kind }: { readonly kind: PrKind }): ReactNode => (
+	<span className="prk" data-pr-state={kind}>
+		{svg(kind === "merged" ? <><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="14" r="2.2" /><path d="M6 8.2v7.6M6.4 8.2A6.5 6.5 0 0 0 12.5 14h3.3" /></> : <><circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="18" r="2.2" /><path d="M6 8.2v7.6" />{PR_TIP[kind === "conflict" || kind === "closed" ? "cross" : kind === "draft" ? "dots" : "arrow"]}</>, 14)}
+	</span>
+);
 export const ArrowUp = (): ReactNode => svg(<path d="M12 19V5M6 11l6-6 6 6" />, 16);
 
 /** The rail's and the viewer's set: one 16 px box, one 1.75 stroke (`.i16`), so a branch, a folder and a file read the same size. */

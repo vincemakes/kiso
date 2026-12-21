@@ -50,8 +50,8 @@ const withKey = (path: string, key: string | null, more: Record<string, string> 
 export const fetchGit = (key: string | null): Promise<GitReply> => call(withKey("/desk/git", key));
 /** One changed file's lines, in the whole branch or since the last commit; `whole`: the unchanged ones too. */
 export const fetchDiff = (key: string | null, path: string, scope: string, whole = false): Promise<DiffReply> => call(withKey("/desk/git", key, { diff: path, scope, ...(whole ? { whole: "1" } : {}) }));
-/** The pull requests a Work opened or was linked to, with the state `gh` last gave. */
-export const fetchPrs = (key: string | null, session: string): Promise<{ readonly prs: readonly PrRow[] }> => call(withKey("/desk/prs", key, { session }));
+/** The pull requests a Work opened or was linked to, with the state `gh` last gave (`asking`: it is still answering); `all`: past the rail's ten. */
+export const fetchPrs = (key: string | null, session: string, all = false): Promise<{ readonly prs: readonly PrRow[]; readonly asking: boolean }> => call(withKey("/desk/prs", key, { session, ...(all ? { all: "1" } : {}) }));
 export const fetchPrDraft = (key: string | null): Promise<{ readonly title: string; readonly body: string }> => call(withKey("/desk/git", key, { draft: "1" }));
 /** On the person's confirm only: commit the ticked files; push and open the pull request. */
 export const postCommit = (key: string | null, message: string, paths: readonly string[]): Promise<{ readonly sha: string }> => call(withKey("/desk/commit", key), { message, paths });

@@ -1,3 +1,5 @@
+import type { PrKind } from "./git.js";
+
 /**
  * The history of Works across every project folder: what `GET /desk/history`
  * answers. A Work is one session; it belongs to the folder it was started in.
@@ -29,8 +31,10 @@ export interface WorkRow {
 	readonly archived?: true;
 	/** a run of it ended while the person looked elsewhere, and they have not looked at it since */
 	readonly unread?: true;
-	/** the pull request this Work made or was linked to, with the last state `gh` gave (none yet: not known) */
-	readonly pr?: { readonly number: number; readonly url: string; readonly state?: "OPEN" | "MERGED" | "CLOSED" };
+	/** the pull request this Work made or was linked to last */
+	readonly pr?: { readonly number: number; readonly url: string };
+	/** how many it has, and the one its row shows: the most urgent of those `gh` has answered for */
+	readonly prs?: { readonly n: number; readonly number: number; readonly url: string; readonly kind: PrKind };
 }
 
 export interface HistoryReply {

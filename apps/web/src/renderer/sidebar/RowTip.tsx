@@ -41,5 +41,5 @@ export function useRowTip() {
 		});
 	};
 	const tip = at === null ? null : <div className="row-tip" role="tooltip" data-kind="row-tip" style={{ top: at.top, left: at.left, maxWidth: at.maxWidth, translate: at.translate }}>{at.text}</div>;
-	return { list: { ref, onScroll: off }, row: { onMouseEnter: on, onMouseLeave: off, onClickCapture: off }, tip };
+	return { off, list: { ref }, row: { onMouseEnter: on, onMouseLeave: off, onClickCapture: off }, tip };
 }

@@ -33,11 +33,17 @@ export interface DiffReply {
 	readonly text: string;
 }
 
+/** What a pull request asks of the person, the most urgent first; "unknown" until `gh` has said enough. Merged and closed rank alike. */
+export const PR_KINDS = ["failed", "conflict", "changes", "running", "ready", "draft", "unknown", "merged", "closed"] as const;
+export type PrKind = (typeof PR_KINDS)[number];
+export const prRank = (kind: PrKind): number => Math.min(PR_KINDS.indexOf(kind), PR_KINDS.indexOf("merged"));
+
 /** One of the pull requests a Work opened or was linked to (`GET /desk/prs`); the fields after `repo` are what `gh` last said, absent until it has. */
 export interface PrRow {
 	readonly number: number;
 	readonly url: string;
 	readonly repo: string;
+	readonly kind?: PrKind;
 	readonly state?: "OPEN" | "MERGED" | "CLOSED";
 	readonly title?: string;
 	readonly additions?: number;

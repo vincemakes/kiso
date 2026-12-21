@@ -3,12 +3,12 @@ import type { Event as LogEvent } from "@vincemakes/kiso-core";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname } from "node:path";
-import { cdTargets, isGhPrCreate } from "@vincemakes/kiso-code/policy";
+import { cdTargets } from "@vincemakes/kiso-code/policy";
 import type { EnvFolder, EnvRepo } from "../shared/settings.js";
 import { Refusal } from "./files.js";
 import { branchOf, githubOf } from "./folder-info.js";
 import { tryRun } from "./git.js";
-import { lastPrOfText, type Pr } from "./prs.js";
+import { type Pr, prsOfLog, prsOfWork } from "./prs.js";
 import type { Space } from "./space.js";
 import { foldersOf } from "./work-folders.js";
 
@@ -44,18 +44,13 @@ const repoOf = (pr: Pr): EnvRepo => ({ repo: /github\.com\/([\w.-]+\/[\w.-]+)\//
 export function scanLog(events: readonly LogEvent[], base: string, home: string, dir: (p: string) => boolean = isDir): { readonly recent: string[]; readonly repos: EnvRepo[] } {
 	const calls = new Map<string, string>();
 	const recent: string[] = [];
-	const repos: EnvRepo[] = [];
 	for (const e of events) {
 		const input = e.type === "tool_call_end" ? (e.input as unknown) : null;
 		if (e.type === "tool_call_end" && e.name === "shell" && typeof input === "object" && input !== null && typeof (input as { command?: unknown }).command === "string") calls.set(e.callId, (input as { command: string }).command);
 		if (e.type !== "tool_result" || e.isError || !calls.has(e.callId)) continue;
-		const line = calls.get(e.callId)!;
-		for (const d of cdTargets(line, base, home)) if (dir(d)) recent.unshift(d);
-		const text = typeof e.content === "string" ? e.content : e.content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
-		const pr = isGhPrCreate(line) ? lastPrOfText(text) : null; // the last URL printed: the one the command made comes after any it quoted
-		if (pr !== null) repos.unshift(repoOf(pr));
+		for (const d of cdTargets(calls.get(e.callId)!, base, home)) if (dir(d)) recent.unshift(d);
 	}
-	return { recent, repos };
+	return { recent, repos: prsOfLog(events).map(repoOf) };
 }
 
 function derive(space: Space, session: string, linked: Pr | undefined): { readonly recent: readonly string[]; readonly repos: readonly EnvRepo[]; readonly prs: readonly Pr[] } {
@@ -68,15 +63,13 @@ function derive(space: Space, session: string, linked: Pr | undefined): { readon
 	if (held !== undefined && held.seq === seq) return { recent: held.recent, repos: both(held.repos), prs: held.prs };
 	const { recent, repos } = scanLog(records.map((r) => r.event), space.workspace, homedir());
 	const kept = [...new Set(recent)].filter((d, _, all) => !all.some((o) => o !== d && d.startsWith(`${o}/`))).slice(0, RECENT_MAX);
-	const out = { seq, recent: kept, repos: repos.filter((r, i) => repos.findIndex((x) => x.repo === r.repo) === i), prs: repos.filter((r, i) => repos.findIndex((x) => x.url === r.url) === i).map((r) => ({ number: r.number, url: r.url })) };
+	const out = { seq, recent: kept, repos: repos.filter((r, i) => repos.findIndex((x) => x.repo === r.repo) === i), prs: repos.map((r) => ({ number: r.number, url: r.url })) };
 	cache.set(slot, out);
 	return { recent: out.recent, repos: both(out.repos), prs: out.prs };
 }
 
-/** Every pull request this Work opened or was linked to, newest first, one per URL (the log's `gh pr create` calls and the links kept in settings). */
-export function workPrs(space: Space, session: string, links: readonly Pr[]): readonly Pr[] {
-	return [...links, ...derive(space, session, undefined).prs].filter((p, i, all) => all.findIndex((x) => x.url === p.url) === i);
-}
+/** Every pull request this Work opened or was linked to (prs.ts). */
+export const workPrs = (space: Space, session: string, own: Pr | undefined, links: readonly Pr[]): readonly Pr[] => prsOfWork(own, links, derive(space, session, undefined).prs);
 
 const shown = (p: string): string => (p.startsWith(`${homedir()}/`) ? `~${p.slice(homedir().length)}` : p);
 
