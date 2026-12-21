@@ -7,14 +7,16 @@
  * thinking is the adapter's own rule. The window is 1M: the compaction
  * trigger is 400K, well over the 200K the clear asks for.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type OpenAI from "openai";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Adapter, defineTool, type Event, type Message, type StreamOptions } from "@vincemakes/kiso-core";
 import { createOpenAICompatAdapter } from "@vincemakes/kiso-provider-openai";
 import { createAgent, SessionStore } from "@vincemakes/kiso-runtime";
+import { buildAdapter, type ColdClear, resolveContinuationScope } from "@vincemakes/kiso-runtime/internal";
 
 const MIN = 60_000;
 const TEXT = "line of source text\n".repeat(2_000); // about 10k tokens
@@ -351,6 +353,97 @@ describe("thinking goes only where the adapter sends it back", () => {
 		expect(got).toEqual(messages.filter((m) => m.role === "assistant").map((m) => adapter.replayedThinking(m as Message & { role: "assistant" }, "m")));
 		expect(got).toContain("plain");
 		expect(got).toContain("");
+	});
+});
+
+/**
+ * The tests above hand the session an adapter. The terminal and the web do
+ * not: they name a provider and an endpoint, and the terminal's /model builds
+ * the next adapter with `buildAdapter`. A layer that passed on `stream` alone
+ * would lose `replayedThinking` there, and the thinking would silently stay.
+ */
+describe("the hosts' own path: a provider and an endpoint, not an adapter", () => {
+	let server: Server;
+	let here = "";
+	let asked = 0;
+	const ELSEWHERE = "http://127.0.0.1:9/v1";
+	const ROUNDS = 10;
+
+	beforeAll(async () => {
+		server = createServer((req, res) => {
+			req.resume();
+			const i = asked++;
+			const chunk = (delta: object, finish: string | null = null): string => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			res.write(chunk({ role: "assistant", reasoning_content: `${i} ${THOUGHT}` }));
+			res.write(i < ROUNDS ? chunk({ tool_calls: [{ index: 0, id: `t${i}`, type: "function", function: { name: "read_file", arguments: `{"path":"f${i}"}` } }] }) : chunk({ content: "read them all" }));
+			res.write(chunk({}, i < ROUNDS ? "tool_calls" : "stop"));
+			res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [], usage: { prompt_tokens: 250_000, completion_tokens: 5 } })}\n\n`);
+			res.end("data: [DONE]\n\n");
+		});
+		await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+		here = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;
+	});
+	afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+	const openAt = async (dir: string, provider: "openai-compat" | "anthropic", baseUrl: string) =>
+		createAgent({ model: "m", store: new SessionStore(dir), tools: [readFile], provider, apiKey: "not-a-key", baseUrl, maxRetries: 0, contextPolicy: { tiers: { windowTokens: 1_000_000 } } }).session({ id: "s" });
+
+	/** A conversation a real run wrote over the wire, two hours old, in a directory of its own. `scoped` puts on each committed
+	 *  turn the scope the kernel stamps for that endpoint where an adapter sends an envelope. */
+	async function written(scoped = false): Promise<{ readonly dir: string; readonly asked: number }> {
+		asked = 0;
+		const first = mkdtempSync(join(tmpdir(), "kiso-cold-wire-"));
+		for await (const _ of (await openAt(first, "openai-compat", here)).run("work through the repo")) {
+			// the run lands in the log and the store
+		}
+		const dir = mkdtempSync(join(tmpdir(), "kiso-cold-wire-"));
+		cpSync(first, dir, { recursive: true, filter: (f) => !f.includes(".lock") });
+		const lines = readFileSync(join(first, "s.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Line);
+		// this adapter sends no envelope, so a real run's thinking has no scope: the rule for turns without one is what holds
+		expect(lines.some((l) => (l.event as { continuation?: unknown }).continuation !== undefined)).toBe(false);
+		const scope = resolveContinuationScope("openai-compat", "m", here);
+		const stamped = lines.map((l) => ({ ...l, ts: l.ts - 120 * MIN, event: scoped && l.event.type === "stop" ? { ...l.event, continuation: { scope, entries: [] } } : l.event }));
+		writeFileSync(join(dir, "s.jsonl"), stamped.map((l) => `${JSON.stringify(l)}\n`).join(""));
+		return { dir, asked };
+	}
+
+	const share = (c: ColdClear | null): number => c!.after / c!.before;
+
+	for (const scoped of [false, true]) {
+		const kind = scoped ? "thinking stamped with the endpoint's scope" : "thinking as a real run of this route writes it";
+		it(`${kind}: opened on the same endpoint it goes, and it is counted`, async () => {
+			const log = await written(scoped);
+			const compat = (await openAt(log.dir, "openai-compat", here)).coldClear();
+			expect(compat).toMatchObject({ clearThinking: true, before: expect.any(Number) });
+			const without = (await openAt(log.dir, "anthropic", ELSEWHERE)).coldClear();
+			expect(without).toMatchObject({ clearThinking: false });
+			// six of ten results go either way; the thinking that goes with them, and what stays, move the share only when counted
+			expect(Math.abs(share(compat) - share(without))).toBeGreaterThan(0.005);
+			expect(asked).toBe(log.asked); // deciding sent nothing
+		});
+	}
+
+	it("after a switch of model as the terminal makes it: the new adapter's rule, both ways", async () => {
+		const log = await written();
+		const session = await openAt(log.dir, "anthropic", ELSEWHERE);
+		const bind = async (provider: "openai-compat" | "anthropic", baseUrl: string) =>
+			session.setModelBinding({ adapter: await buildAdapter(provider, { apiKey: "not-a-key", baseUrl }), model: "m", provider, baseUrl, scope: resolveContinuationScope(provider, "m", baseUrl)! });
+		expect(session.coldClear()).toMatchObject({ clearThinking: false });
+		await bind("openai-compat", here);
+		expect(session.coldClear()).toMatchObject({ clearThinking: true });
+		await bind("anthropic", ELSEWHERE);
+		expect(session.coldClear()).toMatchObject({ clearThinking: false });
+		expect(asked).toBe(log.asked);
+	});
+
+	it("thinking stamped for one endpoint is withheld on another, so it is not cleared as thinking there; back on its own it is", async () => {
+		const log = await written(true);
+		const session = await openAt(log.dir, "openai-compat", ELSEWHERE);
+		expect(session.coldClear()).toMatchObject({ clearThinking: false });
+		session.setModelBinding({ adapter: await buildAdapter("openai-compat", { apiKey: "not-a-key", baseUrl: here }), model: "m", provider: "openai-compat", baseUrl: here, scope: resolveContinuationScope("openai-compat", "m", here)! });
+		expect(session.coldClear()).toMatchObject({ clearThinking: true });
+		expect(asked).toBe(log.asked);
 	});
 });
 

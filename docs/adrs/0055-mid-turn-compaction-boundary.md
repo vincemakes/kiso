@@ -1244,7 +1244,9 @@ opened again. There is no setting in this version.
 **For hosts.** Not breaking by type. `AgentSession` gains `coldClear()` and
 `coldClearAt()`. A host with tiers will see a `microcompacted` event before
 the first request of a run that starts after a long pause. An adapter may
-implement `replayedThinking(message, model)`.
+implement `replayedThinking(message, model)`. A host that wraps an adapter
+has to pass that method on with `stream`: without it the clear takes tool
+results only, and nothing says so.
 
 **Evidence.** `packages/evals/tests/cold-clear.test.ts` runs the rule over the
 real OpenAI-compatible adapter and compares request bytes: each limit of the
