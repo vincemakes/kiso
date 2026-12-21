@@ -55,13 +55,13 @@ process.on("exit", () => started.forEach((child) => child.exitCode === null && c
 /** Where the app and its program are. */
 export const program = () => (PACKED === undefined ? { file: createRequire(import.meta.url)("electron"), args: [DESKTOP], root: join(DESKTOP, "node_modules/electron/dist") } : { file: join(PACKED, "Contents/MacOS/Kiso"), args: [], root: PACKED });
 
-/** Start the app on a home of its own. `main`: an expression run in the main process, with `electron` in scope. */
+/** Start the app on a home of its own, its browser as it is by default whatever this shell has set (`env` says otherwise). `main`: an expression run in the main process, with `electron` in scope. */
 export async function start({ home, profile = join(home, "profile"), workspace, script, env = {}, args = [], page = true }) {
 	if (script !== undefined) writeFileSync(join(home, "faux.json"), JSON.stringify(script));
 	const { file, args: own, root } = program();
 	const port = Number(env.KISO_DESKTOP_PORT ?? (await freePort()));
 	const child = spawn(file, [...own, "--inspect=0", "--remote-debugging-port=0", `--user-data-dir=${profile}`, ...args], {
-		env: { ...process.env, SHLVL: "1", KISO_HOME: home, KISO_WEB_WORKSPACE: workspace, KISO_WEB_MODE: "full-access", KISO_WEB_FOLLOWUP: "off", KISO_AUTO_TITLE: "off", ...(script !== undefined ? { KISO_WEB_FAUX: join(home, "faux.json") } : {}), KISO_DESKTOP_PORT: String(port), ...env },
+		env: { ...process.env, SHLVL: "1", KISO_HOME: home, KISO_WEB_WORKSPACE: workspace, KISO_WEB_MODE: "full-access", KISO_WEB_FOLLOWUP: "off", KISO_AUTO_TITLE: "off", ...(script !== undefined ? { KISO_WEB_FAUX: join(home, "faux.json") } : {}), KISO_DESKTOP_PORT: String(port), KISO_DESKTOP_VIEW: undefined, ...env },
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	started.add(child);

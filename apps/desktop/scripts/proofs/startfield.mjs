@@ -1,4 +1,4 @@
-// The Workbench's new tab in the app with its switch on (KISO_DESKTOP_VIEW=1). What is drawn, read from the window server at the screen's
+// The Workbench's new tab in the app as it is by default. What is drawn, read from the window server at the screen's
 // own pixels: the start field's focus ring as wide on each of its four sides, and the front tab's edge there on all four, as wide as with
 // nothing clipped. What the field opens: a file it finds, else a site; and the Browser tile's empty page tab, its address bar in focus.
 // SHOTS=<dir> keeps the pictures, and opens the real example.com. Opens a window: run it on a machine nobody is using.
@@ -15,7 +15,7 @@ const S = `http://127.0.0.1:${site.address().port}`;
 const home = scratch("startfield");
 const work = scratch("startfield-work");
 for (const name of ["README.md", "index.ts", "notes.example.net.txt"]) writeFileSync(join(work, name), "a file\n");
-const app = await start({ home, workspace: work, script: [says("Seen.")], env: { KISO_DESKTOP_VIEW: "1" } });
+const app = await start({ home, workspace: work, script: [says("Seen.")] });
 const W = "electron.BaseWindow.getAllWindows()[0]";
 // no request leaves this machine: every address but the proof's own answers here (the pictures are of the real sites)
 if (!process.env.SHOTS) await app.main(`(electron.session.fromPartition("kiso-person").protocol.handle("https", (r) => new Response("<title>stood in</title>" + r.url, { headers: { "content-type": "text/html" } })), 0)`);

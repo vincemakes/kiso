@@ -1,4 +1,4 @@
-// G1, the person's browser, in the app with its switch on (KISO_DESKTOP_VIEW=1): back, forward, stop, open outside, several tabs, the
+// G1, the person's browser, in the app as it is by default: back, forward, stop, open outside, several tabs, the
 // card's corners; the lift (kiso's menus and toasts over a site's view while they meet its hole, the site on top again when they close,
 // the window showing the site through kiso's page meanwhile); the page's watcher idle when nothing moves; Chinese typed through the input
 // method's protocol; a page the model made in a view of its own partition, held to its preview server, with none of the person's cookies.
@@ -24,7 +24,7 @@ await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
 const S = `http://127.0.0.1:${site.address().port}`;
 const work = scratch("sitetab-work");
 writeFileSync(join(work, "made.html"), `<title>made</title><body style="margin:0;background:#16a34a;height:100vh">made</body>`);
-const app = await start({ home: scratch("sitetab"), workspace: work, script: [says("Seen.")], env: { KISO_DESKTOP_VIEW: "1" } });
+const app = await start({ home: scratch("sitetab"), workspace: work, script: [says("Seen.")] });
 
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
 const type = async (field, text) => {

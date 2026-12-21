@@ -21,7 +21,7 @@ const read = <T>(get: () => T): T | undefined => {
 	}
 };
 
-/** `view`: the page tab is a real view (KISO_DESKTOP_VIEW=1); off, the page keeps its frame and no call is heard. */
+/** `view`: the page tab is a real view (unless KISO_DESKTOP_VIEW=0); off, the page keeps its frame and no call is heard. */
 export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => string | undefined, view: boolean): void {
 	ipcMain.on(OWN, (event) => {
 		const frame = read(() => event.senderFrame) ?? null;
