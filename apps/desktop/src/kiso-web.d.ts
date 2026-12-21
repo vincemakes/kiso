@@ -8,5 +8,24 @@ declare module "@vincemakes/kiso-web/dist/main/env.js" {
 		readonly stopRuns: () => Promise<void>;
 		readonly close: (graceMs?: number) => Promise<void>;
 	}
-	export function startFromEnv(options: { readonly port?: number; readonly pickFolder?: () => Promise<string | null> }): Promise<Host>;
+	/** apps/web/src/main/browser-work.ts */
+	export interface BrowserWork {
+		readonly id: string;
+		readonly tier: () => "manual" | "default" | "accept-edits" | "plan" | "full-access";
+		readonly address: (path: string) => Promise<string>;
+		readonly commands: () => readonly number[];
+		readonly heed: (heard: (what: "ended" | "deleted") => void) => void;
+	}
+	/** What the browser tool uses of the agent's extension and tool types (packages/core, and the runtime's `pictures`). */
+	export interface ToolContext {
+		readonly signal: { readonly aborted: boolean; addEventListener(type: "abort", heard: () => void): void };
+		readonly callId?: string;
+	}
+	export type ToolResult = { readonly content: string; readonly isError: boolean; readonly errorKind?: "precondition"; readonly pictures?: readonly { readonly bytes: Uint8Array }[] };
+	export interface Extension {
+		readonly name: string;
+		readonly approvals: readonly { readonly decide: (call: { readonly name: string; readonly input: Readonly<Record<string, unknown>> }, ctx: ToolContext) => Promise<{ readonly action: "allow" | "ask" | "abstain" }> }[];
+		readonly tools: readonly { readonly name: string; readonly description: string; readonly parameters: object; readonly execute: (input: unknown, ctx: ToolContext) => Promise<ToolResult> }[];
+	}
+	export function startFromEnv(options: { readonly port?: number; readonly pickFolder?: () => Promise<string | null>; readonly browser?: ((work: BrowserWork) => Extension) | undefined }): Promise<Host>;
 }

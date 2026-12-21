@@ -10,7 +10,7 @@ import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Event } from "@vincemakes/kiso-core";
 import type { AgentSession } from "@vincemakes/kiso-runtime";
-import { deliveringTasks, TaskManager, untoldTasks, type TaskInfo } from "@vincemakes/kiso-runtime/internal";
+import { deliveringTasks, readRecords, runnerOf, TaskManager, untoldTasks, type TaskInfo } from "@vincemakes/kiso-runtime/internal";
 import type { HttpHandlerOptions } from "@vincemakes/kiso-server/http";
 import { processTaskBackend, type ShellTasks } from "@vincemakes/kiso-tools-node";
 import type { TaskRow, TasksFrame } from "../shared/frames.js";
@@ -25,6 +25,12 @@ export interface TaskHub {
 	readonly managerFor: (sessionId: string) => TaskManager;
 	/** The tasks of a Work this host only watches: the journals read, nothing observed, announced or written (finding #42). */
 	readonly look: (sessionId: string) => readonly TaskInfo[];
+	/** The processes of the commands a Work runs now, the background tasks' runners among them. */
+	readonly commands: (sessionId: string) => readonly number[];
+	/** A foreground command started (the coding tools' `onCommand`): one of `commands` until it exits. */
+	readonly started: (sessionId: string | undefined, child: { readonly pid?: number | undefined; once(event: "exit", heard: () => void): unknown }) => void;
+	/** Who hears that a command of the Work ended, or that the Work was deleted: one listener for each Work, the last one given. */
+	readonly heed: (sessionId: string, heard: (what: "ended" | "deleted") => void) => void;
 	/** Release a deleted Work's manager (its pollers and its place in the map). */
 	readonly forget: (sessionId: string) => void;
 	/** Stop every task the process owns and release the pollers. */
@@ -36,11 +42,14 @@ export function createTaskHub(storeRoot: string): TaskHub {
 	const backend = processTaskBackend(process.versions["electron"] === undefined ? {} : { runnerEnv: { ELECTRON_RUN_AS_NODE: "1" } });
 	const managers = new Map<string, TaskManager>();
 	const readers = new Map<string, TaskManager>();
+	const foreground = new Map<string, Set<number>>();
+	const heeded = new Map<string, (what: "ended" | "deleted") => void>();
 	const managerFor = (sessionId: string): TaskManager => {
 		let manager = managers.get(sessionId);
 		if (manager === undefined) {
 			manager = new TaskManager({ root: join(storeRoot, `${sessionId}.tasks`), backend });
 			manager.observe();
+			manager.subscribe((_task, transition) => transition !== "ready" && heeded.get(sessionId)?.("ended"));
 			managers.set(sessionId, manager);
 		}
 		return manager;
@@ -54,7 +63,23 @@ export function createTaskHub(storeRoot: string): TaskHub {
 			if (reader === undefined) readers.set(sessionId, (reader = new TaskManager({ root: join(storeRoot, `${sessionId}.tasks`), backend })));
 			return reader.list();
 		},
+		commands: (sessionId) => {
+			const manager = managerFor(sessionId);
+			// a promoted command's journal names this process, so its own pid is `started`'s
+			const runners = manager.list().filter((t) => t.backend === "process" && t.state.kind === "running").map((t) => runnerOf(readRecords(join(manager.root, t.id, "journal.jsonl")))?.pid);
+			return [...(foreground.get(sessionId) ?? []), ...runners.filter((pid) => pid !== undefined)];
+		},
+		started: (sessionId, child) => {
+			const { pid } = child;
+			if (sessionId === undefined || pid === undefined) return;
+			const pids = foreground.get(sessionId) ?? new Set();
+			foreground.set(sessionId, pids.add(pid));
+			child.once("exit", () => (pids.delete(pid), heeded.get(sessionId)?.("ended")));
+		},
+		heed: (sessionId, heard) => void heeded.set(sessionId, heard),
 		forget: (sessionId) => {
+			heeded.get(sessionId)?.("deleted");
+			heeded.delete(sessionId);
 			managers.get(sessionId)?.close();
 			managers.delete(sessionId);
 			readers.delete(sessionId);

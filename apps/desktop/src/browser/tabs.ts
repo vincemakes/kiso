@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { session as sessions, shell, WebContentsView, type BaseWindow, type Event, type Rectangle, type Session, type WebContents } from "electron";
+import { createHash, randomBytes } from "node:crypto";
+import { BaseWindow, session as sessions, shell, WebContentsView, type Event, type Rectangle, type Session, type WebContents } from "electron";
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
 import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
 
@@ -13,15 +13,21 @@ import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } fr
  * While one of kiso's menus or dialogs stands over a tab, kiso's page is lifted over every view (`lift`), and put back under the tabs
  * in front when it closes (the 12-16 spike: no flash, and the site goes on painting).
  *
- * A view that is not in front stays at its place under kiso's page and goes on painting: never `setVisible(false)`, which stops its
- * screenshots (notes-leader-2026-12/desktop-spike-result.md). That holds for the model's tabs. kiso's page is translucent over the
- * window's material, so a person's tab that is behind would show through it: it leaves the window's visible area instead, and comes
- * back to its place when it is in front again. Nobody screenshots a person's tab.
+ * kiso's page is translucent over the window's material, so a tab behind it would show through. A person's tab that is behind leaves the
+ * window's visible area, and comes back to its place when it is in front again; nobody screenshots it. A model's tab has to go on
+ * painting, which it does not do out there (half of its screenshots never came), so it is never in this window at all: it stands in a
+ * window of its own that is never shown, where every one came. Its page is told that it is visible and in focus, or what a page
+ * loads only when it is seen would be missing from the picture.
  */
 
 export const PERSON_PARTITION = "kiso-person";
 /** model tabs open at once, per session */
 export const MODEL_TAB_LIMIT = 6;
+/** what a model's tab is as wide as until it is told otherwise, and as high as always */
+export const MODEL_SIZE = { width: 1280, height: 800 } as const;
+/** a page that has not loaded by then is looked at as it is */
+const LOAD_MS = 10_000;
+const REFUSED_KEPT = 100;
 
 interface Tab {
 	readonly id: string;
@@ -32,7 +38,21 @@ interface Tab {
 	/** where it stands when in front, in the window's pixels */
 	placed: Rectangle;
 	behind: boolean;
+	/** what this document was refused, by the one listener that judges its requests */
+	readonly refused: RefusedRequest[];
+	/** what the page asked of the person and nobody was shown, since it was last read */
+	readonly said: string[];
+	/** the document's HTTP status */
+	status: number;
 }
+
+export interface RefusedRequest {
+	readonly url: string;
+	readonly reason: string;
+	readonly at: number;
+}
+/** What a model's tab is, for browser/pages.ts. */
+export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status"> & { readonly page: WebContents };
 
 interface Agent {
 	readonly session: Session;
@@ -68,8 +88,13 @@ export class BrowserTabs {
 	#person: Session | undefined;
 	readonly #outputs = new Map<string, Session>();
 	#lifted = false;
+	/** where the model's tabs stand, made with the first of them */
+	#unseen: BaseWindow | undefined;
+	/** what happens to a model's tab: kiso's page hears none of it */
+	readonly #heard: (event: TabEvent) => void;
 
-	constructor(window: BaseWindow, page: WebContentsView, kisoPorts: () => ReadonlySet<number>, emit: (event: TabEvent) => void) {
+	constructor(window: BaseWindow, page: WebContentsView, kisoPorts: () => ReadonlySet<number>, emit: (event: TabEvent) => void, heard: (event: TabEvent) => void = () => undefined) {
+		this.#heard = heard;
 		this.#window = window;
 		this.#page = page;
 		this.#kisoPorts = kisoPorts;
@@ -80,10 +105,9 @@ export class BrowserTabs {
 		return this.#tabs.get(id)?.owner;
 	}
 
-	/** The model tab's page, for the debugger; undefined for an unknown id or a person's tab. */
-	modelPage(id: string): WebContents | undefined {
-		const tab = this.#tabs.get(id);
-		return tab?.owner === "model" ? tab.view.webContents : undefined;
+	/** A session's model tabs, the oldest first. */
+	modelTabs(key: string): ModelTab[] {
+		return [...this.#tabs.values()].filter((t) => t.owner === "model" && t.agent === safeKey(key)).map(({ id, refused, said, status, view }) => ({ id, refused, said, status, page: view.webContents }));
 	}
 
 	#personSession(): Session {
@@ -114,33 +138,44 @@ export class BrowserTabs {
 		const agent: Agent = { session, grants: new Set() };
 		const context = (): PolicyContext => ({ grants: agent.grants, kisoPorts: this.#kisoPorts() });
 		// no filter: every request of the partition, each redirect hop asking again
-		session.webRequest.onBeforeRequest((details, answer) => answer({ cancel: !decideRequest(details, context()).allow }));
+		session.webRequest.onBeforeRequest((details, answer) => {
+			const decision = decideRequest(details, context());
+			const tab = [...this.#tabs.values()].find((t) => t.owner === "model" && t.view.webContents.id === details.webContentsId);
+			if (details.resourceType === "mainFrame" && decision.allow) tab?.refused.splice(0);
+			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: details.url, reason: decision.reason, at: Date.now() });
+			answer({ cancel: !decision.allow });
+		});
 		this.#agents.set(key, agent);
 		return agent;
 	}
 
-	/** Exact origins the model's tabs of a session may load (policy.ts `originKey`). The source of grants is main's (owner.ts). */
-	grant(key: string, origins: readonly string[]): void {
-		for (const origin of origins) this.#agent(safeKey(key)).grants.add(origin);
+	/** The exact origins the model's tabs of a session may load from now on, and no other (policy.ts `originKey`). The source of grants is
+	 *  main's (pages.ts). */
+	grant(key: string, origins: Iterable<string>): void {
+		const { grants } = this.#agent(safeKey(key));
+		grants.clear();
+		for (const origin of origins) grants.add(origin);
 	}
 
 	#add(owner: Owner, session: Session, agent: string | undefined): Tab {
 		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, navigateOnDragDrop: false, spellcheck: false } });
-		const { width, height } = this.#window.getContentBounds();
-		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true };
+		const { width, height } = owner === "model" ? MODEL_SIZE : this.#window.getContentBounds();
+		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], status: 0 };
 		this.#tabs.set(tab.id, tab);
 		const page = view.webContents;
-		const told = (url: string, title: string): void => this.#emit({ type: "navigated", tab: tab.id, url, title, canBack: page.navigationHistory.canGoBack(), canForward: page.navigationHistory.canGoForward() });
+		const tell = owner === "model" ? this.#heard : this.#emit;
+		const told = (url: string, title: string): void => tell({ type: "navigated", tab: tab.id, url, title, canBack: page.navigationHistory.canGoBack(), canForward: page.navigationHistory.canGoForward() });
 		page.on("will-attach-webview", (event) => event.preventDefault());
 		page.on("render-process-gone", (_event, { reason }) => this.close(tab.id, reason === "clean-exit" ? "ended" : "crashed"));
-		page.on("did-navigate", (_event, url) => told(url, page.getTitle()));
+		page.on("did-navigate", (_event, url, status) => ((tab.status = status), told(url, page.getTitle())));
 		page.on("did-navigate-in-page", (_event, url, isMainFrame) => isMainFrame && told(url, page.getTitle()));
 		page.on("page-title-updated", (_event, title) => told(page.getURL(), title));
-		page.on("did-start-loading", () => this.#emit({ type: "loading", tab: tab.id, loading: true }));
-		page.on("did-stop-loading", () => this.#emit({ type: "loading", tab: tab.id, loading: false }));
-		page.on("did-fail-load", (_event, code, reason, url, isMainFrame) => isMainFrame && code !== -3 && this.#emit({ type: "failed", tab: tab.id, url, reason }));
-		// under kiso's page until it is put in front: a model's tab at a size that paints, a person's out of sight
-		this.#window.contentView.addChildView(view, 0);
+		page.on("did-start-loading", () => tell({ type: "loading", tab: tab.id, loading: true }));
+		page.on("did-stop-loading", () => tell({ type: "loading", tab: tab.id, loading: false }));
+		page.on("did-fail-load", (_event, code, reason, url, isMainFrame) => isMainFrame && code !== -3 && tell({ type: "failed", tab: tab.id, url, reason }));
+		// the model's never in the person's window; the others under kiso's page and out of sight until they are put in front
+		if (owner === "model") this.#unseen ??= new BaseWindow({ ...MODEL_SIZE, show: false, focusable: false });
+		(owner === "model" ? this.#unseen! : this.#window).contentView.addChildView(view, 0);
 		this.#place(tab);
 		return tab;
 	}
@@ -180,15 +215,18 @@ export class BrowserTabs {
 
 	/**
 	 * A model's tab in its session's partition, at an address the policy allows; at most MODEL_TAB_LIMIT of them. A new window it asks
-	 * for is another such tab, under the same rules. The debugger is attached here, so that a file chooser is refused rather than shown.
+	 * for is another such tab, under the same rules. The debugger is attached here, so that a file chooser or a message of the page's is
+	 * refused rather than shown. It answers when the page has loaded, or as it is after LOAD_MS; `failed` says why nothing came.
 	 */
-	async openModel(key: string, url: string): Promise<{ tab: string } | Refusal> {
+	async openModel(key: string, url: string, width: number = MODEL_SIZE.width): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
 		const agent = this.#agent((key = safeKey(key)));
 		const entry = checkEntry(url, { grants: agent.grants, kisoPorts: this.#kisoPorts() });
 		if (!entry.allow) return { error: entry.reason };
 		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return { error: `at most ${MODEL_TAB_LIMIT} tabs` };
 		const tab = this.#add("model", agent.session, key);
 		const page = tab.view.webContents;
+		// a page's own peer connections pass no request to judge: none leaves over UDP
+		page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 		const check = (event: { preventDefault: () => void; url: string }): void => void (!checkEntry(event.url, { grants: agent.grants, kisoPorts: this.#kisoPorts() }).allow && event.preventDefault());
 		page.on("will-frame-navigate", check);
 		page.on("will-redirect", check);
@@ -197,14 +235,28 @@ export class BrowserTabs {
 			// the debugger's page domain answers only once there is a document
 			await page.loadURL("about:blank");
 			page.debugger.attach("1.3");
-			page.debugger.on("message", (_event, method) => method === "Page.fileChooserOpened" && this.#emit({ type: "failed", tab: tab.id, url: page.getURL(), reason: "a file chooser was refused" }));
+			const say = (what: string): void => void (tab.said.length < 20 && tab.said.push(what));
+			page.debugger.on("message", (_event, method, params: { type?: string; message?: string }) => {
+				if (method === "Page.fileChooserOpened") say("a file chooser was refused");
+				if (method !== "Page.javascriptDialogOpening") return;
+				// leaving a page is always allowed; every other question is answered with Cancel
+				if (params.type !== "beforeunload") say(`the page showed a message (${params.type}), answered with Cancel: ${String(params.message).slice(0, 300)}`);
+				void page.debugger.sendCommand("Page.handleJavaScriptDialog", { accept: params.type === "beforeunload" }).catch(() => undefined);
+			});
 			await page.debugger.sendCommand("Page.enable");
+			await page.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+			await page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { ...MODEL_SIZE, width, deviceScaleFactor: 1, mobile: false });
 			await page.debugger.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true });
 		} catch {
 			this.close(tab.id, "no debugger");
 			return { error: "the debugger could not attach" };
 		}
-		await page.loadURL(url).catch(() => undefined);
+		const end = Date.now() + LOAD_MS;
+		const failed = await Promise.race([page.loadURL(url).then(() => undefined, (error: { code?: string }) => error.code ?? "ERR_FAILED"), after(LOAD_MS)]);
+		// a page that goes elsewhere while it loads ends the first load, not the opening
+		if (failed === "ERR_ABORTED") await loaded(page, end - Date.now());
+		const empty = page.isDestroyed() || /^(about:blank)?$/.test(page.getURL());
+		if (empty || (failed !== undefined && failed !== "ERR_ABORTED")) return { tab: tab.id, failed: failed ?? `no answer in ${LOAD_MS / 1_000} seconds` };
 		return { tab: tab.id };
 	}
 
@@ -253,7 +305,7 @@ export class BrowserTabs {
 
 	/** At its place; a person's tab that is behind just past the window's right edge, at its own size. */
 	#place(tab: Tab): void {
-		const out = tab.owner !== "model" && tab.behind;
+		const out = tab.owner !== "model" && tab.behind; // the model's stand still, in their own window
 		tab.view.setBounds(out ? { ...tab.placed, x: this.#window.getContentBounds().width } : tab.placed);
 	}
 
@@ -282,7 +334,7 @@ export class BrowserTabs {
 		if (tab === undefined) return;
 		this.#tabs.delete(id);
 		const page = tab.view.webContents;
-		this.#window.contentView.removeChildView(tab.view);
+		(tab.owner === "model" ? this.#unseen! : this.#window).contentView.removeChildView(tab.view);
 		if (!page.isDestroyed()) {
 			if (page.debugger.isAttached()) page.debugger.detach();
 			page.close();
@@ -291,7 +343,7 @@ export class BrowserTabs {
 			const session = tab.owner === "output" ? this.#output(tab.agent) : this.#agent(tab.agent).session;
 			void session.clearStorageData().then(() => session.clearCache(), () => undefined);
 		}
-		this.#emit({ type: "closed", tab: id, reason });
+		(tab.owner === "model" ? this.#heard : this.#emit)({ type: "closed", tab: id, reason });
 	}
 
 	/** Every tab of some owners, as when kiso's page loads again and its tabs are no longer anyone's. */
@@ -301,5 +353,17 @@ export class BrowserTabs {
 	}
 }
 
-/** A partition's name from a kiso session id: its letters, digits, `-` and `_`, and never empty. */
-export const safeKey = (key: string): string => key.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "none";
+/** A partition's name from a kiso session id: the id itself when it is short and plain, else a hash of all of it, after a mark that no
+ *  plain id has. So two ids never share a store. */
+export const safeKey = (key: string): string => (/^[A-Za-z0-9_-]{1,64}$/.test(key) ? key : `~${createHash("sha256").update(key).digest("hex")}`);
+
+const after = (ms: number): Promise<undefined> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+/** Whether the page has stopped loading, waited for this long at most. */
+export async function loaded(page: WebContents, ms: number): Promise<boolean> {
+	for (const end = Date.now() + ms; !page.isDestroyed(); await after(50)) {
+		if (!page.isLoading()) return true;
+		if (Date.now() >= end) return false;
+	}
+	return false;
+}

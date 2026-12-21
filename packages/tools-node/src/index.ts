@@ -18,7 +18,7 @@
  * always has a path to the full content.
  */
 
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
@@ -475,6 +475,9 @@ export interface WorkspaceToolsOptions {
 	 *  serves the session's task outputs. Absent: today's shell, its schema
 	 *  byte for byte. */
 	readonly tasks?: (sessionId: string | undefined) => ShellTasks | undefined;
+	/** Told of each foreground command's process as it starts, so that a host can say which processes are a session's: a command
+	 *  moved to the background is journaled under its owner's pid (this process), not its own. Absent: nobody is told. */
+	readonly onCommand?: (sessionId: string | undefined, child: Pick<ChildProcess, "pid" | "once">) => void;
 	/** O1 — the hidden observed revision. When present, edit_file and
 	 *  write_file take no expectedRevision (the model-facing schema drops
 	 *  it): the host returns the revision the model last OBSERVED for the
@@ -1925,6 +1928,7 @@ export function shellTool(opts: WorkspaceToolsOptions): Tool<ShellInput> {
 					resolvePromise({ content: `shell failed: ${(err as Error).message}`, isError: true, errorKind: "fatal" });
 					return;
 				}
+				opts.onCommand?.(ctx.sessionId, child);
 				let stdout = "";
 				let stderr = "";
 				let stdoutDropped = 0;

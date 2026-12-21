@@ -1,6 +1,7 @@
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
+import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
@@ -30,6 +31,10 @@ let loaded = false;
 let firstShown = (): void => undefined;
 let pageCrashes: number[] = [];
 
+/** The model's pages, with KISO_DESKTOP_BROWSER=1; without it no conversation has the tool and nothing here answers one. */
+const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] === "1";
+let pages: ModelPages | undefined;
+
 /** A question, as a sheet on the window when it can be seen. The first button is the default. */
 async function ask(options: MessageBoxOptions): Promise<number> {
 	const box = { defaultId: 0, cancelId: 0, ...options };
@@ -44,6 +49,8 @@ async function pickFolder(): Promise<string | null> {
 	return picked.canceled ? null : (picked.filePaths[0] ?? null);
 }
 
+const kisoPorts = (): ReadonlySet<number> => new Set(origin === undefined ? [] : [Number(new URL(origin).port)]);
+
 const host = new HostProcess({
 	ready: (at) => {
 		const moved = origin !== undefined && origin !== at;
@@ -53,7 +60,13 @@ const host = new HostProcess({
 	},
 	failed: (why) => void hostFailed(why),
 	pickFolder,
-});
+	tools: (message, reply) => {
+		if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands).then(reply);
+		else if (message.type === "commands") pages?.commands(message.work, message.commands);
+		else pages?.end(message.work);
+	},
+	ended: () => pages?.endAll(),
+}, modelBrowser);
 
 async function hostFailed(why: string): Promise<void> {
 	firstShown();
@@ -109,6 +122,7 @@ async function leave(): Promise<void> {
 	}
 	quit = "stopping";
 	shown?.window.hide();
+	pages?.stop();
 	await host.stop();
 	quit = "done";
 	app.quit();
@@ -138,7 +152,8 @@ async function main(): Promise<void> {
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
-	const tabs = new BrowserTabs(window, view, () => new Set(origin === undefined ? [] : [Number(new URL(origin).port)]), tell(page));
+	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
+	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
 	openBridge(tabs, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0");
 	// a page loaded again no longer knows its tabs
 	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && tabs.closeAll(["person", "output"], "the page loaded again"));

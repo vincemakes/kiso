@@ -81,6 +81,8 @@ export interface WebAgentOptions {
 	readonly sessions?: KisoExtension;
 	/** ADR-0062 § 10c: ask_user, given the web's ui.ask */
 	readonly ask?: KisoExtension;
+	/** the desktop app's browser tool; the terminal and `kiso web` have none */
+	readonly browser?: KisoExtension;
 }
 
 /** The credential store is never served to a model: file tools and shell checks share this list. */
@@ -127,6 +129,7 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 		readStopRoots: [kisoHome()], // #31 (R4, R5)
 		secretHomes: { home: homedir(), kisoHome: kisoHome() },
 		tasks: options.tasks.shellTasks,
+		onCommand: options.tasks.started,
 		observedRevision: observedRevisionFrom(store, workspace),
 		...(options.toolLimits !== undefined ? { limits: options.toolLimits } : {}),
 	};
@@ -153,6 +156,7 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 			readOnlyShellExtension(() => ({ workspaceRoot: workspace, excludeRoots: toolOptions.excludeRoots })),
 			...(options.sessions !== undefined ? [options.sessions] : []),
 			...(options.ask !== undefined ? [options.ask] : []),
+			...(options.browser !== undefined ? [options.browser] : []),
 		],
 		// in-run compaction, as the terminal turns it on (ADR-0055): only a window someone stated arms the overflow belt
 		contextPolicy: {

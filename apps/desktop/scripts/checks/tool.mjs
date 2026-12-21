@@ -1,0 +1,88 @@
+// The model's `browser` tool as the host registers it (src/browser/tool.ts): its schema, who is asked, and what reaches main.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { addressOf, BrowserTools, DESCRIPTION, PARAMETERS } from "../../dist/browser/tool.js";
+
+function made(tier = "default", replies = {}) {
+	const told = [];
+	const tools = new BrowserTools((m) => {
+		told.push(m);
+		if (m.type === "browser") queueMicrotask(() => tools.answer(m.id, replies[m.call.op] ?? { text: "done" }));
+	});
+	let heard;
+	const state = { tier };
+	const work = { id: "w", tier: () => state.tier, commands: () => [7], heed: (h) => (heard = h), address: async (p) => { if (p !== "a.html") throw new Error("not an HTML file"); return "http://127.0.0.1:9/a.html"; } };
+	const { approvals, tools: [tool] } = tools.for(work);
+	const ctx = { callId: "c1", signal: new AbortController().signal };
+	return { told, state, heard: (w) => heard(w), decide: (input, c = ctx) => approvals[0].decide({ name: "browser", input }, c), run: (input, c = ctx) => tool.execute(input, c), tool };
+}
+const PORT = "http://localhost:3000/";
+
+test("only what is built is offered", () => {
+	assert.deepEqual(PARAMETERS.properties.action.enum, ["open", "look", "close"]);
+	assert.doesNotMatch(DESCRIPTION + JSON.stringify(PARAMETERS), /eval|console|network|expression/i);
+});
+
+test("an address as people write it, or a file", () => {
+	assert.equal(addressOf("localhost:3000/a"), "http://localhost:3000/a");
+	assert.equal(addressOf("127.0.0.1:80"), "http://127.0.0.1:80");
+	assert.equal(addressOf("https://example.com"), "https://example.com");
+	assert.equal(addressOf("javascript:alert(1)"), "javascript:alert(1)");
+	for (const file of ["index.html", "./a/b.html", "/x/y.html", "file:///x/y.html", "localhosted.html"]) assert.equal(addressOf(file), null, file);
+});
+
+test("the conversation's own pages are opened without a question, whatever the tier but manual", async () => {
+	for (const tier of ["default", "accept-edits", "full-access"]) assert.equal((await made(tier).decide({ action: "open", target: PORT })).action, "allow", tier);
+	assert.equal((await made("manual").decide({ action: "open", target: PORT })).action, "abstain");
+	assert.equal((await made().decide({ action: "look", page: "t1" })).action, "allow");
+});
+
+test("another port asks the person, and only their yes reaches main as one", async () => {
+	const ask = { judge: { text: "", ask: true } };
+	const asked = made("default", ask);
+	assert.equal((await asked.decide({ action: "open", target: PORT })).action, "ask");
+	await asked.run({ action: "open", target: PORT });
+	assert.equal(asked.told.at(-1).call.allowed, true);
+	// the same call id a second time carries no yes
+	await asked.run({ action: "open", target: PORT });
+	assert.equal(asked.told.at(-1).call.allowed, false);
+	const full = made("full-access", ask);
+	assert.equal((await full.decide({ action: "open", target: PORT })).action, "ask");
+	await full.run({ action: "open", target: PORT });
+	assert.equal(full.told.at(-1).call.allowed, false, "full access asks nobody, so nobody allowed it");
+});
+
+test("a file is opened at its server's address; one that is not to be is refused in words", async () => {
+	const t = made();
+	await t.run({ action: "open", target: "a.html", width: 390 });
+	assert.deepEqual(t.told.at(-1), { type: "browser", id: 0, work: "w", commands: [7], call: { op: "open", url: "http://127.0.0.1:9/a.html", file: true, allowed: false, width: 390, scroll: 0, picture: true } });
+	const no = await t.run({ action: "open", target: "../x.txt" });
+	assert.equal(no.isError, true);
+	assert.match(no.content, /not an HTML file/);
+	for (const bad of [{ action: "open" }, { action: "look" }, { action: "close" }]) assert.equal((await t.run(bad)).isError, true);
+	assert.equal(t.told.length, 1);
+});
+
+test("a picture goes with the result; a stop ends the wait", async () => {
+	const bytes = new Uint8Array([1, 2]);
+	const t = made("default", { look: { text: "seen", picture: bytes } });
+	assert.deepEqual(await t.run({ action: "look", page: "t1" }), { content: "seen", isError: false, pictures: [{ bytes }] });
+	const silent = new BrowserTools(() => undefined).for({ id: "w", tier: () => "default", commands: () => [], heed: () => undefined, address: async () => "" });
+	const stop = new AbortController();
+	const waiting = silent.tools[0].execute({ action: "look", page: "t1" }, { callId: "c", signal: stop.signal });
+	stop.abort();
+	assert.equal((await waiting).isError, true);
+	const already = silent.tools[0].execute({ action: "look", page: "t1" }, { callId: "c", signal: AbortSignal.abort() });
+	assert.equal((await Promise.race([already, new Promise((ok) => setTimeout(ok, 500, "hung"))])).isError, true, "stopped before it began");
+});
+
+test("main hears of a conversation's commands only once it used the browser", async () => {
+	const t = made();
+	t.heard("ended");
+	assert.equal(t.told.length, 0);
+	await t.run({ action: "look", page: "t1" });
+	t.heard("ended");
+	assert.deepEqual(t.told.at(-1), { type: "commands", work: "w", commands: [7] });
+	t.heard("deleted");
+	assert.deepEqual(t.told.at(-1), { type: "work-ended", work: "w" });
+});
