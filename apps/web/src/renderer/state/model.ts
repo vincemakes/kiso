@@ -1,7 +1,7 @@
 import type { SessionState, WireEvent } from "@vincemakes/kiso-protocol";
-import { fmt, t, tokens } from "../i18n/index.js";
+import { fmt, pauseWords, t, thousands, tokens } from "../i18n/index.js";
 import type { AtFrame, CompactionFrame, RunFailFrame, TaskRow, TasksFrame, ToolOutputFrame, UsageFrame } from "../../shared/frames.js";
-import { noticesOf } from "./notice.js";
+import { noticesOf, type Notice } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
 import { contentText, picturesAt, splitLine, type Attached } from "./line.js";
@@ -69,20 +69,6 @@ export interface Ask {
 /** A line the person added while the run was live (a steer), with what they attached to it. */
 export interface Steer { readonly kind: "steer"; readonly id: string; readonly seq: number; readonly text: string; readonly pictures: readonly string[]; readonly files: readonly Attached[] }
 
-/** A runtime notice the model was given (a task ended): drawn as a quiet line, never as the person's. */
-export interface Notice {
-	readonly kind: "notice";
-	readonly id: string;
-	readonly seq: number;
-	readonly text: string;
-	/** the task's title or the agent's role after the text, else "" */
-	readonly name: string;
-	/** a failure's text is red */
-	readonly tone: "" | "fail";
-	/** "exit 2" beside a failure, else "" */
-	readonly code: string;
-}
-
 export type Item = Thinking | Text | Step | Ask | Steer | Notice | Peer;
 
 export interface Footer {
@@ -131,6 +117,8 @@ export interface State {
 	readonly taskBusy?: boolean;
 	/** the latest request's size as the log reports it (fresh + cached input), and the window the profile states */
 	context: { readonly tokens: number | null; readonly window: number | null };
+	/** the last bill's size while it still describes the context: a compaction or a clear after it ends that */
+	billed: number | null;
 	/** the time of the latest `at` frame: where a thinking block starts */
 	lastAt: number | null;
 	/** the event the next `at` frame belongs to */
@@ -146,7 +134,7 @@ export type Input =
 	| { readonly kind: "frame"; readonly name: string; readonly data: unknown }
 	| { readonly kind: "snapshot"; readonly state: SessionState };
 
-export const initialState = (): State => ({ turns: [], tasks: [], context: { tokens: null, window: null }, lastAt: null, last: null, snapshot: null, version: 0 });
+export const initialState = (): State => ({ turns: [], tasks: [], context: { tokens: null, window: null }, billed: null, lastAt: null, last: null, snapshot: null, version: 0 });
 
 
 const currentTurn = (s: State): Turn | undefined => s.turns.at(-1);
@@ -297,6 +285,8 @@ export function reduce(s: State, input: Input): State {
 			turn.items.splice(0, turn.items.length, ...keep);
 			return s;
 		}
+		case "summarized":
+			return ((s.billed = null), s);
 		case "terminal": {
 			if (turn === undefined) return s;
 			turn.phase = "ended";
@@ -340,6 +330,7 @@ function frame(s: State, name: string, data: unknown): void {
 			const u = f.turn;
 			turn.live = { fresh: u.fresh, output: u.output, cacheRate: u.cacheRate, cacheRead: u.cacheRead, costUsd: u.costUsd, calls: u.calls };
 			s.context = { tokens: f.call.fresh === null || f.call.cacheRead === null ? null : f.call.fresh + f.call.cacheRead, window: f.window };
+			s.billed = s.context.tokens;
 			return;
 		}
 		case "run_fail": {
@@ -363,12 +354,19 @@ function frame(s: State, name: string, data: unknown): void {
 		}
 		case "compaction": {
 			const f = data as CompactionFrame;
+			if (f.outcome === "cleared") {
+				// told again when a stream reconnects: the event's number keeps it one line
+				if (turn?.items.some((i) => i.id === `cleared${f.seq}`) !== false) return;
+				s.billed = null; // the last bill was for what is gone; a repeat must not end a newer one
+				turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), name: "", tone: "", code: "" });
+				return;
+			}
 			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
 			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, name: "", tone: "", code: "" });
 			return;
 		}
 		case "wait":
-			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame);
+			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame, s.billed);
 			return;
 		case "tasks":
 			Object.assign(s, { tasks: (data as TasksFrame).tasks, taskBusy: (data as TasksFrame).busy });

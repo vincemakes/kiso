@@ -72,11 +72,35 @@ describe("the wait clock: cumulative across the attempts of one response", () =>
 		const seen: RequestWait[] = [];
 		const wait = new WaitClock((w) => seen.push(w), (request) => (request === undefined ? null : 287_000));
 		await drive(scripted(), wait);
+		// each attempt is told twice while it waits: sent, then its keep-alive
 		const phases = seen.map((w) => `${w.phase}:${w.attempt}:${w.reason ?? "-"}`);
-		expect(phases).toEqual(["waiting:1:-", "waiting:1:no response", "waiting:2:no response", "streaming:2:no response", "idle:2:no response"]);
+		expect(phases).toEqual(["waiting:1:-", "waiting:1:-", "waiting:1:no response", "waiting:2:no response", "waiting:2:no response", "streaming:2:no response", "idle:2:no response"]);
 		expect(new Set(seen.map((w) => w.since)).size, "one start for the whole response").toBe(1);
 		expect(seen[0]!.contextTokens).toBe(287_000);
 		expect(wait.waitedMs(), "closed").toBeNull();
+	});
+
+	it("a keep-alive marks this attempt alive, told at most every 5 s; the next attempt starts without it", () => {
+		const seen: RequestWait[] = [];
+		const wait = new WaitClock((w) => seen.push(w), () => null);
+		wait.keptAlive(1_000);
+		expect(seen, "nothing is open").toEqual([]);
+		wait.begin(100_000);
+		for (const at of [115_000, 116_000, 119_999, 120_000]) wait.keptAlive(at);
+		expect(seen.map((w) => w.aliveAt)).toEqual([undefined, 115_000, 120_000]);
+		wait.failed(stalledError(120_000, 120_000));
+		expect("aliveAt" in wait.state!, "that request is gone").toBe(false);
+		wait.begin(240_000);
+		wait.keptAlive(255_000);
+		wait.answering();
+		wait.keptAlive(270_000);
+		expect(wait.state, "after the first output a keep-alive says nothing new").toMatchObject({ phase: "streaming", aliveAt: 255_000 });
+	});
+
+	it("through the tracer, the transport's keep-alive reaches the clock", async () => {
+		const seen: RequestWait[] = [];
+		await drive(scripted(), new WaitClock((w) => seen.push(w)));
+		expect(seen.filter((w) => w.phase === "waiting" && w.aliveAt !== undefined).map((w) => w.attempt)).toEqual([1, 2]);
 	});
 
 	it("the caller's stop closes the wait instead of keeping it for a retry", async () => {

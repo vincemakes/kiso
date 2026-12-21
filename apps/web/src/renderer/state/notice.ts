@@ -1,5 +1,18 @@
 import { fmt, t } from "../i18n/index.js";
-import type { Notice } from "./model.js";
+
+/** A runtime notice the model was given (a task ended): drawn as a quiet line, never as the person's. */
+export interface Notice {
+	readonly kind: "notice";
+	readonly id: string;
+	readonly seq: number;
+	readonly text: string;
+	/** the task's title or the agent's role after the text, else "" */
+	readonly name: string;
+	/** a failure's text is red */
+	readonly tone: "" | "fail";
+	/** "exit 2" beside a failure, else "" */
+	readonly code: string;
+}
 
 type Line = Pick<Notice, "text" | "name" | "tone" | "code">;
 type Via = { readonly kind?: unknown; readonly items?: unknown };

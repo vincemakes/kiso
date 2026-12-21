@@ -10,7 +10,7 @@ import { useNow } from "./useNow.js";
 import { Process } from "./Process.js";
 import { artifactsOf, focusOf, nameOf, Picture } from "./Artifacts.js";
 import { artifactIcon, Check, Copy, Fork, I, Warn } from "./Icons.js";
-import { spanOf } from "../state/wait.js";
+import { spanOf, type Held } from "../state/wait.js";
 import { useOpenArtifact } from "./Lightbox.js";
 import { useResized } from "./useResized.js";
 import { FailCard } from "./ModelCards.js";
@@ -124,20 +124,20 @@ function RunEnd({ turn, last }: { readonly turn: TurnModel; readonly last: boole
 	);
 }
 
-/** The model sent nothing, again, and the run waits: the same request again, the same with 5 minutes for its first word, or another
- *  model (which stops this run and opens the model menu). Nothing was added to the conversation; Esc stops as always. */
-function StallCard({ held, onStall }: { readonly held: { readonly stalls: number; readonly boundMs: number }; readonly onStall: (choice: "retry" | "extend" | "switch") => void }): ReactNode {
+/** The model sent nothing, again, and the run waits: the same request again, the same with 5 minutes for its first word (not after a
+ *  request that stayed active for the whole 10: that would be less than it just had), or another model (which stops this run and opens the model menu). Nothing was added to the conversation; Esc stops as always. */
+function StallCard({ held, onStall }: { readonly held: Held; readonly onStall: (choice: "retry" | "extend" | "switch") => void }): ReactNode {
 	const [sent, setSent] = useState(false);
 	const choose = (choice: "retry" | "extend" | "switch"): void => (setSent(true), onStall(choice));
 	return (
 		<div className="ask stall" data-kind="stall">
 			<div className="h">
 				<Warn />
-				{fmt(t.stallTitle, { span: spanOf(held.boundMs), times: held.stalls === 2 ? t.stallTwice : fmt(t.stallTimes, { n: held.stalls }) })}
+				{fmt(held.end === "deadline" ? t.stallDeadline : held.stalls === 1 ? t.stallOnce : t.stallTitle, { span: spanOf(held.boundMs), times: held.stalls === 2 ? t.stallTwice : fmt(t.stallTimes, { n: held.stalls }) })}
 			</div>
 			<p>{t.stallBody}</p>
 			<button className="btn pri" disabled={sent} onClick={() => choose("retry")} data-act="stall-retry">{t.stallRetry}</button>
-			<button className="btn" disabled={sent} onClick={() => choose("extend")} data-act="stall-extend">{t.stallExtend}</button>
+			{held.end === "deadline" ? null : <button className="btn" disabled={sent} onClick={() => choose("extend")} data-act="stall-extend">{t.stallExtend}</button>}
 			<button className="btn" disabled={sent} onClick={() => choose("switch")} data-act="stall-switch">{t.stallSwitch}</button>
 			<p className="note">{t.stallExtendNote}</p>
 		</div>
