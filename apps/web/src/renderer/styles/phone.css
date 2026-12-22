@@ -138,8 +138,12 @@
 	.win .chat { background: var(--paper-s); }
 	.chat .scroll { top: 0; padding-top: calc(var(--hd) + 16px); -webkit-mask-image: linear-gradient(transparent calc(var(--hd) - 8px), black calc(var(--hd) + 14px)); mask-image: linear-gradient(transparent calc(var(--hd) - 8px), black calc(var(--hd) + 14px)); }
 	.hdr .railtoggle, .hdr:has(.hcap) .grow { display: none; }
-	.hcap { flex: 1; min-width: 0; height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 0 16px; border-radius: 22px; }
+	.hcap { position: relative; flex: 1; min-width: 0; height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 0 16px; border-radius: 22px; }
 	.hcap .hdr-title { padding: 0; border-radius: 0; font-size: 15px; line-height: 1.3; background: none; }
+	.hcap .hdr-title::after { content: ""; position: absolute; inset: 0; border-radius: 22px; } /* the whole capsule renames */
+	/* Changes: its top row at the page's margin; the branch is in the capsule and the sheet */
+	.chg-h { padding-inline: 12px; }
+	.chg-h .way { display: none; }
 	.hsub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; color: var(--ink2); }
 	/* a question's two buttons share the card, in the product's order */
 	.ask[data-kind="ask"] { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
@@ -151,7 +155,8 @@
 	.win[data-rail="1"] .rail { position: fixed; inset: auto 8px calc(8px + var(--sb)); width: auto; max-height: calc(100% - 64px - var(--st) - var(--sb)); display: flex; border-radius: 30px; background: var(--tray-s); box-shadow: var(--float); }
 	.rail-in { width: 100%; height: auto; min-height: 0; }
 	.win[data-rail="0"] .rail, .win:not([data-panel="closed"]) .rail { display: none; }
-	.rail-h { justify-content: center; height: 26px; flex: none; font-size: 0; }
+	.rail-h { justify-content: center; height: 44px; flex: none; font-size: 0; }
+	.win[data-rail="1"][data-panel="closed"] .sidetoggle { z-index: 70; } /* the back key goes under the veil with the rest of the top */
 	.rail-h::before { content: ""; width: 38px; height: 5px; border-radius: 3px; background: var(--edge); }
 	.rail-b { display: flex; flex-direction: column; padding: 0 10px calc(12px + var(--sb)); }
 	.rail-b > [data-section="context"] { order: 1; }

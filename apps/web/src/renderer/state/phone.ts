@@ -91,7 +91,8 @@ export function useSteps(on: boolean, place: Place, onBack: (place: Place, shut:
 	useEffect(() => void (on && stepTo(place)), [on, JSON.stringify(place)]);
 	useEffect(() => (on ? watchSteps((to, shut) => back.current(to, shut)) : undefined), [on]);
 }
-/** The sheet of what the run did closes by Esc (unless something lies over it: Esc is that one's) and by a pull down from its top. */
+/** The sheet of what the run did closes by Esc (unless something lies over it: Esc is that one's) and by a pull down from its hold, or from its
+ *  content while that is at its top. A pull the system takes away puts it back. */
 export function useSheet(open: boolean, shut: () => void): void {
 	const close = useRef(shut);
 	close.current = shut;
@@ -100,16 +101,19 @@ export function useSheet(open: boolean, shut: () => void): void {
 		let y0: number | null = null;
 		const sheet = (): HTMLElement | null => document.querySelector(".rail");
 		const key = (e: KeyboardEvent): void => void (e.key === "Escape" && document.querySelector(LAYERS[0]) === null && close.current());
-		const down = (e: TouchEvent): void => void (y0 = (e.target as Element).closest(".rail-h") === null ? null : e.touches[0]!.clientY);
+		const down = (e: TouchEvent): void => {
+			const at = (e.target as Element).closest(".rail-h, .rail-b");
+			y0 = at !== null && (at.classList.contains("rail-h") || at.scrollTop <= 0) ? e.touches[0]!.clientY : null;
+		};
 		const move = (e: TouchEvent): void => void (y0 !== null && sheet()?.style.setProperty("translate", `0 ${Math.max(0, e.touches[0]!.clientY - y0)}px`));
 		const up = (e: TouchEvent): void => {
 			if (y0 === null) return;
-			const far = e.changedTouches[0]!.clientY - y0 > 80;
+			const far = e.type === "touchend" && e.changedTouches[0]!.clientY - y0 > 80;
 			y0 = null;
 			sheet()?.style.removeProperty("translate");
 			if (far) close.current();
 		};
-		const all = [["keydown", key], ["touchstart", down], ["touchmove", move], ["touchend", up]] as const;
+		const all = [["keydown", key], ["touchstart", down], ["touchmove", move], ["touchend", up], ["touchcancel", up]] as const;
 		for (const [type, f] of all) addEventListener(type, f as EventListener);
 		return () => all.forEach(([type, f]) => removeEventListener(type, f as EventListener));
 	}, [open]);
