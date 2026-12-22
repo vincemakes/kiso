@@ -9,14 +9,14 @@ export interface View {
 	readonly sort: SideSort;
 }
 export const VIEW = "kiso.web.side-view";
-export const viewRead = (): View => {
+export const viewRead = (phone = false): View => {
 	try {
 		const v = JSON.parse(localStorage.getItem(VIEW) ?? "{}") as Partial<View>;
-		return { by: v.by === "list" ? "list" : "folder", sort: v.sort === "created" ? "created" : "updated" };
+		return { by: v.by === "list" || (v.by === undefined && phone) ? "list" : "folder", sort: v.sort === "created" ? "created" : "updated" };
 	} catch {
-		return { by: "folder", sort: "updated" };
+		return { by: phone ? "list" : "folder", sort: "updated" };
 	}
-};
+}; // a phone's list is one list by time until the person chooses (the approved picture); a wide window's is by folder
 
 /** The Recents ⋯ menu: how Recents is organized and sorted; a click away or Esc closes it. */
 export function SideMenu({ at, view, onPick, onClose }: { readonly at: DOMRect; readonly view: View; readonly onPick: (view: View) => void; readonly onClose: () => void }): ReactNode {

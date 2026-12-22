@@ -22,8 +22,11 @@ export function nowSections(works: readonly WorkRow[], rows: (works: readonly Wo
 		);
 	});
 }
-/** Under a row's title: that it waits, else its folder and when it last moved. */
-export const subOf = (row: WorkRow): string => (row.state === "waiting" ? `${t.waitingForYou} · ${row.folder}` : `${row.folder} · ${ago(row.updatedAt, Date.now())}`);
+/** Under a row's title: that it waits, else its folder (not under the folder's own heading) and when it last moved. */
+export const subOf = (row: WorkRow, inFolder: boolean): string => {
+	const when = row.state === "waiting" ? t.waitingForYou : ago(row.updatedAt, Date.now());
+	return inFolder ? when : `${row.state === "waiting" ? `${when} · ${row.folder}` : `${row.folder} · ${when}`}`;
+};
 
 /** This computer's name as the page was opened at it (a name on a network, not an address), and whether the page is connected to it. */
 const named = location.hostname.split(".")[0] ?? "";

@@ -99,7 +99,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			localStorage.setItem(FOLDS, JSON.stringify(next));
 		} catch {}
 	};
-	const [view, setView] = useState(viewRead);
+	const [view, setView] = useState(() => viewRead(phone !== undefined));
 	const [sideMenu, setSideMenu] = useState<DOMRect | null>(null);
 	const rowTip = useRowTip();
 	const prCard = usePrCard(rowTip.off);
@@ -158,7 +158,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			localStorage.setItem(KID_FOLDS, JSON.stringify(next));
 		} catch {}
 	};
-	const rowOf = (row: WorkRow, className: string, nested: readonly WorkRow[] = []): ReactNode => {
+	const rowOf = (row: WorkRow, className: string, nested: readonly WorkRow[] = [], inFolder = false): ReactNode => {
 		const shut = nested.length > 0 && shutKids.includes(`${row.key}/${row.id}`);
 		// a folded parent shows the most urgent state of itself and what it folds
 		const urgent = shut ? [row, ...nested].reduce((a, b) => (RANK[stateOf(b)] > RANK[stateOf(a)] ? b : a)) : row;
@@ -183,7 +183,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 				</div>
 			) : (
 				<button className={`item ${className}${active?.key === row.key && active.id === row.id ? " on" : ""}`} onClick={() => onOpen(row)} data-work={row.id} data-state={row.state}>
-					<span className="tt">{row.unreadable !== undefined ? fmt(t.unreadable, { title: row.title }) : row.title === "" ? t.untitled : row.title}{phone ? <span className="sub">{subOf(row)}</span> : null}</span>
+					<span className="tt">{row.unreadable !== undefined ? fmt(t.unreadable, { title: row.title }) : row.title === "" ? t.untitled : row.title}{phone ? <span className="sub">{subOf(row, inFolder)}</span> : null}</span>
 					{prCard.icon(row)}
 					{nested.length > 0 ? (
 						<span className={`kid-fold${shut ? " shut" : ""}`} role="button" aria-label={t.foldNested} aria-expanded={!shut} data-act="fold-nested" onClick={(e) => (e.stopPropagation(), foldKids(row))}>
@@ -213,7 +213,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	};
 	const archived = works.filter((w) => w.archived === true);
 	/** A group's rows: a nested session follows its top row, which folds them all. */
-	const rowsOf = (rows: readonly WorkRow[]): ReactNode[] => {
+	const rowsOf = (rows: readonly WorkRow[], inFolder = false): ReactNode[] => {
 		const isChild = (row: WorkRow): boolean => childIn(rows, row);
 		const out: ReactNode[] = [];
 		for (let i = 0; i < rows.length; i++) {
@@ -222,9 +222,9 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			let end = i + 1;
 			while (end < rows.length && isChild(rows[end]!)) end++;
 			const nested = rows.slice(i + 1, end);
-			out.push(rowOf(row, "", nested));
+			out.push(rowOf(row, "", nested, inFolder));
 			if (nested.length > 0 && shutKids.includes(`${row.key}/${row.id}`)) out.push(kidsLine(row, nested));
-			else nested.forEach((kid, k) => out.push(rowOf(kid, k < nested.length - 1 ? "child more" : "child", [])));
+			else nested.forEach((kid, k) => out.push(rowOf(kid, k < nested.length - 1 ? "child more" : "child", [], inFolder)));
 		}
 		return out;
 	};
@@ -249,7 +249,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 					</div>
 					{open ? (
 						<div className="fin">
-							{rowsOf(cut)}
+							{rowsOf(cut, true)}
 							{cut.length < g.works.length ? (
 								<button className="more-line" data-act="folder-more" onClick={() => setMore([...more, g.key])}>
 									{fmt(t.showNMore, { n: roots.length - PER_FOLDER })}

@@ -60,6 +60,8 @@ export function watchSteps(onBack: (place: Place, over: boolean) => void): () =>
 	const pop = (): void => {
 		const step = now();
 		if (going) return void ((going = false), wanted !== null && stepTo(wanted), (wanted = null));
+		// forward onto a sheet that was closed: it is not opened again, so the step is passed over
+		if (step?.layer === true && document.querySelector(OVER) === null) return void ((going = true), history.back());
 		if (step !== null) onBack(step.kiso, step.layer !== true && document.querySelector(OVER) !== null);
 	};
 	for (const type of ["click", "keyup"]) addEventListener(type, look, true);

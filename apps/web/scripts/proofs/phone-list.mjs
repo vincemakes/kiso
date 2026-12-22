@@ -34,15 +34,30 @@ check(first.list && first.waiting.startsWith("Waiting for your answer") && first
 await app.shot("phone-list-390");
 const grouping = await q(`(async () => { document.querySelector("[data-act=side-menu]").click(); await P.wait(400); const open = P.box(".smenu"); await P.back(); return [open !== null && open.b <= innerHeight, document.querySelector(".smenu:not(.prcard)") === null, P.seen(".hlist")].join(); })()`);
 check(grouping === "true,true,true", `the ways to group open as a sheet in sight; back closes it and stays on the list (${grouping})`);
+// Earlier is one list by time until the person picks; by folder, a row under its folder's heading says only when
+const views = await q(`(async () => { const flat = [document.querySelectorAll(".hlist .fgrp").length, document.querySelector("[data-work=done] .sub").textContent.includes(" · ")]; document.querySelector("[data-act=side-menu]").click(); await P.wait(300); document.querySelector("[data-menu-act=by-folder]").click(); await P.wait(400); return JSON.stringify([...flat, document.querySelectorAll(".hlist .fgrp").length, document.querySelector(".fin [data-work=done] .sub").textContent.includes(" · ")]); })()`);
+check(views === "[0,true,1,false]", `Earlier is one list by time on a phone that has chosen nothing, each row naming its folder; by folder a row says only when (${views})`);
 const steps = [];
 await tap("[data-kind=phone-waiting] .item"), steps.push(await at());
 check(await q(`[".sidetoggle", "[data-act=rail]"].map((s) => /blur/.test(getComputedStyle(document.querySelector(s)).backdropFilter) && P.box(s).w >= 44).join()`) === "true,true", "in a conversation the back key and the header's keys float in glass, 44 px");
 await app.shot("phone-list-conversation");
+// back with the focus in the composer, over a running conversation: what lay over it closes, the run goes on
+const kept = [];
+for (const s of ["[data-act=rail]", "[data-act=workbench]", "[data-act=tier]"]) kept.push(await q(`(async () => { document.querySelector(".box textarea").focus(); document.querySelector(${JSON.stringify(s)}).click(); await P.wait(400); const over = history.state.layer === true; await P.back(); return over && document.querySelector("[data-act=allow]:not(:disabled)") !== null && window.__kiso.state.turns.at(-1).outcome !== "aborted" && history.state.layer !== true; })()`));
+check(kept.join() === "true,true,true", `back over the Overview, the Workbench and a menu, the focus in the box, closes them and does not stop the run (${kept})`);
 await tap("[data-act=rail]"), steps.push(await q(`document.querySelector(".win").dataset.rail`));
 await q("P.back()"), steps.push(await q(`document.querySelector(".win").dataset.rail`), await at());
 await q("location.reload()"), await sleep(500), await waitUntil(async () => (await q(`window.__kiso !== undefined && document.querySelector(".hdr-title") !== null`)) === true), await q(P), steps.push(await at());
 await q("P.back()"), steps.push(await at());
 check(JSON.stringify(steps) === JSON.stringify([`["0","work","Write it."]`, "1", "0", `["0","work","Write it."]`, `["0","work","Write it."]`, `["1","list",""]`]), `back goes one step: the overview closes, then the conversation goes to the list; a reload stays in the conversation (${steps.join(" | ")})`);
+// two quick backs, then forward twice: forward gives the conversation back and passes over the closed overview; no step does nothing
+await tap("[data-kind=phone-waiting] .item"), await tap("[data-act=rail]");
+await q("history.back(), history.back(), P.wait(700)");
+const quick = [await at()];
+await q("history.forward(), P.wait(600)"), quick.push(await at());
+await q("history.forward(), P.wait(600)"), quick.push(await at(), await q(`document.querySelector(".win").dataset.rail + "," + (history.state.layer === true)`));
+await q("P.back()"), quick.push(await at());
+check(JSON.stringify(quick) === JSON.stringify([`["1","list",""]`, `["0","work","Write it."]`, `["0","work","Write it."]`, "0,false", `["1","list",""]`]), `two quick backs reach the list; forward gives the conversation back, passes over the closed overview, and one back is the list again (${quick.join(" | ")})`);
 const settings = [];
 for (const s of ["[data-act=phone-settings]", "[data-settings-page=general]"]) await tap(s), settings.push(await q("P.seen('.setnav') + ',' + P.seen('.settings') + ',' + history.state.kiso.page"));
 for (let i = 0; i < 2; i++) await q("P.back()"), settings.push(await at());
