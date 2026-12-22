@@ -4,6 +4,9 @@ export const updates = {
 	hostBehind: "kiso web was upgraded: restart it to finish",
 	/** the host was restarted; the page was open before that */
 	pageBehind: "kiso web was upgraded: reload this page to finish",
+	/** one release, built again: the host was restarted on a newer build, or the page is newer than the host */
+	pageBehindBuild: "kiso web was restarted on a newer build: reload this page to finish",
+	hostBehindBuild: "kiso web was rebuilt: restart it to finish",
 	versionsApart: "{host} is running, this page is {page}",
 	/** in the desktop app, whose own version is another number */
 	versionsApartInApp: "agent {host} is running, this page is of agent {page}",

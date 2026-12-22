@@ -48,7 +48,6 @@
 	.verline { top: var(--vvt, 0px); height: var(--st); padding-top: env(safe-area-inset-top, 0px); }
 	.sidetoggle { left: 6px; top: calc(5px + var(--st)); }
 	.win[data-side="1"] .sidetoggle { left: calc(var(--sw) - 50px); }
-	.brand { top: calc(10px + var(--st)); }
 	.side-in { padding: calc(54px + var(--st)) 10px calc(10px + var(--sb)); }
 	.rail-h { height: calc(54px + var(--st)); padding-top: var(--st); }
 	.rail-b, .tabpane { padding-bottom: calc(12px + var(--sb)); }

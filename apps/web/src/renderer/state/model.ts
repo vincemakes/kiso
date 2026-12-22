@@ -334,7 +334,7 @@ function frame(s: State, name: string, data: unknown): void {
 			return;
 		}
 		case "run_fail": {
-			if (turn !== undefined) turn.fail = (data as RunFailFrame).kind;
+			if (turn !== undefined && ["key-refused", "no-credit", "model-not-found"].includes((data as RunFailFrame).kind)) turn.fail = (data as RunFailFrame).kind; // another kind: the run's own line, not a guessed card
 			return;
 		}
 		case "run_usage": {
@@ -361,8 +361,9 @@ function frame(s: State, name: string, data: unknown): void {
 				turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), name: "", tone: "", code: "" });
 				return;
 			}
-			const text = f.outcome === "failed" ? t.compactFailed : fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) });
-			turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, name: "", tone: "", code: "" });
+			// an outcome this page does not know (a host newer than the page; the version line asks for a reload) draws nothing, never a guess
+			const text = f.outcome === "failed" ? t.compactFailed : f.outcome === "discarded" ? fmt(t.compactDiscarded, { pre: tokens(f.pre), post: tokens(f.post), wrote: tokens(f.wrote) }) : null;
+			if (text !== null) turn?.items.push({ kind: "notice", id: `compaction${s.version}`, seq: s.last?.seq ?? 0, text, name: "", tone: "", code: "" });
 			return;
 		}
 		case "wait":
