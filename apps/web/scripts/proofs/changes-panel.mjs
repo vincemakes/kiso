@@ -48,6 +48,9 @@ await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1500, height: 900, 
 await q(`window.__kiso.send("show short dates")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1 && (await app.count("[data-field=changes-row]")) === 1, 30_000);
 
+/** Cards whose shadow (2 px to the left, 1 px up) a box they stand in cuts off at an edge they are inside: a clip lets it out by its margin, a scroller by none. */
+const cut = () => q(`[...document.querySelectorAll(".r-sec, .chg-h .cpill, .chg-list > .diff")].flatMap((e) => { const r = e.getBoundingClientRect(), out = []; for (let a = e.parentElement; a; a = a.parentElement) { const c = getComputedStyle(a), b = a.getBoundingClientRect(), m = c.overflowX === "clip" ? parseFloat(c.overflowClipMargin) || 0 : 0; const [x, y] = [b.left - m, b.top - m]; if (c.overflowX !== "visible" && b.width > 0 && ((r.left >= x && r.left - 2 < x - 0.25) || (r.top >= y && r.top - 1 < y - 0.25))) out.push(e.className.split(" ")[0] + " in " + a.className.split(" ")[0]); } return out; }).join()`);
+check((await cut()) === "", `the Overview's cards keep their shadows whole (${await cut()})`);
 // from the Overview: that file, in the whole branch
 /** A click on a changed file in the Overview, once it is listed there. */
 const pick = async (path) => {
@@ -73,6 +76,7 @@ const kinds = await q(`(() => { const of = (p) => [...new Set([...document.query
 check(kinds === "com,kw,num,str/com,kw,num,str/true", `in the code's colours, a block comment's lines each as one (${kinds})`);
 check((await q(`${card("public/logo.png")}.dataset.read`)) === "binary" && (await waitUntil(() => q(`(${card("public/logo.png", ".pic img")}?.naturalWidth ?? 0) === 30`))), "a changed picture is shown as the picture");
 await app.shot("changes-panel-light");
+check((await cut()) === "", `the Workbench's cards keep their shadows whole (${await cut()})`);
 await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
 await sleep(300);
 await app.shot("changes-panel-dark");
