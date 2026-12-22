@@ -1,7 +1,7 @@
 /** What `GET /desk/update` answers: what kiso web knows about a newer release of itself. Nothing here is ever a secret. */
 export interface UpdateReply {
-	/** the version of this host: the one it was started with, whatever has been installed since */
-	readonly current: string;
+	/** the version of this host, the one it was started with; `build`: its page's entry script then and on disk now (one release, two builds) */
+	readonly current: string; readonly build?: { readonly started: string | null; readonly now: string | null };
 	/** the version in the package folder now, read for this answer; null when it cannot be read, and not sent by a host before 0.62 */
 	readonly installed?: string | null;
 	/** the newest release the registry reported (the last answer it gave), or null when it never answered */

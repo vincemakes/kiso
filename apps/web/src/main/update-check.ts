@@ -33,16 +33,18 @@ export class UpdateWatch {
 	readonly #file: string;
 	readonly #version: string;
 	readonly #installed: () => string | null;
+	readonly #build: () => NonNullable<UpdateReply["build"]>;
 	readonly #choices: UpdateChoices;
 	readonly #faux: boolean;
 	#cache: Cache | null;
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#asking: Promise<void> | undefined;
 
-	constructor(o: { readonly home: string; readonly version: string; readonly installed: () => string | null; readonly choices: UpdateChoices; readonly faux: boolean }) {
+	constructor(o: { readonly home: string; readonly version: string; readonly installed: () => string | null; readonly build: () => NonNullable<UpdateReply["build"]>; readonly choices: UpdateChoices; readonly faux: boolean }) {
 		this.#file = join(o.home, "update-check-web.json");
 		this.#version = o.version;
 		this.#installed = o.installed;
+		this.#build = o.build;
 		this.#choices = o.choices;
 		this.#faux = o.faux;
 		this.#cache = this.#read();
@@ -68,6 +70,7 @@ export class UpdateWatch {
 		return {
 			current: this.#version,
 			installed: this.#installed(),
+			build: this.#build(),
 			latest,
 			newer: latest !== null && isNewer(this.#version, latest),
 			hidden: latest !== null && this.#choices.hidden() === latest,

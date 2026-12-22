@@ -203,6 +203,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	});
 
 	const rendererDir = fileURLToPath(new URL("../../out/renderer/", import.meta.url));
+	// the page's entry script, named by its build: at start and on disk now, so a page can tell it is another build of the same release
+	const entry = (): string | null => { try { return /src="(\/assets\/[^"]+\.js)"/.exec(readFileSync(join(rendererDir, "index.html"), "utf8"))?.[1] ?? null; } catch { return null; } };
+	const started = entry();
 	const tokenBytes = Buffer.from(token);
 	let auth: Auth | undefined;
 
@@ -217,7 +220,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const watch = new ApprovalWatch(() => spaces.values(), options.notify, () => presence, unread);
 	watch.start();
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
-	const updates = new UpdateWatch({ home, version: VERSION ?? "0.0.0", installed: versionOnDisk, choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
+	const updates = new UpdateWatch({ home, version: VERSION ?? "0.0.0", installed: versionOnDisk, build: () => ({ started, now: entry() }), choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
 	updates.start();
 	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, pickFolder: options.pickFolder ?? pickFolder, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }) };
 

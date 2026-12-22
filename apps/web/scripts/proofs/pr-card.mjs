@@ -47,6 +47,9 @@ const mid = (js) => q(`(() => { const r = ${js}.getBoundingClientRect(); return 
 const rest = async (js) => mouse(...(await mid(js)));
 const open = () => waitUntil(async () => (await app.count(".prcard a")) > 0 && (await q("getComputedStyle(document.querySelector('.prcard')).visibility")) === "visible");
 const shut = () => waitUntil(async () => (await app.count(".prcard")) === 0);
+// a capture tells the page, for a moment, of a pointer at half its place: off the card, which a slow machine then saw shut
+const hear = (on) => q(`window.__deaf ??= (e) => e.stopImmediatePropagation(); for (const t of ["pointerover", "pointerout", "pointermove"]) ${on ? "remove" : "add"}EventListener(t, window.__deaf, true)`);
+const shot = async (name) => (await hear(false), await app.shot(name), await rest("document.querySelector('.prcard > a')"), await hear(true));
 const lines = () => q("[...document.querySelectorAll('.prcard > a')].map((a) => `${a.dataset.pr} ${a.dataset.kindOf}: ${a.querySelector('.prc-s > span').textContent}`).join('|')");
 const inkOf = (js) => q(`(() => { const e = ${js}, probe = document.createElement('i'); document.body.append(probe); const c = getComputedStyle(e).color; const name = ['red', 'warn', 'link', 'green', 'violet', 'mute'].find((n) => ((probe.style.color = 'var(--' + n + ')'), getComputedStyle(probe).color === c)); probe.remove(); return name; })()`);
 
@@ -93,20 +96,17 @@ await rest("document.querySelector('.prcard > a')");
 await sleep(600);
 check((await app.count(".prcard")) === 1, "it stays while the pointer is on it");
 await sleep(200);
-await app.shot("pr-card-more");
-await rest("document.querySelector('.prcard > a')");
+await shot("pr-card-more");
 const press = async (js) => { const [x, y] = await mid(js); for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await mouse(x, y, type, type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }); };
 await press("document.querySelector('[data-act=more-prs]')");
 check((await lines()) === `${FIVE}|130 draft: Draft · Checks failed · #130|121 merged: Merged · #121|119 closed: Closed · #119` && (await inkOf("document.querySelectorAll('.prcard > a')[5].querySelectorAll('.prc-s .prk')[1]")) === "red" && (await q("[...document.querySelectorAll('.prcard > a')].every((a) => getComputedStyle(a.querySelector('.ico')).color === getComputedStyle(a.querySelector('.prc-s .prk')).color)")), "then all of them: a draft is a draft first and says its failed check in red; the merged and the closed last; each icon in its words' colour");
 await sleep(200);
-await app.shot("pr-card-light");
-await rest("document.querySelector('.prcard > a')");
+await shot("pr-card-light");
 const LOW = `(() => { const rgb = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; }; const lum = (c) => c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0); const bg = lum(rgb(getComputedStyle(document.querySelector('.prcard')).backgroundColor)); return [...document.querySelectorAll('.prcard :is(.prc-t, .prc-s, .prc-s .prk, .prc-s em)')].filter((e) => { const [a, b] = [lum(rgb(getComputedStyle(e).color)), bg].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05) < 4.5; }).map((e) => e.textContent).join(); })()`;
 const light = await q(LOW);
 await look("dark");
 await sleep(300);
-await app.shot("pr-card-dark");
-await rest("document.querySelector('.prcard > a')");
+await shot("pr-card-dark");
 const dark = await q(LOW);
 await look("light");
 check(light === "" && dark === "", `its words read at 4.5 to 1 or more in light and in dark (${light} / ${dark})`);

@@ -200,7 +200,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 				after: Math.max(-1, applied - 1),
 				paused: () => document.hidden,
 				onState: (state) => {
-					if (state.kind === "open" && link.state.kind !== "open") void refresh(); // back: ask again what the host knows
+					if (state.kind === "open" && link.state.kind !== "open") void (refresh(), dispatchEvent(new Event("kiso-reconnected"))); // back: ask again what the host knows, and which build it runs (VersionLine)
 					if (state.kind === "refused" && state.status === 401) options.onRefused?.(); // only a lost sign-in is the whole page's; another 4xx ends this Work's stream
 					link = { state, since: state.kind === "open" ? 0 : link.state.kind === "open" ? Date.now() : link.since };
 					for (const l of listeners) l();
