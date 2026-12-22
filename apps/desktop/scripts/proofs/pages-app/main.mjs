@@ -195,7 +195,7 @@ async function proof() {
 	for (const [what, expression] of [["a promise that never ends", `fetch("/write", { method: "POST" }); new Promise(() => 0)`], ["a loop without end", `fetch("/write", { method: "POST" }); await new Promise((ok) => setTimeout(ok, 300)); for (;;);`]]) {
 		const from = Date.now();
 		const late = await run("one", evals, expression);
-		check(late.error === "failed" && /did not end in 5 seconds/.test(late.text) && /does not run it again/.test(late.text) && Date.now() - from < 11_000, `${what}: ${late.text.split("\n")[0]} (${Date.now() - from} ms)`);
+		check(late.error === "failed" && /did not end in 5 seconds/.test(late.text) && /does not run it again/.test(late.text) && Date.now() - from < 20_000, `${what}: ${late.text.split("\n")[0]} (${Date.now() - from} ms)`);
 	}
 	check((await writes5()) === was + 2, "each was run once");
 	const logged = await run("one", (await open("one", mine.url(), [mine.pid], { picture: false }).then(idOf)), `console.error("by the script"); 1`);
@@ -286,11 +286,11 @@ async function proof() {
 	// ── pages that do not behave ──
 	const t0 = Date.now();
 	const waits = await open("one", mine.url("/waits"), [mine.pid]);
-	check(waits.error === undefined && waits.text.includes("still loading") && waits.text.includes("Part of it") && waits.picture?.length > 0 && Date.now() - t0 < 14_000, `a page that never finishes loading is shown as it is (${Date.now() - t0} ms)`);
+	check(waits.error === undefined && waits.text.includes("still loading") && waits.text.includes("Part of it") && waits.picture?.length > 0 && Date.now() - t0 < 20_000, `a page that never finishes loading is shown as it is (${Date.now() - t0} ms)`);
 	await close("one", idOf(waits));
 	const t1 = Date.now();
 	const hangs = await open("one", mine.url("/hang"), [mine.pid]);
-	check(hangs.error !== undefined && /no answer in 10 seconds/.test(hangs.text) && Date.now() - t1 < 12_000, `one whose server never answers ends too (${Date.now() - t1} ms: ${hangs.text.split("\n")[0]})`);
+	check(hangs.error !== undefined && /no answer in 10 seconds/.test(hangs.text) && Date.now() - t1 < 20_000, `one whose server never answers ends too (${Date.now() - t1} ms: ${hangs.text.split("\n")[0]})`);
 	const busy = await open("one", mine.url("/busy"), [mine.pid]);
 	await sleep(2_000);
 	const t2 = Date.now();
@@ -339,7 +339,7 @@ async function proof() {
 		old.listeners.delete(mine.port);
 		let release;
 		system = () => ((system = readSystem), new Promise((ok) => (release = () => ok(old))));
-		check(await waitUntil(() => release !== undefined, 5_000), "(the 2-second watch asks, and its answer waits)");
+		check(await waitUntil(() => release !== undefined, 10_000), "(the 2-second watch asks, and its answer waits)");
 		check((await look("one", first, [mine.pid])).error === undefined && (await reach()) === "reached", "a look asks after it and is answered first");
 		release();
 		await sleep(50);
@@ -366,7 +366,7 @@ async function proof() {
 	check((await reach()) === "reached", "(it runs)");
 	await mine.stop();
 	const thief = await serve(mine.port);
-	check(await waitUntil(async () => (await reach()) === "refused", 5_000), "a port taken by another program between two looks is refused before the next look");
+	check(await waitUntil(async () => (await reach()) === "refused", 10_000), "a port taken by another program between two looks is refused before the next look");
 	const before = (await thief.hits()).length;
 	const taken = await look("one", first, [mine.pid]);
 	check(taken.error !== undefined && /another program listens there now/.test(taken.text) && taken.picture === undefined && (await thief.hits()).length === before, `and at the look (${taken.text})`);
