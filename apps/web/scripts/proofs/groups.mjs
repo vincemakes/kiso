@@ -46,7 +46,7 @@ const end = await groups();
 check(end.map((g) => g.folded).join() === "false,true,true" && end[0].hand === "open" && end[2].hand === "closed", `at the end the groups fold, except by the person's hand: the first, opened again, stays open (${end.map((g) => `${g.folded}/${g.hand}`)})`);
 check(end.map((g) => g.label).join("|") === "Read 2 files|Wrote a file|Created a file, edited a file, ran a command", `group lines count by verb, in order: ${end.map((g) => g.label).join(" | ")}`);
 check(end[0].delta === null && end[1].delta === "modified" && end[2].delta === "+6 −1", `+N -N only where exact: none for a read, "modified" for a write over a file, +6 -1 for a new file plus an edit (${end.map((g) => g.delta)})`);
-check((await app.count(".step")) === 2, "a folded group's rows are not in the page");
+check(await waitUntil(async () => (await app.count(".step")) === 2, 2_000, 20), "a folded group's rows leave the page once it has folded");
 await q("[...document.querySelectorAll('[data-folded=true] > .ph')].forEach((b) => b.click())");
 await sleep(300);
 const rows = await q("JSON.stringify([...document.querySelectorAll('.step')].map((s) => s.querySelector('[data-field=delta]')?.textContent ?? null))").then(JSON.parse);
