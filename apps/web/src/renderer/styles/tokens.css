@@ -75,6 +75,8 @@
 	/* a phone's list: the same wash, nearer (a phone is narrow), with cards a little clear on it; the keys and title that float over a phone's page */
 	--wash-s: radial-gradient(460px 420px at 4% 6%, light-dark(rgba(146, 176, 232, 0.42), rgba(84, 116, 178, 0.34)), transparent 80%), radial-gradient(460px 460px at 98% 96%, light-dark(rgba(238, 190, 164, 0.4), rgba(168, 108, 80, 0.28)), transparent 80%), light-dark(#fbfbfd, #1e1f23);
 	--soft: light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.07));
+	--paper-s: radial-gradient(520px 300px at 20% 0%, light-dark(rgba(146, 176, 232, 0.26), rgba(84, 116, 178, 0.24)), transparent 85%), radial-gradient(520px 300px at 90% 100%, light-dark(rgba(238, 190, 164, 0.24), rgba(168, 108, 80, 0.18)), transparent 85%), var(--paper);
+	--tray-s: light-dark(rgba(240, 242, 247, 0.97), rgba(40, 42, 48, 0.95));
 	--key-glass: linear-gradient(light-dark(rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.15)), light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.08)));
 	--key-rim: inset 0 1px 0 light-dark(#fff, rgba(255, 255, 255, 0.28)), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.1), rgba(255, 255, 255, 0.12)), 0 4px 14px light-dark(rgba(22, 26, 38, 0.09), rgba(0, 0, 0, 0.3));
 	/* the glass: home's box with its strip; the conversation's tray with its box. The tray is solid enough for its words over a black or a white picture */

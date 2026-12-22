@@ -64,7 +64,9 @@ await app.click("[data-act=compact-at]");
 
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-await q(`document.querySelector(".win").dataset.rail === "1" || document.querySelector("[data-act=rail]").click()`);
+await waitUntil(() => q(`document.querySelector(".win").dataset.rail === "0"`), 5_000); // a window that becomes a phone closes what floated: only then is the sheet opened
+await app.click("[data-act=workbench]");
+await waitUntil(() => q(`document.querySelector(".win").dataset.rail === "1"`), 5_000);
 await waitUntil(async () => (await app.count("[data-act=compact-at]")) === 1, 5_000);
 const pill = await q(`getComputedStyle(document.querySelector("[data-act=compact-at]"), "::after").height`);
 await app.click("[data-act=compact-at]");
