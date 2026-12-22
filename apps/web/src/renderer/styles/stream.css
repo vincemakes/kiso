@@ -10,12 +10,13 @@
 em.plus { font-style: normal; color: var(--green); }
 em.minus { font-style: normal; color: var(--red); }
 .delta.mod { color: var(--mute); }
-/* a closed group's rows are not in the page; open, they stand in a box that keeps their width */
-.pw { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* opening and folding animate the height of a clipped box (0fr to 1fr), then a closed group's rows leave the page (useFold.ts) */
+.pw, .th-full { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
+.pw.shut, .th-full.shut { grid-template-rows: 0fr; }
 .pb { overflow: clip; min-height: 0; min-width: 0; }
 .pb-in { display: flex; flex-direction: column; gap: 12px; padding: 6px 0 4px; }
 /* the quiet form: an opened group is one frame of rows with a hairline between them; a step is still a row, never a card of its own */
-.grp.quiet .pb { overflow: visible; }
+.grp.quiet .pb { padding: 3px; margin: -3px; } /* the frame's ring and shadow inside the clip */
 .grp.quiet .pb-in { gap: 0; padding: 0; margin: 6px 0 4px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
 .grp.quiet .pb-in > * { padding: 7px 14px; }
 .grp.quiet .pb-in > * + * { border-top: 1px solid var(--line); }
@@ -194,7 +195,7 @@ em.minus { font-style: normal; color: var(--red); }
 	.ph .lab.shimmer, .th-h .lab.shimmer { color: var(--mute); background: none; }
 	.ask { animation: none !important; }
 	.turn.fresh :is(.me, .proc, .think, .say, .step, .bgtag, .note, .ans, .acts, .run-end) { animation: none; }
-	.chev { transition: none; }
+	.pw, .th-full, .chev { transition: none; }
 }
 
 /* what a step made: thumbnails at the right of a row or a group line (images scaled, a page as its icon and title), images in place */

@@ -14,6 +14,8 @@ import { useRelative } from "./root.js";
 import { useResized } from "./useResized.js";
 
 const MAX_LINES = 8;
+/** The one sentence the runtime adds to a failed call for the model (packages/runtime/src/run.ts, the kernel's loop): the quiet row leaves it out. */
+const NOTE = "\n[non-idempotent tool failed — its side effects may have partially applied; verify before retrying]";
 
 /** What the step acted on: the file, the command's first line, the pattern. */
 export function objectOf(step: StepItem): string {
@@ -163,7 +165,7 @@ export function Step({ step, task, frozen = false, shown = false, onShow, quiet 
 					{more > 0 ? <div className="more">{fmt(t.more, { n: more })}</div> : null}
 				</div>
 			) : null}
-			{step.status === "failed" && step.error !== null ? <div className="s-err">{rel(step.error)}</div> : null}
+			{step.status === "failed" && step.error !== null ? <div className="s-err">{rel(quiet && step.error.endsWith(NOTE) ? step.error.slice(0, -NOTE.length) : step.error)}</div> : null}
 			{step.status === "denied" ? <div className="s-err">{t.denied_step}</div> : null}
 		</div>
 	);

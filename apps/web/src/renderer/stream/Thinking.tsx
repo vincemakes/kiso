@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { fmt, span, t } from "../i18n/index.js";
 import type { Thinking as ThinkingItem } from "../state/model.js";
 import { Chevron } from "./Icons.js";
 import { light } from "./beat.js";
+import { useFold } from "./useFold.js";
 import { useNow } from "./useNow.js";
 
 /**
@@ -15,6 +16,8 @@ export function Thinking({ item, open: kept, onOpen }: { readonly item: Thinking
 	// opened by hand: kept by its group when it has one, so a group closed and opened again keeps it open; closed, its text is not in the page
 	const [mine, setMine] = useState(false);
 	const open = kept ?? mine;
+	const box = useRef<HTMLDivElement>(null);
+	const fold = useFold(open, box);
 	const now = useNow(live);
 	const started = item.startedAt ?? now;
 	const elapsed = (item.endedAt ?? now) - started;
@@ -25,13 +28,13 @@ export function Thinking({ item, open: kept, onOpen }: { readonly item: Thinking
 				{live ? <span className="t">{Math.round(elapsed / 1000)}s</span> : null}
 				<Chevron />
 			</button>
-			{open ? (
-				<div className="th-full">
+			{fold === "gone" ? null : (
+				<div ref={box} className={`th-full${fold === "shut" ? " shut" : ""}`}>
 					<div>
 						<div className="th-text">{item.text.trim()}</div>
 					</div>
 				</div>
-			) : null}
+			)}
 		</div>
 	);
 }

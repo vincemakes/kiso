@@ -9,6 +9,7 @@ import { Approval } from "./Approval.js";
 import { Chevron } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
+import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
 import { RunContext, WorkContext } from "./links.js";
@@ -65,6 +66,8 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const isFolded = folded(turn, choice, every) && !interrupted;
 	const [all, setAll] = useState(false);
 	const rel = useRelative();
+	const body = useRef<HTMLDivElement>(null);
+	const fold = useFold(!isFolded, body);
 	const wait = turn.wait;
 	const now = useNow(live);
 	const steps = items.filter((i): i is StepItem => i.kind === "step");
@@ -110,9 +113,9 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{/* a group line sums up a closed group: its pictures show on it only while it is folded */}
 				{isFolded ? <Thumbs items={steps.flatMap(artifactsOf)} /> : null}
 			</button>
-			{/* a closed group is not in the page at all: what was opened in it is kept by the group, which stays */}
-			{isFolded ? null : (
-				<div className="pw">
+			{/* a closed group is not in the page at all once it has folded: what was opened in it is kept by the group, which stays */}
+			{fold === "gone" ? null : (
+				<div ref={body} className={`pw${fold === "shut" ? " shut" : ""}`}>
 					<div className="pb">
 						<div className="pb-in">
 							{hidden > 0 ? (
