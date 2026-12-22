@@ -2,7 +2,9 @@
 // file holds none.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleaner, cleanJson, cutTo, HIDDEN, MIN_VALUE, secretField, secretName } from "../../dist/browser/redact.js";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { cleaner, cleanJson, cutTo, HIDDEN, keptAddress, MIN_VALUE, secretField, secretName } from "../../dist/browser/redact.js";
 
 const clean = cleaner();
 const GH = `gh${"p_"}${"a1B2".repeat(9)}`;
@@ -125,4 +127,17 @@ test("a long page is cleaned in good time", () => {
 	cleaner(["some long field value"])(text);
 	assert.ok(!clean(`${GH} `.repeat(20_000)).includes("ghp"));
 	assert.ok((process.cpuUsage().user - from) / 1_000 < 2_000, `${(process.cpuUsage().user - from) / 1_000} ms`);
+});
+
+test("an address too long to be kept is not in memory behind the note that stands for it", () => {
+	setFlagsFromString("--expose-gc");
+	const gc = runInNewContext("gc");
+	const used = () => (gc(), gc(), process.memoryUsage().heapUsed + process.memoryUsage().external);
+	const long = (server, i) => Buffer.from(`http://${server}/${"z".repeat(2e6)}${i}`).toString("latin1");
+	const from = used();
+	const notes = Array.from({ length: 30 }, (_, i) => keptAddress(long("127.0.0.1:59380", i)));
+	assert.equal(notes[0], "http://127.0.0.1:59380/(an-address-of-2000024-characters)");
+	assert.ok(used() - from < 10e6, `${used() - from} bytes`);
+	assert.equal(keptAddress(`https://${"z".repeat(2e5)}.com/a`), "https://a-name-too-long/(an-address-of-200014-characters)");
+	assert.equal(keptAddress("http://127.0.0.1:59380/a"), "http://127.0.0.1:59380/a");
 });

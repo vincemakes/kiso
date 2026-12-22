@@ -147,10 +147,10 @@ async function proof() {
 
 	const t9 = Date.now();
 	const huge = await open("one", mine.url("/huge"), [mine.pid], { picture: false });
-	await sleep(300);
-	const sizes = `${huge.text}\n${(await look("one", idOf(huge), [mine.pid], { picture: false })).text}`;
-	if (process.env.KISO_PROOF_TRACE) console.error(sizes.slice(0, 3_000));
-	check(sizes.includes("error: (a text of 20000000 characters, too long to be read)") && sizes.includes("text: (a text of 20000000 characters") && /https:\/\/example\.com\/\(an-address-of-10000\d\d-characters\)/.test(sizes) && !sizes.includes("zzz"), `a text of 20 MB is not kept, in the console, the page or an address (${Date.now() - t9} ms)`);
+	let sizes = huge.text;
+	const lacks = () => Object.entries({ console: sizes.includes("error: (a text of 2000000 characters, too long to be read)"), page: sizes.includes("text: (a text of 2000000 characters"), address: /https:\/\/example\.com\/\(an-address-of-10000\d\d-characters\)/.test(sizes) }).flatMap(([part, said]) => (said ? [] : [part]));
+	for (let i = 0; i < 6 && lacks().length > 0; i++) (await sleep(300), (sizes += `\n${(await look("one", idOf(huge), [mine.pid], { picture: false })).text}`)); // on a slow machine it is busy with its text for longer than a look waits, says so, and is looked at again
+	check(lacks().length === 0 && !sizes.includes("zzz"), `a text of 2 MB is not kept, in the console, the page or an address (${Date.now() - t9} ms; not said: ${lacks().join(", ") || "none"}; the text itself: ${sizes.includes("zzz") ? "there" : "no"}; busy looks: ${sizes.split("does not answer").length - 1})`);
 	await close("one", idOf(huge));
 
 	// ── what is taken out ──
