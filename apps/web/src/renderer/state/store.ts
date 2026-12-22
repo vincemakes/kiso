@@ -24,6 +24,8 @@ export interface Session {
 	readonly version: () => number;
 	/** the log as the host had it when the Work opened has been drawn (until then the page shows that it is loading) */
 	readonly loaded: () => boolean;
+	/** since it was attached, both the host's answer and the log up to it are in the state: only then does the state say whether a run is live */
+	readonly current: () => boolean;
 	/** a short message for the person (a refused stop), or null */
 	readonly message: () => string | null;
 	/** the stream's connection, and since when it has not been open; one object per change */
@@ -64,6 +66,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 	let applied = -1;
 	let stale = false;
 	let attached = false;
+	let current = false;
 	let scheduled = false;
 	let message: string | null = null;
 	// ADR-0057: a steer is admitted at the next safe boundary; until then the page draws it as waiting
@@ -81,6 +84,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			reduce(state, input);
 			if (input.kind === "event") applied = input.event.seq;
 		}
+		current ||= target !== null && applied >= target; // the target is set as its snapshot is queued, so that is applied too
 		for (const l of listeners) l();
 	};
 	const push = (input: Input): void => {
@@ -184,7 +188,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		stale = attached; // a first attach draws nothing yet; a later one starts from a past that the first read of the host replaces
 		attached = true;
 		target = null;
-		caughtUp = false;
+		[caughtUp, current] = [false, false];
 		link = { state: { kind: "connecting" } as ConnectionState, since: Date.now() };
 		for (const e of ["online", "focus"]) addEventListener(e, wake);
 		document.addEventListener("visibilitychange", wake);
@@ -300,6 +304,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		},
 		version: () => state.version,
 		loaded: () => loaded,
+		current: () => current,
 		message: () => message,
 		link: () => link,
 		retryNow: () => api.retryNow(),
