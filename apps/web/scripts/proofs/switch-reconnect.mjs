@@ -1,7 +1,8 @@
 // A live run with pictures, while the person moves around: they fold a group by hand, switch to another Work and back, and
 // reload the page, all while the run still works. Each time, every picture is on the step that made it (the two pictures differ
 // in width), the hand-folded group stays folded, and the picture that opened by itself stays open; at the end the other group
-// folds as usual and the hand-folded one is still the person's choice.
+// folds as usual and the hand-folded one is still the person's choice. A folded group's rows are not in the page; opened, they are
+// as they were, the picture that opened by itself included.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checker, clientFor, launchApp, png, scratch, sleep, waitUntil } from "./lib.mjs";
@@ -31,7 +32,7 @@ const seen = () => q(`JSON.stringify({
 	groups: [...document.querySelectorAll('[data-kind=group]')].map((g) => g.dataset.folded + '/' + (g.dataset.hand ?? '-')),
 	rows: [...document.querySelectorAll('.step[data-tool=shell]')].map((s) => s.querySelector('.s-obj')?.textContent.split(' ')[1] + '=' + [...s.querySelectorAll('[data-thumb] img, .inplace img')].map((i) => i.naturalWidth).join('+') + (s.dataset.shown === 'true' ? ':shown' : '')),
 })`).then(JSON.parse);
-const right = (s) => s.rows.join() === "a.bin=200:shown,b.bin=160:shown,10;=";
+const right = (s, all = false) => s.rows.join() === `${all ? "a.bin=200:shown," : ""}b.bin=160:shown,10;=`;
 const now = await seen();
 check(now.live === "running" && now.groups.join() === "true/closed,false/-" && right(now), `live: the first group folded by hand, the second open, each picture on its own step, each newest opened by itself (${JSON.stringify(now)})`);
 // to another Work and back
@@ -59,6 +60,8 @@ await app.shot("switch-reconnect-after-reload");
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 30_000);
 await sleep(600);
 const ended = await seen();
-check(ended.groups.join() === "true/closed,true/-" && right(ended), `at the end the other group folds; the hand-folded one is still the person's (${JSON.stringify(ended)})`);
+check(ended.groups.join() === "true/closed,true/-" && ended.rows.length === 0, `at the end the other group folds; the hand-folded one is still the person's (${JSON.stringify(ended)})`);
+await q("document.querySelectorAll('[data-kind=group] .ph').forEach((b) => b.click())");
+check(await waitUntil(async () => right(await seen(), true), 5_000), `both opened: every picture on its own step, each still open (${JSON.stringify(await seen())})`);
 await app.close();
 verdict();

@@ -56,6 +56,7 @@ check(idle.mounted === 0 && !after.pending && after.frames === idle.frames, `wit
 // reduced motion: the mark rests and no ticker starts
 await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 await q(`window.__kiso.send("one more")`);
+await waitUntil(async () => (await app.count("[data-kind=footer]")) === 2, 30_000), await q("[...document.querySelectorAll('[data-kind=group] .ph')].at(-1).click()"); // folded, its rows are not in the page
 // the task line's own mark: the step's goes within 0.1 s, as the command moves to the background, and the task line comes with the next
 // tasks frame (one a second), so between the two no mark is drawn
 const taskDots = () => q("[...(document.querySelector('.s-req [data-kind=busy]')?.children ?? [])].map((c) => ['cx', 'cy', 'fill-opacity'].map((k) => c.getAttribute(k)).join()).join(' ')");

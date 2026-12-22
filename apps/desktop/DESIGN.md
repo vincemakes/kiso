@@ -126,7 +126,7 @@ A long title fades out at its end. One dot at the right says a row's state.
 level. Behind them is a very light wash from blue to warm, so that the glass has something to show.
 
 **Conversation.** A column of at most 640 px. Your message is a grey bubble on the right, 25 px above what follows; Kiso's answer is plain text on the paper. What Kiso did
-is one quiet line that opens ("Edited a file, ran 2 commands"), never a card.
+is one quiet line that opens ("Edited a file, ran 2 commands"). See "What Kiso did" below.
 
 **The conversation's composer.** A white box in a glass tray. The tray's lower edge holds the model, its effort and the access level. The text
 scrolls under it. "↓ Latest" stands at the right end of the tray,
@@ -141,6 +141,25 @@ terminal and files. The field at the top is a groove in the window, not a card.
 **Settings.** The sidebar turns into "Back to Kiso" and three pages: General, Models, Devices. Each page is groups of rows; a row says what it is
 on the left, with one line on what it does, and holds its control on the right. A choice with consequences, such as the access level, shows
 all its options with their notes instead of hiding them in a menu. Opening Settings shows the sidebar; going back leaves it as it was.
+
+## What Kiso did
+
+Quiet by default, with a switch for every step: Settings, General, App, **Show each step while Kiso works**, off, kept on the device like the theme.
+
+- **Off.** While Kiso works, one line says what it is doing now: the step running, shimmering, with the run's clock. A command the model
+  described is its description as written, never reworded and with no verb put before it; any other step is a verb and its object
+  ("Reading backoff.ts"); more than one at once adds "· 3 running"; between steps it says "Working". When the run ends the line gives the
+  counts, failures with them.
+- **Opened by hand,** the group has **one frame** round its rows, with a hairline between them: icon, what was done, the changed lines,
+  pictures at the end, a time from 1 s on. Reads that stand together are one row. A failed row is red and says why at once. A row opens to
+  its output or diff, as before. A long group shows its last 30 rows, the rest behind one button.
+- **On.** The page as it was before the switch: groups open while the run is live and folded at its end, each step's output under it, no frame.
+- **Never folded away,** in either form: approvals, questions, session and page cards, messages held or sent, narration, and the group an
+  interrupted run stopped in.
+- In both forms a closed group or row is not in the page at all, so a long conversation stays light; what was opened by hand stays open.
+
+This reverses "tool steps are never a card" to that extent only: an opened group has one frame round its rows. A step is still a row,
+never a card of its own, and a closed group is still one line.
 
 ## Parts
 
@@ -203,7 +222,7 @@ Short and plain, in sentence case. Say what a thing does, not how it is built. A
 
 Kept here so that they are not tried again:
 
-- tool steps as cards
+- tool steps as cards (each step its own card; an opened group's one frame is allowed, see "What Kiso did")
 - the open sidebar row as a white card with a shadow
 - everything white, told apart by grey lines
 - a double-edged tray around home's box

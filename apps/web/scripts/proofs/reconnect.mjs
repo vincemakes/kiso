@@ -27,6 +27,7 @@ const partial = (await tab.text("[data-kind=answer]")) ?? "";
 check((await tab.count("[data-kind=live]")) === 1 && partial.length > 0 && partial.length < ANSWER.length, `it opens in the middle of the run: live, the answer partly there (${partial.length} of ${ANSWER.length} characters, ${Date.now() - closedAt} ms after the close)`);
 check(await waitUntil(async () => (await tab.text("[data-kind=footer]")) !== null, 20_000), "the stream resumes to the end of the run");
 check((await tab.text("[data-kind=answer]")) === ANSWER, "the answer is whole: nothing lost, nothing doubled");
+await tab.click("[data-kind=group] .ph"); // folded, its rows are not in the page
 const body = await tab.evaluate("document.querySelector('.chat').textContent");
 check(body.split("Running it.").length === 2 && (await tab.count("[data-kind=me]")) === 1 && (await tab.count(".step[data-tool=shell]")) === 1, "one request, one narration, one step");
 const log = (await s.replay()).events;

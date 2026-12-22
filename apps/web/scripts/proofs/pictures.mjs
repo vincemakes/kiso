@@ -34,9 +34,10 @@ const app = await launchApp({ data, workspace, env: { KISO_WEB_SESSION: "pic", K
 ] });
 const q = (js) => app.evaluate(js);
 const loaded = (sel) => q(`[...document.querySelectorAll(${JSON.stringify(sel)})].map((i) => i.complete ? i.naturalWidth : 0).join()`);
-check(await waitUntil(async () => (await loaded(".step [data-thumb=image] img")) === "240" && (await loaded(".ph [data-thumb=image] img")) === "240", 20_000), "the image block of a result in the log: a thumbnail on its row and on its group line, loaded from the log");
-const focus = await q("document.querySelector('.step [data-thumb=image]').dataset.artifact");
+check(await waitUntil(async () => (await loaded(".ph [data-thumb=image] img")) === "240", 20_000), "the image block of a result in the log: a thumbnail on its group line, loaded from the log");
 await app.click("[data-kind=group] .ph");
+check(await waitUntil(async () => (await loaded(".step [data-thumb=image] img")) === "240"), "the group opened (folded, its rows are not in the page): the thumbnail on its row");
+const focus = await q("document.querySelector('.step [data-thumb=image]').dataset.artifact");
 await app.click(".step[data-shown] .s-row");
 check(await waitUntil(async () => (await loaded(".inplace img")) === "240") && (await q("document.querySelector('.step[data-shown]').dataset.shown")) === "true" && (await app.count(".ph [data-thumb], .step [data-thumb]")) === 0, "a click on the row opens the image in place, at column width; then it is the one copy in the stream (not on the open group's line, not on the row)");
 await app.click(".inplace [role=button]");
@@ -66,7 +67,7 @@ await sleep(1500);
 await app.click("[data-act=sidebar]");
 await waitUntil(async () => (await app.count(".item[data-work=pic]")) === 1);
 await app.click(".item[data-work=pic]");
-check(await waitUntil(async () => (await loaded("[data-thumb=image] img, .inplace img")).split(",").filter((w) => w === "240").length >= 3, 20_000), "after a host restart the Work replays from the log and both pictures load again");
+check(await waitUntil(async () => (await loaded("[data-thumb=image] img, .inplace img")).split(",").filter((w) => w === "240").length >= 2, 20_000), "after a host restart the Work replays from the log and both pictures load again");
 // the one way an artifact opens, from every place it is listed: each run's strip after its answer, and the rail's Outputs (the whole Work)
 const lb = async (sel) => (await app.click(sel), (await waitUntil(async () => (await loaded("[data-kind=lightbox] img")) === "240")) && (await q("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true")) && (await waitUntil(async () => (await app.count("[data-kind=lightbox]")) === 0)));
 check((await app.count("[data-kind=made] [data-made]")) === 2 && (await lb("[data-kind=made] [data-made]")), "each run lists what it made after its answer, and its picture opens in the lightbox");

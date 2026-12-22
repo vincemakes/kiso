@@ -29,6 +29,18 @@ export function segmentsOf(items: readonly Item[]): Segment[] {
 	return out;
 }
 
+/** The quiet form's rows of an opened group: reads that stand together and all succeeded are one row (an array). */
+export function rowsOf(items: readonly Item[]): (Item | Step[])[] {
+	const out: (Item | Step[])[] = [];
+	for (const item of items) {
+		const last = out.at(-1);
+		if (item.kind !== "step" || item.name !== "read_file" || item.status !== "done" || item.taskId !== null) out.push(item);
+		else if (Array.isArray(last)) last.push(item);
+		else out.push([item]);
+	}
+	return out.map((r) => (Array.isArray(r) && r.length === 1 ? r[0]! : r));
+}
+
 /** The lines a step changed, only where the count is exact: a successful edit (its old and new text) or a write that created its file. */
 export function delta(step: Step): { readonly added: number; readonly removed: number } | "modified" | null {
 	if (step.status !== "done") return null;

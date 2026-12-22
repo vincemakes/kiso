@@ -1,13 +1,16 @@
 import { MeAttachments } from "./Attachments.js";
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { TaskRow } from "../../shared/frames.js";
-import { clock, t, tokens } from "../i18n/index.js";
-import { groupDelta, groupLabel, segmentsOf } from "../state/groups.js";
+import { clock, fmt, t, tokens } from "../i18n/index.js";
+import { groupDelta, groupLabel, rowsOf, segmentsOf } from "../state/groups.js";
 import { folded, type Item, type Step as StepItem, type Turn } from "../state/model.js";
 import { Blocks } from "./Answer.js";
 import { Approval } from "./Approval.js";
 import { Chevron } from "./Icons.js";
-import { Delta, Step } from "./Step.js";
+import { Delta, doing, Reads, Step } from "./Step.js";
+import { useSteps } from "../state/steps.js";
+import { useFold } from "./useFold.js";
+import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
 import { RunContext, WorkContext } from "./links.js";
 import { PageCard } from "./PageCard.js";
@@ -57,9 +60,14 @@ function keep(key: string, kept: Kept): void {
 function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Props, "items"> & { readonly id: string; readonly items: readonly Item[]; readonly interrupted: boolean; readonly live: boolean }): ReactNode {
 	const store = `kiso-fold:${useContext(WorkContext)}:${useContext(RunContext)}:${id}`;
 	const [saved] = useState(() => recall(store));
-	// the person's choice (folded or not) wins over the fold at the run's end, both ways
+	// the person's choice (folded or not) wins over the fold at the run's end, both ways; the quiet form (`every` off) folds while live too
+	const every = useSteps();
 	const [choice, setChoice] = useState<boolean | undefined>(saved?.c);
-	const isFolded = folded(turn, choice) && !interrupted;
+	const isFolded = folded(turn, choice, every) && !interrupted;
+	const [all, setAll] = useState(false);
+	const rel = useRelative();
+	const body = useRef<HTMLDivElement>(null);
+	const fold = useFold(!isFolded, body);
 	const wait = turn.wait;
 	const now = useNow(live);
 	const steps = items.filter((i): i is StepItem => i.kind === "step");
@@ -72,23 +80,30 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	// the run, not this group, is what must be live: a picture may arrive after the next narration has begun
 	const running = turn.phase === "running" && !interrupted;
 	useEffect(() => {
-		if (!running || newest === undefined || byHand.current || opened.current === newest || !pinned()) return;
+		if (!every || !running || newest === undefined || byHand.current || opened.current === newest || !pinned()) return;
 		opened.current = newest;
 		setShown((s) => new Set([...s, newest]));
-	}, [running, newest]);
+	}, [running, newest, every]);
 	useEffect(() => {
 		if (choice !== undefined || shown.size > 0) keep(store, { ...(choice !== undefined ? { c: choice } : {}), s: [...shown], h: byHand.current, o: opened.current });
 	}, [choice, shown, store]);
-	const toggle = (id: string): void => {
-		byHand.current = true;
-		setShown((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
-	};
+	const flip = (id: string): void => setShown((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
+	const toggle = (id: string): void => ((byHand.current = true), flip(id));
+	// the quiet form's live line: the first step still running (a described command by its description), and how many run with it
+	const going = steps.filter((s) => s.status === "running" || s.status === "calling" || s.status === "waiting");
+	const now1 = live && !every ? going[0] : undefined;
+	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
+	const row = (item: Item): ReactNode =>
+		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} /> : null;
+	// a long group shows its last 30 rows, the rest behind one button
+	const rows = every ? items : rowsOf(items);
+	const hidden = all || every ? 0 : Math.max(0, rows.length - 30);
 	return (
-		<div className={`grp${isFolded ? " folded" : ""}`} data-kind="group" data-folded={isFolded} {...(choice !== undefined ? { "data-hand": choice ? "closed" : "open" } : {})}>
+		<div className={`grp${isFolded ? " folded" : ""}${every ? "" : " quiet"}`} data-kind="group" data-folded={isFolded} {...(choice !== undefined ? { "data-hand": choice ? "closed" : "open" } : {})}>
 			<button className="ph" onClick={() => setChoice(!isFolded)} aria-expanded={!isFolded}>
 				{/* the one live indicator of a run sits on its last group line: the label shimmers while it works */}
 				<span key={live ? "live" : "done"} ref={live ? light : null} className={`lab${live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
-					{steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
+					{live && !every ? (now1 === undefined ? t.working : `${doing(now1, rel)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
 				</span>
 				<Delta d={groupDelta(steps)} />
 				<Chevron />
@@ -98,29 +113,30 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{/* a group line sums up a closed group: its pictures show on it only while it is folded */}
 				{isFolded ? <Thumbs items={steps.flatMap(artifactsOf)} /> : null}
 			</button>
-			<div className="pw">
-				<div className="pb">
-					<div className="pb-in">
-						{items.map((item) =>
-							item.kind === "thinking" ? (
-								<Thinking key={item.id} item={item} />
-							) : item.kind === "step" ? (
-								<Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} />
-							) : item.kind === "ask" ? (
-								<Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} />
-							) : null,
-						)}
+			{/* a closed group is not in the page at all once it has folded: what was opened in it is kept by the group, which stays */}
+			{fold === "gone" ? null : (
+				<div ref={body} className={`pw${fold === "shut" ? " shut" : ""}`}>
+					<div className="pb">
+						<div className="pb-in">
+							{hidden > 0 ? (
+								<button className="earlier" data-act="earlier" onClick={() => setAll(true)}>
+									{fmt(t.earlier, { n: rows.slice(0, hidden).reduce((n, r) => n + (Array.isArray(r) ? r.length : 1), 0) })}
+								</button>
+							) : null}
+							{rows.slice(hidden).map((r) => (Array.isArray(r) ? <Reads key={`reads:${r[0]!.id}`} steps={r} shown={shown.has(`reads:${r[0]!.id}`)} onShow={() => toggle(`reads:${r[0]!.id}`)}>{r.map(step)}</Reads> : row(r)))}
+						</div>
 					</div>
 				</div>
-			</div>
+			)}
 		</div>
 	);
 }
 
 /**
- * The process: narration and groups of steps taking turns. Every group is open while the run is live and folds to its own line
- * when the run ends, unless the person opened or closed it by hand; narration never folds. A group of thinking alone (thinking
- * before narration) has no line of its own, unless it is where the run is now.
+ * The process: narration and groups of steps taking turns. With every step shown (Settings), every group is open while the run is
+ * live and folds to its own line when the run ends; in the quiet form, the default, a group is its one line from the start, live
+ * saying what runs now, and opens by hand to one frame of rows. Either way a choice by hand wins; narration never folds. A group of
+ * thinking alone (thinking before narration) has no line of its own, unless it is where the run is now.
  */
 export function Process({ turn, items, tasks, onAnswer, interrupted = false }: Props): ReactNode {
 	const live = turn.phase === "running" && !interrupted;

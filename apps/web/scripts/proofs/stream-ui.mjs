@@ -69,7 +69,7 @@ check(await waitUntil(() => sc("return el.scrollHeight - el.scrollTop - el.clien
 await app.shot("4-folded-with-answer");
 const snaps = JSON.parse(await app.evaluate("JSON.stringify(window.__snaps)"));
 check(approved === 2, "two approvals were asked and answered through the cards");
-check(snaps.some((s) => s.live && /^Thinking\d+s$/.test(s.row ?? "")) && !snaps.some((s) => P.some((p) => (s.row ?? "").includes(p.slice(0, 16)))) && snaps.some((s) => P.every((p) => (s.full ?? "").includes(p))), "while the model thinks its folded row says Thinking and the seconds, none of the text (owner 2026-11-03); the whole text waits in the row's fold");
+check(snaps.some((s) => s.live && /^Thinking\d+s$/.test(s.row ?? "")) && !snaps.some((s) => P.some((p) => (s.row ?? "").includes(p.slice(0, 16)))) && snaps.every((s) => s.full === null), "while the model thinks its folded row says Thinking and the seconds, none of the text (owner 2026-11-03); closed, its text is not in the page");
 const streaming = snaps.filter((s) => s.answer !== null && s.place === "Add a line, or press Esc to stop…");
 check(streaming.length > 5 && streaming.every((s) => s.folded === "false"), `the process stayed open through ${streaming.length} samples of the streaming answer`);
 check(snaps.at(-1).folded === "true" && snaps.at(-1).footer && snaps.at(-1).asks === 0, "when the run ended the process folded, the footer appeared and no approval was left");
@@ -132,6 +132,7 @@ await app.shot("6-zero-steps-sidebar-idle");
 // a step that fails on a path in the Work's folder: its message once, in red, with the folder's paths relative and its root by name, here and in the rail
 await app.evaluate(`window.__kiso.send("read the notes")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 3, 20_000);
+await app.evaluate("[...document.querySelectorAll('[data-kind=group] .ph')].at(-1).click()"); // folded, its rows are not in the page
 const failed = await app.evaluate("JSON.stringify({ out: document.querySelectorAll('.step.failed .s-out').length, err: document.querySelector('.step.failed .s-err')?.textContent, obj: document.querySelector('.step.failed .s-obj')?.textContent })").then(JSON.parse);
 const name = workspace.split("/").pop();
 check(failed.out === 0 && failed.err.includes("missing/notes.txt") && !failed.err.includes("/folders/") && failed.obj === "missing/notes.txt" && (!failed.err.includes("root") || failed.err.includes(name)), `a failed step shows its message once, in red, without the folder's absolute path: ${failed.err}`);

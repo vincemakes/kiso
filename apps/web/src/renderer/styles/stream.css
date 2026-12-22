@@ -10,19 +10,26 @@
 em.plus { font-style: normal; color: var(--green); }
 em.minus { font-style: normal; color: var(--red); }
 .delta.mod { color: var(--mute); }
-/* opening and folding animate the height of a clipped box (0fr to 1fr): nothing inside is drawn outside it, so no row ever lies over the header */
-.pw { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
-.grp.folded > .pw { grid-template-rows: 0fr; }
+/* opening and folding animate the height of a clipped box (0fr to 1fr), then a closed group's rows leave the page (useFold.ts) */
+.pw, .th-full { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
+.pw.shut, .th-full.shut { grid-template-rows: 0fr; }
 .pb { overflow: clip; min-height: 0; min-width: 0; }
 .pb-in { display: flex; flex-direction: column; gap: 12px; padding: 6px 0 4px; }
+/* the quiet form: an opened group is one frame of rows with a hairline between them; a step is still a row, never a card of its own */
+.grp.quiet .pb { padding: 3px; margin: -3px; } /* the frame's ring and shadow inside the clip */
+.grp.quiet .pb-in { gap: 0; padding: 0; margin: 6px 0 4px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
+.grp.quiet .pb-in > * { padding: 7px 14px; }
+.grp.quiet .pb-in > * + * { border-top: 1px solid var(--line); }
+.grp.quiet .s-verb { font-weight: 400; font-size: 13px; color: var(--mute); }
+.grp.quiet .step.failed .s-name { color: var(--red); }
+.s-in { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px 25px; }
+.earlier { color: var(--link); font-size: 12.5px; text-align: left; }
 
 /* thinking: one line that pages, open for the whole text */
 .th-h { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 13.5px; width: 100%; text-align: left; }
 /* the live label (Working, Thinking): a light passes over it (beat.ts) */
 .ph .lab.shimmer, .th-h .lab.shimmer { background: linear-gradient(90deg, var(--mute) 20%, var(--ink) 50%, var(--mute) 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
 .th-h .t { font-variant-numeric: tabular-nums; }
-.th-full { display: grid; grid-template-rows: 0fr; grid-template-columns: minmax(0, 1fr); transition: grid-template-rows 0.2s var(--ease); }
-.think.open .th-full { grid-template-rows: 1fr; }
 .th-full > div { overflow: clip; min-height: 0; min-width: 0; }
 .th-text { margin: 6px 0 2px; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); color: var(--mute); font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
 
