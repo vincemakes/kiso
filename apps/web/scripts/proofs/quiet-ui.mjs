@@ -25,7 +25,8 @@ await q(`window.__lines = new Set(); window.__open = new Set(); new MutationObse
 await q(`window.__kiso.send("the retry waits forever, fix it")`);
 check(await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 30_000), "the run ends");
 const lines = await q("[...window.__lines]");
-check(lines.some((l) => l.startsWith("Run the retry tests")) && lines.includes("Reading backoff.ts") && lines.some((l) => l.endsWith("· 2 running")) && !lines.some((l) => /^Running the retry/.test(l)), `live, what runs now: a described command by its description as written, how many run with it (${lines.join(" | ")})`);
+// a read's line lives for milliseconds and a slow runner can miss it; the write's and the described command's last
+check(lines.some((l) => l.startsWith("Run the retry tests")) && lines.some((l) => l.startsWith("Writing limit.ts")) && lines.some((l) => l.endsWith("· 2 running")) && !lines.some((l) => /^Running the retry/.test(l)), `live, what runs now: a step by its verb and file, a described command by its description as written, how many run with it (${lines.join(" | ")})`);
 check((await q("[...window.__open].join()")) === "0", "live, no row of the group was ever in the page");
 let g = await group();
 check(g.folded === "true" && g.quiet && g.steps === 0 && g.label === "Read 2 files, created a file, ran 2 commands (1 failed)", `ended: today's counts, failures with them, and still no row in the page (${JSON.stringify(g)})`);
