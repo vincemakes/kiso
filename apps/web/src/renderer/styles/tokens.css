@@ -66,6 +66,10 @@
 	--sheet: var(--lit), 0 0 0 0.5px var(--ring), 0 1px 1.5px light-dark(rgba(22, 26, 38, 0.05), rgba(0, 0, 0, 0.25)), 0 6px 20px light-dark(rgba(22, 26, 38, 0.055), rgba(0, 0, 0, 0.25));
 	--card: var(--lit), 0 0 0 0.5px var(--ring), 0 1px 2px light-dark(rgba(22, 26, 38, 0.06), rgba(0, 0, 0, 0.25));
 	--float: var(--lit), 0 0 0 0.5px light-dark(rgba(22, 26, 38, 0.15), rgba(255, 255, 255, 0.14)), 0 1px 2px light-dark(rgba(22, 26, 38, 0.06), rgba(0, 0, 0, 0.25)), 0 12px 36px light-dark(rgba(22, 26, 38, 0.15), rgba(0, 0, 0, 0.5));
+	/* the small logo's ground, corner to corner (scripts/make-icons.mjs has the same for the browser's tab) */
+	--tile-1: light-dark(#82a8f0, #5478c4);
+	--tile-2: light-dark(#c9bdcf, #6b6472);
+	--tile-3: light-dark(#f0a17b, #b87350);
 	/* home's wash, so that the glass has something to show */
 	--wash: radial-gradient(1100px 760px at 12% 18%, light-dark(rgba(146, 176, 232, 0.3), rgba(84, 116, 178, 0.26)), transparent 78%), radial-gradient(1100px 760px at 92% 88%, light-dark(rgba(238, 190, 164, 0.3), rgba(168, 108, 80, 0.22)), transparent 78%), light-dark(#fbfbfd, #1e1f23);
 	/* the glass: home's box with its strip; the conversation's tray with its box. The tray is solid enough for its words over a black or a white picture */
