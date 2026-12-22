@@ -72,7 +72,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const { turns, tasks } = session.state;
 	const elsewhere = elsewhereOf(session.state); // finding #42: another process holds the Work: watched, nothing answered, stopped or sent here
 	const live = isLive(session.state);
-	const running = live && elsewhere === null;
+	const running = live && elsewhere === null && !session.stale(); // the state kept from before a switch away says nothing yet about a run
 	// ADR-0062 S3: with exactly one approval open, a typed line declines it (if it is still open once the line is in) and becomes the next instruction (queued first, so
 	// it is admitted once at the boundary after the decline); with several open, none is declined and the line waits as a steer
 	const open = isInterrupted(session.state) || elsewhere !== null ? [] : (turns.at(-1)?.items ?? []).filter((i) => i.kind === "ask" && i.decision === "open"); // a run cut off (Resume): its old approval is dead, typing declines nothing

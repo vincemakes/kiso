@@ -83,6 +83,7 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 		for (const input of batch) {
 			reduce(state, input);
 			if (input.kind === "event") applied = input.event.seq;
+			else if (input.kind === "snapshot") stale = false; // the host's answer is in the state only now, not when it came
 		}
 		current ||= target !== null && applied >= target; // the target is set as its snapshot is queued, so that is applied too
 		for (const l of listeners) l();
@@ -138,7 +139,6 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			// finding #42: while another process holds the Work, ask again: it can let go (or be killed) without writing a line
 			clearTimeout(heldTimer);
 			if (snapshot.heldBy !== undefined && ctl !== null) heldTimer = setTimeout(() => void refresh(), 2_000);
-			stale = false;
 			catchUp();
 		} catch (error) {
 			// the host answered with a refusal (no model is set up yet): there is nothing to load, and the page shows why
