@@ -77,7 +77,7 @@ export function App(): ReactNode {
 	// an approval a system notification pointed at: its card is scrolled to and focused once the Work shows it
 	const [focusDecision, setFocusDecision] = useState<string | null>(null);
 	// narrow: both float closed when the window gets narrow and when another Work is opened; a tap on the veil closes the one open
-	const seen = useRef(target); // a phone's list is a page, and it is not closed by the Work the page opened with
+	const seen = useRef(isPhone() ? target : null); // a page that opens on a phone keeps its list; one that becomes a phone shows its Work
 	useEffect(() => void (narrow && !(phone && seen.current === target) && ((seen.current = target), setOpen(false), setSide(railShut))), [narrow, target]);
 
 	useEffect(() => {
