@@ -85,7 +85,8 @@ Nothing is smaller than 11.5. Numbers that change have fixed-width digits, so th
 
 ## Glass
 
-Glass is for what floats over moving content. That is the two composers, and nothing else.
+Glass is for what floats over moving content. That is the two composers, and on a phone the keys and the title that float over the
+page (A phone, below). Nothing else.
 
 - Half-clear white, a blur of 9 to 12 px, colours a little stronger behind it, a bright inner edge at the top, a wide soft shadow.
 - Words on it keep the contrast below, whatever is scrolled under it. For that the conversation's tray is about 85% solid.
@@ -142,7 +143,21 @@ terminal and files. The field at the top is a groove in the window, not a card.
 on the left, with one line on what it does, and holds its control on the right. A choice with consequences, such as the access level, shows
 all its options with their notes instead of hiding them in a menu. Opening Settings shows the sidebar; going back leaves it as it was.
 
-## What Kiso did
+## A phone
+
+A finger on a screen under 864 px wide; with a mouse, at any width, and in the app nothing here applies.
+
+- **The list is the first page,** not a drawer: Needs you, Running, Earlier, on the wash. Each conversation is a row of a card, with its folder
+  and when it last moved under its title. What the drawer could do is still there: the ways to group, folders, a row's menu, nested sessions,
+  pull requests. Where the page does not hold what waits in a conversation, its row says that it waits and opens it.
+- **No bottom menu, no logo and no word Kiso.** At the top left the computer's name with a dot for the connection, a label and not a menu; at
+  the right the key for Settings. At the foot the composer's box: a tap opens a new conversation.
+- **Floating keys.** Round keys of 44 px and the conversation's title float over the page in glass; the page runs under them. This is the one
+  use of glass a phone adds. Words on it keep 4.5 to 1; with reduced transparency it is solid.
+- **Back** is the browser's and the phone's own back, one step at a time: a sheet, a menu or a panel closes, then the conversation goes back to
+  the list, Settings' page to its list of pages. A reload stays where it was; a link that opens a conversation has the list behind it.
+- **A sheet** comes up from the bottom over a veil: a menu, the Overview, a dialog. A tap on the veil or back closes it.
+
 
 Quiet by default, with a switch for every step: Settings, General, App, **Show each step while Kiso works**, off, kept on the device like the theme.
 
@@ -235,4 +250,6 @@ Kept here so that they are not tried again:
 
 ## Not settled yet
 
-- **Dialogs, approval and question cards, the diff view, phone width.** They follow the rules above, but nobody has drawn them.
+- **Dialogs, approval and question cards, the diff view.** They follow the rules above, but nobody has drawn them.
+- **A phone's conversation, new conversation and Settings.** A phone (above) settles the list, the keys and back; these three are drawn but not
+  built yet.
