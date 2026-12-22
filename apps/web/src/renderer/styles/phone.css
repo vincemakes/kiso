@@ -18,9 +18,16 @@
 	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button:not(.show)) { width: 44px; height: 44px; }
 	.show { min-height: 44px; }
 	.startfield { min-height: 44px; }
-	.cpill, .chip, .comp :is(.box, .sline) :is(.cpill, .chip):not(.round), .newbtn, .made-c { height: 44px; }
+	.cpill, .chip, .comp .box :is(.cpill, .chip):not(.round), .newbtn, .made-c { height: 44px; }
 	.comp .sendb { width: 44px; height: 44px; }
-	.comp:not(.inline) .sline { height: 44px; }
+	/* the strip under the box is drawn small; what takes the finger is 44 px, down and to the sides, never up into the box */
+	.comp:not(.inline) .sline { height: 34px; }
+	.inline .sline { padding: 21px 10px 3px; }
+	.comp .sline :is(.cpill, .chip):not(.round) { height: 28px; }
+	.comp .sline :is(button.cpill, .chip) { position: relative; min-width: 44px; justify-content: center; }
+	.comp .sline :is(button.cpill, .chip)::after { content: ""; position: absolute; inset: -3px 0 -13px; }
+	.comp .sline button[data-act="folder"] { z-index: 1; min-width: 0; } /* over "Local" beside it, which a busy strip dims into a layer of its own */
+	.comp .sline button[data-act="folder"]::after { left: -8px; right: -8px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
 	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .eff-m, .r-atf label, .tree button, .ct-rows button, .chg-act, .gap, .modes button, .fold, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }

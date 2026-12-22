@@ -36,7 +36,7 @@ const tap = async (x, y) => { for (const type of ["mousePressed", "mouseReleased
 for (const [width, height] of [[390, 844], [430, 932]]) {
 	const at = `${width}x${height}`;
 	await load(width, height, true);
-	const small = await q(`["[data-act=allow]", "[data-act=deny]", ".sendb", "[data-act=sidebar]", "[data-act=rail]", "[data-act=workbench]", "[data-act=tier]", "[data-act=model]", ".cpill.round"].filter((s) => { const b = P.box(s); return b === null || Math.min(b.w, b.h) < 44; }).join()`);
+	const small = await q(`["[data-act=allow]", "[data-act=deny]", ".sendb", "[data-act=sidebar]", "[data-act=rail]", "[data-act=workbench]", ".cpill.round"].filter((s) => { const b = P.box(s); return b === null || Math.min(b.w, b.h) < 44; }).concat(["[data-act=tier]", "[data-act=model]"].filter((s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), a = getComputedStyle(e, "::after"); return Math.min(r.width - parseFloat(a.left) - parseFloat(a.right), r.height - parseFloat(a.top) - parseFloat(a.bottom)) < 44; })).join()`); // the strip's chips are drawn small and take 44 px through ::after
 	const apart = await q(`P.box("[data-act=deny]").l - P.box("[data-act=allow]").r`);
 	check(small === "" && apart >= 12, `${at}: Allow, Deny, Stop, the header's keys, the chips are 44 px or more, Allow and Deny ${apart} px apart (${small})`);
 	const fits = await q(`JSON.stringify([getComputedStyle(document.querySelector(".box textarea")).fontSize, getComputedStyle(document.querySelector(".racts")).opacity, document.documentElement.scrollWidth, document.querySelector(".scroll").scrollWidth, P.box(".comp").h < 130])`);
