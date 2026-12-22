@@ -76,8 +76,8 @@
 	.sline [data-act="branch"] > span { max-width: 72px; }
 	.comp:not(.inline) > .sline { position: static; } /* so Latest stands over the whole composer */
 	.comp:not(.inline) .latest { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--raise); box-shadow: var(--float); }
-	.homebox { padding: 54px 10px calc(12px + var(--sb)); overflow-y: auto; justify-content: safe center; }
-	.homebox h1 { font-size: 30px; }
+	.homebox { padding: 54px 10px calc(12px + var(--sb)); overflow-y: auto; justify-content: flex-end; }
+	.homebox h1 { margin-block: auto; font-size: 30px; } /* the question in the room left; the box at the foot, on the keyboard when it is up */
 	.settings { padding: 64px 0 calc(24px + var(--sb)); }
 	.sfield, .sfield .cpill { min-width: 0; }
 	.sfield :is(.cm, .cpill) { max-width: 100%; }
@@ -103,6 +103,12 @@
 	.lnone { padding: 40px 20px; text-align: center; font-size: 15px; color: var(--mute); }
 	.side-in { width: 100%; }
 	.side-in:not(.setnav) { padding: 0; }
+	/* Settings' one page (settings/OnePage.tsx): its own scroll, the back key floating as a conversation's; a row that opens says what is chosen */
+	.setnav:has(.settings) { inset: 0; padding: 0; overflow-y: auto; }
+	.setnav .back { position: fixed; z-index: 2; top: calc(5px + var(--st)); left: 6px; width: 44px; height: 44px; margin: 0; padding: 0; border-radius: 50%; justify-content: center; color: var(--ink); }
+	.sopen { width: 100%; min-height: 52px; text-align: left; }
+	.sopen .sval { margin-left: auto; color: var(--ink2); }
+	.sopen svg { rotate: -90deg; color: var(--mute); }
 	.side-in > :is(.newbtn, .fn) { display: none; }
 	.hlist { margin: 0; padding: calc(56px + var(--st)) 14px calc(86px + var(--sb)); scrollbar-width: none; mask-image: linear-gradient(transparent calc(16px + var(--st)), black calc(64px + var(--st)), black calc(100% - 86px - var(--sb)), transparent calc(100% - 30px - var(--sb))); }
 	.hlist section { position: relative; isolation: isolate; }
@@ -165,6 +171,13 @@
 	.rail-b > [data-section="tasks"] { order: 4; }
 	.rail-b > [data-section="bench"] { order: 5; }
 	.rail-b > [data-section="env"] { order: 6; }
+	/* a computer that does not answer: what the page knows, in place of the rows and the box */
+	.side:has(.pdown) :is(.hlist, .pfoot) { display: none; }
+	.pdown { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 32px; text-align: center; color: var(--ink2); }
+	.pdown svg { width: 32px; height: 32px; color: var(--mute); }
+	.pdown h2 { margin: 6px 0 0; font-size: 22px; font-weight: 600; color: var(--ink); }
+	.pdown p { margin: 0 0 12px; font-size: 15px; }
+	.pdown .btn { min-width: 160px; height: 44px; border-radius: 22px; }
 	@media (prefers-reduced-transparency: reduce) {
 		.glass, .sidetoggle, .hdr :is(.railtoggle, .morebtn) { background: var(--raise); -webkit-backdrop-filter: none; backdrop-filter: none; }
 	}

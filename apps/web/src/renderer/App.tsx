@@ -10,7 +10,7 @@ import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, togg
 import { isLive } from "./state/live.js";
 import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
-import { Loading, WorkView } from "./stream/WorkView.js";
+import { Loading, WorkView } from "./stream/WorkView.js"; import { useLink } from "./stream/LinkLine.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
 import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
 import { ModelSheet, useSheetRequests } from "./home/ModelSheet.js";
@@ -157,6 +157,7 @@ export function App(): ReactNode {
 		if (to.at === "work") setTarget((at) => (at.key === to.key && at.sessionId === to.id ? at : (seen.current = { key: to.key, sessionId: to.id })));
 	});
 	useSheet(phone && railOpen && !side.open, () => setSide(railShut));
+	const down = useLink(phone ? session : null); // a phone's list says when its computer does not answer
 	const up = (): void => stepBack(() => (open ? setView("work") : setOpen(true))); // a phone's back key: the step under this one
 	// the composer's pills: this Work's tier, model and effort, changed for this Work only (its folder's key, so its own space rebuilds it)
 	const controls = useMemo<Controls>(
@@ -304,7 +305,7 @@ export function App(): ReactNode {
 			<Sidebar
 				works={rows}
 				active={{ key: activeKey, id: target.sessionId }}
-				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (phone ? up() : (setView("work"), narrow || setOpen(sideSaved())))} /> : null}
+				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (phone ? up() : (setView("work"), narrow || setOpen(sideSaved())))} shown={open ? 1 : 0} /> : null}
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
@@ -323,7 +324,7 @@ export function App(): ReactNode {
 					)
 				}
 				prOf={prOfRow}
-				phone={phone ? { linked: session?.link().state.kind === "open" } : undefined}
+				phone={phone ? { linked: session?.link().state.kind === "open", down } : undefined}
 				onNew={() => {
 					setView("work");
 					setTarget({ key: null, sessionId: newWorkId() });

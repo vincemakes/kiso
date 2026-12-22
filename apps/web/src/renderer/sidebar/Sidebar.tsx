@@ -9,7 +9,8 @@ import { SideMenu, viewRead, VIEW, type View } from "./SideMenu.js";
 import { usePrCard } from "./PrCard.js";
 import { useRowTip } from "./RowTip.js";
 import { WorkMenu, type Pick } from "./WorkMenu.js";
-import { later, nowSections, PhoneFoot, PhoneTop, subOf } from "./PhoneList.js";
+import { later, nowSections, PhoneDown, PhoneFoot, PhoneTop, subOf } from "./PhoneList.js";
+import type { Down } from "../stream/LinkLine.js";
 
 export type WorkAct = "pin" | "unpin" | "archive" | "unarchive" | "delete" | "delete-tree";
 
@@ -33,7 +34,7 @@ interface Props {
 	/** the open pull request of the row's folder branch, read when its menu opens */
 	readonly prOf: (row: WorkRow) => Promise<{ readonly number: number; readonly url: string } | null>;
 	/** a phone's list (PhoneList.tsx), and whether the page is connected to its computer */
-	readonly phone?: { readonly linked: boolean } | undefined;
+	readonly phone?: { readonly linked: boolean; readonly down: Down | null } | undefined;
 }
 
 const svg = (d: ReactNode): ReactNode => (
@@ -269,6 +270,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 		<aside className="side" data-kind="sidebar">
 			<div className="brand" data-kind="brand"><LogoTile size={24} /><span className="word">Kiso</span></div>{settings}
 			{phone && settings === null ? <PhoneTop linked={phone.linked} onSettings={onSettings} /> : null}
+			{phone && settings === null && phone.down !== null && phone.down.text !== t.reconnecting ? <PhoneDown down={phone.down} /> : null}
 			<div className="side-in" inert={settings !== null}>
 			<button className="newbtn" onClick={onNew} data-act="new">
 				<Plus />

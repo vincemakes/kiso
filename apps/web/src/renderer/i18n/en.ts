@@ -214,7 +214,7 @@ export const en = {
 	edgeWidest: "{n} · widest",
 	waitingForYou: "Waiting for your answer",
 	runningNow: "Running",
-	needsYou: "Needs you", earlierRows: "Earlier", linkOn: "Connected", linkOff: "Not connected", listEmpty: "The conversations you start appear here.",
+	needsYou: "Needs you", earlierRows: "Earlier", linkOn: "Connected", linkOff: "Not connected", phoneDown: "Can't reach this computer", phoneDownSince: "Last answered {ago}", phoneDownNext: "Trying again in {s} s", listEmpty: "The conversations you start appear here.",
 	unreadNow: "Finished while you were away",
 	nested: "{n} nested sessions",
 	nestedOne: "1 nested session",

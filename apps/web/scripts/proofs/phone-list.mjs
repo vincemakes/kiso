@@ -68,7 +68,7 @@ await q("history.forward(), P.wait(600)"), quick.push(await at(), await q(`docum
 await q("P.back()"), quick.push(await at());
 check(JSON.stringify(quick) === JSON.stringify([`["1","list",""]`, `["0","work","Write it."]`, `["0","work","Write it."]`, "0,false", `["1","list",""]`]), `two quick backs reach the list; forward gives the conversation back, passes over the closed overview, and one back is the list again (${quick.join(" | ")})`);
 const settings = [];
-for (const s of ["[data-act=phone-settings]", "[data-settings-page=general]"]) await tap(s), settings.push(await q("P.seen('.setnav') + ',' + P.seen('.settings') + ',' + history.state.kiso.page"));
+for (const s of ["[data-act=phone-settings]", "[data-settings-page=general]"]) await tap(s), settings.push(await q("P.seen('.setnav') + ',' + P.seen('.main .settings') + ',' + history.state.kiso.page"));
 for (let i = 0; i < 2; i++) await q("P.back()"), settings.push(await at());
 await tap("[data-act=phone-new]"), settings.push(await q(`P.seen("[data-kind=home]") + "," + history.state.kiso.at`)), drawn.push(await strip());
 check(JSON.stringify(drawn) === JSON.stringify([`[34,true,"true,true",true]`, `[34,true,"true,true","none"]`]), `the strip under the box is 34 px in a conversation and on a new one; each choice takes 44 px down and to the sides, not the box's taps, and the last line stays clear of the composer (${drawn.join(" | ")})`);
