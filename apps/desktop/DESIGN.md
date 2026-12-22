@@ -156,7 +156,14 @@ A finger on a screen under 864 px wide; with a mouse, at any width, and in the a
   use of glass a phone adds. Words on it keep 4.5 to 1; with reduced transparency it is solid.
 - **Back** is the browser's and the phone's own back, one step at a time: a sheet, a menu or a panel closes, then the conversation goes back to
   the list, Settings' page to its list of pages. A reload stays where it was; a link that opens a conversation has the list behind it.
-- **A sheet** comes up from the bottom over a veil: a menu, the Overview, a dialog. A tap on the veil or back closes it.
+- **A sheet** comes up from the bottom over a veil: a menu, a dialog. A tap on the veil or back closes it.
+- **A conversation.** Three pieces of glass float over the text, which runs under them: back, a capsule with the title and "folder ·
+  branch" under it (the folder alone when there is no branch), and one key for what the run did. A tap on the title renames it. Behind the
+  text a paper wash, quieter than the list's, for long reading. The composer is the same box as everywhere, with its strip of choices 34 px
+  high; each choice still takes a finger's 44 px. A question's two buttons share the card's width, in the product's order.
+- **What the run did** is one sheet from the bottom, in place of the Overview and the Workbench: Context, Changes, then what it made, the
+  terminal and the files. It closes by a pull down, a tap outside, Esc or back. A panel opened from it fills the page, and back goes to it.
+- **Changes** on a phone: one file after another down the page, full width.
 
 
 Quiet by default, with a switch for every step: Settings, General, App, **Show each step while Kiso works**, off, kept on the device like the theme.
@@ -251,5 +258,4 @@ Kept here so that they are not tried again:
 ## Not settled yet
 
 - **Dialogs, approval and question cards, the diff view.** They follow the rules above, but nobody has drawn them.
-- **A phone's conversation, new conversation and Settings.** A phone (above) settles the list, the keys and back; these three are drawn but not
-  built yet.
+- **A phone's new conversation and Settings.** Drawn but not built yet.
