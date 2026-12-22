@@ -9,7 +9,9 @@ import { SideMenu, viewRead, VIEW, type View } from "./SideMenu.js";
 import { usePrCard } from "./PrCard.js";
 import { useRowTip } from "./RowTip.js";
 import { WorkMenu, type Pick } from "./WorkMenu.js";
-import { later, nowSections, PhoneFoot, PhoneTop, subOf } from "./PhoneList.js";
+import { later, nowSections, PhoneDown, PhoneFoot, PhoneTop, subOf } from "./PhoneList.js";
+import { useLink } from "../stream/LinkLine.js";
+import type { Session } from "../state/store.js";
 
 export type WorkAct = "pin" | "unpin" | "archive" | "unarchive" | "delete" | "delete-tree";
 
@@ -32,8 +34,8 @@ interface Props {
 	readonly onLinkPr: (row: WorkRow, pr: string | null) => Promise<void>;
 	/** the open pull request of the row's folder branch, read when its menu opens */
 	readonly prOf: (row: WorkRow) => Promise<{ readonly number: number; readonly url: string } | null>;
-	/** a phone's list (PhoneList.tsx), and whether the page is connected to its computer */
-	readonly phone?: { readonly linked: boolean } | undefined;
+	/** a phone's list (PhoneList.tsx), and the open conversation's session, whose link to the computer it shows */
+	readonly phone?: { readonly session: Session | null } | undefined;
 }
 
 const svg = (d: ReactNode): ReactNode => (
@@ -100,6 +102,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 		} catch {}
 	};
 	const [view, setView] = useState(() => viewRead(phone !== undefined));
+	const down = useLink(phone?.session ?? null); // a phone's list says when its computer does not answer, and its dot follows the link
 	const [sideMenu, setSideMenu] = useState<DOMRect | null>(null);
 	const rowTip = useRowTip();
 	const prCard = usePrCard(rowTip.off);
@@ -268,7 +271,8 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	return (
 		<aside className="side" data-kind="sidebar">
 			<div className="brand" data-kind="brand"><LogoTile size={24} /><span className="word">Kiso</span></div>{settings}
-			{phone && settings === null ? <PhoneTop linked={phone.linked} onSettings={onSettings} /> : null}
+			{phone && settings === null ? <PhoneTop linked={phone.session?.link().state.kind === "open"} onSettings={onSettings} /> : null}
+			{phone && settings === null && down !== null && down.text !== t.reconnecting ? <PhoneDown down={down} /> : null}
 			<div className="side-in" inert={settings !== null}>
 			<button className="newbtn" onClick={onNew} data-act="new">
 				<Plus />

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { ago, t } from "../i18n/index.js";
-import { Gear } from "../stream/Icons.js";
+import { ago, fmt, t } from "../i18n/index.js";
+import type { Down } from "../stream/LinkLine.js";
+import { Gear, I } from "../stream/Icons.js";
 import type { WorkRow } from "../../shared/history.js";
 
 /**
@@ -47,4 +48,14 @@ export const PhoneFoot = ({ onNew }: { readonly onNew: () => void }): ReactNode 
 	<button className="glass pfoot" onClick={onNew} data-act="phone-new">
 		{t.inputPlaceholder}
 	</button>
+);
+
+/** In place of the list's rows while its computer has not answered for 30 s: only what the page knows. The rows come back when it answers. */
+export const PhoneDown = ({ down }: { readonly down: Down }): ReactNode => (
+	<div className="pdown" data-kind="phone-down" role="status">
+		<I.computer />
+		<h2>{t.phoneDown}</h2>
+		<p>{down.text === t.offline ? t.offline : [fmt(t.phoneDownSince, { ago: ago(down.since ?? Date.now(), Date.now()) }), ...(down.next == null ? [] : [down.next === 0 ? t.phoneDownNow : fmt(t.phoneDownNext, { s: down.next })])].join(" \u00b7 ")}</p>
+		{down.retry !== null ? <button className="btn pri" onClick={down.retry} data-act="retry-now">{t.retryNow}</button> : null}
+	</div>
 );

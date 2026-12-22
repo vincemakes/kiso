@@ -7,42 +7,56 @@ import { chooseTheme, themeNow, THEMES } from "../state/theme.js";
 import { Group, Row, Switch } from "./parts.js";
 import { UpdateRows } from "./Updates.js";
 
-/** The level new conversations start with, all four said, and what belongs to this device and this kiso. */
-export function General({ s, change }: { readonly s: SettingsReply; readonly change: (patch: SettingsPatch) => void }): ReactNode {
+/** App's everyday choices, all on this device: the theme, each step, notifications. */
+export function AppRows(): ReactNode {
 	const [notify, setNotify] = useState<NotifyState>(notifyState);
 	const [theme, setTheme] = useState(themeNow);
 	const steps = useSteps();
 	return (
 		<>
-			<Group title={t.settingsTier} note={t.settingsTierNote}>
-				<div role="radiogroup" aria-label={t.settingsTier}>
-					{tiersInOrder(s.modes).map((m) => (
-						<button type="button" key={m.value} className="srow" role="radio" aria-checked={m.value === s.mode} data-tier={m.value} onClick={() => change({ mode: m.value })}>
-							<i className="choice" />
-							<span className="slabel">
-								{t.tier[m.value] ?? m.label}
-								<small>{t.tierNote[m.value] ?? ""}</small>
-							</span>
+			<Row label={t.settingsTheme} note={t.settingsThemeNote}>
+				<span className="seg" role="radiogroup" aria-label={t.settingsTheme}>
+					{THEMES.map((name) => (
+						<button type="button" key={name} role="radio" aria-checked={name === theme} data-theme-choice={name} onClick={() => setTheme(chooseTheme(name))}>
+							{t.theme[name]}
 						</button>
 					))}
-				</div>
-			</Group>
-			<Group title={t.settingsApp}>
-				<Row label={t.settingsTheme} note={t.settingsThemeNote}>
-					<span className="seg" role="radiogroup" aria-label={t.settingsTheme}>
-						{THEMES.map((name) => (
-							<button type="button" key={name} role="radio" aria-checked={name === theme} data-theme-choice={name} onClick={() => setTheme(chooseTheme(name))}>
-								{t.theme[name]}
-							</button>
-						))}
+				</span>
+			</Row>
+			<Row label={t.settingsSteps} note={t.settingsStepsNote}>
+				<Switch label={t.settingsSteps} on={steps} data-act="steps" onClick={() => chooseSteps(!steps)} />
+			</Row>
+			<Row label={t.settingsNotify} note={notify === "blocked" ? t.notifyBlocked : notify === "unsupported" ? t.notifyUnsupported : document.documentElement.dataset["lights"] === undefined ? t.settingsNotifyNote : t.settingsNotifyNoteApp}>
+				<Switch label={t.settingsNotify} on={notify === "on"} disabled={notify === "blocked" || notify === "unsupported"} data-act="notify" data-field="notify" data-state={notify} onClick={() => (notify === "on" ? setNotify(turnOff()) : void turnOn().then(setNotify))} />
+			</Row>
+		</>
+	);
+}
+
+/** The levels new conversations start with, all four said; on a phone's page of their own the page's heading names them. */
+export const Tiers = ({ s, change, titled = true }: { readonly s: SettingsReply; readonly change: (patch: SettingsPatch) => void; readonly titled?: boolean }): ReactNode => (
+	<Group title={titled ? t.settingsTier : undefined} note={t.settingsTierNote}>
+		<div role="radiogroup" aria-label={t.settingsTier}>
+			{tiersInOrder(s.modes).map((m) => (
+				<button type="button" key={m.value} className="srow" role="radio" aria-checked={m.value === s.mode} data-tier={m.value} onClick={() => change({ mode: m.value })}>
+					<i className="choice" />
+					<span className="slabel">
+						{t.tier[m.value] ?? m.label}
+						<small>{t.tierNote[m.value] ?? ""}</small>
 					</span>
-				</Row>
-				<Row label={t.settingsSteps} note={t.settingsStepsNote}>
-					<Switch label={t.settingsSteps} on={steps} data-act="steps" onClick={() => chooseSteps(!steps)} />
-				</Row>
-				<Row label={t.settingsNotify} note={notify === "blocked" ? t.notifyBlocked : notify === "unsupported" ? t.notifyUnsupported : document.documentElement.dataset["lights"] === undefined ? t.settingsNotifyNote : t.settingsNotifyNoteApp}>
-					<Switch label={t.settingsNotify} on={notify === "on"} disabled={notify === "blocked" || notify === "unsupported"} data-act="notify" data-field="notify" data-state={notify} onClick={() => (notify === "on" ? setNotify(turnOff()) : void turnOn().then(setNotify))} />
-				</Row>
+				</button>
+			))}
+		</div>
+	</Group>
+);
+
+/** The level new conversations start with, then what belongs to this device and this kiso. */
+export function General({ s, change }: { readonly s: SettingsReply; readonly change: (patch: SettingsPatch) => void }): ReactNode {
+	return (
+		<>
+			<Tiers s={s} change={change} />
+			<Group title={t.settingsApp}>
+				<AppRows />
 				<UpdateRows />
 			</Group>
 		</>

@@ -12,10 +12,12 @@ import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
 import { Loading, WorkView } from "./stream/WorkView.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
-import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
+import { Settings } from "./settings/Settings.js";
+import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
 import { ModelSheet, useSheetRequests } from "./home/ModelSheet.js";
 import { Where } from "./home/Where.js";
-import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
+import { UpdatePill } from "./home/UpdatePill.js";
+import { VersionLine } from "./home/VersionLine.js";
 import { Folders } from "./home/Folders.js";
 import { actOnWork, forkWork, renameWork, chooseFolder, fetchAtFiles, fetchContext, fetchGit, fetchPrDraft, fetchSettings, postCommit, linkPr, postPr, saveSettings, sendPresence, stopTask, type OpenWork } from "./state/desk.js";
 import { CommitDialog, PrDialog } from "./rail/GitDialogs.js";
@@ -30,7 +32,8 @@ import { slotOf, workCache } from "./state/workcache.js";
 import { askFolder, useBrowser, workFolders } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
-import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
+import { Lead } from "./stream/Lead.js";
+import { Unreadable } from "./stream/Unreadable.js";
 import { CardsContext, type CardsHost } from "./stream/SessionCard.js";
 import { isAsking } from "./stream/AskCard.js";
 import { ago, t } from "./i18n/index.js";
@@ -304,7 +307,7 @@ export function App(): ReactNode {
 			<Sidebar
 				works={rows}
 				active={{ key: activeKey, id: target.sessionId }}
-				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (phone ? up() : (setView("work"), narrow || setOpen(sideSaved())))} /> : null}
+				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (phone ? up() : (setView("work"), narrow || setOpen(sideSaved())))} shown={open ? 1 : 0} /> : null}
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
@@ -323,7 +326,7 @@ export function App(): ReactNode {
 					)
 				}
 				prOf={prOfRow}
-				phone={phone ? { linked: session?.link().state.kind === "open" } : undefined}
+				phone={phone ? { session } : undefined}
 				onNew={() => {
 					setView("work");
 					setTarget({ key: null, sessionId: newWorkId() });

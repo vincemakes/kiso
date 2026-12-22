@@ -164,6 +164,14 @@ A finger on a screen under 864 px wide; with a mouse, at any width, and in the a
 - **What the run did** is one sheet from the bottom, in place of the Overview and the Workbench: Context, Changes, then what it made, the
   terminal and the files. It closes by a pull down, a tap outside, Esc or back. A panel opened from it fills the page, and back goes to it.
 - **Changes** on a phone: one file after another down the page, full width.
+- **A new conversation** is the same page as on a desktop: its question, then the box. On a phone the box stands at the foot, as in a
+  conversation, and with the keyboard up it rides on it and grows as it fills. Its strip keeps every choice: the folder, where it runs,
+  the access, and the model with its effort.
+- **Settings** is one page: App's choices change in place (appearance, each step, notifications); Permissions, the model and Devices are
+  rows that open their page, and back comes to this one. Updates and the version stay in place at its foot.
+- **Can't reach the computer.** After 30 s without an answer the list says so in place of its rows: that it can't reach this computer,
+  when it last answered, when it tries again, and Retry now. When the computer answers the rows come back by themselves. A conversation
+  keeps its line above the box.
 
 
 Quiet by default, with a switch for every step: Settings, General, App, **Show each step while Kiso works**, off, kept on the device like the theme.
@@ -258,4 +266,4 @@ Kept here so that they are not tried again:
 ## Not settled yet
 
 - **Dialogs, approval and question cards, the diff view.** They follow the rules above, but nobody has drawn them.
-- **A phone's new conversation and Settings.** Drawn but not built yet.
+- **A phone's search and switching computers.** Drawn, but the product has neither.
