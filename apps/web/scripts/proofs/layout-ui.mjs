@@ -75,10 +75,12 @@ await app.click("[data-act=panel-close]");
 await sleep(800);
 m = await measure();
 check(Math.abs(m.rail.w - 268) < 1 && (await app.count("[data-kind=panel]")) === 0, "closing the panel gives the rail back");
-// on the way: where each edge is at every frame, read after the frame is laid out. The four move alike: a gentle start, no jump, one way, the end
-// of the conversation in view, and the Workbench's cards at one width; a second press turns round where it is. Nothing moves with motion reduced
-const press = (act, again = 0) => q(`(async () => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(), key = () => document.querySelector("[data-act=${act}]").click(); const out = [], t0 = performance.now();
-	const look = () => { const s = document.querySelector(".scroll"); out.push({ t: performance.now() - t0, left: r(".chat").left, right: r(".chat").right, text: r(".hdr-title").left, body: r(".pv-b")?.width ?? null, end: s.scrollHeight - s.scrollTop - s.clientHeight }); };
+// on the way: where each edge is at every frame, read after the frame is laid out, timed by the clock the motion is drawn by (the document's
+// timeline: a script that runs late in one frame and early in the next does not make a step look large). The four move alike: a gentle start,
+// no jump, one way, the end of the conversation in view, and the Workbench's cards at one width; a second press turns round where it is.
+// Nothing moves with motion reduced
+const press = (act, again = 0) => q(`(async () => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(), key = () => document.querySelector("[data-act=${act}]").click(); const out = [], clock = () => document.timeline.currentTime, t0 = clock();
+	const look = () => { const s = document.querySelector(".scroll"); out.push({ t: clock() - t0, left: r(".chat").left, right: r(".chat").right, text: r(".hdr-title").left, body: r(".pv-b")?.width ?? null, end: s.scrollHeight - s.scrollTop - s.clientHeight }); };
 	look(); key(); let twice = ${again} === 0; while (out.at(-1).t < 700) { await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok))); look(); if (!twice && out.at(-1).t > ${again}) (twice = true, key()); } return out; })()`);
 const way = (out, k) => { const [a, b] = [out[0][k], out.at(-1)[k]], at = out.map((f) => (f[k] - a) / (b - a)); return { px: Math.round(b - a), late: out.find((f, i) => at[i] > 0.99).t, start: at[out.findIndex((f) => f.t > 20)], ok: at.every((x, i) => i === 0 || (x >= at[i - 1] - 0.001 && x - at[i - 1] <= 0.03 + (0.011 * (out[i].t - out[i - 1].t)))) }; };
 await settle(1500, true);
