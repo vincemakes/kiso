@@ -131,11 +131,11 @@ export function cleanJson(json: string, clean: Clean): string {
  *  never cut here: it has not been cleaned yet. */
 export const MAX_KEPT = 100_000;
 export const kept = (text: string): string => (text.length > MAX_KEPT ? `(a text of ${text.length} characters, too long to be read)` : text);
-/** The same for an address, which keeps its server. */
+/** The same for an address, which keeps its server, unless that is longer than a name can be. Copied: a piece of a string can keep all of it in memory. */
 export function keptAddress(url: string): string {
 	if (url.length <= MAX_KEPT) return url;
 	const { protocol, host } = URL.parse(url) ?? { protocol: "unknown:", host: "" };
-	return `${protocol}//${host}/(an-address-of-${url.length}-characters)`;
+	return Buffer.from(`${protocol}//${host.length > 260 ? "a-name-too-long" : host}/(an-address-of-${url.length}-characters)`).toString();
 }
 
 /** At most `max` bytes of a text that has been cleaned; what is left out is said. */
