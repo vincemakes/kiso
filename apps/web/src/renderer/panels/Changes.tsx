@@ -199,7 +199,21 @@ function GitCard({ f, git, scope, wkey, onDrawn, folded, onFold, onFile }: { rea
 	const [gaps, setGaps] = useState<ReadonlySet<number>>(new Set());
 	const [stuck, setStuck] = useState<{ readonly of: GitReply; readonly why: string } | null>(null);
 	const onGap = useCallback((line: number) => setGaps((all) => new Set([...all, line])), []);
+	// until it is read, the room it was first given: room that changed with each reading of the branch would move what is in view
+	const [room] = useState(() => LINE_PX * Math.min(LONG, (f.added ?? 0) + (f.removed ?? 0) + 6));
 	const whole = gaps.size > 0;
+	// read again while its top is above the view and a card under it is in view: what it showed stays until its top is back in view, or its new
+	// size would push what is read under it (one that runs past the view's bottom has nothing under it to push, and takes it at once)
+	type Got = NonNullable<typeof got>;
+	const [later, setLater] = useState<Got | null>(null);
+	const held = (): boolean => ((r, l) => r.top < l.top - 1 && r.bottom <= l.bottom)(box.current!.getBoundingClientRect(), box.current!.closest(".chg-list")!.getBoundingClientRect());
+	const take = (next: Got): void => (setGot(next), setStuck((s) => (s?.of === next.of ? s : null)));
+	useEffect(() => {
+		const list = box.current!.closest(".chg-list")!;
+		const on = (): void => void (later !== null && !held() && (take(later), setLater(null)));
+		on(), list.addEventListener("scroll", on, { passive: true });
+		return () => list.removeEventListener("scroll", on);
+	}, [later]);
 	useEffect(() => {
 		// a little ahead on the way down only: a card that grows above the view would push it
 		const seen = new IntersectionObserver((all) => setNear(all.at(-1)!.isIntersecting), { root: box.current!.closest(".chg-list"), rootMargin: "0px 0px 300px" });
@@ -214,7 +228,9 @@ function GitCard({ f, git, scope, wkey, onDrawn, folded, onFold, onFile }: { rea
 			// the whole file is too much, or did not come: its parts stay as they are
 			if (whole && reply?.kind !== "text") return void (setGaps(new Set()), setStuck({ of: git, why: reply === null ? fmt(t.changes.failed, { why }) : t.changes.large }));
 			// read anew: what did not open before may open now; what did not open of this same reading stays said
-			setGot({ of: git, reply, why, whole }), setStuck((s) => (s?.of === git ? s : null));
+			const next = { of: git, reply, why, whole };
+			if (got !== null && got.of !== git && got.whole === whole && held()) return void setLater(next); // the lines the person opened show at once
+			setLater(null), take(next);
 		};
 		// a card that only flies past is not read
 		const timer = setTimeout(() => void fetchDiff(wkey, f.path, scope, whole).then(put, (e: Error) => put(null, e.message)), 60);
@@ -229,7 +245,7 @@ function GitCard({ f, git, scope, wkey, onDrawn, folded, onFold, onFile }: { rea
 	return (
 		<Card box={box} read={got === null ? undefined : (r?.kind ?? "failed")} path={f.path} word={wordOf(f)} added={f.added ?? 0} removed={f.removed ?? 0} folded={folded} onFold={onFold} onFile={f.state === "deleted" ? undefined : onFile}>
 			{got !== null && f.state !== "deleted" && IMAGE.test(f.path) ? <Picture path={f.path} wkey={wkey} git={got.of} onDrawn={onDrawn} /> : null}
-			{got === null ? <div style={{ height: LINE_PX * Math.min(LONG, (f.added ?? 0) + (f.removed ?? 0) + 6) }} /> : said !== null ? r?.kind === "binary" && f.state !== "deleted" && IMAGE.test(f.path) ? null : <div className="pnote">{said}</div> : <Body path={f.path} lines={lines} stuck={stuck?.why ?? null} onGap={onGap} />}
+			{got === null ? <div style={{ height: room }} /> : said !== null ? r?.kind === "binary" && f.state !== "deleted" && IMAGE.test(f.path) ? null : <div className="pnote">{said}</div> : <Body path={f.path} lines={lines} stuck={stuck?.why ?? null} onGap={onGap} />}
 		</Card>
 	);
 }

@@ -153,5 +153,42 @@ check(Math.abs(await offset(FAR)) <= 2 && (await asked()) < 60, `a click on a fi
 put(FAR, "export const part = 'changed';\n");
 await app.click("[data-act=changes-refresh]");
 check(await waitUntil(async () => /'changed'/.test(await q(`${card(FAR)}.textContent`)), 10_000), "the refresh key reads a file in view again");
+
+// read again while the list is scrolled down: the card read under a card just above the view stays where it is, and those not read yet keep their room
+const NEXT = "gen/part-151.ts", L = "document.querySelector('.chg-list')";
+await app.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...(await q(`(({ left, top }) => ({ x: left + 60, y: top + 60 }))(${L}.getBoundingClientRect())`)), deltaX: 0, deltaY: 40 });
+await sleep(300);
+await q(`${L}.scrollTop += ${card(FAR)}.getBoundingClientRect().bottom - ${L}.getBoundingClientRect().top - 20`);
+await sleep(800);
+const rooms = () => q(`[...${L}.querySelectorAll(':scope > [data-change]:not([data-read])')].slice(0, 50).map((e) => e.offsetHeight).join()`);
+const [was, roomsWere] = [await offset(NEXT), await rooms()];
+for (let i = 0; i < 300; i++) put(`gen/part-${String(i).padStart(3, "0")}.ts`, Array.from({ length: 40 }, (_, k) => `export const line${k} = ${i};`).join("\n"));
+await app.click("[data-act=changes-refresh]");
+await sleep(2000);
+check((await offset(NEXT)) === was && (await rooms()) === roomsWere, `after the refresh the file read stays at ${was} px (${await offset(NEXT)}), the unread above keep their room`);
+await q(`${L}.scrollTop -= 300`);
+check(await waitUntil(async () => /line39/.test(await q(`${card(FAR)}.textContent`)), 5_000), "the card above shows what was read once its top is back in view");
+// held with its top above the view, it still opens the unchanged lines asked for at once; and a card that runs past the view's bottom has
+// nothing under it to push: it shows a new reading at once
+git("add", "gen"), git("commit", "-qm", "forty lines");
+const lines = (i, v, n = 40) => Array.from({ length: n }, (_, k) => `export const line${k} = ${k === 0 || k === 39 || n > 40 ? `"${v}"` : i};`).join("\n");
+for (const i of [150, 152, 153]) put(`gen/part-${i}.ts`, lines(i, "a"));
+put(NEXT, lines(151, "a", 120));
+await app.click("[data-act=changes-scope]"), await app.click("[data-scope-row=uncommitted]");
+await waitUntil(async () => (await app.count(".chg-list > [data-change]")) === 4);
+await read(FAR);
+await q(`${L}.scrollTop += ${card(FAR)}.getBoundingClientRect().top - ${L}.getBoundingClientRect().top + 40`);
+await sleep(800);
+put(FAR, lines(150, "b"));
+await app.click("[data-act=changes-refresh]");
+await sleep(1500);
+await q(`${card(FAR, "[data-gap]")}.click()`);
+check(await waitUntil(async () => /line20 = 150/.test(await q(`${card(FAR)}.textContent`)), 3_000), "a card held above the view opens the unchanged lines at once");
+await q(`${L}.scrollTop += ${card(NEXT)}.getBoundingClientRect().top - ${L}.getBoundingClientRect().top + 100`);
+await sleep(800);
+const [at, past] = [await offset(NEXT), await q(`${card(NEXT)}.getBoundingClientRect().bottom > ${L}.getBoundingClientRect().bottom`)];
+put(NEXT, lines(151, "c", 120));
+await app.click("[data-act=changes-refresh]");
+check(past && (await waitUntil(async () => /"c"/.test(await q(`${card(NEXT)}.textContent`)), 5_000)) && (await offset(NEXT)) === at, `a card past both edges of the view shows the new reading at once, where it was (${at} px)`);
 await app.close();
 verdict();
