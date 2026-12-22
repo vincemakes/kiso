@@ -106,6 +106,7 @@
 	/* Settings' one page (settings/OnePage.tsx): its own scroll, the back key floating as a conversation's; a row that opens says what is chosen */
 	.setnav:has(.settings) { inset: 0; padding: 0; overflow-y: auto; }
 	.setnav .back { position: fixed; z-index: 2; top: calc(5px + var(--st)); left: 6px; width: 44px; height: 44px; margin: 0; padding: 0; border-radius: 50%; justify-content: center; color: var(--ink); }
+	.setnav .back > .ico { color: inherit; }
 	.sopen { width: 100%; min-height: 52px; text-align: left; }
 	.sopen .sval { margin-left: auto; color: var(--ink2); }
 	.sopen svg { rotate: -90deg; color: var(--mute); }
@@ -176,7 +177,7 @@
 	.pdown { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 32px; text-align: center; color: var(--ink2); }
 	.pdown svg { width: 32px; height: 32px; color: var(--mute); }
 	.pdown h2 { margin: 6px 0 0; font-size: 22px; font-weight: 600; color: var(--ink); }
-	.pdown p { margin: 0 0 12px; font-size: 15px; }
+	.pdown p { margin: 0 0 12px; font-size: 15px; text-wrap: balance; }
 	.pdown .btn { min-width: 160px; height: 44px; border-radius: 22px; }
 	@media (prefers-reduced-transparency: reduce) {
 		.glass, .sidetoggle, .hdr :is(.railtoggle, .morebtn) { background: var(--raise); -webkit-backdrop-filter: none; backdrop-filter: none; }
