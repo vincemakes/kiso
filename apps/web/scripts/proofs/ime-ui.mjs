@@ -23,6 +23,11 @@ const compose = async (before, after, redraws) => {
 };
 const start = (text, caret) => q(`(() => { const el = document.querySelector("textarea"); window.__ev = []; for (const k of ["compositionstart", "compositionend"]) el.addEventListener(k, (e) => window.__ev.push(k + ":" + e.data)); el.focus(); document.execCommand("selectAll"); document.execCommand(${text === "" ? '"delete"' : `"insertText", false, ${JSON.stringify(text)}`}); el.setSelectionRange(${caret}, ${caret}); })()`);
 await waitUntil(async () => (await app.count("[data-kind=home] textarea")) === 1);
+// the page opening: the first box drawn is the one that stays (one put in its place breaks off what is being composed in it)
+await app.cdp("Page.enable");
+await app.cdp("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boxes = []; new MutationObserver((all) => all.forEach((m) => [[m.addedNodes, '+'], [m.removedNodes, '-']].forEach(([ns, s]) => ns.forEach((n) => n.nodeType === 1 && (n.matches('textarea') ? [n] : [...n.querySelectorAll('textarea')]).forEach((x) => window.__boxes.push(s + (x.closest('[data-kind=home]') ? 'home' : 'box'))))))).observe(document, { subtree: true, childList: true });" });
+await app.cdp("Page.reload", {});
+check(await waitUntil(async () => (await q("window.__boxes?.join()")) === "+home", 10_000), `opening, one box, home's, never put in another's place (${await q("window.__boxes?.join()")})`);
 await start("ab", 1);
 const idle = await compose("a", "b", false);
 check(idle.length === 0, `composed in the middle of a line: each step once, the caret after it ${idle.join(", ")}`);

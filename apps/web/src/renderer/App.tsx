@@ -347,6 +347,7 @@ export function App(): ReactNode {
 									tray: <Where env={env} onOpen={openFolder} />,
 									where: <Where env={env} at={{ key: target.key, session: target.sessionId }} />,
 									update: <UpdatePill />,
+									used: (row?.runs ?? 0) > 0,
 								}}
 								focusDecision={focusDecision}
 								onFocused={() => setFocusDecision(null)}
