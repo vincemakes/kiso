@@ -92,6 +92,21 @@ Glass is for what floats over moving content. That is the two composers, and not
 - In dark the glass is a lighter veil (white at 7 to 13%) and the bright top edge does most of the work.
 - It must not slow scrolling. If a long conversation drops frames, the glass gets more solid; the scroll does not get slower.
 
+## The logo
+
+Four lobes around a star, the same on all four sides: white glass on home's blue and warm wash, stronger than on the page.
+
+- **Large, 48 px and up:** a tile with a soft light and shadow, the mark at 69% of it. The app's icon in the Dock and the Finder. A phone's
+  home screen has it without the tile's own corners, as the phone cuts them, and the mark stays inside the circle that no phone cuts.
+- **Small, 32 px and under:** a bigger mark (82%), solid white on stronger colours, with no light or shadow, since they only blur it. The browser's tab,
+  and beside the word Kiso at the top of the page's sidebar on a wide screen: never in the app's window (The pages),
+  and never where the sidebar is a drawer, as on a phone.
+- **One colour:** the outline alone, in the text's colour. Print, the files in `assets/`, the terminal's sign-in page and an empty Workbench.
+- **Light and dark:** the app's icon is the light one. The dark one is only for a place that changes by itself: the browser's tab and the sidebar.
+- **What moves during a run** is one colour: four dots where the lobes are, never the tile.
+
+`apps/web/scripts/make-icons.mjs` holds the outline and draws every file from it. The page's and the sign-in page's copies are written by hand from it.
+
 ## Light and dark
 
 - Settings, General, Appearance: System, Light or Dark. System is the default and follows the Mac while Kiso is open.

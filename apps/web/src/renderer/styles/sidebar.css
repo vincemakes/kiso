@@ -149,7 +149,8 @@
 	.win[data-side="1"] .side { width: min(var(--sw), 82vw); }
 	.win[data-rail="1"] .rail { width: min(268px, 82vw); }
 	.win[data-side="1"]::after, .win[data-rail="1"]::after { content: ""; position: absolute; inset: 0; z-index: 75; background: var(--veil); }
-	.sidetoggle, .brand { z-index: 90; }
+	.sidetoggle { z-index: 90; }
+	.brand { display: none; } /* the logo takes no room in a drawer */
 	.win[data-side] { --all: 100cqi; }
 	.chat { min-width: 0; }
 }

@@ -54,7 +54,7 @@ for (const [width, height] of [[390, 844], [430, 932]]) {
 	await q(`document.querySelector(".dlg-btns button").click(), document.querySelector("[data-act=sidebar]").click(), P.wait(400)`);
 	menus.push(await q(`P.open("[data-act=rail]", ".rail")`), await q(`P.open("[data-env-row]", "[data-kind=env-menu]")`));
 	await app.shot(`phone-${width}-overview`);
-	check(menus.length === 9 && !menus.join().includes("OUT"), `${at}: each menu, the sidebar, the overview and a dialog are wholly in sight (${menus.filter((m) => m.includes("OUT"))})`);
+	check(menus.length === 9 && !menus.join().includes("OUT") && (await q(`getComputedStyle(document.querySelector(".brand")).display`)) === "none", `${at}: each menu, the sidebar, the overview and a dialog are wholly in sight, and the sidebar has no logo (${menus.filter((m) => m.includes("OUT"))})`);
 	const notes = await q(`P.away().then(() => P.open("[data-act=memory]", ".mem")).then((m) => [m, P.box(".mem").w, P.box(".mem").b, P.box(".mem-list").b <= P.box(".mem-note").t, document.querySelector(".mem-cols").scrollWidth <= P.box(".mem-cols").w].join())`);
 	await app.shot(`phone-${width}-memory`);
 	check(notes === `.mem,${width - 16},${height - 8},true,true`, `${at}: the memory notes are a sheet at the bottom, the list above the note (${notes})`);
