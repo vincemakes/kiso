@@ -10,7 +10,7 @@ import { scratch, checker, launch, clientFor, waitUntil, sleep } from "./lib.mjs
 const { check, verdict } = checker("send-now");
 const outDir = scratch("sn-store");
 await build({ configFile: false, logLevel: "error", ssr: { noExternal: true }, build: { ssr: new URL("../../src/renderer/state/store.ts", import.meta.url).pathname, outDir, rollupOptions: { output: { entryFileNames: "store.mjs" } } } });
-Object.assign(globalThis, { requestAnimationFrame: (f) => setTimeout(f, 16), addEventListener() {}, removeEventListener() {}, document: { hidden: false, addEventListener() {}, removeEventListener() {} } });
+Object.assign(globalThis, { requestAnimationFrame: (f) => setTimeout(f, 16), addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, document: { hidden: false, addEventListener() {}, removeEventListener() {} } });
 const { openSession } = await import(pathToFileURL(join(outDir, "store.mjs")).href);
 
 const real = globalThis.fetch;
