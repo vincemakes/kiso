@@ -156,10 +156,11 @@ export async function startChrome() {
 	const http = (path) => fetch(`http://127.0.0.1:${port}${path}`, { method: "PUT" }).then((r) => r.json());
 	const browser = child === undefined ? await socket((await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())).webSocketDebuggerUrl) : undefined;
 	const context = browser && (await browser.cdp("Target.createBrowserContext", { disposeOnDetach: true })).browserContextId;
-	/** A new tab on `url`, driven through its own socket. */
-	const open = async (url) => {
-		const tab = browser ? (await browser.cdp("Target.createTarget", { url, browserContextId: context })).targetId : (await http(`/json/new?${encodeURIComponent(url)}`)).id;
+	/** A new tab on `url`, driven through its own socket; every step shown (Settings) unless `steps` is "off", as the proofs were written for it. */
+	const open = async (url, { steps = "on" } = {}) => {
+		const tab = browser ? (await browser.cdp("Target.createTarget", { url: "about:blank", browserContextId: context })).targetId : (await http("/json/new?about:blank")).id;
 		const { ws, cdp } = await socket(`ws://127.0.0.1:${port}/devtools/page/${tab}`);
+		await cdp("Network.setCookie", { name: "kiso-steps", value: steps, url }), await cdp("Page.navigate", { url });
 		await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }); // whatever this machine is set to
 		const evaluate = async (expression) => (await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
 		/** A PNG of the tab, written outside the repository (KISO_WEB_SHOTS, else the temporary directory). */
@@ -202,11 +203,11 @@ export const pageUrl = (host, { session, input } = {}) => {
 
 /** The host on a faux script and one Chrome tab on its page, signed in by the connect code. `restart()` kills the host with SIGKILL
  *  (by pid) and starts another on the same port and token, as a person would run the command again; the tab stays. */
-export async function launchApp({ data, workspace, fauxScript, env = {}, pkg }) {
+export async function launchApp({ data, workspace, fauxScript, env = {}, pkg, steps }) {
 	const { KISO_WEB_SESSION: session, KISO_WEB_AUTORUN: input, ...hostEnv } = env;
 	let host = await launch({ data, workspace, fauxScript, env: hostEnv, pkg });
 	const chrome = await startChrome();
-	const page = await chrome.open(pageUrl(host, { session, input }));
+	const page = await chrome.open(pageUrl(host, { session, input }), { steps });
 	const restart = async (extra = {}) => {
 		process.kill(host.pid, "SIGKILL");
 		await new Promise((r) => (host.child.exitCode !== null ? r() : host.child.once("exit", r)));
