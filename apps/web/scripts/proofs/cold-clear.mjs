@@ -73,6 +73,6 @@ const told = (frames) => {
 	for (const f of frames) reduce(view, { kind: "frame", name: "compaction", data: { outcome: "cleared", seq: 2, thinking: true, idleMs: 7_200_000, pre: 377_400, post: 150_200, ...f } });
 	return view.turns[0].items.map((i) => i.text).join(" | ");
 };
-check(told([{}, {}]) === "Cleared old tool output and thinking after a 2 h pause: about 377k to 150k tokens", "told twice, it is one line");
+check(told([{}, {}]) === "Cleared old tool output and thinking after a 2 h pause: about 377k to 150k tokens" && told([{ outcome: "later" }]) === "", "told twice, it is one line; an outcome this page does not know, none");
 check(told([{ thinking: false, idleMs: 61 * 60_000 }]) === "Cleared old tool output after a 61 min pause: about 377k to 150k tokens" && told([{ idleMs: 72 * 3_600_000 }]).includes("after a 3 day pause"), "thinking is named only when it went; minutes, hours and days as the terminal says them");
 verdict();
