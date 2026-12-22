@@ -29,7 +29,7 @@ const secs = (s) => Number(/(\d+)s(?: total)?$/.exec(s)?.[1] ?? -1);
 await app.evaluate(`window.__kiso.send("Read the long file.")`);
 check(await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 20_000), "the first line is answered and billed");
 await app.evaluate(`window.__kiso.send("Go on.")`);
-check(await waitUntil(async () => /^Waiting for model · 377\.7k context · \d+s$/.test(await line()), 5_000, 50), `before a keep-alive: the size is the last bill's, as the Context section has it, with no "~" ("${await line()}")`);
+check(await waitUntil(async () => /^Waiting for model · \d+s$/.test(await line()), 5_000, 50), `before a keep-alive: the time alone, though the last request is billed ("${await line()}")`);
 await app.shot("wait-billed-light");
 check(await waitUntil(async () => /^Still waiting · request active · \d+s$/.test(await line()), 5_000), `keep-alives arrive: the line says the request is active and claims nothing about the model ("${await line()}")`);
 await waitUntil(async () => secs(await line()) >= 4, 5_000);

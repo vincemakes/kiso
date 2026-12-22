@@ -5,7 +5,7 @@ import { noticesOf, type Notice } from "./notice.js";
 import { nameStop, stepOfTask, titleOf } from "./taskname.js";
 import { peerOf, type Peer } from "./peers.js";
 import { contentText, picturesAt, splitLine, type Attached } from "./line.js";
-import { waitOf, type Size, type Wait, type WaitFrame } from "./wait.js";
+import { waitOf, type Wait, type WaitFrame } from "./wait.js";
 
 export type { Attached };
 
@@ -117,8 +117,8 @@ export interface State {
 	readonly taskBusy?: boolean;
 	/** the latest request's size as the log reports it (fresh + cached input), and the window the profile states */
 	context: { readonly tokens: number | null; readonly window: number | null };
-	/** the context's size as last told, by a bill or by a clear since it; a compaction ends it */
-	size: Size | null;
+	/** the size a clear left, for the wait right after it; the next bill or a compaction ends it */
+	cleared: number | null;
 	/** the time of the latest `at` frame: where a thinking block starts */
 	lastAt: number | null;
 	/** the event the next `at` frame belongs to */
@@ -134,7 +134,7 @@ export type Input =
 	| { readonly kind: "frame"; readonly name: string; readonly data: unknown }
 	| { readonly kind: "snapshot"; readonly state: SessionState };
 
-export const initialState = (): State => ({ turns: [], tasks: [], context: { tokens: null, window: null }, size: null, lastAt: null, last: null, snapshot: null, version: 0 });
+export const initialState = (): State => ({ turns: [], tasks: [], context: { tokens: null, window: null }, cleared: null, lastAt: null, last: null, snapshot: null, version: 0 });
 
 
 const currentTurn = (s: State): Turn | undefined => s.turns.at(-1);
@@ -286,7 +286,7 @@ export function reduce(s: State, input: Input): State {
 			return s;
 		}
 		case "summarized":
-			return ((s.size = null), s);
+			return ((s.cleared = null), s);
 		case "terminal": {
 			if (turn === undefined) return s;
 			turn.phase = "ended";
@@ -330,7 +330,7 @@ function frame(s: State, name: string, data: unknown): void {
 			const u = f.turn;
 			turn.live = { fresh: u.fresh, output: u.output, cacheRate: u.cacheRate, cacheRead: u.cacheRead, costUsd: u.costUsd, calls: u.calls };
 			s.context = { tokens: f.call.fresh === null || f.call.cacheRead === null ? null : f.call.fresh + f.call.cacheRead, window: f.window };
-			s.size = s.context.tokens === null ? null : { tokens: s.context.tokens, from: "bill" };
+			s.cleared = null;
 			return;
 		}
 		case "run_fail": {
@@ -357,7 +357,7 @@ function frame(s: State, name: string, data: unknown): void {
 			if (f.outcome === "cleared") {
 				// told again when a stream reconnects: the event's number keeps it one line
 				if (turn?.items.some((i) => i.id === `cleared${f.seq}`) !== false) return;
-				s.size = { tokens: f.post, from: "clear" }; // the last bill was for what is gone; a repeat must not end a newer one
+				s.cleared = f.post; // only the first time told: a repeat must not outlive the bill after it
 				turn.items.push({ kind: "notice", id: `cleared${f.seq}`, seq: f.seq, text: fmt(f.thinking ? t.compactCleared : t.compactClearedOutput, { pause: pauseWords(f.idleMs), pre: thousands(f.pre), post: thousands(f.post) }), name: "", tone: "", code: "" });
 				return;
 			}
@@ -366,7 +366,7 @@ function frame(s: State, name: string, data: unknown): void {
 			return;
 		}
 		case "wait":
-			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame, s.size);
+			if (turn?.phase === "running") turn.wait = waitOf(data as WaitFrame, s.cleared);
 			return;
 		case "tasks":
 			Object.assign(s, { tasks: (data as TasksFrame).tasks, taskBusy: (data as TasksFrame).busy });

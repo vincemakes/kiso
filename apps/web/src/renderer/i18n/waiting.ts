@@ -1,8 +1,7 @@
 /** The wait for the model's next response, and the card of a run that is held for the person. */
 export const waiting = {
 	waitModel: "Waiting for model",
-	waitContext: "{n} context",
-	waitContextAbout: "~{n} context",
+	waitContext: "~{n} context",
 	waitActive: "Still waiting · request active · {time}",
 	waitActiveAgain: "Still waiting · request active · attempt {n} · {time} total",
 	waitRetry: "Retrying · {reason} · attempt {n} · {time} total",
