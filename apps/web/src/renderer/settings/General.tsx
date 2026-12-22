@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import { t, tiersInOrder } from "../i18n/index.js";
 import { notifyState, turnOff, turnOn, type NotifyState } from "../state/notify.js";
+import { chooseSteps, useSteps } from "../state/steps.js";
 import { chooseTheme, themeNow, THEMES } from "../state/theme.js";
 import { Group, Row, Switch } from "./parts.js";
 import { UpdateRows } from "./Updates.js";
@@ -10,6 +11,7 @@ import { UpdateRows } from "./Updates.js";
 export function General({ s, change }: { readonly s: SettingsReply; readonly change: (patch: SettingsPatch) => void }): ReactNode {
 	const [notify, setNotify] = useState<NotifyState>(notifyState);
 	const [theme, setTheme] = useState(themeNow);
+	const steps = useSteps();
 	return (
 		<>
 			<Group title={t.settingsTier} note={t.settingsTierNote}>
@@ -34,6 +36,9 @@ export function General({ s, change }: { readonly s: SettingsReply; readonly cha
 							</button>
 						))}
 					</span>
+				</Row>
+				<Row label={t.settingsSteps} note={t.settingsStepsNote}>
+					<Switch label={t.settingsSteps} on={steps} data-act="steps" onClick={() => chooseSteps(!steps)} />
 				</Row>
 				<Row label={t.settingsNotify} note={notify === "blocked" ? t.notifyBlocked : notify === "unsupported" ? t.notifyUnsupported : document.documentElement.dataset["lights"] === undefined ? t.settingsNotifyNote : t.settingsNotifyNoteApp}>
 					<Switch label={t.settingsNotify} on={notify === "on"} disabled={notify === "blocked" || notify === "unsupported"} data-act="notify" data-field="notify" data-state={notify} onClick={() => (notify === "on" ? setNotify(turnOff()) : void turnOn().then(setNotify))} />

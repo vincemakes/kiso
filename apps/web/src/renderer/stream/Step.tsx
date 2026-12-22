@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clock, fmt, t } from "../i18n/index.js";
 import { editDiff, linesOf } from "../state/diff.js";
 import { delta, pretty } from "../state/groups.js";
@@ -29,6 +29,37 @@ export function objectOf(step: StepItem): string {
 	if (step.name === "ask_user") return first("questions", "question");
 	if (step.name === "delegate") return first("tasks", "task");
 	return pick("path") || (step.name === "list_dir" ? "." : "");
+}
+
+/** A shell call the model described: its description, as written. */
+export const described = (step: StepItem): string | null => (step.name === "shell" && typeof step.input?.["description"] === "string" && step.input["description"].trim() !== "" ? titleOf("", step.input["description"]) : null);
+
+/** The quiet form's verb (`words`: t.doing while it runs, t.done after); a write that created its file is a creation. */
+export const verbIn = (step: StepItem, words: Readonly<Record<string, string>>): string => words[step.name === "write_file" && step.output?.created === true ? "create_file" : step.name === "browser" ? `browser_${String(step.input?.["action"] ?? "look")}` : step.name] ?? words["*"]!.replace("{tool}", pretty(step.name));
+
+/** The quiet form's live line for a step: its description, else its verb and object (a file by its name). */
+export function doing(step: StepItem, rel: (p: string) => string): string {
+	const o = rel(objectOf(step));
+	return described(step) ?? `${verbIn(step, t.doing)} ${typeof step.input?.["path"] === "string" ? o.split("/").pop() : o}`.trim();
+}
+
+/** Enter or space on a row that opens, as a click. */
+const pressed = (f: () => void) => (e: KeyboardEvent): void => void ((e.key === "Enter" || e.key === " ") && (e.preventDefault(), f()));
+
+/** The quiet form's one row for reads that stand together and all succeeded: the files by name; opened, a row for each (`children`). */
+export function Reads({ steps, shown, onShow, children }: { readonly steps: readonly StepItem[]; readonly shown: boolean; readonly onShow: () => void; readonly children: ReactNode }): ReactNode {
+	const rel = useRelative();
+	return (
+		<div className={`step done${shown ? " shown" : ""}`} data-kind="reads" data-shown={shown}>
+			<div className="s-row click" role="button" tabIndex={0} aria-expanded={shown} onClick={onShow} onKeyDown={pressed(onShow)}>
+				<span className="s-ic">{toolIcon("read_file")}</span>
+				<span className="s-verb">{t.done["read_file"]}</span>
+				<span className="s-name">{steps.map((x) => rel(objectOf(x)).split("/").pop()).join(", ")}</span>
+				<Chevron />
+			</div>
+			{shown ? <div className="s-in">{children}</div> : null}
+		</div>
+	);
 }
 
 /** The lines to show under a step, each marked: unchanged, added or removed. */
@@ -66,9 +97,10 @@ export function Lines({ added, removed }: { readonly added: number; readonly rem
 
 /**
  * `frozen`: the run was cut off with the host, so nothing here is moving. A row that made images has a chevron and opens them in
- * place (`shown`, kept by its group); a write or an edit of a file in the folder names it with its chip.
+ * place (`shown`, kept by its group); a write or an edit of a file in the folder names it with its chip. `quiet`: a row of the quiet
+ * form, its verb in the past, a time only from 1 s, its output only once opened (any row with something to show opens).
  */
-export function Step({ step, task, frozen = false, shown = false, onShow }: { readonly step: StepItem; readonly task: TaskRow | undefined; readonly frozen?: boolean; readonly shown?: boolean; readonly onShow?: () => void }): ReactNode {
+export function Step({ step, task, frozen = false, shown = false, onShow, quiet = false }: { readonly step: StepItem; readonly task: TaskRow | undefined; readonly frozen?: boolean; readonly shown?: boolean; readonly onShow?: () => void; readonly quiet?: boolean }): ReactNode {
 	const running = !frozen && (step.status === "running" || step.status === "calling" || step.status === "waiting");
 	const now = useNow(running || (task !== undefined && task.endedAt === null));
 	const began = step.startedAt ?? now;
@@ -91,21 +123,23 @@ export function Step({ step, task, frozen = false, shown = false, onShow }: { re
 	const object = rel(objectOf(step));
 	const chip = step.status === "done" && (step.name === "write_file" || step.name === "edit_file") && !object.startsWith("/") && !object.startsWith("..");
 	// a shell call the model named (its `description`): the name, the command on hover and in the output below
-	const named = step.name === "shell" && typeof step.input?.["description"] === "string" && step.input["description"].trim() !== "" ? titleOf("", step.input["description"]) : null;
+	const named = described(step);
+	const out = lines.length > 0 && step.taskId === null && step.status !== "failed" && step.status !== "interrupted";
+	const opens = images || (quiet && out);
 	return (
-		<div className={`step ${step.status}${shown ? " shown" : ""}`} data-kind="step" data-tool={step.name} data-shown={images ? shown : undefined}>
-			<div className={`s-row${images ? " click" : ""}`} onClick={images ? onShow : undefined}>
+		<div className={`step ${step.status}${shown ? " shown" : ""}`} data-kind="step" data-tool={step.name} data-shown={opens ? shown : undefined}>
+			<div className={`s-row${opens ? " click" : ""}`} onClick={opens ? (e) => (e.target as Element).closest("[data-chip]") ?? onShow?.() : undefined} {...(quiet && opens ? { role: "button", tabIndex: 0, "aria-expanded": shown, onKeyDown: pressed(() => onShow?.()) } : {})}>
 				<span className="s-ic">{running ? <Busy seed={step.id} /> : toolIcon(step.name)}</span>
-				<span className="s-verb">{replaced ? t.qReplaced : (t.verb[step.name === "browser" ? `browser_${String(step.input?.["action"] ?? "look")}` : step.name] ?? pretty(step.name))}</span>
+				{quiet && named !== null ? null : <span className="s-verb">{replaced ? t.qReplaced : quiet ? verbIn(step, running ? t.doing : t.done) : (t.verb[step.name === "browser" ? `browser_${String(step.input?.["action"] ?? "look")}` : step.name] ?? pretty(step.name))}</span>}
 				{named !== null ? <span className="s-name" title={object}>{named}</span> : chip ? <Chip path={object} /> : object === "" ? null : <code className="s-obj">{object}</code>}
 				<Delta d={delta(step)} />
-				{images ? <Chevron /> : null}
+				{opens ? <Chevron /> : null}
 				{step.taskId !== null ? <span className="bgtag">{t.moved}</span> : null}
 				<span className="s-sp" />
 				{/* while its images are open in place, the row does not repeat them */}
 				{images && shown ? null : <Thumbs items={artifactsOf(step)} />}
 				{/* a call the model is still writing, or one not yet started, has no time of its own: it read a frozen 0.0s */}
-				{step.status === "calling" && step.startedAt === null ? null : <span className="s-time">{step.status === "interrupted" ? t.stepInterrupted : `${(ms / 1000).toFixed(1)}s`}</span>}
+				{(step.status === "calling" && step.startedAt === null) || (quiet && ms < 1000 && step.status !== "interrupted") ? null : <span className="s-time">{step.status === "interrupted" ? t.stepInterrupted : `${(ms / 1000).toFixed(1)}s`}</span>}
 			</div>
 			{images && shown ? <InPlace step={step} /> : null}
 			{/* a background task: one line, a spinner at its start while it runs (the sliding bar under it is gone) */}
@@ -116,7 +150,7 @@ export function Step({ step, task, frozen = false, shown = false, onShow }: { re
 				</div>
 			) : null}
 			{/* a failed step says what went wrong once, in red: its output (the same message) is not repeated above it */}
-			{lines.length > 0 && step.taskId === null && step.status !== "failed" && step.status !== "interrupted" ? (
+			{out && (!quiet || shown) ? (
 				<div className="s-out">
 					{/* long lines are not wrapped (a diff or a table keeps its columns): the right edge fades where a line goes on */}
 					<div className="s-lines" ref={box} data-wide={wide}>

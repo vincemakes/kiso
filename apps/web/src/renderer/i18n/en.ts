@@ -73,6 +73,11 @@ export const en = {
 	footerNoCache: "{time} · {fresh} in · {output} out",
 	footerRate: " · {rate} tok/s",
 	verb: { read_file: "Read", list_dir: "List", search_text: "Search", write_file: "Write", edit_file: "Edit", shell: "Run", task_stop: "Stop task", ask_user: "Ask", list_sessions: "List sessions", read_skill: "Read skill", delegate: "Delegate", message: "Message", start_session: "Start Work", browser_open: "Open page", browser_look: "Look at page", browser_eval: "Run in page", browser_close: "Close page" } as Readonly<Record<string, string>>,
+	/** the quiet form: what a step is doing, and what it did */
+	doing: { read_file: "Reading", list_dir: "Listing", search_text: "Searching", write_file: "Writing", edit_file: "Editing", shell: "Running", task_stop: "Stopping task", ask_user: "Asking", list_sessions: "Listing sessions", read_skill: "Reading skill", delegate: "Delegating", message: "Messaging", start_session: "Starting Work", browser_open: "Opening page", browser_look: "Looking at page", browser_eval: "Running in page", browser_close: "Closing page", "*": "Using {tool}" } as Readonly<Record<string, string>>,
+	done: { read_file: "Read", list_dir: "Listed", search_text: "Searched", write_file: "Wrote", create_file: "Created", edit_file: "Edited", shell: "Ran", task_stop: "Stopped task", ask_user: "Asked", list_sessions: "Listed sessions", read_skill: "Read skill", delegate: "Delegated", message: "Messaged", start_session: "Started Work", browser_open: "Opened page", browser_look: "Looked at page", browser_eval: "Ran in page", browser_close: "Closed page", "*": "Used {tool}" } as Readonly<Record<string, string>>,
+	nRunning: "· {n} running",
+	earlier: "Show {n} earlier steps",
 	interrupted: "This run stopped before it finished.",
 	stepInterrupted: "Interrupted",
 	resume: "Resume",

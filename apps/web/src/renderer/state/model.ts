@@ -386,5 +386,6 @@ export function split(turn: Turn): { process: Item[]; answer: Text | null; openA
 }
 
 /** The process region is folded when the run has ended, not before: a
- *  streaming answer does not fold it. */
-export const folded = (turn: Turn, userChoice: boolean | undefined): boolean => userChoice ?? turn.phase === "ended";
+ *  streaming answer does not fold it. In the quiet form (`every` off) it is
+ *  folded while live too. The person's choice wins either way. */
+export const folded = (turn: Turn, userChoice: boolean | undefined, every = true): boolean => userChoice ?? (!every || turn.phase === "ended");

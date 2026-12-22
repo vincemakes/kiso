@@ -9,6 +9,8 @@ export const settings = {
 	settingsTheme: "Appearance",
 	settingsThemeNote: "On this device: follow the system, or stay light or dark",
 	theme: { system: "System", light: "Light", dark: "Dark" },
+	settingsSteps: "Show each step while Kiso works",
+	settingsStepsNote: "On this device: every step and what it returned. Off: one line says what it is doing now",
 	settingsNotify: "Notifications",
 	settingsNotifyNote: "While this page is open: when a conversation waits for you or finishes while you look elsewhere",
 	settingsNotifyNoteApp: "When a conversation waits for you or finishes while you look elsewhere",
