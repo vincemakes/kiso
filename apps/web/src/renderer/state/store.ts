@@ -380,6 +380,6 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 /** What the page was opened with: the one-time connect code in the address fragment is read once and removed at once. */
 export function launchParams(): { code: string | null; sessionId: string | null; auto: string | null } {
 	const params = new URLSearchParams(location.hash.slice(1));
-	history.replaceState(null, "", location.pathname);
+	history.replaceState(history.state, "", location.pathname); // a phone's step (state/phone.ts) stays, so a reload knows where it was
 	return { code: params.get("c"), sessionId: params.get("session"), auto: params.get("input") };
 }

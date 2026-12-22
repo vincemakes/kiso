@@ -1,0 +1,71 @@
+// A phone's list (sidebar/PhoneList.tsx, state/phone.ts, styles/phone.css), touch emulated: the list is the first page, with what needs the
+// person, what runs and the rest under Earlier; no logo and no word Kiso; the computer is a label and Settings a key; the keys float in glass,
+// solid with reduced transparency. Back is the browser's, one step at a time, and keeps the list's place; a reload stays where it was; a link
+// to a conversation has the list under it. With a mouse at the same width none of it applies. A real phone's back gesture is for a real phone.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { scratch, checker, launchApp, waitUntil, sleep } from "./lib.mjs";
+
+const { check, verdict } = checker("phone-list");
+const end = (reason) => ({ type: "stop", reason });
+const data = scratch("plist-data");
+writeFileSync(join(data, "config.json"), JSON.stringify({ model: "a", models: { a: { kind: "openai-compat", model: "vendor/a", baseUrl: "http://127.0.0.1:9/v1", apiKeyEnv: "PL_KEY" } } }));
+const app = await launchApp({ data, workspace: scratch("plist-ws"), env: { KISO_WEB_SESSION: "done", KISO_WEB_MODE: "default", PL_KEY: "k" }, fauxScript: [{ events: [{ type: "text_delta", text: "Done." }, end("end_turn")] }, { events: [{ type: "tool_call_end", callId: "c", name: "shell", input: { command: "touch x" } }, end("tool_use")] }] });
+const q = (js) => app.evaluate(js);
+await q(`void window.__kiso.send("Look at it.")`).then(() => waitUntil(async () => (await app.count("[data-kind=reply-acts]")) > 0));
+// many more rows, long and Chinese titles and a long folder name, laid into the history the page reads: only to see the list hold them
+await app.cdp("Page.enable");
+await app.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (!sessionStorage.getItem("many") || !String(u).startsWith("/desk/history")) return r; const b = await r.json(); const t = ["\u4fee\u590d\u767b\u5f55\u9875\u5728\u5f31\u7f51\u4e0b\u7684\u91cd\u8bd5\u903b\u8f91\uff0c\u5e76\u8865\u4e0a\u6d4b\u8bd5", "Move the settings page into its own tab and keep the old links working for everyone"]; return new Response(JSON.stringify({ ...b, works: [...b.works, ...Array.from({ length: 100 }, (_, i) => ({ id: "f" + i, key: "k" + (i % 20), folder: "a-very-long-folder-name-for-the-billing-service", title: t[i % 2], createdAt: 1, updatedAt: Date.now() - i * 9e6, events: 1, runs: 1, state: "idle" }))] })); }; })()` });
+const P = `window.P = { wait: (ms) => new Promise((r) => setTimeout(r, ms)), box: (s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, w: r.width, h: r.height, b: r.bottom } : null; }, seen: (s) => { const e = document.querySelector(s); return e !== null && getComputedStyle(e).visibility === "visible" && e.getBoundingClientRect().width > 0; }, back: async () => (history.back(), await P.wait(500)) }; true`;
+const load = async (width, height, touch, hash = "") => {
+	await app.cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: touch });
+	await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 5 });
+	await app.cdp("Page.navigate", { url: `${app.host().origin}/?w=${width}${touch}${Math.random()}${hash}` });
+	await waitUntil(async () => (await q(`window.__kiso !== undefined && document.querySelectorAll(".hlist .item").length > 0`)) === true);
+	await sleep(600).then(() => q(P));
+};
+const tap = (s) => q(`(document.querySelector(${JSON.stringify(s)}).click(), P.wait(500))`);
+const at = () => q(`JSON.stringify([document.querySelector(".win").dataset.side, history.state?.kiso?.at ?? null, document.querySelector(".win").dataset.side === "0" ? document.querySelector(".hdr-title")?.textContent : ""])`);
+
+await load(390, 844, true);
+await q(`void window.__kiso.send("Write it.")`).then(() => waitUntil(async () => (await q(`document.querySelectorAll("[data-kind=phone-waiting] .item").length`)) === 1));
+const first = await q(`JSON.stringify({ list: P.seen(".hlist") && !P.seen(".main") && P.box(".side").w === innerWidth, waiting: document.querySelector("[data-kind=phone-waiting] .sub").textContent, earlier: [...document.querySelectorAll(".hlist .ghead")].map((g) => g.textContent).join(), kiso: /kiso/i.test([...document.querySelectorAll(".ptop, .hlist .grp")].map((e) => e.textContent).join()), brand: P.seen(".brand"), label: document.querySelector("[data-kind=computer]").tagName, keys: ["[data-act=phone-settings]", "[data-act=phone-new]", "[data-act=side-menu]", ".hlist [data-act=work-menu]", ".hlist .item"].map((s) => Math.min(P.box(s).w, P.box(s).h) >= 44).join(), glass: getComputedStyle(document.querySelector(".gkey")).backdropFilter })`).then(JSON.parse);
+check(first.list && first.waiting.startsWith("Waiting for your answer") && first.earlier === "Earlier" && !first.kiso && !first.brand && first.label === "SPAN" && first.keys === "true,true,true,true,true" && /blur/.test(first.glass), `the list is the first page: Needs you says it waits, the rest is under Earlier, no logo or Kiso, the computer is a label, the keys are 44 px and glass (${JSON.stringify(first)})`);
+await app.shot("phone-list-390");
+const grouping = await q(`(async () => { document.querySelector("[data-act=side-menu]").click(); await P.wait(400); const open = P.box(".smenu"); await P.back(); return [open !== null && open.b <= innerHeight, document.querySelector(".smenu:not(.prcard)") === null, P.seen(".hlist")].join(); })()`);
+check(grouping === "true,true,true", `the ways to group open as a sheet in sight; back closes it and stays on the list (${grouping})`);
+const steps = [];
+await tap("[data-kind=phone-waiting] .item"), steps.push(await at());
+check(await q(`[".sidetoggle", "[data-act=rail]"].map((s) => /blur/.test(getComputedStyle(document.querySelector(s)).backdropFilter) && P.box(s).w >= 44).join()`) === "true,true", "in a conversation the back key and the header's keys float in glass, 44 px");
+await app.shot("phone-list-conversation");
+await tap("[data-act=rail]"), steps.push(await q(`document.querySelector(".win").dataset.rail`));
+await q("P.back()"), steps.push(await q(`document.querySelector(".win").dataset.rail`), await at());
+await q("location.reload()"), await sleep(500), await waitUntil(async () => (await q(`window.__kiso !== undefined && document.querySelector(".hdr-title") !== null`)) === true), await q(P), steps.push(await at());
+await q("P.back()"), steps.push(await at());
+check(JSON.stringify(steps) === JSON.stringify([`["0","work","Write it."]`, "1", "0", `["0","work","Write it."]`, `["0","work","Write it."]`, `["1","list",""]`]), `back goes one step: the overview closes, then the conversation goes to the list; a reload stays in the conversation (${steps.join(" | ")})`);
+const settings = [];
+for (const s of ["[data-act=phone-settings]", "[data-settings-page=general]"]) await tap(s), settings.push(await q("P.seen('.setnav') + ',' + P.seen('.settings') + ',' + history.state.kiso.page"));
+for (let i = 0; i < 2; i++) await q("P.back()"), settings.push(await at());
+await tap("[data-act=phone-new]"), settings.push(await q(`P.seen("[data-kind=home]") + "," + history.state.kiso.at`));
+await q("P.back()"), settings.push(await at());
+check(settings.join(" | ") === `true,false, | false,true,general | ["1","settings",""] | ["1","list",""] | true,work | ["1","list",""]`, `Settings' pages and a page of them are steps, and so is the box that opens a new conversation (${settings.join(" | ")})`);
+// a link to a conversation: the list under it
+await load(390, 844, true, "#session=done");
+const link = [await at()];
+await q("P.back()"), link.push(await at());
+check(JSON.stringify(link) === JSON.stringify([`["0","work","Look at it."]`, `["1","list",""]`]), `a link opens its conversation with the list under it (${link.join(" | ")})`);
+// many rows at 360: nothing sideways, the place in the list is kept across a conversation
+await q(`sessionStorage.setItem("many", "1")`), await load(360, 740, true);
+await waitUntil(async () => (await q(`document.querySelectorAll(".hlist .item").length`)) > 10);
+const many = await q(`(async () => { const l = document.querySelector(".hlist"); l.scrollTop = l.scrollHeight; await P.wait(200); const was = l.scrollTop; document.querySelector("[data-kind=phone-waiting] .item").click(); await P.wait(500); await P.back(); return [document.documentElement.scrollWidth, l.scrollWidth <= l.clientWidth, l.scrollTop === was && was > 1000, [...document.querySelectorAll(".hlist .item")].every((e) => e.getBoundingClientRect().height >= 44)].join(); })()`);
+await app.shot("phone-list-many-360");
+check(many === "360,true,true,true", `100 rows with long and Chinese titles fit 360 px, rows stay 44 px, and the list's place is kept across a conversation (${many})`);
+await q(`sessionStorage.removeItem("many")`);
+await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+check((await q(`getComputedStyle(document.querySelector(".gkey")).backdropFilter`)) === "none", "with reduced transparency the keys are solid");
+await app.cdp("Emulation.setEmulatedMedia", { features: [] });
+await load(390, 844, false);
+const mouse = await q(`JSON.stringify([document.querySelectorAll("[data-kind=phone-top]").length, document.querySelector(".win").dataset.side, document.querySelector(".sidetoggle").getAttribute("aria-label"), history.state])`);
+check(mouse === `[0,"0","Show the sidebar",null]`, `a mouse at the same width: no list page, the sidebar's own key, nothing in the history (${mouse})`);
+await app.close();
+verdict();
