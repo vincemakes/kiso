@@ -1,7 +1,7 @@
 // Shared by the window proofs: the app as a person starts it, driven from outside. Main is read through its own debugger and the page
 // through the DevTools protocol, so the app itself has no door for a proof. These open a real window: run them on a machine nobody is using.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -60,6 +60,8 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 	if (script !== undefined) writeFileSync(join(home, "faux.json"), JSON.stringify(script));
 	const { file, args: own, root } = program();
 	const port = Number(env.KISO_DESKTOP_PORT ?? (await freePort()));
+	const portFile = join(profile, "DevToolsActivePort");
+	rmSync(portFile, { force: true }); // a profile started before holds that run's port
 	const child = spawn(file, [...own, "--inspect=0", "--remote-debugging-port=0", `--user-data-dir=${profile}`, ...args], {
 		env: { ...process.env, SHLVL: "1", KISO_HOME: home, KISO_WEB_WORKSPACE: workspace, KISO_WEB_MODE: "full-access", KISO_WEB_FOLLOWUP: "off", KISO_AUTO_TITLE: "off", ...(script !== undefined ? { KISO_WEB_FAUX: join(home, "faux.json") } : {}), KISO_DESKTOP_PORT: String(port), KISO_DESKTOP_VIEW: undefined, ...env },
 		stdio: ["ignore", "pipe", "pipe"],
@@ -87,11 +89,12 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 	app.menu = (label) => main(`(() => { const find = (items) => { for (const i of items) { if (i.label === ${JSON.stringify(label)} && i.visible) return i; const s = i.submenu && find(i.submenu.items); if (s) return s; } }; find(electron.Menu.getApplicationMenu().items).click(); return 0; })()`);
 	/** the page's debugger, again after a reload */
 	app.attach = async () => {
-		const file = join(profile, "DevToolsActivePort");
-		if (!(await waitUntil(() => existsSync(file), 30_000))) throw new Error("no page");
-		const list = `http://127.0.0.1:${readFileSync(file, "utf8").split("\n")[0]}/json`;
+		// the file is there before the port is in it, and the port before it answers: both are "not yet"
+		let at;
+		if (!(await waitUntil(() => (at = existsSync(portFile) ? /^(\d+)\n/.exec(readFileSync(portFile, "utf8"))?.[1] : undefined) !== undefined, 30_000))) throw new Error(`no page:\n${said}`);
+		const targets = () => fetch(`http://127.0.0.1:${at}/json`).then((r) => r.json(), (e) => { if (e.cause?.code !== "ECONNREFUSED") throw e; return []; });
 		let target;
-		if (!(await waitUntil(async () => (target = (await (await fetch(list)).json()).find((t) => t.type === "page" && t.url.startsWith(`${app.origin}/`))) !== undefined, 30_000))) throw new Error(`the page did not load:\n${said}`);
+		if (!(await waitUntil(async () => (target = (await targets()).find((t) => t.type === "page" && t.url.startsWith(`${app.origin}/`))) !== undefined, 30_000))) throw new Error(`the page did not load:\n${said}`);
 		app.page = await debug(target.webSocketDebuggerUrl);
 		if (!(await waitUntil(() => app.page.evaluate("window.__kiso !== undefined || document.querySelector('[data-kind=signedout]') !== null").catch(() => false), 30_000))) throw new Error("the page did not open a session");
 		app.eval = app.page.evaluate;
