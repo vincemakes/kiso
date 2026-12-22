@@ -226,7 +226,7 @@ em.minus { font-style: normal; color: var(--red); }
 .lb-b:hover { background: var(--scrim-hover); }
 .cm { position: relative; display: inline-flex; }
 .cpill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 999px; color: var(--mute); font-size: 13px; white-space: nowrap; }
-.cpill:hover:not(:disabled) { background: var(--on); }
+@media (hover: hover) { .cpill:hover:not(:disabled) { background: var(--on); } } /* not where a tap leaves it hovered, as on a phone */
 .cpill:disabled { opacity: 0.55; cursor: default; }
 .cpill.round { width: 30px; padding: 0; justify-content: center; }
 .cpill .sub { margin-left: 3px; color: var(--mute); }

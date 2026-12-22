@@ -55,7 +55,7 @@ export const PhoneDown = ({ down }: { readonly down: Down }): ReactNode => (
 	<div className="pdown" data-kind="phone-down" role="status">
 		<I.computer />
 		<h2>{t.phoneDown}</h2>
-		<p>{down.text === t.offline ? t.offline : [fmt(t.phoneDownSince, { ago: ago(down.since ?? Date.now(), Date.now()) }), ...(down.next == null ? [] : [fmt(t.phoneDownNext, { s: down.next })])].join(" \u00b7 ")}</p>
+		<p>{down.text === t.offline ? t.offline : [fmt(t.phoneDownSince, { ago: ago(down.since ?? Date.now(), Date.now()) }), ...(down.next == null ? [] : [down.next === 0 ? t.phoneDownNow : fmt(t.phoneDownNext, { s: down.next })])].join(" \u00b7 ")}</p>
 		{down.retry !== null ? <button className="btn pri" onClick={down.retry} data-act="retry-now">{t.retryNow}</button> : null}
 	</div>
 );

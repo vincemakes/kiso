@@ -10,7 +10,8 @@ export function Page({ id, title, children }: { readonly id: string; readonly ti
 	);
 }
 
-export function Group({ title, note, children }: { readonly title: string; readonly note?: string; readonly children: ReactNode }): ReactNode {
+/** A group of rows under its heading; without one (a page that is the group) only the note stands above them. */
+export function Group({ title, note, children }: { readonly title?: string | undefined; readonly note?: string; readonly children: ReactNode }): ReactNode {
 	return (
 		<section>
 			<h2>

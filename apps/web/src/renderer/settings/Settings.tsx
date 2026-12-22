@@ -19,9 +19,9 @@ export function Settings({ page, bump = 0, onPage }: { readonly page: SettingsPa
 	useEffect(() => take(fetchSettings()), [take, bump]); // `bump`: read again after a model was added, changed or removed elsewhere (the sheet)
 	const change = (patch: SettingsPatch): void => take(saveSettings(patch));
 	return (
-		<Page key={page} id={page} title={page === "all" ? t.settings : t.settingsPages[page]}>
+		<Page key={page} id={page} title={page === "all" ? t.settings : phone && page === "general" ? t.settingsTier : t.settingsPages[page]}>
 			{failed ? <div className="setfail" role="alert">{t.settingsFailed}</div> : null}
-			{page === "devices" ? <Devices /> : s === null ? null : page === "all" ? <OnePage s={s} onPage={onPage ?? (() => undefined)} /> : page === "models" ? <Models s={s} change={change} reread={() => take(fetchSettings())} /> : phone ? <Tiers s={s} change={change} /> : <General s={s} change={change} />}
+			{page === "devices" ? <Devices /> : s === null ? null : page === "all" ? <OnePage s={s} onPage={onPage ?? (() => undefined)} /> : page === "models" ? <Models s={s} change={change} reread={() => take(fetchSettings())} /> : phone ? <Tiers s={s} change={change} titled={false} /> : <General s={s} change={change} />}
 		</Page>
 	);
 }

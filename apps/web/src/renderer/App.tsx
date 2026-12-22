@@ -10,12 +10,14 @@ import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, togg
 import { isLive } from "./state/live.js";
 import { RootContext } from "./stream/root.js";
 import { ForkContext, KeyContext, WorkContext } from "./stream/links.js";
-import { Loading, WorkView } from "./stream/WorkView.js"; import { useLink } from "./stream/LinkLine.js";
+import { Loading, WorkView } from "./stream/WorkView.js";
 import { Lightbox, LightboxContext } from "./stream/Lightbox.js";
-import { Settings } from "./settings/Settings.js"; import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
+import { Settings } from "./settings/Settings.js";
+import { SettingsNav, type SettingsPage } from "./settings/Nav.js";
 import { ModelSheet, useSheetRequests } from "./home/ModelSheet.js";
 import { Where } from "./home/Where.js";
-import { UpdatePill } from "./home/UpdatePill.js"; import { VersionLine } from "./home/VersionLine.js";
+import { UpdatePill } from "./home/UpdatePill.js";
+import { VersionLine } from "./home/VersionLine.js";
 import { Folders } from "./home/Folders.js";
 import { actOnWork, forkWork, renameWork, chooseFolder, fetchAtFiles, fetchContext, fetchGit, fetchPrDraft, fetchSettings, postCommit, linkPr, postPr, saveSettings, sendPresence, stopTask, type OpenWork } from "./state/desk.js";
 import { CommitDialog, PrDialog } from "./rail/GitDialogs.js";
@@ -30,7 +32,8 @@ import { slotOf, workCache } from "./state/workcache.js";
 import { askFolder, useBrowser, workFolders } from "./state/folders.js";
 import { useRenames } from "./state/renames.js";
 import { answerCard, answerHeld, fetchEnv, fetchHistory, newWorkId, refTitle, sessionsUrl, type Target } from "./state/works.js";
-import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Unreadable.js";
+import { Lead } from "./stream/Lead.js";
+import { Unreadable } from "./stream/Unreadable.js";
 import { CardsContext, type CardsHost } from "./stream/SessionCard.js";
 import { isAsking } from "./stream/AskCard.js";
 import { ago, t } from "./i18n/index.js";
@@ -157,7 +160,6 @@ export function App(): ReactNode {
 		if (to.at === "work") setTarget((at) => (at.key === to.key && at.sessionId === to.id ? at : (seen.current = { key: to.key, sessionId: to.id })));
 	});
 	useSheet(phone && railOpen && !side.open, () => setSide(railShut));
-	const down = useLink(phone ? session : null); // a phone's list says when its computer does not answer
 	const up = (): void => stepBack(() => (open ? setView("work") : setOpen(true))); // a phone's back key: the step under this one
 	// the composer's pills: this Work's tier, model and effort, changed for this Work only (its folder's key, so its own space rebuilds it)
 	const controls = useMemo<Controls>(
@@ -324,7 +326,7 @@ export function App(): ReactNode {
 					)
 				}
 				prOf={prOfRow}
-				phone={phone ? { linked: session?.link().state.kind === "open", down } : undefined}
+				phone={phone ? { session } : undefined}
 				onNew={() => {
 					setView("work");
 					setTarget({ key: null, sessionId: newWorkId() });

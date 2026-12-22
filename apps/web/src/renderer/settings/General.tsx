@@ -33,9 +33,9 @@ export function AppRows(): ReactNode {
 	);
 }
 
-/** The levels new conversations start with, all four said. */
-export const Tiers = ({ s, change }: { readonly s: SettingsReply; readonly change: (patch: SettingsPatch) => void }): ReactNode => (
-	<Group title={t.settingsTier} note={t.settingsTierNote}>
+/** The levels new conversations start with, all four said; on a phone's page of their own the page's heading names them. */
+export const Tiers = ({ s, change, titled = true }: { readonly s: SettingsReply; readonly change: (patch: SettingsPatch) => void; readonly titled?: boolean }): ReactNode => (
+	<Group title={titled ? t.settingsTier : undefined} note={t.settingsTierNote}>
 		<div role="radiogroup" aria-label={t.settingsTier}>
 			{tiersInOrder(s.modes).map((m) => (
 				<button type="button" key={m.value} className="srow" role="radio" aria-checked={m.value === s.mode} data-tier={m.value} onClick={() => change({ mode: m.value })}>

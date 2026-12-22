@@ -106,7 +106,7 @@
 	/* Settings' one page (settings/OnePage.tsx): its own scroll, the back key floating as a conversation's; a row that opens says what is chosen */
 	.setnav:has(.settings) { inset: 0; padding: 0; overflow-y: auto; }
 	.setnav .back { position: fixed; z-index: 2; top: calc(5px + var(--st)); left: 6px; width: 44px; height: 44px; margin: 0; padding: 0; border-radius: 50%; justify-content: center; color: var(--ink); }
-	.setnav .back > .ico { color: inherit; }
+	.setnav .back > :is(.ico, .i16) { color: inherit; }
 	.sopen { width: 100%; min-height: 52px; text-align: left; }
 	.sopen .sval { margin-left: auto; color: var(--ink2); }
 	.sopen svg { rotate: -90deg; color: var(--mute); }
