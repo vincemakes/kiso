@@ -1,5 +1,5 @@
-// The wait is visible and honest: while the model has said nothing, the live line says so with a time that counts up and the size of
-// the context it was sent; when an attempt stalls and the kernel retries, the line says why and the whole wait so far, every attempt
+// The wait is visible and honest: while the model has said nothing, the live line says so with a time that counts
+// up; when an attempt stalls and the kernel retries, the line says why and the whole wait so far, every attempt
 // counted; once the model answers, the line is the run's own again. A tab opened mid-wait is sent the open wait.
 import { checker, launchApp, scratch, sleep, waitUntil } from "./lib.mjs";
 
@@ -13,7 +13,7 @@ await app.front();
 const line = () => app.text("[data-kind=wait]").then((s) => s ?? "");
 const secs = (s) => { const m = /(?:(\d+)m )?(\d+)s(?: total)?$/.exec(s); return m === null ? -1 : (+(m[1] ?? 0)) * 60 + +m[2]; };
 await app.evaluate(`window.__kiso.send("go")`);
-check(await waitUntil(async () => /^Waiting for model · ~\S+ context · \d+s$/.test(await line()), 10_000), `the live line says the model is being waited for, with the context it was sent: "${await line()}"`);
+check(await waitUntil(async () => /^Waiting for model · \d+s$/.test(await line()), 10_000), `the live line says the model is being waited for, and no size: "${await line()}"`);
 const a = secs(await line());
 await sleep(2100);
 const b = secs(await line());
