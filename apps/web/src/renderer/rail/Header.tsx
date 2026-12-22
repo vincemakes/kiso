@@ -6,6 +6,8 @@ interface Props {
 	/** the Work's name, else its first-request title */
 	readonly title: string;
 	readonly onRename: (name: string) => Promise<void>;
+	/** a phone: "folder · branch", under the title in a capsule of glass */
+	readonly sub?: string | undefined;
 	/** the overview key and the panel menu, at the conversation's top right */
 	readonly children: ReactNode;
 }
@@ -15,7 +17,7 @@ interface Props {
  * away leaves it as it was, an empty name goes back to the first-request title), and at the right the
  * overview key and the panel menu, which stay there whether the rail is open, closed or given way to a panel.
  */
-export function Header({ title, onRename, children }: Props): ReactNode {
+export function Header({ title, onRename, sub, children }: Props): ReactNode {
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(title);
 	const box = useRef<HTMLInputElement>(null);
@@ -33,28 +35,29 @@ export function Header({ title, onRename, children }: Props): ReactNode {
 		setEditing((live.current = false));
 		if (draft.trim() !== title && !(blur && draft.trim() === "")) void onRename(draft).then(() => setErr(null), (e: Error) => setErr(e.message));
 	};
+	const name = editing ? (
+			<input
+				ref={box}
+				className="hdr-title edit"
+				value={draft}
+				maxLength={120}
+				aria-label={t.renameWork}
+				data-field="title-input"
+				onChange={(e) => setDraft(e.target.value)}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" && !e.nativeEvent.isComposing) keep();
+					else if (e.key === "Escape") setEditing((live.current = false));
+				}}
+				onBlur={() => (byPerson() ? keep(true) : box.current?.focus())}
+			/>
+		) : (
+			<button className="hdr-title" onClick={start} title={t.renameWork} data-field="title">
+				{title}
+			</button>
+		);
 	return (
 		<header className="hdr" data-kind="header">
-			{editing ? (
-				<input
-					ref={box}
-					className="hdr-title edit"
-					value={draft}
-					maxLength={120}
-					aria-label={t.renameWork}
-					data-field="title-input"
-					onChange={(e) => setDraft(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.nativeEvent.isComposing) keep();
-						else if (e.key === "Escape") setEditing((live.current = false));
-					}}
-					onBlur={() => (byPerson() ? keep(true) : box.current?.focus())}
-				/>
-			) : (
-				<button className="hdr-title" onClick={start} title={t.renameWork} data-field="title">
-					{title}
-				</button>
-			)}
+			{sub === undefined ? name : <span className="hcap glass">{name}<span className="hsub" data-field="title-sub">{sub}</span></span>}
 			{err === null ? null : <span className="hdr-err" data-field="title-error" role="alert">{err}</span>}
 			<span className="grow" />
 			{children}

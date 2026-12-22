@@ -34,7 +34,7 @@ import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Un
 import { CardsContext, type CardsHost } from "./stream/SessionCard.js";
 import { isAsking } from "./stream/AskCard.js";
 import { ago, t } from "./i18n/index.js";
-import { back as stepBack, closeOver, isPhone, onPhone, placeOf, reloaded, useSteps } from "./state/phone.js";
+import { back as stepBack, closeOver, isPhone, onPhone, placeOf, reloaded, useSheet, useSteps } from "./state/phone.js";
 import { isNarrow, onNarrow, sideSave, sideSaved } from "./state/width.js";
 import type { HistoryReply, WorkRow } from "../shared/history.js";
 import type { ContextParts, EnvReply, SettingsReply } from "../shared/settings.js";
@@ -143,17 +143,20 @@ export function App(): ReactNode {
 	}, [target, view, settingsBump, signedIn, lastPhase]);
 	const railOn = started && view === "work";
 	// an open Workbench takes the rail's place; closing it gives the rail back
-	const railOpen = railOn && side.rail && !side.open;
+	const railOpen = railOn && side.rail && (phone || !side.open); // a phone's sheet stays under the panel it opened, and back gives it again
 	const [lightbox, setLightbox] = useState<string | null>(null);
 	const closeLightbox = useCallback(() => setLightbox(null), []);
 	// a phone: each page is a step in the browser's history, and so is what lies over one, so back goes one step (state/phone.ts)
-	useSteps(phone && signedIn === true, placeOf(open, view, page, target), (to, over) => {
-		if (over) (closeOver(), setSide(railShut), setSide(hidden), setSheet(null), setLightbox(null), setDialog(null), browsing?.done(null));
+	useSteps(phone && signedIn === true, placeOf(open, view, page, target), (to, shut) => {
+		if (shut.includes(0)) (closeOver(), setSheet(null), setLightbox(null), setDialog(null), browsing?.done(null));
+		if (shut.includes(1)) setSide(hidden);
+		if (shut.includes(2)) setSide(railShut);
 		setView(to.at === "settings" ? "settings" : "work");
 		setOpen(to.at === "list" || (to.at === "settings" && to.page === ""));
 		if (to.at === "settings" && to.page !== "") setPage(to.page as SettingsPage);
 		if (to.at === "work") setTarget((at) => (at.key === to.key && at.sessionId === to.id ? at : (seen.current = { key: to.key, sessionId: to.id })));
 	});
+	useSheet(phone && railOpen && !side.open, () => setSide(railShut));
 	const up = (): void => stepBack(() => (open ? setView("work") : setOpen(true))); // a phone's back key: the step under this one
 	// the composer's pills: this Work's tier, model and effort, changed for this Work only (its folder's key, so its own space rebuilds it)
 	const controls = useMemo<Controls>(
@@ -245,12 +248,12 @@ export function App(): ReactNode {
 	const onRename = (name: string): Promise<void> => renameRow(target.key, target.sessionId, name);
 	const header =
 		railOn && session !== null ? (
-			<Header title={title} onRename={onRename}>
+			<Header title={title} onRename={onRename} sub={phone ? [env?.folder, git?.branch ?? env?.branch].filter(Boolean).join(" · ") : undefined}>
 				<button className={`railtoggle${railOpen ? " on" : ""}`} onClick={() => (narrow && setOpen(false), setSide(railKey))} aria-label={t.overview} aria-pressed={railOpen} data-act="rail">
 					<Overview />
 				</button>
-				<button className={`morebtn${side.open ? " on" : ""}`} onClick={() => setSide(toggled)} aria-label={t.workbench} title={t.workbench} aria-pressed={side.open} data-act="workbench">
-					<SidebarIcon />
+				<button className={`morebtn${(phone ? railOpen : side.open) ? " on" : ""}`} onClick={() => setSide(phone ? railKey : toggled)} aria-label={t.workbench} title={t.workbench} aria-pressed={phone ? railOpen : side.open} data-act="workbench">
+					{phone ? <I.grid /> : <SidebarIcon />}
 				</button>
 			</Header>
 		) : null;

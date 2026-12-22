@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ContextParts, EnvReply } from "../../shared/settings.js";
 import type { GitReply } from "../../shared/git.js";
 import type { TaskRow } from "../../shared/frames.js";
@@ -13,6 +13,7 @@ import { Lines } from "../stream/Step.js";
 import { useOpenArtifact } from "../stream/Lightbox.js";
 import { outputsOf, railOf, workChangesOf } from "./derive.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
+import { isPhone, onPhone } from "../state/phone.js";
 import { Environment } from "./Environment.js";
 import { CompactAt } from "./CompactAt.js";
 import { GitKey } from "./GitDialogs.js";
@@ -81,6 +82,7 @@ const pctOf = (n: number, of: number | null): string => (of === null || of === 0
  */
 export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git, prs, parts, onCompactAt, onDialog }: Props): ReactNode {
 	const rail = railOf(state);
+	const phone = useSyncExternalStore(onPhone, isPhone); // on a phone the rail is the sheet of what the run did, with the Workbench's terminal and files
 	const openTab = useOpenTab();
 	const openArtifact = useOpenArtifact();
 	const [hover, setHover] = useState<{ readonly id: string; readonly at: number } | null>(null);
@@ -314,6 +316,13 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 							) : null}
 						</Section>
 					)}
+					{phone ? (
+						<section className="r-sec" data-section="bench">
+							{([[{ kind: "term", task: null }, t.panelTerm, <I.term />], [{ kind: "files", dir: "" }, t.panelFiles, <I.folder />]] as const).map(([what, name, icon]) => (
+								<button key={what.kind} className="r-row" onClick={() => openTab(what)} data-act={`sheet-${what.kind}`}><span className="r-ic">{icon}</span><span className="r-nm">{name}</span></button>
+							))}
+						</section>
+					) : null}
 				</div>
 			</div>
 			<Tip key={hover?.id} tip={((x) => (x === undefined ? null : tipOf(x)))(state.tasks.find((x) => x.id === hover?.id))} at={hover?.at ?? 0} />

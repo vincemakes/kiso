@@ -19,7 +19,8 @@ interface Step {
 	readonly kiso: Place;
 	/** how many of this page's steps lie under it */
 	readonly n: number;
-	readonly layer?: true;
+	/** how many things lie over the page at this step (LAYERS) */
+	readonly layer?: number;
 }
 const now = (): Step | null => ((history.state as Step | null)?.kiso !== undefined ? (history.state as Step) : null);
 const same = (a: Place, b: Place): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -37,37 +38,38 @@ export function stepTo(place: Place): void {
 	if (step === null) {
 		history.replaceState({ kiso: place.at === "work" ? { at: "list" } : place, n: 0 }, "");
 		if (place.at === "work") history.pushState({ kiso: place, n: 1 }, "");
-	} else if (step.layer === true) history.replaceState({ kiso: place, n: step.n }, "");
+	} else if (step.layer !== undefined) history.replaceState({ kiso: place, n: step.n }, "");
 	else history.pushState({ kiso: place, n: step.n + 1 }, "");
 }
 /** One step back: the browser's, when the page put one under this; else `orElse`. */
 export const back = (orElse: () => void): void => ((now()?.n ?? 0) > 0 ? history.back() : orElse());
 
-/** What lies over a page: a menu or a sheet, a dialog, a picture opened large, the overview, the Workbench (the pull request card is always in
- *  the page, hidden until wanted). */
-const OVER = ".cmenu:not(.atp), .menu:not(.prcard), .prcard:not([style*=hidden]), .pmenu, .uppop, .dlg-veil, .fviewer, .folders, .lightbox, .win[data-rail='1'], .win:not([data-panel=closed])";
-/** After each tap and key: something came over the page (a step for it), or went by itself (its step is taken back). `onBack(place)` is a
- *  step back: what lay over the page is closed, and the page is put where the step says. */
-export function watchSteps(onBack: (place: Place, over: boolean) => void): () => void {
+/** What lies over a page, the topmost first: a menu or a sheet, a dialog, a picture opened large (the pull request card is always in the page,
+ *  hidden until wanted); a panel; the sheet of what the run did. Each is a step of its own, so a panel opened from the sheet goes back to it. */
+export const LAYERS = [".cmenu:not(.atp), .menu:not(.prcard), .prcard:not([style*=hidden]), .pmenu, .uppop, .dlg-veil, .fviewer, .folders, .lightbox", ".win:not([data-panel=closed])", ".win[data-rail='1']"] as const;
+const on = (): readonly number[] => LAYERS.flatMap((s, i) => (document.querySelector(s) !== null ? [i] : []));
+/** After each tap, key and pull: something came over the page (a step for it), or went by itself (its step is taken back). `onBack(place, shut)` is
+ *  a step back: the layers in `shut` (LAYERS' places) are closed, and the page is put where the step says. */
+export function watchSteps(onBack: (place: Place, shut: readonly number[]) => void): () => void {
 	const look = (): void =>
 		void setTimeout(() => {
-			const over = document.querySelector(OVER) !== null;
+			const n = on().length;
 			const step = now();
 			if (step === null) return;
-			if (over && step.layer !== true) history.pushState({ ...step, n: step.n + 1, layer: true }, "");
-			else if (!over && step.layer === true && !going) (going = true), history.back();
+			if (n > (step.layer ?? 0)) history.pushState({ ...step, n: step.n + 1, layer: n }, "");
+			else if (n < (step.layer ?? 0) && !going) (going = true), history.back();
 		});
 	const pop = (): void => {
 		const step = now();
+		// a step taken back for something that went by itself, or forward onto one that was closed: it is passed over
+		if (step !== null && on().length < (step.layer ?? 0)) return void ((going = true), history.back());
 		if (going) return void ((going = false), wanted !== null && stepTo(wanted), (wanted = null));
-		// forward onto a sheet that was closed: it is not opened again, so the step is passed over
-		if (step?.layer === true && document.querySelector(OVER) === null) return void ((going = true), history.back());
-		if (step !== null) onBack(step.kiso, step.layer !== true && document.querySelector(OVER) !== null);
+		if (step !== null) onBack(step.kiso, on().slice(0, Math.max(0, on().length - (step.layer ?? 0))));
 	};
-	for (const type of ["click", "keyup"]) addEventListener(type, look, true);
+	for (const type of ["click", "keyup", "touchend"]) addEventListener(type, look, true);
 	addEventListener("popstate", pop);
 	return () => {
-		for (const type of ["click", "keyup"]) removeEventListener(type, look, true);
+		for (const type of ["click", "keyup", "touchend"]) removeEventListener(type, look, true);
 		removeEventListener("popstate", pop);
 	};
 }
@@ -83,9 +85,32 @@ export function closeOver(): void {
 export const placeOf = (open: boolean, view: "work" | "settings", page: string, target: { readonly key: string | null; readonly sessionId: string }): Place =>
 	open ? (view === "settings" ? { at: "settings", page: "" } : { at: "list" }) : view === "settings" ? { at: "settings", page } : { at: "work", key: target.key, id: target.sessionId };
 /** A step for each place the page goes to, and `onBack` for each step back, while `on` (a phone, signed in). */
-export function useSteps(on: boolean, place: Place, onBack: (place: Place, over: boolean) => void): void {
+export function useSteps(on: boolean, place: Place, onBack: (place: Place, shut: readonly number[]) => void): void {
 	const back = useRef(onBack);
 	back.current = onBack;
 	useEffect(() => void (on && stepTo(place)), [on, JSON.stringify(place)]);
-	useEffect(() => (on ? watchSteps((to, over) => back.current(to, over)) : undefined), [on]);
+	useEffect(() => (on ? watchSteps((to, shut) => back.current(to, shut)) : undefined), [on]);
+}
+/** The sheet of what the run did closes by Esc (unless something lies over it: Esc is that one's) and by a pull down from its top. */
+export function useSheet(open: boolean, shut: () => void): void {
+	const close = useRef(shut);
+	close.current = shut;
+	useEffect(() => {
+		if (!open) return;
+		let y0: number | null = null;
+		const sheet = (): HTMLElement | null => document.querySelector(".rail");
+		const key = (e: KeyboardEvent): void => void (e.key === "Escape" && document.querySelector(LAYERS[0]) === null && close.current());
+		const down = (e: TouchEvent): void => void (y0 = (e.target as Element).closest(".rail-h") === null ? null : e.touches[0]!.clientY);
+		const move = (e: TouchEvent): void => void (y0 !== null && sheet()?.style.setProperty("translate", `0 ${Math.max(0, e.touches[0]!.clientY - y0)}px`));
+		const up = (e: TouchEvent): void => {
+			if (y0 === null) return;
+			const far = e.changedTouches[0]!.clientY - y0 > 80;
+			y0 = null;
+			sheet()?.style.removeProperty("translate");
+			if (far) close.current();
+		};
+		const all = [["keydown", key], ["touchstart", down], ["touchmove", move], ["touchend", up]] as const;
+		for (const [type, f] of all) addEventListener(type, f as EventListener);
+		return () => all.forEach(([type, f]) => removeEventListener(type, f as EventListener));
+	}, [open]);
 }
