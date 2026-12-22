@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Sidebar, subtree } from "./sidebar/Sidebar.js";
-import { Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
+import { I, Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
 import { OpenContext } from "./panels/context.js";
 import { Bench } from "./panels/Bench.js";
@@ -34,11 +34,14 @@ import { Lead } from "./stream/Lead.js"; import { Unreadable } from "./stream/Un
 import { CardsContext, type CardsHost } from "./stream/SessionCard.js";
 import { isAsking } from "./stream/AskCard.js";
 import { ago, t } from "./i18n/index.js";
+import { back as stepBack, closeOver, isPhone, onPhone, placeOf, reloaded, useSteps } from "./state/phone.js";
+import { isNarrow, onNarrow, sideSave, sideSaved } from "./state/width.js";
 import type { HistoryReply, WorkRow } from "../shared/history.js";
 import type { ContextParts, EnvReply, SettingsReply } from "../shared/settings.js";
 
 // read once, when the page loads: the address fragment can be read only once
 const launch = launchParams();
+const was = reloaded(); // a phone's page reloaded: where it was
 const POLL_MS = 3_000;
 const NO_SUBSCRIPTION = (): (() => void) => () => undefined;
 const NO_VERSION = (): number => 0;
@@ -48,41 +51,18 @@ const NO_VERSION = (): number => 0;
  * right), the Work in view or Settings. A Work is opened as a session on its
  * folder's routes; opening another closes the stream of the one before.
  */
-// under 864 px the Work is the whole window: the sidebar and the overview float over it (one at a time), closed until asked for
-const NARROW = "(max-width: 863px)";
-const isNarrow = (): boolean => matchMedia(NARROW).matches;
-// the person's own choice for the sidebar in a wide window, kept across loads (a blocked storage: open, as before)
-const SIDE_KEY = "kiso.sidebar";
-const sideSaved = (): boolean => {
-	try {
-		return localStorage.getItem(SIDE_KEY) !== "0";
-	} catch {
-		return true;
-	}
-};
-const sideSave = (on: boolean): void => {
-	try {
-		localStorage.setItem(SIDE_KEY, on ? "1" : "0");
-	} catch {
-		// nothing kept: the next load opens it, as before
-	}
-};
-const onNarrow = (cb: () => void): (() => void) => {
-	const m = matchMedia(NARROW);
-	m.addEventListener("change", cb);
-	return () => m.removeEventListener("change", cb);
-};
-
 export function App(): ReactNode {
 	// null while the page trades its connect code; false: no session (the page shows one line, "run kiso web")
 	const [signedIn, setSignedIn] = useState<boolean | null>(null);
 	useEffect(() => void signIn(launch.code).then(setSignedIn), []);
-	const [open, setOpen] = useState(() => !isNarrow() && sideSaved()); // open at first unless the person closed it; a narrow window starts closed
+	// open at first unless the person closed it; a narrow window starts closed; a phone starts on its list, unless a link or a reload says otherwise
+	const [open, setOpen] = useState(() => (isPhone() ? (was === null ? launch.sessionId === null : was.at === "list" || (was.at === "settings" && was.page === "")) : !isNarrow() && sideSaved()));
 	const narrow = useSyncExternalStore(onNarrow, isNarrow);
+	const phone = useSyncExternalStore(onPhone, isPhone);
 	const [browsing, browse] = useBrowser();
-	const [view, setView] = useState<"work" | "settings">("work");
-	const [page, setPage] = useState<SettingsPage>("general");
-	const [target, setTarget] = useState<Target>(() => ({ key: null, sessionId: launch.sessionId ?? newWorkId() }));
+	const [view, setView] = useState<"work" | "settings">(was?.at === "settings" ? "settings" : "work");
+	const [page, setPage] = useState<SettingsPage>(was?.at === "settings" && was.page !== "" ? (was.page as SettingsPage) : "general");
+	const [target, setTarget] = useState<Target>(() => (was?.at === "work" ? { key: was.key, sessionId: was.id } : { key: null, sessionId: launch.sessionId ?? newWorkId() }));
 	const [opened, setOpened] = useState<{ readonly target: Target; readonly session: Session } | null>(null);
 	const session = opened !== null && opened.target === target ? opened.session : null;
 	const [history, setHistory] = useState<HistoryReply | null>(null);
@@ -97,7 +77,8 @@ export function App(): ReactNode {
 	// an approval a system notification pointed at: its card is scrolled to and focused once the Work shows it
 	const [focusDecision, setFocusDecision] = useState<string | null>(null);
 	// narrow: both float closed when the window gets narrow and when another Work is opened; a tap on the veil closes the one open
-	useEffect(() => void (narrow && (setOpen(false), setSide(railShut))), [narrow, target]);
+	const seen = useRef(isPhone() ? target : null); // a page that opens on a phone keeps its list; one that becomes a phone shows its Work
+	useEffect(() => void (narrow && !(phone && seen.current === target) && ((seen.current = target), setOpen(false), setSide(railShut))), [narrow, target]);
 
 	useEffect(() => {
 		if (signedIn !== true) return;
@@ -165,6 +146,15 @@ export function App(): ReactNode {
 	const railOpen = railOn && side.rail && !side.open;
 	const [lightbox, setLightbox] = useState<string | null>(null);
 	const closeLightbox = useCallback(() => setLightbox(null), []);
+	// a phone: each page is a step in the browser's history, and so is what lies over one, so back goes one step (state/phone.ts)
+	useSteps(phone && signedIn === true, placeOf(open, view, page, target), (to, over) => {
+		if (over) (closeOver(), setSide(railShut), setSide(hidden), setSheet(null), setLightbox(null), setDialog(null), browsing?.done(null));
+		setView(to.at === "settings" ? "settings" : "work");
+		setOpen(to.at === "list" || (to.at === "settings" && to.page === ""));
+		if (to.at === "settings" && to.page !== "") setPage(to.page as SettingsPage);
+		if (to.at === "work") setTarget((at) => (at.key === to.key && at.sessionId === to.id ? at : (seen.current = { key: to.key, sessionId: to.id })));
+	});
+	const up = (): void => stepBack(() => (open ? setView("work") : setOpen(true))); // a phone's back key: the step under this one
 	// the composer's pills: this Work's tier, model and effort, changed for this Work only (its folder's key, so its own space rebuilds it)
 	const controls = useMemo<Controls>(
 		() => ({
@@ -304,14 +294,14 @@ export function App(): ReactNode {
 		<ControlsContext.Provider value={controls}>
 		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && side.open ? side.width : "closed"}>
 			{browsing !== null ? <Folders add={browsing.add} onChoose={browsing.done} onClose={() => browsing.done(null)} /> : null}
-			<button className="sidetoggle" onClick={() => (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open))} aria-label={open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
-				<SidebarIcon />
+			<button className="sidetoggle" onClick={() => (phone ? up() : (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open)))} aria-label={phone ? t.back : open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
+				{phone ? <I.back /> : <SidebarIcon />}
 			</button>
 			<Edge which="side" />
 			<Sidebar
 				works={rows}
 				active={{ key: activeKey, id: target.sessionId }}
-				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (setView("work"), narrow || setOpen(sideSaved()))} /> : null}
+				settings={view === "settings" ? <SettingsNav page={page} onPage={(p) => (setPage(p), narrow && setOpen(false))} onBack={() => (phone ? up() : (setView("work"), narrow || setOpen(sideSaved())))} /> : null}
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
@@ -330,6 +320,7 @@ export function App(): ReactNode {
 					)
 				}
 				prOf={prOfRow}
+				phone={phone ? { linked: session?.link().state.kind === "open" } : undefined}
 				onNew={() => {
 					setView("work");
 					setTarget({ key: null, sessionId: newWorkId() });

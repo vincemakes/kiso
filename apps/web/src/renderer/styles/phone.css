@@ -18,9 +18,16 @@
 	.sendb, .sidetoggle, .railtoggle, .morebtn, .sbtn, .cpill.round, .lb-b, .urlbar :is(a, button:not(.show)) { width: 44px; height: 44px; }
 	.show { min-height: 44px; }
 	.startfield { min-height: 44px; }
-	.cpill, .chip, .comp :is(.box, .sline) :is(.cpill, .chip):not(.round), .newbtn, .made-c { height: 44px; }
+	.cpill, .chip, .comp .box :is(.cpill, .chip):not(.round), .newbtn, .made-c { height: 44px; }
 	.comp .sendb { width: 44px; height: 44px; }
-	.comp:not(.inline) .sline { height: 44px; }
+	/* the strip under the box is drawn small; what takes the finger is 44 px, down and to the sides, never up into the box */
+	.comp:not(.inline) .sline { height: 34px; }
+	.inline .sline { padding: 21px 10px 3px; }
+	.comp .sline :is(.cpill, .chip):not(.round) { height: 28px; }
+	.comp .sline :is(button.cpill, .chip) { position: relative; min-width: 44px; justify-content: center; }
+	.comp .sline :is(button.cpill, .chip)::after { content: ""; position: absolute; inset: -3px 0 -13px; }
+	.comp .sline button[data-act="folder"] { z-index: 1; min-width: 0; } /* over "Local" beside it, which a busy strip dims into a layer of its own */
+	.comp .sline button[data-act="folder"]::after { left: -8px; right: -8px; }
 	.ptab { height: 40px; }
 	.ptab-x, .att-x { width: 28px; height: 28px; }
 	.item, .frow, .fn-h, .r-row, .r-sh, .kids-line, .more-line, .cm-i, .eff-m, .r-atf label, .tree button, .ct-rows button, .chg-act, .gap, .modes button, .fold, .menu button, .pmenu button, .dlg-btns button, .dlg-file, .wcard-acts button, .held-drop, .held-admit, .r-act, .q-opt, .folders .dir { min-height: 44px; }
@@ -89,4 +96,46 @@
 	.lightbox { padding: calc(64px + var(--st)) 10px calc(16px + var(--sb)); }
 	.lb-img { min-height: 0; max-height: 100%; }
 	.lb-acts { top: calc(8px + var(--st)); }
+	/* the list is the first page (sidebar/PhoneList.tsx), on the wash; a conversation, Settings' list of pages or a page of it takes its place */
+	.win[data-side] .side { position: absolute; inset: 0; width: 100%; z-index: 80; background: var(--wash-s); box-shadow: none; transition: none; }
+	.win[data-side="0"] .side, .win[data-side="1"] :is(.main, .rail, .sidetoggle) { visibility: hidden; }
+	.win[data-side="1"]::after { display: none; }
+	.win[data-side="0"] .side .dot { visibility: hidden !important; } /* a row's dot is shown over the hover rule above */
+	.lnone { padding: 40px 20px; text-align: center; font-size: 15px; color: var(--mute); }
+	.side-in { width: 100%; }
+	.side-in:not(.setnav) { padding: 0; }
+	.side-in > :is(.newbtn, .fn) { display: none; }
+	.hlist { margin: 0; padding: calc(56px + var(--st)) 14px calc(86px + var(--sb)); scrollbar-width: none; mask-image: linear-gradient(transparent calc(16px + var(--st)), black calc(64px + var(--st)), black calc(100% - 86px - var(--sb)), transparent calc(100% - 30px - var(--sb))); }
+	.hlist section { position: relative; isolation: isolate; }
+	.hlist section + section { margin-top: 0; }
+	.hlist :is(.ghead, .grp) { min-height: 44px; }
+	.side .hlist .grp { display: flex; align-items: flex-end; padding: 0 6px 8px; font-size: 13px; color: var(--ink2); }
+	.hlist section::before { content: ""; position: absolute; inset: 44px 0 0; z-index: -1; border-radius: 20px; background: var(--soft); box-shadow: 0 0 0 0.5px var(--ring); }
+	.hlist section:has(> :only-child)::before { display: none; }
+	.hlist section :is(.row, .kids-line, .more-line) { border-top: 0.5px solid var(--line); }
+	.hlist section > :nth-child(2):is(.row, .kids-line, .more-line), .hlist section > .fgrp:nth-child(2) > .row:first-child { border-top: 0; }
+	.hlist :is(.item, .frow, .kids-line, .more-line) { border-radius: 0; }
+	.hlist :is(.item, .frow) { min-height: 60px; padding-left: 16px; background: none; }
+	.hlist .item { font-size: 16px; font-weight: 500; color: var(--ink); }
+	.hlist .item.on { background: var(--on); }
+	.hlist .item.child, .hlist .fin .item { padding-left: 34px; }
+	.hlist .fin .item.child { padding-left: 52px; }
+	.hlist .item .tt, .hlist .item .sub { display: block; overflow: hidden; text-overflow: ellipsis; mask-image: none !important; }
+	.hlist .item .sub { font-size: 13px; font-weight: 400; line-height: 1.5; color: var(--mute); }
+	.hlist .item .dot { width: 8px; height: 8px; }
+	/* glass floats over the page: the computer and Settings at the top of the list, the box at its foot, the conversation's keys */
+	.glass, .sidetoggle, .hdr :is(.railtoggle, .morebtn) { background: var(--key-glass); -webkit-backdrop-filter: blur(12px) saturate(1.5); backdrop-filter: blur(12px) saturate(1.5); box-shadow: var(--key-rim); color: var(--ink); }
+	.sidetoggle, .hdr :is(.railtoggle, .morebtn), .gkey { border-radius: 50%; }
+	:is(.railtoggle, .morebtn).on { box-shadow: var(--key-rim), inset 0 0 0 44px var(--on); }
+	.hdr { gap: 8px; }
+	.ptop { position: absolute; z-index: 2; top: calc(8px + var(--st)); left: 14px; right: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+	.gname { display: flex; align-items: center; gap: 9px; height: 44px; min-width: 0; padding: 0 18px 0 16px; border-radius: 22px; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.gname .dot { background: var(--faint); }
+	.gname .dot.on { background: var(--running); }
+	.gkey { flex: none; display: grid; place-items: center; width: 44px; height: 44px; }
+	.gkey svg { width: 20px; height: 20px; }
+	.pfoot { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: calc(10px + var(--sb)); min-height: 58px; padding: 0 22px; border-radius: 29px; text-align: left; font-size: 16px; color: var(--mute); }
+	@media (prefers-reduced-transparency: reduce) {
+		.glass, .sidetoggle, .hdr :is(.railtoggle, .morebtn) { background: var(--raise); -webkit-backdrop-filter: none; backdrop-filter: none; }
+	}
 }

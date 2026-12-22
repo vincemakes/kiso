@@ -8,6 +8,8 @@ import { byPerson } from "../rail/blur.js";
 import { SideMenu, viewRead, VIEW, type View } from "./SideMenu.js";
 import { usePrCard } from "./PrCard.js";
 import { useRowTip } from "./RowTip.js";
+import { WorkMenu, type Pick } from "./WorkMenu.js";
+import { later, nowSections, PhoneFoot, PhoneTop, subOf } from "./PhoneList.js";
 
 export type WorkAct = "pin" | "unpin" | "archive" | "unarchive" | "delete" | "delete-tree";
 
@@ -30,6 +32,8 @@ interface Props {
 	readonly onLinkPr: (row: WorkRow, pr: string | null) => Promise<void>;
 	/** the open pull request of the row's folder branch, read when its menu opens */
 	readonly prOf: (row: WorkRow) => Promise<{ readonly number: number; readonly url: string } | null>;
+	/** a phone's list (PhoneList.tsx), and whether the page is connected to its computer */
+	readonly phone?: { readonly linked: boolean } | undefined;
 }
 
 const svg = (d: ReactNode): ReactNode => (
@@ -37,56 +41,6 @@ const svg = (d: ReactNode): ReactNode => (
 		{d}
 	</svg>
 );
-/** The menu's items in order, each with its key (pressed while the menu is open); null draws a line. */
-const KEYS = { pr: "G", link: "L", unlink: "L", pin: "P", unpin: "P", rename: "R", fork: "F", archive: "A", unarchive: "A", delete: "D" } as const;
-type Pick = keyof typeof KEYS;
-
-/** A row's ⋯ menu, laid over the window at the key (the list scrolls, the menu does not clip): a click away or Esc closes it, a
- *  letter picks. */
-function WorkMenu({ row, at, onClose, onPick, prOf }: { readonly row: WorkRow; readonly at: DOMRect; readonly onClose: () => void; readonly onPick: (what: Pick, pr?: string) => void; readonly prOf: Props["prOf"] }): ReactNode {
-	const box = useRef<HTMLDivElement>(null);
-	const [pr, setPr] = useState<{ readonly number: number; readonly url: string } | null>(null);
-	// the Work's own PR first; else its folder branch's open one, read when the menu opens
-	useEffect(() => void (row.pr === undefined && prOf(row).then(setPr, () => undefined)), [row, prOf]);
-	const shown = row.pr ?? pr;
-	const items: (readonly [Pick, string, boolean?] | null)[] = [
-		...(shown !== null ? [["pr", fmt(t.openPr, { n: shown.number })] as const] : []),
-		row.pr !== undefined ? ["unlink", fmt(t.unlinkPr, { n: row.pr.number })] : ["link", t.linkPr],
-		null,
-		row.pinned !== undefined ? ["unpin", t.unpin] : ["pin", t.pin],
-		["rename", t.rename],
-		...(row.runs > 0 ? [["fork", t.fork] as const] : []),
-		null,
-		row.archived === true ? ["unarchive", t.unarchive] : ["archive", t.archive],
-		["delete", t.deleteWork, true],
-	];
-	useEffect(() => {
-		const away = (e: MouseEvent): void => void (box.current?.contains(e.target as Node) === false && onClose());
-		const key = (e: KeyboardEvent): void => {
-			if (e.key === "Escape") return onClose();
-			const hit = e.metaKey || e.ctrlKey || e.altKey ? undefined : items.find((it) => it !== null && KEYS[it[0]] === e.key.toUpperCase());
-			if (hit) (e.preventDefault(), onPick(hit[0], shown?.url));
-		};
-		addEventListener("mousedown", away);
-		addEventListener("keydown", key);
-		return () => (removeEventListener("mousedown", away), removeEventListener("keydown", key));
-	});
-	return (
-		<div ref={box} className="menu smenu" data-kind="work-menu" style={{ top: Math.min(at.bottom + 2, innerHeight - 290), left: at.right - 34 }}>
-			{items.map((it, i) =>
-				it === null ? (
-					<div key={i} className="sep" />
-				) : (
-					<button key={it[0]} className={it[2] === true ? "danger" : ""} data-menu-act={it[0]} onClick={() => onPick(it[0], shown?.url)}>
-						{it[1]}
-						<kbd>{KEYS[it[0]]}</kbd>
-					</button>
-				),
-			)}
-		</div>
-	);
-}
-
 /** A Work and every session nested under it, its folder only (what "Delete all" removes; the host counts the same way). */
 export const subtree = (rows: readonly WorkRow[], row: WorkRow): readonly WorkRow[] => {
 	const out = [row];
@@ -124,7 +78,7 @@ const dotOf = (row: WorkRow): ReactNode => {
 };
 
 /** The history: pinned first, then Recents; a row's ⋯ menu; the Archived line; Settings at the foot. */
-export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSettings, onAct, onRename, onFork, onLinkPr, prOf }: Props): ReactNode {
+export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSettings, onAct, onRename, onFork, onLinkPr, prOf, phone }: Props): ReactNode {
 	const [menu, setMenu] = useState<{ readonly row: WorkRow; readonly at: DOMRect } | null>(null);
 	const [renaming, setRenaming] = useState<WorkRow | null>(null);
 	const renamingNow = useRef<WorkRow | null>(null);
@@ -145,7 +99,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			localStorage.setItem(FOLDS, JSON.stringify(next));
 		} catch {}
 	};
-	const [view, setView] = useState(viewRead);
+	const [view, setView] = useState(() => viewRead(phone !== undefined));
 	const [sideMenu, setSideMenu] = useState<DOMRect | null>(null);
 	const rowTip = useRowTip();
 	const prCard = usePrCard(rowTip.off);
@@ -204,7 +158,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			localStorage.setItem(KID_FOLDS, JSON.stringify(next));
 		} catch {}
 	};
-	const rowOf = (row: WorkRow, className: string, nested: readonly WorkRow[] = []): ReactNode => {
+	const rowOf = (row: WorkRow, className: string, nested: readonly WorkRow[] = [], inFolder = false): ReactNode => {
 		const shut = nested.length > 0 && shutKids.includes(`${row.key}/${row.id}`);
 		// a folded parent shows the most urgent state of itself and what it folds
 		const urgent = shut ? [row, ...nested].reduce((a, b) => (RANK[stateOf(b)] > RANK[stateOf(a)] ? b : a)) : row;
@@ -229,7 +183,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 				</div>
 			) : (
 				<button className={`item ${className}${active?.key === row.key && active.id === row.id ? " on" : ""}`} onClick={() => onOpen(row)} data-work={row.id} data-state={row.state}>
-					<span className="tt">{row.unreadable !== undefined ? fmt(t.unreadable, { title: row.title }) : row.title === "" ? t.untitled : row.title}</span>
+					<span className="tt">{row.unreadable !== undefined ? fmt(t.unreadable, { title: row.title }) : row.title === "" ? t.untitled : row.title}{phone ? <span className="sub">{subOf(row, inFolder)}</span> : null}</span>
 					{prCard.icon(row)}
 					{nested.length > 0 ? (
 						<span className={`kid-fold${shut ? " shut" : ""}`} role="button" aria-label={t.foldNested} aria-expanded={!shut} data-act="fold-nested" onClick={(e) => (e.stopPropagation(), foldKids(row))}>
@@ -259,7 +213,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	};
 	const archived = works.filter((w) => w.archived === true);
 	/** A group's rows: a nested session follows its top row, which folds them all. */
-	const rowsOf = (rows: readonly WorkRow[]): ReactNode[] => {
+	const rowsOf = (rows: readonly WorkRow[], inFolder = false): ReactNode[] => {
 		const isChild = (row: WorkRow): boolean => childIn(rows, row);
 		const out: ReactNode[] = [];
 		for (let i = 0; i < rows.length; i++) {
@@ -268,9 +222,9 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			let end = i + 1;
 			while (end < rows.length && isChild(rows[end]!)) end++;
 			const nested = rows.slice(i + 1, end);
-			out.push(rowOf(row, "", nested));
+			out.push(rowOf(row, "", nested, inFolder));
 			if (nested.length > 0 && shutKids.includes(`${row.key}/${row.id}`)) out.push(kidsLine(row, nested));
-			else nested.forEach((kid, k) => out.push(rowOf(kid, k < nested.length - 1 ? "child more" : "child", [])));
+			else nested.forEach((kid, k) => out.push(rowOf(kid, k < nested.length - 1 ? "child more" : "child", [], inFolder)));
 		}
 		return out;
 	};
@@ -295,7 +249,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 					</div>
 					{open ? (
 						<div className="fin">
-							{rowsOf(cut)}
+							{rowsOf(cut, true)}
 							{cut.length < g.works.length ? (
 								<button className="more-line" data-act="folder-more" onClick={() => setMore([...more, g.key])}>
 									{fmt(t.showNMore, { n: roots.length - PER_FOLDER })}
@@ -314,6 +268,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	return (
 		<aside className="side" data-kind="sidebar">
 			<div className="brand" data-kind="brand"><LogoTile size={24} /><span className="word">Kiso</span></div>{settings}
+			{phone && settings === null ? <PhoneTop linked={phone.linked} onSettings={onSettings} /> : null}
 			<div className="side-in" inert={settings !== null}>
 			<button className="newbtn" onClick={onNew} data-act="new">
 				<Plus />
@@ -321,11 +276,12 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			</button>
 			<div className="hlist" {...rowTip.list} onScroll={() => (rowTip.off(), prCard.hide())}>
 				{error !== null && deleting === null && linking === null ? <div className="side-err" data-kind="work-error">{error}</div> : null}
-				{groupWorks(listed).map((group) => (
+				{phone ? nowSections(works, rowsOf) : null}
+				{groupWorks(phone ? later(listed) : listed).map((group) => (
 					<section key={group.label} className={folds.includes(group.label) ? "shut" : ""}>
 						<div className="ghead">
 							<button className="grp gh" onClick={() => fold(group.label)} aria-expanded={!folds.includes(group.label)} data-act="fold-group">
-								{group.label}
+								{phone && group.label === t.recents ? t.earlierRows : group.label}
 								<Chevron />
 							</button>
 							{group.label === t.recents ? (
@@ -392,6 +348,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 				</button>
 			</div>
 			</div>
+			{phone && settings === null ? <PhoneFoot onNew={onNew} /> : null}
 			{rowTip.tip}
 			{prCard.card}
 		</aside>

@@ -36,7 +36,7 @@ const tap = async (x, y) => { for (const type of ["mousePressed", "mouseReleased
 for (const [width, height] of [[390, 844], [430, 932]]) {
 	const at = `${width}x${height}`;
 	await load(width, height, true);
-	const small = await q(`["[data-act=allow]", "[data-act=deny]", ".sendb", "[data-act=sidebar]", "[data-act=rail]", "[data-act=workbench]", "[data-act=tier]", "[data-act=model]", ".cpill.round"].filter((s) => { const b = P.box(s); return b === null || Math.min(b.w, b.h) < 44; }).join()`);
+	const small = await q(`["[data-act=allow]", "[data-act=deny]", ".sendb", "[data-act=sidebar]", "[data-act=rail]", "[data-act=workbench]", ".cpill.round"].filter((s) => { const b = P.box(s); return b === null || Math.min(b.w, b.h) < 44; }).concat(["[data-act=tier]", "[data-act=model]"].filter((s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), a = getComputedStyle(e, "::after"); return Math.min(r.width - parseFloat(a.left) - parseFloat(a.right), r.height - parseFloat(a.top) - parseFloat(a.bottom)) < 44; })).join()`); // the strip's chips are drawn small and take 44 px through ::after
 	const apart = await q(`P.box("[data-act=deny]").l - P.box("[data-act=allow]").r`);
 	check(small === "" && apart >= 12, `${at}: Allow, Deny, Stop, the header's keys, the chips are 44 px or more, Allow and Deny ${apart} px apart (${small})`);
 	const fits = await q(`JSON.stringify([getComputedStyle(document.querySelector(".box textarea")).fontSize, getComputedStyle(document.querySelector(".racts")).opacity, document.documentElement.scrollWidth, document.querySelector(".scroll").scrollWidth, P.box(".comp").h < 130])`);
@@ -46,15 +46,16 @@ for (const [width, height] of [[390, 844], [430, 932]]) {
 	check(row.n === 2 && row.gap <= 24 && Math.abs(row.edge) <= 1 && row.hits && row.over <= 8 && row.taken, `${at}: under a reply the icons sit together at the text's edge, each in a 44 px square of its own (${JSON.stringify(row)})`);
 	await app.shot(`phone-${width}-approval`);
 	const menus = [];
-	for (const [act, menu] of [["[data-act=tier]", "[data-menu=tier]"], ["[data-act=model]", "[data-menu=model]"], [".cpill.round", ".cmenu"], ["[data-act=sidebar]", ".side"], ["[data-act=side-menu]", ".smenu"], ["[data-act=work-menu]", ".smenu"], ["[data-menu-act=delete]", ".dlg"]]) {
+	for (const [act, menu] of [["[data-act=tier]", "[data-menu=tier]"], ["[data-act=model]", "[data-menu=model]"], [".cpill.round", ".cmenu"], ["[data-act=sidebar]", ".side"], ["[data-act=work-menu]", ".smenu"], ["[data-menu-act=delete]", ".dlg"]]) {
 		menus.push(await q(`P.open(${JSON.stringify(act)}, ${JSON.stringify(menu)})`));
 		await app.shot(`phone-${width}-${menus.length}`);
 		if (!/side\]|delete/.test(act) && act !== "[data-act=work-menu]") await q("P.away()");
 	}
-	await q(`document.querySelector(".dlg-btns button").click(), document.querySelector("[data-act=sidebar]").click(), P.wait(400)`);
+	await q(`document.querySelector(".dlg-btns button").click(), P.wait(400)`); // Cancel, then the conversation from the list
+	await q(`document.querySelector(".hlist [data-work=phone]").click(), P.wait(400)`);
 	menus.push(await q(`P.open("[data-act=rail]", ".rail")`), await q(`P.open("[data-env-row]", "[data-kind=env-menu]")`));
 	await app.shot(`phone-${width}-overview`);
-	check(menus.length === 9 && !menus.join().includes("OUT") && (await q(`getComputedStyle(document.querySelector(".brand")).display`)) === "none", `${at}: each menu, the sidebar, the overview and a dialog are wholly in sight, and the sidebar has no logo (${menus.filter((m) => m.includes("OUT"))})`);
+	check(menus.length === 8 && !menus.join().includes("OUT") && (await q(`getComputedStyle(document.querySelector(".brand")).display`)) === "none", `${at}: each menu, the list, the overview and a dialog are wholly in sight, and the sidebar has no logo (${menus.filter((m) => m.includes("OUT"))})`);
 	const notes = await q(`P.away().then(() => P.open("[data-act=memory]", ".mem")).then((m) => [m, P.box(".mem").w, P.box(".mem").b, P.box(".mem-list").b <= P.box(".mem-note").t, document.querySelector(".mem-cols").scrollWidth <= P.box(".mem-cols").w].join())`);
 	await app.shot(`phone-${width}-memory`);
 	check(notes === `.mem,${width - 16},${height - 8},true,true`, `${at}: the memory notes are a sheet at the bottom, the list above the note (${notes})`);
@@ -83,16 +84,18 @@ for (const [width, height] of [[390, 844], [430, 932]]) {
 	await app.shot(`phone-${width}-keyboard`);
 	check(keyed.join() === "true,true", `${at}: with a keyboard up, and the page slid under it, the header is at the top, the composer and a menu above the keys (${keyed})`);
 	const panel = await q(`P.keys(${height}, 0).then(() => P.open("[data-act=workbench]", ".panel")).then(() => P.open("[data-open=changes]", ".panel")).then((p) => p + "," + (P.box(".ptabs").l >= P.box("[data-act=sidebar]").r))`);
-	const settings = await q(`(document.querySelector("[data-act=sidebar]").click(), P.open("[data-act=settings]", ".settings").then((p) => p + "," + document.querySelector(".settings").scrollWidth))`);
+	// back twice (the Workbench, then the conversation) to the list, whose key opens Settings
+	const settings = await q(`(async () => { for (let i = 0; i < 2; i++) document.querySelector("[data-act=sidebar]").click(), await P.wait(400); return P.open("[data-act=phone-settings]", ".setnav").then((p) => p + "," + document.querySelector(".settings").scrollWidth); })()`);
 	await app.shot(`phone-${width}-settings-pages`);
 	await app.click("[data-settings-page=models]");
 	await sleep(300);
 	await app.shot(`phone-${width}-settings-models`);
 	await app.click("[data-act=sidebar]");
+	await sleep(400);
 	await app.click("[data-settings-page=general]");
 	await sleep(300);
 	await app.shot(`phone-${width}-settings`);
-	check(panel === ".panel,true" && settings === `.settings,${width}`, `${at}: the Workbench's tabs clear the sidebar's key, Settings does not scroll sideways (${panel} ${settings})`);
+	check(panel === ".panel,true" && settings === `.setnav,${width}`, `${at}: the Workbench's tabs clear the sidebar's key, Settings does not scroll sideways (${panel} ${settings})`);
 }
 await load(390, 844, false);
 const mouse = await q(`P.open("[data-act=tier]", "[data-menu=tier]").then(() => [getComputedStyle(document.querySelector(".cmenu")).position, getComputedStyle(document.querySelector(".racts")).opacity, P.box("[data-act=deny]").h, document.documentElement.style.getPropertyValue("--vvh")].join())`);
