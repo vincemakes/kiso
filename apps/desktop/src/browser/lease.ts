@@ -41,6 +41,8 @@ export class Lease {
 	/** while the person has it: the calls that came since wait for this */
 	#back: { promise: Promise<void>; resolve: () => void } | undefined;
 	readonly #wait: number;
+	/** told of every change of holder, and of the end (live.ts shows it) */
+	onChange: () => void = () => undefined;
 
 	constructor(wait: number = SENT_WAIT_MS) {
 		this.#wait = wait;
@@ -93,13 +95,14 @@ export class Lease {
 		if (this.#holder !== "agent" || this.#ended !== undefined) return;
 		this.#holder = "transferring";
 		this.#id++;
+		this.onChange();
 		let resolve = (): void => undefined;
 		this.#back = { promise: new Promise((r) => (resolve = r)), resolve: () => resolve() };
 		for (const job of this.#waiting) job.end({ kind: "refused", why: TAKEN });
 		this.#waiting.clear();
 		const job = this.#running;
 		if (job?.sent === true && job.run !== undefined && (await Promise.race([job.run, after(this.#wait)])) === "late") job.end({ kind: "uncertain" });
-		if (this.#holder === "transferring") this.#holder = "human";
+		if (this.#holder === "transferring") (this.#holder = "human"), this.onChange();
 	}
 
 	/** Given back: the model's again, under a new id, so it looks before it acts. */
@@ -110,6 +113,7 @@ export class Lease {
 		const back = this.#back;
 		this.#back = undefined;
 		back?.resolve();
+		this.onChange();
 	}
 
 	/** The tab is gone: every call waiting is refused with why, and so is every one to come. One sent already is uncertain. */

@@ -1,0 +1,124 @@
+// The model's page, live in the Workbench, in the whole app, with a scripted model behind a real provider's wire. Its tab comes in beside
+// the one the person reads, and takes neither the front nor the focus. In front, it is the model's own view, drawn smaller: the model
+// fills a form of three fields there, its clicks land where they should, and its picture is as large as when nobody sees it. The person
+// takes the page over in the middle: the model's next call waits and sends nothing; given back, the model reads that its snapshot is
+// stale and looks again. Submitted, the page's planted fault is in the answer. Taken over once more, Stop ends the waiting call and the
+// run. Opens a window: run it on a machine nobody is using (the Desktop CI job).
+import { realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { checker, scratch, sleep, start, waitUntil } from "./lib.mjs";
+
+const { check, verdict } = checker("browser-live");
+const requests = [];
+let steps = [];
+const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+const model = createServer((req, res) => {
+	let raw = "";
+	req.on("data", (d) => (raw += d));
+	req.on("end", async () => {
+		const body = JSON.parse(raw || "{}");
+		requests.push(body);
+		const result = String(body.messages?.findLast((m) => m.role === "tool")?.content ?? "");
+		const step = (await steps.shift()?.(result)) ?? "Done.";
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		if (typeof step === "string") return res.end(`${chunk({ role: "assistant", content: step })}${chunk({}, "stop")}data: [DONE]\n\n`);
+		const [name, input] = step;
+		res.end(`${chunk({ role: "assistant", tool_calls: [{ index: 0, id: `c${requests.length}`, type: "function", function: { name, arguments: JSON.stringify(input) } }] })}${chunk({}, "tool_calls")}data: [DONE]\n\n`);
+	});
+});
+await new Promise((ok) => model.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${model.address().port}`;
+const home = scratch("live-home");
+writeFileSync(join(home, "config.json"), JSON.stringify({ model: "mock", models: { mock: { kind: "openai-compat", model: "mock-1", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", contextWindow: 200_000 } } }));
+writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-mock-0000", savedAt: 1 } } }));
+delete process.env.MOCK_ENDPOINT_KEY;
+const workspace = realpathSync(scratch("live-work"));
+// the planted fault: the handler reads a field that is not there
+writeFileSync(join(workspace, "order.html"), `<title>Order</title><h1>Order for Saturday</h1>
+<form id="f"><label>Name <input id="name"></label><label>Phone <input id="phone" type="tel"></label><label>Pickup <input id="time"></label>
+<button>Place order</button></form><p id="out"></p>
+<script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); document.getElementById("out").textContent = "Ordered for " + document.getElementById("nmae").value; });</script>`);
+
+const page = (said) => /Page (t\w+)/.exec(said)?.[1];
+const snap = (said) => /Snapshot (s\d+)/.exec(said)?.[1];
+const entry = (said, role, name) => new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(said)?.[1];
+let at = { page: "", snapshot: "", outline: "" };
+const keep = (said) => (/^Page t/.test(said) ? (at = { page: page(said), snapshot: snap(said), outline: said }) : snap(said) !== undefined && (at = { ...at, snapshot: snap(said), outline: `${at.outline}\n${said}` }));
+const act = (action, more) => (said) => (keep(said), ["browser", { action, page: at.page, snapshot: at.snapshot, ...(typeof more === "function" ? more(at.outline) : more) }]);
+
+const app = await start({ home, workspace, env: { KISO_DESKTOP_BROWSER: "1", KISO_WEB_MODE: "default", KISO_WEB_MIN_FG_MS: "0" } });
+await app.eval(`location.search = "?session=live"`).catch(() => undefined);
+await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySelector('[data-act="workbench"]') !== null`).catch(() => false), 30_000);
+const post = (action, body) => app.eval(`fetch("/v1/sessions/live/${action}", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.text())`);
+const state = () => app.eval(`fetch("/v1/sessions/live/state").then((r) => r.json())`);
+const click = (q) => app.eval(`(() => { const el = document.querySelector(${JSON.stringify(q)}); el?.click(); return el !== null; })()`);
+const holder = () => app.eval(`document.querySelector('.kisopage')?.dataset.holder ?? null`);
+/** the model's view, if it stands in the person's window: its bounds there */
+const shown = () => app.main(`(() => { const w = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()); const v = w?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")); return v === undefined ? null : v.getBounds(); })()`);
+// the person reads the folder's changes; the composer has the focus
+await click('[data-act="workbench"]');
+await waitUntil(() => app.eval(`document.querySelector('.ptab') !== null`), 10_000);
+await app.eval(`document.querySelector("textarea")?.focus()`);
+
+const facts = {};
+steps = [
+	() => ["browser", { action: "open", target: "order.html", picture: true }],
+	async (said) => {
+		facts.tab = await waitUntil(() => app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`), 10_000);
+		facts.front = await app.eval(`document.querySelector('.ptab.on')?.dataset.what`);
+		facts.focus = await app.eval(`document.activeElement?.tagName`);
+		await click('.ptab[data-what="kiso"]');
+		facts.bounds = await waitUntil(shown, 10_000).then(shown);
+		return act("type", (o) => ({ target: entry(o, "textbox", "Name"), text: "Test Customer" }))(said);
+	},
+	() => ["browser", { action: "look", page: at.page, picture: true }],
+	act("type", (o) => ({ target: entry(o, "textbox", "Phone"), text: "555 0134" })),
+	async (said) => {
+		await click('[data-act="take-over"]');
+		facts.taken = await waitUntil(async () => (await holder()) === "human", 5_000);
+		facts.veil = await app.count(".kp-veil");
+		const sent = requests.length;
+		// the model's next call, under the snapshot of before: it waits; meanwhile nothing goes to the model
+		setTimeout(async () => ((facts.waited = requests.length === sent), await click('[data-act="give-back"]')), 1_500);
+		return act("type", (o) => ({ target: entry(o, "textbox", "Pickup"), text: "09:30" }))(said);
+	},
+	(said) => ((facts.stale = said), ["browser", { action: "look", page: at.page, picture: false }]),
+	act("type", (o) => ({ target: entry(o, "textbox", "Pickup"), text: "09:30" })),
+	act("click", (o) => ({ target: entry(o, "button", "Place order") })),
+	async (said) => {
+		facts.submit = said;
+		await click('[data-act="take-over"]');
+		await waitUntil(async () => (await holder()) === "human", 5_000);
+		facts.before = requests.length;
+		setTimeout(() => void click('[data-act="stop-run"]'), 1_000);
+		return act("click", (o) => ({ target: entry(o, "button", "Place order") }))(said);
+	},
+];
+await post("run", { input: "Place a test order on the page and tell me if anything breaks." });
+const answered = new Set();
+const done = await waitUntil(async () => {
+	const now = await state();
+	for (const q of now.pendingApprovals ?? []) if (!answered.has(q.decisionId)) (answered.add(q.decisionId), await post("approve", { decisionId: q.decisionId, allow: true }));
+	return steps.length === 0 && now.running === false;
+}, 120_000, 200);
+await sleep(1_000);
+const answers = requests.at(-1).messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
+const pictures = requests.map((r) => [...JSON.stringify(r.messages).matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]{40,})/g)].map((m) => Buffer.from(m[1].slice(0, 40), "base64"))).at(-1).map((b) => [b.readUInt32BE(16), b.readUInt32BE(20)]);
+check(done, `the run ended (${answers.length} answers)`);
+check(facts.tab === true && facts.front === "changes" && facts.focus === "TEXTAREA", `the page's tab came in beside: in front stayed ${facts.front}, the focus in ${facts.focus}`);
+check(facts.bounds !== null && facts.bounds.width > 0 && facts.bounds.width < 1280, `in front, the model's own view stands in the person's window, drawn smaller (${JSON.stringify(facts.bounds)})`);
+const [, name, , phone] = answers;
+check(/^Typed into e\d+\./.test(name) && /textbox "Name" = "Test Customer"/.test(name) && !/It holds/.test(name), `drawn smaller, typing lands in the field it names (${name?.split("\n")[0]})`);
+check(/^Typed into e\d+\./.test(phone) && /textbox "Phone" = "555 0134"/.test(phone), "and the next one too");
+check(pictures.length >= 2 && pictures.every(([w, h]) => w === 1280 && h === 800), `the model's picture is as large shown as unseen (${JSON.stringify(pictures)})`);
+check(facts.taken === true && facts.veil === 0, `Take over gives the person the page, with nothing of Kiso's over it (${facts.veil} veils)`);
+check(facts.waited === true, "while the person has it, the model's call waits and nothing goes to the model");
+check(/^STALE_SNAPSHOT: The person had control of the page since s\d+/.test(facts.stale ?? ""), `given back, the model's old snapshot is stale (${facts.stale?.split("\n")[0]})`);
+check(/^Clicked e\d+\./.test(facts.submit ?? "") && /TypeError/.test(facts.submit ?? ""), `submitted, the planted fault is in the answer (${(/.*TypeError.*/.exec(facts.submit ?? "") ?? [""])[0]})`);
+check(requests.length === facts.before + 1 || requests.length === facts.before, `Stop while the person had the page ended the waiting call and the run (${requests.length - facts.before} more requests)`);
+await app.quit(true);
+await app.exited;
+model.close();
+model.closeAllConnections();
+verdict();

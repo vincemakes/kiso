@@ -366,7 +366,7 @@ export class ModelPages {
 		if (barred !== undefined) return barred;
 		const done = await loaded(page, file === undefined ? LOAD_MS : SETTLE_MS);
 		try {
-			const at = await frame(page, tab.size, view);
+			const at = await frame(page, tab.size, view, tab.told);
 			let got = await seen(page, view.picture);
 			// the page went elsewhere between the picture and the outline: once more
 			if (got.moved) got = await seen(page, view.picture);

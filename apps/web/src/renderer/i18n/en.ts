@@ -50,9 +50,7 @@ export const en = {
 	askUse: "Allow Kiso to use {page}?",
 	askLook: "Allow Kiso to look at {page}?",
 	askScript: "Allow Kiso to run a script in {page}?",
-	askPage: "the page {page}",
-	askInto: "Type into",
-	askKeyIn: "{key} in {entry}",
+	askPage: "the page {page}", askInto: "Type into", askKeyIn: "{key} in {entry}",
 	approved: "Allowed",
 	denied: "Denied",
 	more: "+{n} lines",
@@ -363,6 +361,7 @@ export const en = {
 	siteRefused: "Only an http or https address opens here.",
 	previewAway: "A local page can be shown only on the computer Kiso runs on.",
 	/** "Show the model": what the key does, by what is in view */
+	kiso: { page: "Kiso's page", at: { type: "Typing in {name}", click: "Clicking {name}", press: "Pressing {key}", scroll: "Scrolling" } as Readonly<Record<string, string>>, using: "Kiso is using this page", step: "step {n}", take: "Take over", yours: "You have control", waiting: "Kiso is waiting", give: "Return control" },
 	show: {
 		model: "Show Kiso", failed: "{name} could not be taken as a picture, so nothing was added.",
 		picture: "Put this picture into your next message", path: "Put this file's path into your next message",

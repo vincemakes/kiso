@@ -14,7 +14,9 @@ export type Call =
 	| { readonly op: "lift"; readonly on: boolean }
 	| { readonly op: "navigate"; readonly tab: string; readonly url: string }
 	| { readonly op: "bounds"; readonly tab: string; readonly rect: Rect }
-	| { readonly op: "close" | "front" | "back" | "outside"; readonly tab: string };
+	| { readonly op: "close" | "front" | "back" | "outside"; readonly tab: string }
+	/** the person takes a model's page, or gives it back (live.ts) */
+	| { readonly op: "take" | "give"; readonly tab: string };
 
 export type Go = "back" | "forward" | "reload" | "stop";
 const GO: ReadonlySet<string> = new Set(["back", "forward", "reload", "stop"]);
@@ -24,7 +26,9 @@ export type TabEvent =
 	| { readonly type: "navigated"; readonly tab: string; readonly url: string; readonly title: string; readonly canBack: boolean; readonly canForward: boolean }
 	| { readonly type: "loading"; readonly tab: string; readonly loading: boolean }
 	| { readonly type: "failed"; readonly tab: string; readonly url: string; readonly reason: string }
-	| { readonly type: "closed"; readonly tab: string; readonly reason: string };
+	| { readonly type: "closed"; readonly tab: string; readonly reason: string }
+	/** a model's page, as the person sees it live: whose it is, who has it, its steps, and where its last action was, in the page's pixels */
+	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null };
 
 /** Far more than any screen, in the page's own pixels. */
 const MAX_SIDE = 16_384;
@@ -42,7 +46,12 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	close: ["op", "tab"],
 	front: ["op", "tab"],
 	back: ["op", "tab"],
+	take: ["op", "tab"],
+	give: ["op", "tab"],
 };
+
+/** what kiso's page may do with a model's page: show it where its tab is, and take it or give it back */
+const MODEL_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "take", "give"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const exactly = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
@@ -86,7 +95,7 @@ export type Owner = "person" | "output" | "model";
 
 /**
  * The four checks, then the tab: `ownerOf` is main's registry, and only a tab it made for kiso's page (the person's, or an output's)
- * may be named. A tab id the page invents, or one of the model's, is refused.
+ * may be named, or a model's page to be shown, taken and given back, and nothing else. A tab id the page invents is refused.
  */
 export function admit(from: Sender, payload: unknown, ownerOf: (tab: string) => Owner | undefined): Admitted {
 	if (from.sender !== from.mainUi || from.mainUi === undefined) return { ok: false, reason: "not kiso's page" };
@@ -97,7 +106,7 @@ export function admit(from: Sender, payload: unknown, ownerOf: (tab: string) => 
 	if ("tab" in call) {
 		const owner = ownerOf(call.tab);
 		if (owner === undefined) return { ok: false, reason: "no such tab" };
-		if (owner === "model") return { ok: false, reason: "not the person's tab" };
+		if (owner === "model" ? !MODEL_OPS.has(call.op) : call.op === "take" || call.op === "give") return { ok: false, reason: owner === "model" ? "not the person's tab" : "not the model's tab" };
 		if (owner === "output" && (call.op === "navigate" || call.op === "outside")) return { ok: false, reason: "an output stays on its page" };
 	}
 	return { ok: true, call };

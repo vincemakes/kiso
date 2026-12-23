@@ -165,8 +165,9 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
+	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, node === undefined ? undefined : snapshot.targets.get(node)?.name.slice(0, 40));
 	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
-	await send(page, call.act, point, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
+	await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
 	await pause(SETTLE_MS);
 	await loaded(page, LOAD_MS);
 	const holds = call.act === "type" && node !== undefined ? await on<string | readonly string[]>(page, node, VALUE).catch(() => undefined) : undefined;
@@ -204,8 +205,10 @@ async function on<T>(page: WebContents, node: number, fn: string, arg?: string):
 }
 
 /** The input, each part only while the model still has the page (`still`); a button or a key that went down always comes up. */
-async function send(page: WebContents, action: Act, { x, y }: { x: number; y: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>): Promise<void> {
-	const input = (method: string, params: object): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, params));
+async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>): Promise<void> {
+	// at the size the page is drawn now, read at each input: it may be moved between the windows in the middle of an action (live.ts)
+	const input = (method: string, params: object): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, "x" in params ? { ...params, x: at.x * size.scale, y: at.y * size.scale } : params));
+	const { x, y } = at;
 	const pair = async (down: () => Promise<unknown>, up: () => Promise<unknown>): Promise<void> => {
 		still();
 		try {

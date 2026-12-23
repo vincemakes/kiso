@@ -185,3 +185,38 @@ test("an open or a look the person cut short says so: the page is open, or the l
 	await lease.take();
 	assert.match((await act).text, /^Nothing was done: the person took over before it was sent\./);
 });
+
+test("every change of holder is told; the end is not, since the tab's closing says it and a later word would bring the page back", async () => {
+	const lease = new Lease();
+	const told = [];
+	lease.onChange = () => told.push(lease.holder);
+	await lease.take();
+	lease.give();
+	lease.end("the page was closed");
+	assert.deepEqual(told, ["transferring", "human", "agent"]);
+});
+
+test("while the person has the page the model's call waits, sending nothing; it ends on Stop, when the page closes, and at quit", async () => {
+	for (const how of ["stop", "closed", "quit"]) {
+		const lease = new Lease();
+		await lease.take();
+		const stop = new AbortController();
+		let ran = false;
+		const waiting = queued("t1", lease, async (sent) => ((ran = true), sent(), { text: "Clicked." }), stop.signal);
+		await later(30);
+		assert.equal(ran, false, `${how}: it waits`);
+		if (how === "stop") stop.abort();
+		else lease.end(how === "closed" ? "the page was closed" : "Kiso quit");
+		const reply = await waiting;
+		assert.equal(ran, false, how);
+		assert.match(reply.text, how === "stop" ? /stopped before it was sent/ : how === "closed" ? /the page was closed/ : /Kiso quit/, how);
+	}
+	// given back, it goes, under a new lease: a snapshot of before is stale (acts.mjs)
+	const lease = new Lease();
+	await lease.take();
+	const id = lease.id;
+	const waiting = queued("t1", lease, async (sent) => (sent(), { text: "Clicked." }));
+	lease.give();
+	assert.equal((await waiting).text, "Clicked.");
+	assert.ok(lease.id > id);
+});

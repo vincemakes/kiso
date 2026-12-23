@@ -16,6 +16,7 @@
 	--violet: light-dark(#7a4bd0, #b79af2);
 	/* marks */
 	--blue: light-dark(#2f6bff, #6b98ff);
+	--blue-edge: light-dark(rgba(47, 107, 255, 0.7), rgba(107, 152, 255, 0.7)); /* the edge of a page Kiso is using */
 	--running: light-dark(#1f9d57, #2ba565);
 	--amber: light-dark(#d98a1a, #e0a03c);
 	--seg-system: #8b5cf6;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { heard } from "./kisopages.js";
 
 /**
  * The desktop app's site views: real browser views that the app's main process lays over this page, where a hole is
@@ -100,8 +101,10 @@ function tick(): void {
 		hole.front = seen;
 		if (seen) fronts.push(rect);
 	}
-	const open = Array.from(document.querySelectorAll(OVERLAY), (el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-	const over = open.some((r) => fronts.some((f) => meets(r, f)));
+	const all = Array.from(document.querySelectorAll(OVERLAY), (el) => [el, el.getBoundingClientRect()] as const).filter(([, r]) => r.width > 0 && r.height > 0);
+	const over = all.some(([, r]) => fronts.some((f) => meets(r, f)));
+	// the veil over a model's page stands still with its page: it lifts, and does not keep the watcher awake
+	const open = all.filter(([el]) => !el.hasAttribute("data-veil"));
 	if (over !== lifted) void bridge.call({ op: "lift", on: (lifted = over) });
 	const next = holesPath(fronts);
 	if (next !== path) {
@@ -139,6 +142,7 @@ function watch(bridge: Bridge): void {
 	bridge.listen((event) => {
 		const e = event as TabEvent;
 		listeners.get(e.tab)?.(e);
+		heard(e);
 	});
 	// the page's own changes (a menu added, a tab hidden, a panel opened), but not the watcher's own mark on the root, nor an attribute
 	// taken away and given back the same (React does that to a form's fields at each render)
@@ -147,6 +151,26 @@ function watch(bridge: Bridge): void {
 	document.addEventListener("visibilitychange", wake);
 	Object.defineProperty(window, "kisoSiteRuns", { get: () => runs });
 }
+
+/** From now on the model's pages are heard (state/kisopages.ts), whether or not a hole is on the page. */
+export const watchPages = (): void => void (window.kisoBrowser !== undefined && watch(window.kisoBrowser));
+
+/** A model's page where `hole` is: placed there and in front while it can be seen. It is the model's: never opened or closed here. */
+export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): void {
+	useEffect(() => {
+		const el = hole.current;
+		const bridge = window.kisoBrowser;
+		if (bridge === undefined || el === null) return;
+		watch(bridge);
+		const mine: Hole = { el, tab, last: null, front: null };
+		holes.add(mine);
+		resized.observe(el);
+		wake();
+		return () => (holes.delete(mine), resized.unobserve(el), void bridge.call({ op: "back", tab }), wake());
+	}, [tab]);
+}
+/** The person takes the model's page, or gives it back. */
+export const handOver = (tab: string, give: boolean): void => void window.kisoBrowser?.call({ op: give ? "give" : "take", tab });
 
 export interface SiteView {
 	readonly at: string;

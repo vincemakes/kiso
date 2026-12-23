@@ -80,7 +80,7 @@ function page(extra = []) {
 	};
 	const history = { canGoBack: () => state.entries.length > 1, goBack: () => state.back++, getActiveIndex: () => state.entries.length - 1, getEntryAtIndex: (i) => (i >= 0 ? { url: state.entries[i] } : undefined) };
 	const web = { debugger: debug, getURL: () => state.url, getTitle: () => state.title, isDestroyed: () => false, isLoading: () => false, navigationHistory: history };
-	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set() }, size: { width: 1280 } };
+	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set() }, size: { width: 1280, scale: 1 }, pointed: [], point: (at, act, key) => tab.pointed.push([at, act, key]) };
 	const lines = () => [...state.nodes].map(([id, n]) => `[e${id}] ${n.role} "${n.name}"`);
 	const seen = async () => ({ doc: `F ${state.loader}`, lines: lines(), targets: await kinds(web, new Map([...state.nodes].map(([id, n]) => [id, { role: n.role, name: n.name }]))) });
 	let sends = 0;
@@ -376,3 +376,19 @@ test("a snapshot reads every entry's kind in one call to the page, however many 
 	assert.deepEqual(p.state.calls, ["DOM.getDocument", "DOM.disable"]);
 });
 
+test("drawn smaller where the person sees it: input lands at the drawn size, read at each input, and the pointer is the page's own", async () => {
+	const p = page();
+	p.tab.size.scale = 0.5;
+	// moved between the windows in the middle of the click: the press and the release land where the page is drawn then
+	p.state.onInput = (type) => type === "mouseMoved" && (p.tab.size.scale = 0.25);
+	const { error } = await p.run({ act: "click", target: "e4" });
+	assert.equal(error, undefined);
+	assert.deepEqual(p.state.input.map(([, { type, x, y }]) => [type, x, y]), [["mouseMoved", 20, 10], ["mousePressed", 10, 5], ["mouseReleased", 10, 5]]);
+	assert.equal(p.state.input.length, 3, "nothing repeated, nothing lost");
+	assert.deepEqual(p.tab.pointed.at(-1), [{ x: 40, y: 20 }, "click", undefined]);
+	await p.run({ act: "press", key: "Tab" });
+	assert.deepEqual(p.tab.pointed.at(-1), [null, "press", "Tab"]);
+	assert.equal(p.tab.pointed.length, 2, "one step for each action sent");
+	await p.run({ act: "click", target: "e77" });
+	assert.equal(p.tab.pointed.length, 2, "a refused one is no step");
+});
