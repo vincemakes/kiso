@@ -31,6 +31,19 @@ const drag = async (edge, dx) => {
 };
 const side0 = await w(".side"), bench0 = await w(".bench");
 check(side0 === 248 && (await app.count("[data-edge=side]")) === 1 && (await app.count("[data-edge=bench]")) === 1, `both edges are there, the sidebar at its 248 (${side0})`);
+// under the pointer, at rest and held, the edge looks as it does without it: only the pointer changes (owner, 2026-12-23)
+const look = async (edge) => { const { x } = await mid(`[data-edge=${edge}]`); return (await app.cdp("Page.captureScreenshot", { format: "png", clip: { x: x - 10, y: 200, width: 20, height: 100, scale: 1 } })).data; };
+for (const edge of ["side", "bench"]) {
+	const { x } = await mid(`[data-edge=${edge}]`);
+	await mouse("mouseMoved", 700, 250, { buttons: 0 }).then(() => sleep(500));
+	const bare = await look(edge);
+	await mouse("mouseMoved", x, 250, { buttons: 0 }).then(() => sleep(500));
+	const over = (await look(edge)) === bare, shape = await q(`getComputedStyle(document.querySelector("[data-edge=${edge}]")).cursor`);
+	await mouse("mousePressed", x, 250).then(() => sleep(300));
+	const held = (await look(edge)) === bare;
+	await mouse("mouseReleased", x, 250).then(() => sleep(300));
+	check(over && held && shape === "col-resize", `${edge}: no line under the pointer (${over}) or while held (${held}); the pointer says it (${shape})`);
+}
 const a = await drag("side", 60);
 check((await w(".side")) === 308 && a.label === "308" && a.moving === "0s", `dragging the sidebar's edge 60 px: 308 wide, said while held, nothing eased behind the pointer (${a.label}, ${a.moving})`);
 const b = await drag("side", 400);
@@ -62,6 +75,8 @@ await q(`document.querySelector("[data-edge=side]").focus()`);
 await app.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
 await sleep(500);
 check((await w(".side")) === 264 && (await q(`document.querySelector("[data-edge=side]").getAttribute("aria-valuenow")`)) === "264", `the arrow keys move it 16 px, and say so (${await w(".side")})`);
+check((await q(`(() => { const s = getComputedStyle(document.querySelector("[data-edge=side]"), "::after"); return s.content !== "none" && s.backgroundColor !== "rgba(0, 0, 0, 0)"; })()`)) === true, "with the keyboard, which has no pointer, a line shows where it is");
+await app.shot("edges");
 await size(800);
 check((await q(`[...document.querySelectorAll(".edge")].filter((e) => getComputedStyle(e).display !== "none").length`)) === 0, "under 864 px the columns do not stand side by side: no edge");
 await app.close();
