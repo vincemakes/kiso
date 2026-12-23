@@ -20,14 +20,14 @@ export const Mark = ({ size = 19 }: { readonly size?: number }): ReactNode => (
 		<path fill="currentColor" fillRule="evenodd" d={MARK} />
 	</svg>
 );
-/** The small logo, for 32 px and under: white on its own colours, light and dark. */
+/** The small logo, for 32 px and under: the mark in ink on home's colours, the same in light and dark. */
 export const LogoTile = ({ size }: { readonly size: number }): ReactNode => {
-	const id = `tile${useId().replace(/\W/g, "")}`; // its own gradient, however many are drawn
+	const id = `tile${useId().replace(/\W/g, "")}`; // its own gradients, however many are drawn
 	return (
 		<svg className="mark" viewBox="0 0 100 100" style={{ width: size, height: size }} aria-hidden="true">
-			<linearGradient id={id} x2="1" y2="1">{[1, 2, 3].map((n) => <stop key={n} offset={(n - 1) / 2} style={{ stopColor: `var(--tile-${n})` }} />)}</linearGradient>
-			<path fill={`url(#${id})`} d="M29 0H71C84 0 90 1.2 94.4 5.6S100 16 100 29V71C100 84 98.8 90 94.4 94.4S84 100 71 100H29C16 100 10 98.8 5.6 94.4S0 84 0 71V29C0 16 1.2 10 5.6 5.6S16 0 29 0Z" />
-			<path transform="translate(9 9) scale(0.82)" fill="#fff" fillRule="evenodd" d={MARK} />
+			{["tile", "ink"].map((of) => <linearGradient key={of} id={id + of} gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="92" y2="92">{[1, 2, 3].map((n) => <stop key={n} offset={(n - 1) / 2} style={{ stopColor: `var(--${of}-${n})` }} />)}</linearGradient>)}
+			<path fill={`url(#${id}tile)`} d="M29 0H71C84 0 90 1.2 94.4 5.6S100 16 100 29V71C100 84 98.8 90 94.4 94.4S84 100 71 100H29C16 100 10 98.8 5.6 94.4S0 84 0 71V29C0 16 1.2 10 5.6 5.6S16 0 29 0Z" />
+			<path transform="translate(10 10) scale(0.8)" fill={`url(#${id}ink)`} fillRule="evenodd" d={MARK} />
 		</svg>
 	);
 };
