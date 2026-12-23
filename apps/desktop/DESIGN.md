@@ -95,16 +95,15 @@ page (A phone, below). Nothing else.
 
 ## The logo
 
-Four lobes around a star, the same on all four sides: ink, a dark blue that is not black, on home's
-blue and warm wash, stronger than on the page. (White glass on that wash came before it, and was too faint in a row of other icons: owner, 2026-12-23.)
+Four lobes around a star, the same on all four sides, in home's blue, lavender and warm orange from corner to corner.
+(Owner, 2026-12-23. Before it: white glass on that wash, too faint in a row of other icons; ink on that wash, crowded and muddy when small.)
 
-- **Large, 48 px and up:** a tile with a soft light and shadow, the mark at 69% of it. The app's icon in the Dock and the Finder. A phone's
+- **Large, 48 px and up:** on a white tile, with a soft shadow, the mark at 69% of it. The app's icon in the Dock and the Finder. A phone's
   home screen has it without the tile's own corners, as the phone cuts them, and the mark stays inside the circle that no phone cuts.
-- **Small, 32 px and under:** a bigger mark (80%) on stronger colours, with no light or shadow, since they only blur it. The browser's tab,
-  and beside the word Kiso at the top of the page's sidebar on a wide screen: never in the app's window (The pages),
-  and never where the sidebar is a drawer, as on a phone.
+- **Small, 32 px and under:** the mark alone, no tile. The browser's tab, and beside the word Kiso at the top of the page's sidebar on a
+  wide screen: never in the app's window (The pages), and never where the sidebar is a drawer, as on a phone.
 - **One colour:** the outline alone, in the text's colour. Print, the files in `assets/`, the terminal's sign-in page and an empty Workbench.
-- **Light and dark:** one logo for both; its tile stands out on either.
+- **Light and dark:** in the sidebar the colours are deeper on light and paler on dark; the files have one set, between the two, for both.
 - **What moves during a run** is one colour: four dots where the lobes are, never the tile.
 
 `apps/web/scripts/make-icons.mjs` holds the outline and draws every file from it. The page's and the sign-in page's copies are written by hand from it.
