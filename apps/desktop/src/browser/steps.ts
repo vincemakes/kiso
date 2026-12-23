@@ -18,7 +18,11 @@ export type BrowserCall =
 	| ({ readonly op: "open"; readonly url: string; readonly file: boolean; readonly allowed: boolean } & View)
 	| ({ readonly op: "look"; readonly page: string; readonly allowed: boolean } & View)
 	| { readonly op: "eval"; readonly page: string; readonly expression: string }
+	/** in the page as a person would, on an entry of a snapshot's outline (browser/acts.ts) */
+	| { readonly op: "act"; readonly page: string; readonly snapshot: string; readonly act: Act; readonly allowed: boolean; readonly target?: string; readonly text?: string; readonly key?: string; readonly by?: number }
 	| { readonly op: "close"; readonly page: string };
+
+export type Act = "click" | "type" | "press" | "scroll" | "back";
 
 /** The words for the model; `ask`, for a `judge`: the person has to be asked. `refused`: nothing was done; `failed`: a page or a script of the model's may have run. */
 export interface BrowserReply {
@@ -40,4 +44,6 @@ export type FromTools =
 	| { readonly type: "browser"; readonly id: number; readonly work: string; readonly call: BrowserCall; readonly commands: readonly Command[]; readonly full: boolean }
 	/** a command ended, or the conversation left Full access */
 	| { readonly type: "commands"; readonly work: string; readonly commands: readonly Command[]; readonly full: boolean }
-	| { readonly type: "work-ended"; readonly work: string };
+	| { readonly type: "work-ended"; readonly work: string }
+	/** the tool's call `id` was stopped (browser/lease.ts) */
+	| { readonly type: "cancel"; readonly work: string; readonly id: number };

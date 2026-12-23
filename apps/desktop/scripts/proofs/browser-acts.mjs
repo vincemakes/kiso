@@ -1,0 +1,119 @@
+// The model acting in its own page, in the whole app, with a scripted model behind a real provider's wire: it fills a form of three
+// fields and a box, submits it, reads the planted fault in the answer, repairs the file, and submits again. What it typed into the
+// password field is in none of the answers. A disabled button, an old snapshot and a key Kiso does not know are refused, and nothing is
+// done. Opens a window: run it on a machine nobody is using (the Desktop CI job).
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { checker, scratch, start, waitUntil } from "./lib.mjs";
+
+const { check, verdict } = checker("browser-acts");
+const SECRET = "hunter2-correct-horse";
+
+const requests = [];
+let steps = [];
+const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+const model = createServer((req, res) => {
+	let raw = "";
+	req.on("data", (d) => (raw += d));
+	req.on("end", () => {
+		const body = JSON.parse(raw || "{}");
+		requests.push(body);
+		const result = String(body.messages?.findLast((m) => m.role === "tool")?.content ?? "");
+		const step = steps.shift()?.(result) ?? "Done.";
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		if (typeof step === "string") return res.end(`${chunk({ role: "assistant", content: step })}${chunk({}, "stop")}data: [DONE]\n\n`);
+		const [name, input] = step;
+		res.end(`${chunk({ role: "assistant", tool_calls: [{ index: 0, id: `c${requests.length}`, type: "function", function: { name, arguments: JSON.stringify(input) } }] })}${chunk({}, "tool_calls")}data: [DONE]\n\n`);
+	});
+});
+await new Promise((ok) => model.listen(0, "127.0.0.1", ok));
+const origin = `http://127.0.0.1:${model.address().port}`;
+const home = scratch("acts-home");
+writeFileSync(join(home, "config.json"), JSON.stringify({ model: "mock", models: { mock: { kind: "openai-compat", model: "mock-1", baseUrl: `${origin}/v1`, apiKeyEnv: "MOCK_ENDPOINT_KEY", contextWindow: 200_000 } } }));
+writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: { [`endpoint:${origin}`]: { type: "api-key", key: "sk-mock-0000", savedAt: 1 } } }));
+delete process.env.MOCK_ENDPOINT_KEY;
+
+const workspace = realpathSync(scratch("acts-work"));
+const FORM = join(workspace, "form.html");
+// the planted fault: the handler reads a field that is not there
+writeFileSync(FORM, `<title>Sign up</title><h1>Sign up</h1>
+<form id="f"><label>Name <input id="name" name="name"></label>
+<label>Email <input id="email" type="email" name="email"></label>
+<label>Password <input id="pw" type="password" name="password"></label>
+<label><input type="checkbox" id="terms"> I agree</label>
+<button type="button" disabled>Delete account</button>
+<button>Create account</button></form><p id="out"></p>
+<div style="height:3000px"></div><p>The end</p>
+<script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); const name = document.getElementById("nmae").value; document.getElementById("out").textContent = "Welcome, " + name + " (" + document.getElementById("email").value + ")"; });</script>`);
+
+/** the last answer's page, snapshot, and an entry by its role and name */
+const page = (said) => /Page (t\w+)/.exec(said)?.[1] ?? /of (t\w+)\.$/m.exec(said)?.[1];
+const snap = (said) => /Snapshot (s\d+)/.exec(said)?.[1];
+const entry = (said, role, name) => new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(said)?.[1];
+let at = { page: "", snapshot: "", outline: "" };
+/** acts on what the last answer said, and keeps its page, snapshot and outline (an action's answer has only what changed) */
+const act = (action, more) => (said) => {
+	if (/^Page t/.test(said)) at = { page: page(said), snapshot: snap(said), outline: said };
+	else if (snap(said) !== undefined) at = { ...at, snapshot: snap(said), outline: `${at.outline}\n${said}` };
+	const fields = typeof more === "function" ? more(at.outline) : more;
+	return ["browser", { action, page: at.page, snapshot: at.snapshot, ...fields }];
+};
+const fill = (key) => [
+	act("type", (o) => ({ target: entry(o, "textbox", "Name"), text: "Ana" })),
+	act("type", (o) => ({ target: entry(o, "textbox", "Email"), text: "ana@example.com" })),
+	act("type", (o) => ({ target: entry(o, "textbox", "Password"), text: SECRET })),
+	act("click", (o) => ({ target: entry(o, "checkbox", "I agree") })),
+	key ? act("press", (o) => ({ key: "Enter", target: entry(o, "textbox", "Password") })) : act("click", (o) => ({ target: entry(o, "button", "Create account") })),
+];
+
+const app = await start({ home, workspace, env: { KISO_DESKTOP_BROWSER: "1", KISO_WEB_MODE: "default", KISO_WEB_MIN_FG_MS: "0" } });
+const post = (action, body) => app.eval(`fetch("/v1/sessions/acts/${action}", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.text())`);
+const state = () => app.eval(`fetch("/v1/sessions/acts/state").then((r) => r.json())`);
+let old = "";
+steps = [
+	() => ["browser", { action: "open", target: "form.html", picture: false }],
+	...fill(false),
+	act("click", (o) => ({ target: entry(o, "button", "Delete account") })),
+	act("press", { key: "Hyper+x" }),
+	act("scroll", { by: 2000 }),
+	() => ((old = at.snapshot), ["shell", { command: `sed -i.bak 's/nmae/name/' form.html && echo repaired` }]),
+	() => ["browser", { action: "open", target: "form.html", picture: false }],
+	(said) => ((at = { page: page(said), snapshot: snap(said), outline: said }), ["browser", { action: "click", page: at.page, snapshot: old, target: entry(said, "button", "Create account") }]),
+	...fill(true),
+	() => ["browser", { action: "look", page: at.page, picture: false }],
+];
+const all = steps.length;
+await post("run", { input: "Fill in the form and check that it works." });
+const answered = new Set();
+const done = await waitUntil(async () => {
+	const now = await state();
+	for (const q of now.pendingApprovals ?? []) if (!answered.has(q.decisionId)) (answered.add(q.decisionId), await post("approve", { decisionId: q.decisionId, allow: true }));
+	return steps.length === 0 && now.running === false;
+}, 120_000, 200);
+const answers = requests.at(-1).messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
+const browser = requests.at(-1).messages.filter((m) => m.role === "assistant").flatMap((m) => m.tool_calls ?? []).filter((c) => c.function.name === "browser").length;
+check(done && answers.length === all, `the turn ran every step (${answers.length} of ${all} answers, ${browser} of them the browser's)`);
+const [opened, name, email, pw, terms, submit, disabled, key, scroll, , reopened, stale, ...second] = answers;
+check(/^Page t\w+: .*"Sign up", loaded/.test(opened) && /\[e\d+\] textbox "Name"/.test(opened) && /Snapshot s\d+\./.test(opened), `open gives entries with ids and a snapshot (${opened.split("\n")[0]})`);
+check([name, email].every((a) => /^Typed into e\d+\./.test(a) && /Snapshot s\d+ of t/.test(a)), `typing answers what changed (${name.split("\n").slice(0, 3).join(" | ")})`);
+check(/\+ \[e\d+\] textbox "Name" = "Ana"/.test(name), "the field holds what was typed");
+check(/^Typed 21 characters into e\d+ \(a secret field/.test(pw), `the password field: only its length (${pw.split("\n")[0]})`);
+check(/\+ \[e\d+\] checkbox "I agree" \(on\)/.test(terms), "the box is on after its click");
+check(/^Clicked e\d+\./.test(submit) && /Errors and warnings of the page:[^]*TypeError/.test(submit), `the submit's answer names the planted fault (${(/.*TypeError.*/.exec(submit) ?? [submit.slice(0, 200)])[0]})`);
+check(/^NOT_ACTIONABLE: e\d+ is disabled\. Nothing was done\./.test(disabled), `a disabled button is refused (${disabled})`);
+check(/^NOT_ACTIONABLE: `Hyper\+x` is not a key/.test(key), "a key Kiso does not know is refused");
+check(/^Scrolled 2000 pixels at the page\./.test(scroll) && /stands at \d{3,} from its top/.test(scroll), `the wheel scrolls the page (${scroll.split("\n").slice(0, 2).join(" | ")})`);
+check(/^STALE_SNAPSHOT: s\d+ is not a snapshot of t\w+/.test(stale) && page(reopened) !== undefined, `a snapshot of the page before it was opened again is stale (${stale.split("\n")[0]})`);
+const [, , , , enter, last] = second;
+check(/^Pressed Enter in e\d+\./.test(enter) && /\+ text: Welcome, Ana \(ana@example\.com\)/.test(enter) && !/TypeError/.test(enter), `repaired, Enter submits and the page says so (${(/.*Welcome.*/.exec(enter) ?? [enter.slice(0, 300)])[0]})`);
+check(/textbox "Password" = \[hidden\]|textbox "Password" = "•+"/.test(last) || !/textbox "Password" = "/.test(last), "the look after it: the password field's value is not in the outline");
+check(answers.every((a) => !a.includes(SECRET) && !a.includes("correct-horse")), "what was typed into the password field is in no answer");
+check(readFileSync(FORM, "utf8").includes('getElementById("name")'), "the file was repaired by the conversation's own command");
+const shown = await app.main("electron.BaseWindow.getAllWindows().filter((w) => w.isVisible()).length");
+check(shown === 1, `the person sees Kiso's one window, and no page came to the front (${shown})`);
+await app.quit(true);
+await app.exited;
+model.close();
+model.closeAllConnections();
+verdict();

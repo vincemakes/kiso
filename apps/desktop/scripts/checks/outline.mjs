@@ -54,3 +54,11 @@ test("secrets are taken out before a long text is cut, and a secret field's valu
 	assert.doesNotMatch(out.join("\n"), /SEC/);
 	assert.deepEqual(out.slice(3), ['textbox "Digit" = [hidden]', 'button "7"']);
 });
+
+test("what can be acted on has an id, the debugger's node; what is only read has none", () => {
+	const tree = nodes(["RootWebArea", "t", {}, ["heading", "Form", { properties: { level: 1 } }], ["textbox", "Email", {}], ["button", "Send", {}], ["image", "Logo", {}], ["paragraph", "", {}, ["StaticText", "Hi"]]]);
+	for (const [i, n] of tree.entries()) n.backendDOMNodeId = 100 + i;
+	const { lines, targets } = outlineOf(tree, ...as);
+	assert.deepEqual(lines, ['heading 1 "Form"', '[e102] textbox "Email"', '[e103] button "Send"', 'image "Logo"', "text: Hi"]);
+	assert.deepEqual([...targets], [[102, { role: "textbox", name: "Email" }], [103, { role: "button", name: "Send" }]]);
+});

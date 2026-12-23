@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { BaseWindow, session as sessions, shell, WebContentsView, type Event, type Rectangle, type Session, type WebContents } from "electron";
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
 import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
+import { Lease } from "./lease.js";
 import { PageRecord } from "./record.js";
 import { kept, keptAddress } from "./redact.js";
 
@@ -54,6 +55,8 @@ interface Tab {
 	readonly record: PageRecord;
 	/** the calls that work on it now, and when the last one ended: a page in use is not closed to make room */
 	readonly use: { calls: number; at: number };
+	/** who may act in a model's tab, and its one queue (lease.ts) */
+	readonly lease: Lease;
 }
 
 export interface RefusedRequest {
@@ -61,7 +64,7 @@ export interface RefusedRequest {
 	readonly at: number;
 }
 /** What a model's tab is, for browser/pages.ts. */
-export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use"> & { readonly page: WebContents };
+export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use" | "lease"> & { readonly page: WebContents };
 
 interface Agent {
 	readonly session: Session;
@@ -170,7 +173,7 @@ export class BrowserTabs {
 		// a message of the model's page would else open on the person's screen before the debugger answers it; the person's own pages show theirs
 		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, disableDialogs: owner === "model", navigateOnDragDrop: false, spellcheck: false } });
 		const { width, height } = owner === "model" ? MODEL_SIZE : this.#window.getContentBounds();
-		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], size: { width: MODEL_SIZE.width }, status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() } };
+		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], size: { width: MODEL_SIZE.width }, status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() }, lease: new Lease() };
 		this.#tabs.set(tab.id, tab);
 		const page = view.webContents;
 		const tell = owner === "model" ? this.#heard : this.#emit;
@@ -252,6 +255,8 @@ export class BrowserTabs {
 			// the debugger's page domain answers only once there is a document
 			await page.loadURL("about:blank");
 			page.debugger.attach("1.3");
+			// DevTools or a crash: what was sent is uncertain, and no snapshot of it holds
+			page.debugger.on("detach", () => this.close(tab.id, "no debugger"));
 			const say = (what: string): void => void (tab.said.length < 20 && tab.said.push(what));
 			page.debugger.on("message", (_event, method, params: { type?: string; message?: string }) => {
 				tab.record.heard(method, params);
@@ -352,6 +357,7 @@ export class BrowserTabs {
 		const tab = this.#tabs.get(id);
 		if (tab === undefined) return;
 		this.#tabs.delete(id);
+		tab.lease.end(reason === "closed" ? "the page was closed" : `the page ${reason === "no debugger" ? "lost its debugger" : reason === "crashed" ? "crashed" : "was closed"}`);
 		const page = tab.view.webContents;
 		(tab.owner === "model" ? this.#unseen! : this.#window).contentView.removeChildView(tab.view);
 		if (!page.isDestroyed()) {

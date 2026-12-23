@@ -143,3 +143,9 @@ export function cutTo(text: string, max: number): string {
 	const bytes = Buffer.from(text);
 	return bytes.length <= max ? text : `${bytes.subarray(0, max).toString().replace(/�+$/, "")}… (cut: ${bytes.length} bytes in all)`;
 }
+
+/** The lines, and, when something was taken out of them, that it was. */
+export const withNote = (lines: readonly string[], picture = false): string => {
+	const text = lines.join("\n");
+	return text.includes(HIDDEN) ? `${text}\n${HIDDEN} stands where Kiso took out what looked like a password, a token or a card's data. It finds what it can, not all${picture ? ", and it does not clean the picture" : ""}.` : text;
+};

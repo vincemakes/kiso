@@ -1,7 +1,9 @@
 // The model's `browser` tool in the whole app, with a scripted model behind a real provider's wire: what the request says of the tool,
 // a file of the folder, servers the conversation's commands run, a port the person is asked about, two conversations, full access, and
-// nothing left after a quit. Then the switch off: the same first request as the app without the tool, byte for byte but for the tool.
+// nothing left after a quit. Then the switch off: the same first request as the app without the tool, byte for byte but for the tool, and
+// the terminal's the same with the switch and without.
 // Opens a window: run it on a machine nobody is using.
+import { spawn } from "node:child_process";
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -265,6 +267,15 @@ async function first(open) {
 }
 const inApp = (env) => async (dir) => { const app = await start({ home: dir, workspace, env }); steps = []; await app.eval(`fetch("/v1/sessions/same/run", { method: "POST", headers: { "content-type": "application/json" }, body: '{"input":"go"}' }).then((r) => r.text())`); return async () => { await app.quit(true); await app.exited; }; };
 const inWeb = async (dir) => { const host = await launch({ data: dir, workspace, env: { KISO_WEB_MODE: "full-access", KISO_DESKTOP_BROWSER: "1" } }); steps = []; await fetch(`${host.origin}/v1/sessions/same/run`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${host.token}` }, body: '{"input":"go"}' }); return async () => { host.child.kill("SIGTERM"); await new Promise((ok) => host.child.once("exit", ok)); }; };
+/** the terminal, which never reads the variable: its first request, with it and without */
+const inTerminal = (flag) => async (dir) => {
+	steps = [];
+	const child = spawn(process.execPath, [fileURLToPath(new URL("../../../cli/dist/index.js", import.meta.url)), "-p", "go"], { cwd: workspace, env: { PATH: process.env.PATH, HOME: dir, KISO_HOME: dir, ...(flag === undefined ? {} : { KISO_DESKTOP_BROWSER: flag }) }, stdio: "ignore" });
+	await new Promise((ok) => child.once("exit", ok));
+	return async () => undefined;
+};
+const term = [await first(inTerminal(undefined)), await first(inTerminal("1"))];
+check(term[0] === term[1] && !term[0].includes('"browser"'), `the terminal sends the same request with the variable and without it, and no such tool (${Buffer.byteLength(term[0])} bytes)`);
 const off = await first(inApp({ KISO_DESKTOP_BROWSER: undefined }));
 const zero = await first(inApp({ KISO_DESKTOP_BROWSER: "0" }));
 const on = await first(inApp({ KISO_DESKTOP_BROWSER: "1" }));
