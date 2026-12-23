@@ -1,7 +1,7 @@
 import type { WebContents } from "electron";
 import type { AxNode } from "./outline.js";
 import { thrown } from "./record.js";
-import { secretField } from "./redact.js";
+import { cleaner, secretField, type Clean } from "./redact.js";
 
 /**
  * What is run inside a model's page, through its debugger: Kiso's own questions, in a world of their own where nothing the page changed
@@ -104,4 +104,12 @@ export async function seen(page: WebContents, wanted: boolean): Promise<{ readon
 	const { nodes } = await ask<{ nodes: AxNode[] }>("Accessibility.getFullAXTree");
 	const doc = await docOf(page);
 	return { nodes, ...(shot !== undefined ? { picture: Buffer.from(shot.data, "base64") } : {}), moved: doc !== before, doc };
+}
+
+const KEPT_SECRETS = 200;
+/** What takes a page's secrets out of its words, with what its fields hold now. */
+export async function cleanOf({ page, record }: { readonly page: WebContents; readonly record: { readonly secrets: Set<string> } }): Promise<Clean> {
+	for (const value of await secretsOf(page)) record.secrets.add(value);
+	for (const value of record.secrets) if (record.secrets.size > KEPT_SECRETS) record.secrets.delete(value);
+	return cleaner(record.secrets);
 }

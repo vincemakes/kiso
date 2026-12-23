@@ -8,7 +8,7 @@ import { refusals } from "./record.js";
 import { cleaner, cleanJson, cutTo, secretField, withNote, type Clean } from "./redact.js";
 import { act, kinds, remember, type Seen } from "./acts.js";
 import { queued, Taken } from "./lease.js";
-import { Busy, evaluate, frame, secretsOf, seen } from "./script.js";
+import { Busy, cleanOf, evaluate, frame, seen } from "./script.js";
 import { ALL_MODEL_TABS, loaded, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
@@ -28,7 +28,6 @@ const LOAD_MS = 10_000;
 /** a page that is given no time to draw after it loaded, scrolled or changed its width is seen half done */
 const SETTLE_MS = 300;
 const MAX_EVAL_BYTES = 8_192;
-const KEPT_SECRETS = 200;
 const NAMES = ["127.0.0.1", "localhost", "[::1]"];
 
 interface Work {
@@ -303,13 +302,6 @@ export class ModelPages {
 		return refuse(`${tab.id} is at ${url.origin}, which is no longer this conversation's: ${why}. Open the page again when its server runs.`);
 	}
 
-	/** What takes the page's secrets out of its words, with what its fields hold now. */
-	async #clean({ page, record }: ModelTab): Promise<Clean> {
-		for (const value of await secretsOf(page)) record.secrets.add(value);
-		for (const value of record.secrets) if (record.secrets.size > KEPT_SECRETS) record.secrets.delete(value);
-		return cleaner(record.secrets);
-	}
-
 	/** The words when a page gave no answer. */
 	#silent(work: Work, tab: ModelTab, error: unknown): BrowserReply {
 		if (this.#tabs.owner(tab.id) === undefined) return refuse(`${tab.id} ${work.gone.get(tab.id) ?? "was closed"} while it was looked at. Open it again.`, "failed");
@@ -323,7 +315,7 @@ export class ModelPages {
 		if (barred !== undefined) return barred;
 		let clean: Clean;
 		try {
-			clean = await this.#clean(tab);
+			clean = await cleanOf(tab);
 		} catch (error) {
 			const { text } = this.#silent(work, tab, error);
 			return refuse(`${text}\nThe script was not run.`);
@@ -332,7 +324,7 @@ export class ModelPages {
 		sent();
 		const got = await evaluate(tab.page, expression);
 		// what it may have written into a field; a page that went elsewhere or ended has none to read
-		clean = await this.#clean(tab).catch(() => clean);
+		clean = await cleanOf(tab).catch(() => clean);
 		const value = "json" in got ? cleanJson(got.json, clean) : clean("said" in got ? got.said : got.error);
 		const gone = this.#tabs.owner(tab.id) === undefined ? [`${tab.id} ${work.gone.get(tab.id) ?? "was closed"} meanwhile.`] : [];
 		const logs = tab.record.logsSince(from, clean);
@@ -346,7 +338,7 @@ export class ModelPages {
 
 	/** The outline of what was seen, cleaned, and what a snapshot keeps of it. */
 	async #outline(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly doc: string }): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly clean: Clean; readonly seen: Seen }> {
-		const clean = await this.#clean(tab);
+		const clean = await cleanOf(tab);
 		const { lines, left, targets } = outlineOf(got.nodes, clean, (name, value) => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value));
 		return { lines, left, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets) } };
 	}
@@ -358,7 +350,7 @@ export class ModelPages {
 		let went = false;
 		try {
 			const reply = await act(tab, call, () => ((went = true), sent()), async () => (await this.#outline(tab, await seen(tab.page, false))).seen);
-			const clean = await this.#clean(tab);
+			const clean = await cleanOf(tab);
 			if (reply.error !== undefined) return { ...reply, text: clean(reply.text) };
 			return { text: withNote([clean(reply.text), ...refusals(tab.refused, clean), ...tab.record.take(tab.page.getURL(), clean), ...tab.said.splice(0).map((what) => `Not shown to anyone: ${cutTo(clean(what), 400)}.`)]) };
 		} catch (error) {

@@ -121,7 +121,7 @@ export class BrowserTools {
 				if (of.used && this.#known.get(work.id) === of) this.#tell({ type: "commands", work: work.id, commands: commands(), full: full() });
 			});
 		});
-		const ask = async (call: BrowserCall, stop?: AbortSignal): Promise<BrowserReply> => {
+		const ask = async (call: BrowserCall, stop?: ToolContext["signal"]): Promise<BrowserReply> => {
 			const of = known();
 			of.used = true;
 			await of.asking;
@@ -132,7 +132,7 @@ export class BrowserTools {
 				this.#tell({ type: "commands", work: work.id, commands: commands(), full: false });
 			}, TIER_MS).unref();
 			const id = this.#nextId++;
-			stop?.addEventListener("abort", () => this.#tell({ type: "cancel", work: work.id, id }), { once: true });
+			stop?.addEventListener("abort", () => this.#tell({ type: "cancel", work: work.id, id }));
 			return new Promise((resolve) => {
 				this.#asked.set(id, resolve);
 				this.#tell({ type: "browser", id, work: work.id, call, commands: commands(), full: full() });
