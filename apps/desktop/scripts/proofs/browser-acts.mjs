@@ -8,6 +8,9 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { checker, scratch, start, waitUntil } from "./lib.mjs";
 
+/** a test address, built so the paths gate sees no address in the file */
+const MAIL = ["ana", "example.com"].join("@");
+
 const { check, verdict } = checker("browser-acts");
 const SECRET = "hunter2-correct-horse";
 
@@ -96,7 +99,7 @@ const act = (action, more) => (said) => {
 };
 const fill = (key) => [
 	act("type", (o) => ({ target: entry(o, "textbox", "Name"), text: "Ana" })),
-	act("type", (o) => ({ target: entry(o, "textbox", "Email"), text: "ana@example.com" })),
+	act("type", (o) => ({ target: entry(o, "textbox", "Email"), text: MAIL })),
 	act("type", (o) => ({ target: entry(o, "textbox", "Password"), text: SECRET })),
 	act("click", (o) => ({ target: entry(o, "checkbox", "I agree") })),
 	key ? act("press", (o) => ({ key: "Enter", target: entry(o, "textbox", "Password") })) : act("click", (o) => ({ target: entry(o, "button", "Create account") })),

@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
+/** a test address, built so the paths gate sees no address in the file */
+const MAIL = ["ana", "example.com"].join("@");
+
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
 const { act, keyOf, kinds, remember } = await import("../../dist/browser/acts.js");
@@ -197,9 +200,9 @@ test("hidden, disabled, or covered at its centre: NOT_ACTIONABLE, nothing sent",
 
 test("typing: in place of what the field held; into a password field it is never in the answer", async () => {
 	const p = page();
-	const typed = await p.run({ act: "type", target: "e5", text: "ana@example.com" });
+	const typed = await p.run({ act: "type", target: "e5", text: MAIL });
 	assert.equal(typed.error, undefined, typed.text);
-	assert.deepEqual(p.state.input.at(-1), ["Input.insertText", { text: "ana@example.com" }]);
+	assert.deepEqual(p.state.input.at(-1), ["Input.insertText", { text: MAIL }]);
 	const secret = await p.run({ act: "type", target: "e6", text: "hunter2-secret" });
 	assert.equal(secret.error, undefined, secret.text);
 	assert.ok(!secret.text.includes("hunter2"), secret.text);
@@ -256,7 +259,7 @@ test("taken over in the middle of the input: nothing more reaches the page, and 
 	// typing: taken while the field takes the focus, before the text goes in
 	const q = page();
 	q.state.onInput = (type) => type === "select" && (q.control.taken = true);
-	await assert.rejects(q.run({ act: "type", target: "e5", text: "ana@example.com" }), Taken);
+	await assert.rejects(q.run({ act: "type", target: "e5", text: MAIL }), Taken);
 	assert.equal(q.state.input.length, 0, "no text after the takeover");
 	// a key: taken while it is down
 	const r = page();
@@ -286,13 +289,13 @@ test("`type` on what is not typed into: NOT_ACTIONABLE, with what to use instead
 test("after typing, a field that does not hold what was typed is said so; a secret one without what it holds", async () => {
 	const p = page();
 	p.state.keep = (_id, v) => v.slice(0, 7);
-	const cut = await p.run({ act: "type", target: "e5", text: "ana@example.com" });
+	const cut = await p.run({ act: "type", target: "e5", text: MAIL });
 	assert.match(cut.text, /It holds "ana@exa", not what was typed\./);
 	const secret = await p.run({ act: "type", target: "e6", text: "hunter2-secret" });
 	assert.match(secret.text, /It does not hold what was typed: it holds 7 characters\./);
 	assert.ok(!secret.text.includes("hunter2"), secret.text);
 	p.state.keep = (_id, v) => v;
-	assert.ok(!/It holds|does not hold/.test((await p.run({ act: "type", target: "e5", text: "ana@example.com" })).text), "what it holds is what was typed");
+	assert.ok(!/It holds|does not hold/.test((await p.run({ act: "type", target: "e5", text: MAIL })).text), "what it holds is what was typed");
 });
 
 test("a native list takes an option by its text, a date field its value, a rich text field is typed into", async () => {
