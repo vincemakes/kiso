@@ -259,7 +259,9 @@ export class ModelPages {
 		if ("error" in opened) return refuse(`The page could not be opened: ${opened.error}.`);
 		const tab = this.#tabs.modelTabs(id).find((t) => t.id === opened.tab);
 		if (tab === undefined) return refuse(`The page ${work.gone.get(opened.tab) ?? "was closed"} while it opened.`, "failed");
-		return queued(tab.id, tab.lease, () => this.#opened(id, work, tab, opened.failed, call), stop, "open").finally(() => done(tab));
+		// a page that failed is closed outside its queue: closing it ends its lease, which would answer for it with only that it closed
+		const read = opened.failed === undefined ? queued(tab.id, tab.lease, () => this.#look(id, work, tab, call, call.file), stop, "open") : Promise.resolve(this.#failed(tab, opened.failed));
+		return read.finally(() => done(tab));
 	}
 
 	/** Under the limit over all conversations: the page of another one that was used longest ago is closed, and never one in use. */
@@ -273,14 +275,11 @@ export class ModelPages {
 		return true;
 	}
 
-	async #opened(id: string, work: Work, tab: ModelTab, failed: string | undefined, call: Extract<BrowserCall, { op: "open" }>): Promise<BrowserReply> {
-		if (failed !== undefined) {
-			const words = refusals(tab.refused, cleaner());
-			this.#tabs.close(tab.id);
-			const why = /^ERR_(ABORTED|FAILED)$/.test(failed) ? "it answered with no page (a download is refused)" : failed;
-			return refuse([`The page could not be opened: ${why}.`, ...words].join("\n"), "failed");
-		}
-		return this.#look(id, work, tab, call, call.file);
+	#failed(tab: ModelTab, failed: string): BrowserReply {
+		const words = refusals(tab.refused, cleaner());
+		this.#tabs.close(tab.id);
+		const why = /^ERR_(ABORTED|FAILED)$/.test(failed) ? "it answered with no page (a download is refused)" : failed;
+		return refuse([`The page could not be opened: ${why}.`, ...words].join("\n"), "failed");
 	}
 
 	/** The page's port, when using it needs the person's yes now (using.ts); undefined when it does not. */

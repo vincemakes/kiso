@@ -319,7 +319,7 @@ async function proof() {
 	tabs.modelTabs("one").find((t) => t.id === crash).page.forcefullyCrashRenderer();
 	await waitUntil(() => tabs.owner(crash) === undefined, 5_000);
 	const crashed = await look("one", crash, [mine.pid]);
-	check(crashed.error !== undefined && /it crashed\. Open it again/.test(crashed.text), `a crash is said (${crashed.text})`);
+	check(crashed.error !== undefined && /it crashed, and with it what was typed in it and where it stood\. Open it again/.test(crashed.text), `a crash is said (${crashed.text})`);
 	const during = idOf(await open("one", mine.url(), [mine.pid]));
 	const looking = look("one", during, [mine.pid]);
 	await sleep(150);

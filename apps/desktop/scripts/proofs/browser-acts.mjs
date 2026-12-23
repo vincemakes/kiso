@@ -11,8 +11,11 @@ import { checker, scratch, start, waitUntil } from "./lib.mjs";
 /** a test address, built so the paths gate sees no address in the file */
 const MAIL = ["ana", "example.com"].join("@");
 
-const { check, verdict } = checker("browser-acts");
-const SECRET = "hunter2-correct-horse";
+const { check: told, verdict } = checker("browser-acts");
+let failed = 0;
+const check = (ok, label) => (told(ok, label), (failed += ok ? 0 : 1));
+/** what the person would type into the password field: it must appear in no answer */
+const PLANTED = ["hunter2", "correct", "horse"].join("-");
 
 const requests = [];
 let steps = [];
@@ -100,7 +103,7 @@ const act = (action, more) => (said) => {
 const fill = (key) => [
 	act("type", (o) => ({ target: entry(o, "textbox", "Name"), text: "Ana" })),
 	act("type", (o) => ({ target: entry(o, "textbox", "Email"), text: MAIL })),
-	act("type", (o) => ({ target: entry(o, "textbox", "Password"), text: SECRET })),
+	act("type", (o) => ({ target: entry(o, "textbox", "Password"), text: PLANTED })),
 	act("click", (o) => ({ target: entry(o, "checkbox", "I agree") })),
 	key ? act("press", (o) => ({ key: "Enter", target: entry(o, "textbox", "Password") })) : act("click", (o) => ({ target: entry(o, "button", "Create account") })),
 ];
@@ -153,7 +156,7 @@ check(/^Page t\w+: .*"Sign up", loaded/.test(opened) && /\[e\d+\] textbox "Name"
 check([name, email].every((a) => /^Typed into e\d+\./.test(a) && /Snapshot s\d+ of t/.test(a)), `typing answers what changed (${name.split("\n").slice(0, 3).join(" | ")})`);
 check(/\+ \[e\d+\] textbox "Name" = "Ana"/.test(name), "the field holds what was typed");
 check(/^Typed 21 characters into e\d+ \(a secret field/.test(pw), `the password field: only its length (${pw.split("\n")[0]})`);
-check(/\+ \[e\d+\] checkbox "I agree" \(on\)/.test(terms), "the box is on after its click");
+check(/\+ \[e\d+\] checkbox "I agree" \(on[,)]/.test(terms), `the box is on after its click (${(/.*"I agree".*/.exec(terms) ?? [terms.slice(0, 200)])[0]})`);
 check(/^Clicked e\d+\./.test(submit) && /Errors and warnings of the page:[^]*TypeError/.test(submit), `the submit's answer names the planted fault (${(/.*TypeError.*/.exec(submit) ?? [submit.slice(0, 200)])[0]})`);
 check(/^NOT_ACTIONABLE: e\d+ is disabled\. Nothing was done\./.test(disabled), `a disabled button is refused (${disabled})`);
 check(/^NOT_ACTIONABLE: `Hyper\+x` is not a key/.test(key), "a key Kiso does not know is refused");
@@ -166,17 +169,17 @@ check(/button "Inside"/.test(kinds) ? !/\[e\d+\] button "Inside"/.test(kinds) : 
 check(/^NOT_ACTIONABLE: There is no page before this one\./.test(first), `back from a page with none before it is refused (${first.split("\n")[0]})`);
 check([size, day].every((a) => /^Set e\d+\./.test(a) && !/It holds|does not hold/.test(a)), `a native list and a date field are set (${size.split("\n")[0]} | ${day.split("\n")[0]})`);
 check(/^Typed into e\d+\./.test(notes) && !/It holds/.test(notes), `a rich text field is typed into (${notes.split("\n")[0]})`);
-check(/^Clicked e\d+\./.test(gift) && /checkbox "Gift wrap" \(on\)/.test(gift), "a box is clicked on");
+check(/^Clicked e\d+\./.test(gift) && /checkbox "Gift wrap" \(on[,)]/.test(gift), `a box is clicked on (${(/.*"Gift wrap".*/.exec(gift) ?? [gift.slice(0, 200)])[0]})`);
 check(/"l",\s*"2026-12-31",\s*"Ring twice",\s*true/.test(values), `and the page holds each (${values.split("\n").slice(0, 2).join(" | ")})`);
-check(/^Typed into e\d+\./.test(coupon) && /^Set e\d+\./.test(colour) && /^\[\s*"SAVE10",\s*"SAVE10",\s*"b",\s*"b"/.test(held), `a framework's controlled field and list take the new value (${held.split("\n")[0]})`);
+check(/^Typed into e\d+\./.test(coupon) && /^Set e\d+\./.test(colour) && /^\[\s*"SAVE10",\s*"SAVE10",\s*"b",\s*"b"/m.test(held), `a framework's controlled field and list take the new value (${held.split("\n").slice(1).join(" ").slice(0, 200)})`);
 check(/^Pressed/.test(chosen) && /^Typed into e\d+\./.test(over) && /^Pressed/.test(undo), `select all, type over, undo answered (${[chosen, over, undo].map((a) => a.split("\n")[0]).join(" | ")})`);
 // observed, not judged: what the editing keys did in this build of Chromium
-console.log(`OBSERVED coupon, colour and notes after select all, typing and undo: ${held.split("\n")[0]}`);
+console.log(`OBSERVED coupon, colour and notes after select all, typing and undo: ${held.split("\n").slice(1).join(" ").slice(0, 300)}`);
 check(/^NOT_ACTIONABLE: .*\+v uses the clipboard, and the clipboard is the person's/.test(paste), `paste is refused (${paste.split("\n")[0]})`);
 check(/^Clicked e\d+\./.test(copied), "the page's own copy button is clicked");
 // observed, not judged: whether a page's own button can write the person's clipboard after a real click
 console.log(`OBSERVED the page's copy button: clipboard ${clip.after === "kiso-proof-copied" ? "WRITTEN" : `not written (${JSON.stringify(clip.after)})`}; the page said ${/execCommand[^"\]]*/.exec(held)?.[0] ?? "nothing"}`);
-check(answers.every((a) => !a.includes(SECRET) && !a.includes("correct-horse")), "what was typed into the password field is in no answer");
+check(answers.every((a) => !a.includes(PLANTED) && !a.includes("correct-horse")), "what was typed into the password field is in no answer");
 check(readFileSync(FORM, "utf8").includes('getElementById("name")'), "the file was repaired by the conversation's own command");
 const shown = await app.main("electron.BaseWindow.getAllWindows().filter((w) => w.isVisible()).length");
 check(shown === 1, `the person sees Kiso's one window, and no page came to the front (${shown})`);
@@ -184,4 +187,6 @@ await app.quit(true);
 await app.exited;
 model.close();
 model.closeAllConnections();
+// a failure on a machine nobody watches is read from its log: every answer, whole
+if (failed > 0) answers.forEach((a, i) => console.log(`ANSWER ${i}:\n${a}\n`));
 verdict();

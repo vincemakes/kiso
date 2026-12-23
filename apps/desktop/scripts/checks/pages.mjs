@@ -90,3 +90,22 @@ test("an address that is none is refused in words", async (t) => {
 	assert.equal(reply.error, "refused");
 	assert.match(reply.text, /is not an HTML file of the folder or an http address/);
 });
+
+test("a page that could not be opened says why, though closing it ends its lease: a download, and a server that never answers", async (t) => {
+	const { Lease } = await import("../../dist/browser/lease.js");
+	for (const [failed, words] of [["ERR_ABORTED", /could not be opened: it answered with no page \(a download is refused\)\./], ["no answer in 10 seconds", /could not be opened: no answer in 10 seconds\./]]) {
+		const { asked, origin, pages } = made(t);
+		const lease = new Lease();
+		const tab = { id: "t1", owner: "model", lease, refused: [], use: { calls: 1, at: 0 }, page: { getURL: () => `${origin}/a.html` } };
+		let open = true;
+		const tabs = { modelTabs: () => (open ? [tab] : []), grant: () => undefined, openModel: async () => ({ tab: "t1", failed }), close: () => ((open = false), lease.end("the page was closed")) };
+		const mine = new ModelPages(tabs, () => new Set(), () => HOST, () => new Promise((ok) => asked.push(ok)));
+		t.after(() => mine.stop());
+		const reply = mine.answer("w", { op: "open", url: `${origin}/a.html`, allowed: true, scroll: 0, picture: false }, [], true);
+		await settled();
+		while (asked.length > 0) asked.shift()({ processes: new Map([[77, { pid: 77, ppid: 1, started: "Mon" }]]), listeners: new Map([[server.address().port, new Set([77])]]) });
+		const said = await reply;
+		assert.match(said.text, words, said.text);
+		assert.equal(open, false, "and it is closed");
+	}
+});
