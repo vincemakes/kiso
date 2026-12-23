@@ -88,8 +88,8 @@ describe("Open in", () => {
 		expect(copy.headers["content-disposition"]).toBe(`attachment; filename="a_page__rm_-rf__.html"; filename*=UTF-8''a%20page%3B%20rm%20-rf%20~.html`);
 	});
 	it("keeps a name in any script: the plain form for an old browser, the file's own in filename*", () => {
-		// a report, in Chinese, with a space, quotes (Windows allows no double quote in a name), parentheses and an emoji
-		const name = process.platform === "win32" ? "\u62a5\u544a 'v1' (x)*\u{1f600}.docx" : "\u62a5\u544a 'v1' \"x\" (y)*\u{1f600}.docx";
+		// a report, in Chinese, with a space, quotes, parentheses, a star and an emoji (Windows allows no double quote and no star in a name)
+		const name = process.platform === "win32" ? "\u62a5\u544a 'v1' (x)\u{1f600}.docx" : "\u62a5\u544a 'v1' \"x\" (y)*\u{1f600}.docx";
 		writeFileSync(join(root, name), "x");
 		const header = savedCopy(root, name).headers["content-disposition"] ?? "";
 		const [plain, own] = header.split("; filename*=UTF-8''");
