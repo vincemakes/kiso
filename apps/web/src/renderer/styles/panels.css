@@ -3,9 +3,10 @@
 .work { position: relative; flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; }
 .chat { position: relative; flex: 1 1 var(--m); min-width: var(--m); }
 .bench { position: relative; --half: max(var(--m), min(var(--pick-b, var(--all) / 2), var(--all) - var(--m) - var(--in) - var(--gap))); flex: none; width: 0; overflow: clip; display: flex; }
+.bench[data-open]:not([data-moving]) { overflow-clip-margin: 1px; } /* only open: closed, a pixel of what it holds would show */
 .bench[data-open] { width: max(var(--m), min(var(--pick-b, 50%), 100% - var(--m) - var(--in) - var(--gap))); }
 .bench[data-full][data-open] { width: 100%; }
-.panel { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.panel { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: clip; overflow-clip-margin: 1px; }
 .win .work:has(> .bench[data-full][data-open]:not([data-moving])) > .chat { flex: 0 0 0; min-width: 0; margin: 0; box-shadow: none; overflow: hidden; }
 /* on its way (panels/Bench.tsx): what slides in or out has the width it ends at, so no card moves to another row; under --m the conversation leaves to the left, whole */
 .bench[data-moving] { transition: width var(--move); }

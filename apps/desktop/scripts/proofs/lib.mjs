@@ -102,6 +102,8 @@ export async function start({ home, profile = join(home, "profile"), workspace, 
 		app.count = (q) => app.eval(`document.querySelectorAll(${JSON.stringify(q)}).length`);
 	};
 	app.send = async (text) => {
+		// an empty conversation draws its box only once the host has said it is home
+		await waitUntil(() => app.eval(`document.querySelector("textarea") !== null`), 30_000);
 		await app.eval(`(() => { const t = document.querySelector("textarea"); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 		await sleep(100);
 		// Send is off while the page has been connecting for more than 2 s: a click then does nothing, so it is waited for

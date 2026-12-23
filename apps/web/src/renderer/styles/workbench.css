@@ -1,9 +1,9 @@
 /* the Workbench's look: it stands on the window; the tab in front and every content are white on it */
 .panel .ptab:hover:not(.on) { background: var(--track); }
 /* the sheet beside it keeps the gap; alone in the window it keeps its own */
-.tabpane, .tabpane.page { padding: 1px 10px 10px 1px; }
+.tabpane, .tabpane.page { margin-left: -1px; padding: 1px 10px 10px 2px; } /* a pixel further out than the cards' place: their shadows reach 2 px left */
 .panel .pv-h { padding: 0 10px 0 6px; }
-.panel.full .tabpane { padding-left: 10px; }
+.panel.full .tabpane { padding-left: 11px; }
 .card, .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"], .tabpane .browser, .tabpane .diff, .tabpane > .empty { background: var(--raise); border-radius: 12px; box-shadow: var(--card); }
 .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"] { flex: 1 0 auto; padding: 10px; }
 .tabpane [data-panel-body="open"].served { flex: 1 1 0; min-height: 0; padding: 0; overflow: hidden; }
@@ -25,7 +25,7 @@
 .chg-h .sbtn:disabled .ico { opacity: 0.4; }
 .chg-h .cmenu { width: 290px; }
 .chg-h .way { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chg-list { flex: 1; min-height: 0; overflow: auto; margin: 0 -10px -10px -1px; padding: 1px 10px 10px 1px; }
+.chg-list { flex: 1; min-height: 0; overflow: auto; margin: 0 -10px -10px -2px; padding: 1px 10px 10px 2px; }
 .chg-list > .empty { padding: 14px; border-radius: 12px; background: var(--raise); box-shadow: var(--card); }
 .chg-list > .more-line { padding: 6px 12px; }
 .chg-b { position: relative; flex: 1; min-height: 0; display: flex; gap: 2px; }

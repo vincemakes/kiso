@@ -48,6 +48,9 @@ await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1500, height: 900, 
 await q(`window.__kiso.send("show short dates")`);
 await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1 && (await app.count("[data-field=changes-row]")) === 1, 30_000);
 
+/** Cards whose shadow (2 px to the left, 1 px up) a box they stand in cuts off at an edge they are inside: a clip lets it out by its margin, a scroller by none. */
+const cut = () => q(`[...document.querySelectorAll(".r-sec, .chg-h .cpill, .chg-list > .diff")].flatMap((e) => { const r = e.getBoundingClientRect(), out = []; for (let a = e.parentElement; a; a = a.parentElement) { const c = getComputedStyle(a), b = a.getBoundingClientRect(), m = c.overflowX === "clip" ? parseFloat(c.overflowClipMargin) || 0 : 0; const [x, y] = [b.left - m, b.top - m]; if (c.overflowX !== "visible" && b.width > 0 && ((r.left >= x && r.left - 2 < x - 0.25) || (r.top >= y && r.top - 1 < y - 0.25))) out.push(e.className.split(" ")[0] + " in " + a.className.split(" ")[0]); } return out; }).join()`);
+check((await cut()) === "", `the Overview's cards keep their shadows whole (${await cut()})`);
 // from the Overview: that file, in the whole branch
 /** A click on a changed file in the Overview, once it is listed there. */
 const pick = async (path) => {
@@ -73,6 +76,7 @@ const kinds = await q(`(() => { const of = (p) => [...new Set([...document.query
 check(kinds === "com,kw,num,str/com,kw,num,str/true", `in the code's colours, a block comment's lines each as one (${kinds})`);
 check((await q(`${card("public/logo.png")}.dataset.read`)) === "binary" && (await waitUntil(() => q(`(${card("public/logo.png", ".pic img")}?.naturalWidth ?? 0) === 30`))), "a changed picture is shown as the picture");
 await app.shot("changes-panel-light");
+check((await cut()) === "", `the Workbench's cards keep their shadows whole (${await cut()})`);
 await app.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
 await sleep(300);
 await app.shot("changes-panel-dark");
@@ -153,5 +157,42 @@ check(Math.abs(await offset(FAR)) <= 2 && (await asked()) < 60, `a click on a fi
 put(FAR, "export const part = 'changed';\n");
 await app.click("[data-act=changes-refresh]");
 check(await waitUntil(async () => /'changed'/.test(await q(`${card(FAR)}.textContent`)), 10_000), "the refresh key reads a file in view again");
+
+// read again while the list is scrolled down: the card read under a card just above the view stays where it is, and those not read yet keep their room
+const NEXT = "gen/part-151.ts", L = "document.querySelector('.chg-list')";
+await app.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", ...(await q(`(({ left, top }) => ({ x: left + 60, y: top + 60 }))(${L}.getBoundingClientRect())`)), deltaX: 0, deltaY: 40 });
+await sleep(300);
+await q(`${L}.scrollTop += ${card(FAR)}.getBoundingClientRect().bottom - ${L}.getBoundingClientRect().top - 20`);
+await sleep(800);
+const rooms = () => q(`[...${L}.querySelectorAll(':scope > [data-change]:not([data-read])')].slice(0, 50).map((e) => e.offsetHeight).join()`);
+const [was, roomsWere] = [await offset(NEXT), await rooms()];
+for (let i = 0; i < 300; i++) put(`gen/part-${String(i).padStart(3, "0")}.ts`, Array.from({ length: 40 }, (_, k) => `export const line${k} = ${i};`).join("\n"));
+await app.click("[data-act=changes-refresh]");
+await sleep(2000);
+check((await offset(NEXT)) === was && (await rooms()) === roomsWere, `after the refresh the file read stays at ${was} px (${await offset(NEXT)}), the unread above keep their room`);
+await q(`${L}.scrollTop -= 300`);
+check(await waitUntil(async () => /line39/.test(await q(`${card(FAR)}.textContent`)), 5_000), "the card above shows what was read once its top is back in view");
+// held with its top above the view, it still opens the unchanged lines asked for at once; and a card that runs past the view's bottom has
+// nothing under it to push: it shows a new reading at once
+git("add", "gen"), git("commit", "-qm", "forty lines");
+const lines = (i, v, n = 40) => Array.from({ length: n }, (_, k) => `export const line${k} = ${k === 0 || k === 39 || n > 40 ? `"${v}"` : i};`).join("\n");
+for (const i of [150, 152, 153]) put(`gen/part-${i}.ts`, lines(i, "a"));
+put(NEXT, lines(151, "a", 120));
+await app.click("[data-act=changes-scope]"), await app.click("[data-scope-row=uncommitted]");
+await waitUntil(async () => (await app.count(".chg-list > [data-change]")) === 4);
+await read(FAR);
+await q(`${L}.scrollTop += ${card(FAR)}.getBoundingClientRect().top - ${L}.getBoundingClientRect().top + 40`);
+await sleep(800);
+put(FAR, lines(150, "b"));
+await app.click("[data-act=changes-refresh]");
+await sleep(1500);
+await q(`${card(FAR, "[data-gap]")}.click()`);
+check(await waitUntil(async () => /line20 = 150/.test(await q(`${card(FAR)}.textContent`)), 3_000), "a card held above the view opens the unchanged lines at once");
+await q(`${L}.scrollTop += ${card(NEXT)}.getBoundingClientRect().top - ${L}.getBoundingClientRect().top + 100`);
+await sleep(800);
+const [at, past] = [await offset(NEXT), await q(`${card(NEXT)}.getBoundingClientRect().bottom > ${L}.getBoundingClientRect().bottom`)];
+put(NEXT, lines(151, "c", 120));
+await app.click("[data-act=changes-refresh]");
+check(past && (await waitUntil(async () => /"c"/.test(await q(`${card(NEXT)}.textContent`)), 5_000)) && (await offset(NEXT)) === at, `a card past both edges of the view shows the new reading at once, where it was (${at} px)`);
 await app.close();
 verdict();

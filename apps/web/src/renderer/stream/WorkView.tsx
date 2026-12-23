@@ -23,7 +23,7 @@ interface Props {
 	readonly session: Session;
 	readonly auto: string | null;
 	/** what an empty Work shows under its title: the tray under the input box */
-	readonly home?: { readonly tray: ReactNode; readonly where: ReactNode; readonly update?: ReactNode };
+	readonly home?: { readonly tray: ReactNode; readonly where: ReactNode; readonly update?: ReactNode; readonly used?: boolean };
 	/** an approval a notification pointed at: scrolled to and focused once its card is there */
 	readonly focusDecision?: string | null;
 	readonly onFocused?: () => void;
@@ -72,7 +72,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const { turns, tasks } = session.state;
 	const elsewhere = elsewhereOf(session.state); // finding #42: another process holds the Work: watched, nothing answered, stopped or sent here
 	const live = isLive(session.state);
-	const running = live && elsewhere === null;
+	const running = live && elsewhere === null && !session.stale(); // the state kept from before a switch away says nothing yet about a run
 	// ADR-0062 S3: with exactly one approval open, a typed line declines it (if it is still open once the line is in) and becomes the next instruction (queued first, so
 	// it is admitted once at the boundary after the decline); with several open, none is declined and the line waits as a steer
 	const open = isInterrupted(session.state) || elsewhere !== null ? [] : (turns.at(-1)?.items ?? []).filter((i) => i.kind === "ask" && i.decision === "open"); // a run cut off (Resume): its old approval is dead, typing declines nothing
@@ -336,7 +336,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{message}
 				</div>
 			) : null}
-			{turns.length === 0 && home !== undefined && session.loaded() ? (
+			{turns.length === 0 && home !== undefined && home.used !== true && session.loaded() ? (
 				<div className="homebox" data-kind="home">
 					<h1>{t.homeTitle}</h1>
 					{home.update}
@@ -344,7 +344,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 						{home.tray}
 					</Composer>
 				</div>
-			) : (
+			) : turns.length === 0 && home !== undefined && home.used !== true && down === null ? null /* maybe home's, once read: a box typed into now would be replaced, the input method's word broken off; one the list says has runs keeps its own */ : (
 				<Composer end={behind && turns.length > 0 ? <button className="latest" data-act="latest" onClick={() => toBottom(true)}>{t.latest}</button> : null} down={down} held={held} hint={asking ? t.answerHint : open.length === 1 ? t.declineHint : null} view={session.view} running={running} suggestion={suggestion} onSend={(x) => (toBottom(), session.send(x))} onSteer={steer} onStop={() => void session.abort()}>
 					{/* not while it loads: an empty Work becomes home, with its own row, and until then its folder is not known */}
 					{session.loaded() ? home?.where : null}
