@@ -181,7 +181,7 @@ em.minus { font-style: normal; color: var(--red); }
 .ask.stall p.note { margin: 8px 0 0; font-size: 12px; }
 .verdict { margin-top: 8px; }
 .verdict pre { margin: 0 0 8px; }
-.toast { position: absolute; left: 50%; bottom: calc(var(--comp-h, 90px) + 26px); transform: translateX(-50%); background: var(--tip); color: var(--on-scrim); font-size: 12.5px; padding: 6px 14px; border-radius: 14px; animation: in 0.3s var(--ease) both; }
+.toast { position: absolute; left: 50%; bottom: calc(var(--comp-h, 90px) + 18px); transform: translateX(-50%); background: var(--tip); color: var(--on-scrim); font-size: 12.5px; padding: 6px 14px; border-radius: 14px; animation: in 0.3s var(--ease) both; }
 
 /* the "Latest" pill: the person scrolled up while the stream goes on */
 /* a Work being opened: shown after a moment, so a quick one never flashes it */

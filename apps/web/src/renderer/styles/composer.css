@@ -1,6 +1,6 @@
 /* the two composers, the only glass: a conversation's box in a tray the text scrolls under, and home's one box with a strip below. The glass is
    a layer of its own (::before): on the box itself it would hold a phone's menus, which are fixed to the window */
-.comp { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(652px, calc(100% - 44px)); padding: 4px; }
+.comp { position: absolute; left: 50%; bottom: var(--foot); transform: translateX(-50%); width: min(652px, calc(100% - 44px)); padding: 4px; }
 .comp > *, .box > :not(.cmenu) { position: relative; }
 .comp:not(.inline)::before, .inline .box::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .comp:not(.inline) { border-radius: 24px; }
