@@ -85,7 +85,7 @@ check(["/.env 403 dot-file", "/%2e%2e%2f.env 403 dot-file", "/%2e%2e%2fother/not
 const raw = (path, host, method = "GET") => new Promise((resolve, reject) => request({ host: "localhost", port, path, method, headers: { host } }, (res) => (res.resume(), resolve(res))).on("error", reject).end());
 const page = await raw("/index.html", `localhost:${port}`);
 const csp = page.headers["content-security-policy"];
-check(csp === `sandbox allow-scripts; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; frame-ancestors ${HOST}` && page.headers["access-control-allow-origin"] === "*" && page.headers["x-content-type-options"] === "nosniff", `every response: ${csp}; ACAO *; nosniff`);
+check(csp === `sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'; frame-ancestors ${HOST}` && page.headers["access-control-allow-origin"] === "*" && page.headers["x-content-type-options"] === "nosniff", `every response: ${csp}; ACAO *; nosniff`);
 check((await raw("/index.html", `127.0.0.1:${port}`)).statusCode === 403 && (await raw("/index.html", `evil.example:${port}`)).statusCode === 403 && (await raw("/index.html", `localhost:${port}`, "HEAD")).statusCode === 200, "a request under another Host name is refused (DNS rebinding); HEAD is served");
 check(/^http:\/\/localhost:\d+\//.test(url) && new URL(HOST).hostname === "127.0.0.1", "the preview is on localhost while the app is on 127.0.0.1: the browser never sends it the app's cookie");
 await app.click("[data-act=panel-close]");

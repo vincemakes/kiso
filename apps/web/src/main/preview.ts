@@ -9,7 +9,8 @@ import { basename, dirname, extname, join, sep } from "node:path";
  * than the page's (the page on 127.0.0.1: the preview on localhost), so the browser never sends it the kiso cookie and it is
  * another origin. Its root is the entry file's own directory. It refuses anything outside it, every dot-file and dot-directory,
  * key-like names and node_modules; GET and HEAD only, no listings. Every response carries a CSP sandbox (an opaque origin that
- * may run scripts) that lets the page load https and its own files and reach no http address. It closes ten minutes after its
+ * may run scripts, and submit a form to its own server only: a page's form handler runs, as in the model's browser) that lets the
+ * page load https and its own files and reach no http address. It closes ten minutes after its
  * last request, or when its last view closes. The panel frames it with sandbox="allow-scripts" only.
  *
  * A thumbnail is drawn without a click, so it has a server of its own per folder whose answers allow no script and no https:
@@ -126,7 +127,7 @@ export class Previews {
 	}
 
 	async #start(key: string, root: string, name: string, ancestor: string, thumb: boolean): Promise<Preview> {
-		const policy = thumb ? "sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self' data: blob:; form-action 'self'" : "sandbox allow-scripts; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:";
+		const policy = thumb ? "sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self' data: blob:; form-action 'self'" : "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'";
 		const headers = {
 			"content-security-policy": `${policy}; frame-ancestors ${ancestor}`,
 			...(thumb ? { "x-dns-prefetch-control": "off" } : {}),
