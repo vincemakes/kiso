@@ -9,13 +9,13 @@ const STUB = `(() => {
 	const heard = [];
 	window.__calls = [];
 	window.__emit = (e) => heard.forEach((f) => f(e));
-	// for the pictures, a page drawn where the desktop app would lay its view
+	// for the pictures, a page drawn where the desktop app would lay its view, with its corners (tabs.ts rounds the view by 12)
 	const FORM = '<body style="font:16px system-ui;margin:40px;background:#fff;color:#222"><h1>Order for Saturday</h1><p><label>Name<br><input value="Test Customer" style="font:inherit;width:90%;padding:10px"></label></p><p><label>Phone<br><input value="555 01" style="font:inherit;width:90%;padding:10px"></label></p><button style="font:inherit;padding:12px 24px">Place order</button></body>';
 	const drawn = (c) => {
 		const hole = document.querySelector(".kp-hole");
 		let f = hole?.querySelector("iframe");
 		if (hole && !f) (f = document.createElement("iframe"), f.srcdoc = FORM, hole.prepend(f));
-		if (f) f.style.cssText = "position:absolute;left:0;top:0;border:0;transform-origin:0 0;width:" + window.__width + "px;height:800px;transform:scale(" + c.rect.width / window.__width + ")";
+		if (f) f.style.cssText = "position:absolute;left:0;top:0;border:0;border-radius:" + 12 * window.__width / c.rect.width + "px;transform-origin:0 0;width:" + window.__width + "px;height:800px;transform:scale(" + c.rect.width / window.__width + ")";
 	};
 	window.kisoBrowser = { listen: (f) => void heard.push(f), call: async (c) => (window.__calls.push(c), c.op === "bounds" && drawn(c), {}) };
 })();`;
@@ -59,7 +59,8 @@ for (const [w, h, width] of [[1500, 760, 1280], [600, 760, 390], [420, 760, 390]
 // pictures: the pane as the Workbench lays it, beside the conversation and across the window
 await q(`document.querySelector(".kisopage").removeAttribute("style")`);
 for (const width of [1280, 390]) {
-	await model({ width, pointer: { x: width / 2 - 60, y: 270, act: "type", name: "Phone" } });
+	// the stand-in's Phone field, at its middle: where the desktop app would point (browser-live holds the real pointer on the real field)
+	await model({ width, pointer: { x: 40 + 0.45 * (width - 80), y: 212, act: "type", name: "Phone" } });
 	await sleep(300);
 	await app.shotBoth(`kiso-page-${width}`);
 	await app.click('[data-act="panel-full"]');
@@ -69,6 +70,9 @@ for (const width of [1280, 390]) {
 	await sleep(600);
 }
 
+// the veil's edge has the view's shape: the desktop app rounds every corner of the view by 12 (browser/tabs.ts)
+const corners = await q(`(() => { const c = getComputedStyle(document.querySelector(".kp-veil")); return [c.borderTopLeftRadius, c.borderTopRightRadius, c.borderBottomRightRadius, c.borderBottomLeftRadius]; })()`);
+check(corners.every((r) => r === "12px"), `the veil's edge is rounded like the view, at every corner (${corners.join(" ")})`);
 /** a key or a press on the veil: whether it took the page, whether it reached the app's own listeners, and whether it was kept from the page */
 const on = (make) => q(`(() => { const v = document.querySelector(".kp-veil"); v.focus(); const n = window.__calls.filter((c) => c.op === "take").length; const e = ${make}; let reached = false; const f = () => (reached = true); addEventListener(e.type, f); const kept = !v.dispatchEvent(e) && !reached; removeEventListener(e.type, f); return { took: window.__calls.filter((c) => c.op === "take").length > n, kept, reached }; })()`);
 const key = (key, mods = {}) => on(`new KeyboardEvent("keydown", ${JSON.stringify({ key, bubbles: true, cancelable: true, ...mods })})`);
