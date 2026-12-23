@@ -24,31 +24,22 @@ const oneColour = (colour, other) => `<svg xmlns="http://www.w3.org/2000/svg" vi
 </svg>
 `;
 
-const LIGHT = ["#82a8f0", "#c9bdcf", "#f0a17b"], DARK = ["#5478c4", "#6b6472", "#b87350"]; // as --tile-1 to --tile-3 in styles/tokens.css
-const stops = (colours) => colours.map((c, i) => `.kiso-tab${i}{stop-color:${c}}`).join("");
-const small = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>${stops(LIGHT)}@media (prefers-color-scheme:dark){${stops(DARK)}}</style><linearGradient id="kiso-tab" x2="1" y2="1">${[0, 0.5, 1].map((o, i) => `<stop class="kiso-tab${i}" offset="${o}"/>`).join("")}</linearGradient><path fill="url(#kiso-tab)" d="${TILE}"/><path transform="${scaled(0.82)}" fill="#fff" fill-rule="evenodd" d="${MARK}"/></svg>
+const LIGHT = ["#2560e8", "#7a5bb8", "#f0682c"], DARK = ["#7fb0ff", "#cbb2e6", "#ff9a63"]; // the mark, as --tile-1 to --tile-3 in styles/tokens.css
+const EDGE = ["#fff", "#d9dbe2"], NIGHT = ["#26282f", "#3a3d46"]; // the tile and its line, as --tile and --tile-line
+const paint = (colours, [tile, line]) => `${colours.map((c, i) => `.kiso-tab${i}{stop-color:${c}}`).join("")}.kiso-tile{fill:${tile};stroke:${line}}`;
+/** Corner to corner over the mark, in the mark's own measure. */
+const across = (id, stop) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="92" y2="92">${[0, 1, 2].map(stop).join("")}</linearGradient>`;
+const small = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>${paint(LIGHT, EDGE)}@media (prefers-color-scheme:dark){${paint(DARK, NIGHT)}}</style>${across("kiso-tab", (i) => `<stop class="kiso-tab${i}" offset="${i / 2}"/>`)}<path class="kiso-tile" stroke-width="3" transform="${scaled(0.97)}" d="${TILE}"/><path transform="${scaled(0.8)}" fill="url(#kiso-tab)" fill-rule="evenodd" d="${MARK}"/></svg>
 `;
 
-/** A disc of colour blurred by 15 (a Gaussian), as a gradient: Chrome's own blur leaves streaks at 1024 px. */
-const glow = (id, x, y, r, colour, opacity) => {
-	const end = r + 45, at = (d) => { let sum = 0; for (let u = -r; u <= r; u++) for (let v = -r; v <= r; v++) if (u * u + v * v <= r * r) sum += Math.exp(-((u - d) ** 2 + v * v) / 450); return sum / (450 * Math.PI); };
-	const falls = Array.from({ length: 25 }, (_, i) => `<stop offset="${+(i / 24).toFixed(4)}" stop-color="${colour}" stop-opacity="${(i === 24 ? 0 : at((end * i) / 24) * opacity).toFixed(4)}"/>`).join("");
-	return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${end}">${falls}</radialGradient>`;
-};
-
-/** The large logo: the ground, home's wash made stronger, and the mark in white glass. `view` is the part of the drawing that is seen. */
+/** The large logo: a white tile with a thin line, so that it has an edge on white, and the mark in colour. `view` is the part of the drawing that is seen. */
 const large = (ground, view) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}"><defs>
-<linearGradient id="t" x2="1" y2="1"><stop stop-color="#dfe8f8"/><stop offset="1" stop-color="#f6e4da"/></linearGradient>
-<linearGradient id="f" x1=".35" x2=".65" y2="1"><stop stop-color="#fff" stop-opacity=".92"/><stop offset="1" stop-color="#fff" stop-opacity=".5"/></linearGradient>
-<linearGradient id="h" x1=".5" x2=".5" y2="1"><stop stop-color="#fff"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<radialGradient id="l"><stop stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-<clipPath id="c"><path d="${MARK}" clip-rule="evenodd"/></clipPath><clipPath id="q"><path d="${ground}"/></clipPath>
-<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="#161a26" flood-opacity=".22"/></filter>
-<filter id="o" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" flood-color="#161a26" flood-opacity=".2"/></filter>
-${glow("a", 12, 10, 46, "#7fa6ee", 0.62)}${glow("b", 92, 94, 44, "#efa47f", 0.66)}</defs>
-<path d="${ground}" fill="url(#t)" filter="url(#o)"/>
-<g clip-path="url(#q)"><path d="${ground}" fill="url(#a)"/><path d="${ground}" fill="url(#b)"/>${ground === TILE ? `<path d="${TILE}" fill="none" stroke="url(#h)" stroke-width="1.1"/>` : ""}</g>
-<g transform="${scaled(0.69)}"><path d="${MARK}" fill-rule="evenodd" fill="url(#f)" filter="url(#s)"/><g clip-path="url(#c)"><circle cx="34" cy="6" r="66" fill="url(#l)"/><path d="${MARK}" fill="none" stroke="url(#h)" stroke-width="1.7"/></g></g></svg>`;
+<linearGradient id="t" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f0f1f5"/></linearGradient>
+${across("f", (i) => `<stop offset="${i / 2}" stop-color="${LIGHT[i]}"/>`)}
+<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="#161a26" flood-opacity=".2"/></filter>
+<filter id="o" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" flood-color="#161a26" flood-opacity=".2"/></filter></defs>
+<path d="${ground}" fill="url(#t)" filter="url(#o)"/>${ground === TILE ? `<path d="${TILE}" transform="${scaled(0.994)}" fill="none" stroke="#161a26" stroke-opacity=".12" stroke-width=".6"/>` : ""}
+<path transform="${scaled(0.69)}" d="${MARK}" fill-rule="evenodd" fill="url(#f)" filter="url(#s)"/></svg>`;
 
 const chrome = await startChrome();
 const tab = await chrome.open(`data:text/html,${encodeURIComponent("<!doctype html><script>window.__kiso=1</script>")}`);
