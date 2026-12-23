@@ -84,6 +84,12 @@ test("a model's page may be shown where its tab is, taken and given back, and no
 	refused({ ...ok, frameOrigin: "http://127.0.0.1:4378" }, { op: "take", tab: MODEL }, /origin/);
 });
 
+test("kiso's page, as it starts listening, may ask to hear of every page of the model's as it is now; nothing else rides on that call", () => {
+	assert.deepEqual(admit(ok, { op: "models" }, owners), { ok: true, call: { op: "models" } });
+	refused(ok, { op: "models", tab: MODEL }, /not a valid call/);
+	refused({ ...ok, frameOrigin: "http://127.0.0.1:4378" }, { op: "models" }, /origin/);
+});
+
 test("a second server on 127.0.0.1, another port, is another origin", () => {
 	for (const origin of ["http://127.0.0.1:4378", "http://127.0.0.1:80", "http://127.0.0.1", "https://127.0.0.1:4377", "http://127.0.0.1:43770"]) refused({ ...ok, frameOrigin: origin }, { op: "open", url: "https://example.com/" }, /origin/);
 });

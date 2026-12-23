@@ -12,6 +12,8 @@ export type Call =
 	| { readonly op: "go"; readonly tab: string; readonly to: Go }
 	/** kiso's page over every site view while one of its menus or dialogs stands over a tab (the lift), or not */
 	| { readonly op: "lift"; readonly on: boolean }
+	/** kiso's page starts listening: tell it of every page of the model's, as it is now */
+	| { readonly op: "models" }
 	| { readonly op: "navigate"; readonly tab: string; readonly url: string }
 	| { readonly op: "bounds"; readonly tab: string; readonly rect: Rect }
 	| { readonly op: "close" | "front" | "back" | "outside"; readonly tab: string }
@@ -40,6 +42,7 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	output: ["op", "url", "key"],
 	go: ["op", "tab", "to"],
 	lift: ["op", "on"],
+	models: ["op"],
 	outside: ["op", "tab"],
 	navigate: ["op", "tab", "url"],
 	bounds: ["op", "tab", "rect"],

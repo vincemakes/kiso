@@ -73,6 +73,7 @@ let path = "";
 /** the watcher's runs, for the proofs: an idle page adds none */
 let runs = 0;
 let watching = false;
+let hearing = false;
 
 const same = (a: DOMRect | null, b: DOMRect): boolean => a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 const meets = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -136,14 +137,24 @@ function changed(records: readonly MutationRecord[]): boolean {
 	return [...was].some(([node, of]) => [...of].some(([name, old]) => (node as Element).getAttribute(name) !== old));
 }
 
-function watch(bridge: Bridge): void {
-	if (watching) return;
-	watching = true;
+/** What main says of the tabs, heard once: from the page's start (main.tsx), so no page of the model's is missed. */
+function hear(bridge: Bridge): void {
+	if (hearing) return;
+	hearing = true;
 	bridge.listen((event) => {
 		const e = event as TabEvent;
 		listeners.get(e.tab)?.(e);
 		heard(e);
 	});
+	// what stood before this page listened: a page of the model's opened while no Workbench was drawn, or before kiso's page loaded again
+	void bridge.call({ op: "models" }).catch(() => undefined);
+}
+
+/** The holes on the page, watched once one is there: no cost to a page with none. */
+function watch(bridge: Bridge): void {
+	hear(bridge);
+	if (watching) return;
+	watching = true;
 	// the page's own changes (a menu added, a tab hidden, a panel opened), but not the watcher's own mark on the root, nor an attribute
 	// taken away and given back the same (React does that to a form's fields at each render)
 	new MutationObserver((records) => changed(records) && wake()).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true });
@@ -152,8 +163,8 @@ function watch(bridge: Bridge): void {
 	Object.defineProperty(window, "kisoSiteRuns", { get: () => runs });
 }
 
-/** From now on the model's pages are heard (state/kisopages.ts), whether or not a hole is on the page. */
-export const watchPages = (): void => void (window.kisoBrowser !== undefined && watch(window.kisoBrowser));
+/** From now on the model's pages are heard (state/kisopages.ts), whether or not a hole is on the page: from the page's start (main.tsx). */
+export const watchPages = (): void => void (window.kisoBrowser !== undefined && hear(window.kisoBrowser));
 
 /** A model's page where `hole` is: placed there and in front while it can be seen. It is the model's: never opened or closed here. */
 export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): void {

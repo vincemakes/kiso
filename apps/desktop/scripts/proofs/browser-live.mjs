@@ -2,8 +2,10 @@
 // the one the person reads, and takes neither the front nor the focus. In front, it is the model's own view, drawn smaller: the model
 // fills a form of three fields there, its clicks land where they should, and its picture is as large as when nobody sees it. The person
 // takes the page over in the middle: the model's next call waits and sends nothing; given back, the model reads that its snapshot is
-// stale and looks again. Submitted, the page's planted fault is in the answer. Taken over once more, Stop ends the waiting call and the
-// run. Opens a window: run it on a machine nobody is using (the Desktop CI job).
+// stale and looks again. While it is theirs, their own click and typing at the drawn size land in the field they aimed at, and kiso's
+// page loaded again shows the tab theirs, with Return control. Submitted, the page's planted fault is in the answer. At 390 wide the
+// page is drawn whole at its ratio, and typing lands too. Taken over once more, Stop ends the waiting call and the run. Opens a window:
+// run it on a machine nobody is using (the Desktop CI job).
 import { realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -56,6 +58,18 @@ const click = (q) => app.eval(`(() => { const el = document.querySelector(${JSON
 const holder = () => app.eval(`document.querySelector('.kisopage')?.dataset.holder ?? null`);
 /** the model's view, if it stands in the person's window: its bounds there */
 const shown = () => app.main(`(() => { const w = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()); const v = w?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")); return v === undefined ? null : v.getBounds(); })()`);
+/** The person's own click on a field of the model's view, at where it is drawn, and their typing: what has the focus then, and the field's value. */
+const person = (id, text) => app.main(`(async () => {
+	const v = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html"));
+	const page = v.webContents, drawn = v.getBounds().width / (await page.executeJavaScript("innerWidth"));
+	const r = JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())'));
+	const x = Math.round((r.x + r.width / 2) * drawn), y = Math.round((r.y + r.height / 2) * drawn);
+	for (const type of ["mouseDown", "mouseUp"]) page.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+	await new Promise((ok) => setTimeout(ok, 200));
+	for (const c of ${JSON.stringify(text)}) page.sendInputEvent({ type: "char", keyCode: c });
+	await new Promise((ok) => setTimeout(ok, 200));
+	return page.executeJavaScript('[document.activeElement?.id ?? "", document.getElementById(${JSON.stringify(id)}).value]');
+})()`);
 // the person reads the folder's changes; the composer has the focus
 await click('[data-act="workbench"]');
 await waitUntil(() => app.eval(`document.querySelector('.ptab') !== null`), 10_000);
@@ -78,6 +92,15 @@ steps = [
 		await click('[data-act="take-over"]');
 		facts.taken = await waitUntil(async () => (await holder()) === "human", 5_000);
 		facts.veil = await app.count(".kp-veil");
+		// the person's own click and typing land where they are drawn
+		facts.typed = await person("time", "10:15");
+		// kiso's page loads again while the person has the page: the tab is back, theirs, with Return control
+		await app.eval("location.reload()").catch(() => undefined);
+		await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySelector('[data-act="workbench"]') !== null`).catch(() => false), 30_000);
+		if (!(await app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`))) await click('[data-act="workbench"]');
+		await waitUntil(() => app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`), 10_000);
+		await click('.ptab[data-what="kiso"]');
+		facts.reloaded = await waitUntil(async () => (await holder()) === "human" && (await app.count('[data-act="give-back"]')) === 1, 10_000);
 		const sent = requests.length;
 		// the model's next call, under the snapshot of before: it waits; meanwhile nothing goes to the model
 		setTimeout(async () => ((facts.waited = requests.length === sent), await click('[data-act="give-back"]')), 1_500);
@@ -86,10 +109,15 @@ steps = [
 	(said) => ((facts.stale = said), ["browser", { action: "look", page: at.page, picture: false }]),
 	act("type", (o) => ({ target: entry(o, "textbox", "Pickup"), text: "09:30" })),
 	act("click", (o) => ({ target: entry(o, "button", "Place order") })),
+	(said) => ((facts.submit = said), ["browser", { action: "look", page: at.page, width: 390, picture: true }]),
+	// the same form at 390 wide, drawn to fit its own ratio
+	act("type", (o) => ({ target: entry(o, "textbox", "Name"), text: "Small Screen" })),
 	async (said) => {
-		facts.submit = said;
+		facts.narrow = said;
+		facts.narrowBounds = await shown();
 		await click('[data-act="take-over"]');
 		await waitUntil(async () => (await holder()) === "human", 5_000);
+		facts.narrowPerson = await person("phone", "9");
 		facts.before = requests.length;
 		setTimeout(() => void click('[data-act="stop-run"]'), 1_000);
 		return act("click", (o) => ({ target: entry(o, "button", "Place order") }))(said);
@@ -111,11 +139,16 @@ check(facts.bounds !== null && facts.bounds.width > 0 && facts.bounds.width < 12
 const [, name, , phone] = answers;
 check(/^Typed into e\d+\./.test(name) && /textbox "Name" = "Test Customer"/.test(name) && !/It holds/.test(name), `drawn smaller, typing lands in the field it names (${name?.split("\n")[0]})`);
 check(/^Typed into e\d+\./.test(phone) && /textbox "Phone" = "555 0134"/.test(phone), "and the next one too");
-check(pictures.length >= 2 && pictures.every(([w, h]) => w === 1280 && h === 800), `the model's picture is as large shown as unseen (${JSON.stringify(pictures)})`);
+check(pictures.length >= 3 && pictures.slice(0, -1).every(([w, h]) => w === 1280 && h === 800) && JSON.stringify(pictures.at(-1)) === "[390,800]", `the model's picture is as large shown as unseen, and 390 wide when asked (${JSON.stringify(pictures)})`);
 check(facts.taken === true && facts.veil === 0, `Take over gives the person the page, with nothing of Kiso's over it (${facts.veil} veils)`);
 check(facts.waited === true, "while the person has it, the model's call waits and nothing goes to the model");
 check(/^STALE_SNAPSHOT: The person had control of the page since s\d+/.test(facts.stale ?? ""), `given back, the model's old snapshot is stale (${facts.stale?.split("\n")[0]})`);
 check(/^Clicked e\d+\./.test(facts.submit ?? "") && /TypeError/.test(facts.submit ?? ""), `submitted, the planted fault is in the answer (${(/.*TypeError.*/.exec(facts.submit ?? "") ?? [""])[0]})`);
+check(JSON.stringify(facts.typed) === '["time","10:15"]', `the person's own click and typing, at the drawn size, land in the field they aimed at (${JSON.stringify(facts.typed)})`);
+check(facts.reloaded === true, "kiso's page loaded again while the person had the page: the tab is back, theirs, with Return control, and it works");
+check(/^Typed into e\d+\./.test(facts.narrow ?? "") && /textbox "Name" = "Small Screen"/.test(facts.narrow ?? ""), `at 390 wide the model's typing lands too (${facts.narrow?.split("\n")[0]})`);
+check(facts.narrowBounds !== null && Math.abs(facts.narrowBounds.width / facts.narrowBounds.height - 390 / 800) < 0.02, `and it is drawn whole, at its ratio (${JSON.stringify(facts.narrowBounds)})`);
+check(JSON.stringify(facts.narrowPerson) === '["phone","555 01349"]', `and so does the person's (${JSON.stringify(facts.narrowPerson)})`);
 check(requests.length === facts.before + 1 || requests.length === facts.before, `Stop while the person had the page ended the waiting call and the run (${requests.length - facts.before} more requests)`);
 await app.quit(true);
 await app.exited;

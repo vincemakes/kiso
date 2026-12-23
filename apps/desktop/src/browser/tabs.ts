@@ -326,6 +326,9 @@ export class BrowserTabs {
 		tab.view.setBounds(tab.behind ? { ...tab.placed, x: this.#window.getContentBounds().width } : tab.placed);
 	}
 
+	/** Kiso's page started listening: it hears of every page of the model's again, as it is now. */
+	models = (): void => [...this.#tabs.values()].forEach((t) => t.owner === "model" && t.told());
+
 	/** The person takes a model's page, or gives it back (lease.ts); kiso's page hears it from the lease. */
 	take(id: string, give: boolean): void {
 		const lease = this.#tabs.get(id)?.lease;

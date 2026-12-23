@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { current, heard, pagesOf, type KisoPage } from "../apps/web/src/renderer/state/kisopages.js";
 import { alongside, closedTab, freshSide, opened, type Side } from "../apps/web/src/renderer/state/sides.js";
 
+// the panel's module reaches for the page's window as it loads
+Object.assign(globalThis, { window: globalThis, ResizeObserver: class { observe(): void {} unobserve(): void {} disconnect(): void {} } });
+const { takes } = await import("../apps/web/src/renderer/panels/KisoPage.js");
+
 /** What main says of a model's page (the desktop app's browser/live.ts), for a conversation of a folder. */
 const page = (tab: string, work: string, more: Partial<KisoPage> = {}): KisoPage & { type: string } => ({ type: "model", tab, work, url: "http://127.0.0.1:5000/", title: "Form", holder: "agent", step: 0, width: 1280, pointer: null, ...more });
 
@@ -37,5 +41,10 @@ describe("the model's pages in the Workbench", () => {
 		const empty = alongside({ kind: "kiso", tab: "t1" })(freshSide(false));
 		expect([empty.front, empty.open]).toEqual([1, false]);
 		expect(closedTab(1)(empty).tabs).toEqual([]);
+	});
+	it("on the veil a key takes the page, but not a shortcut of the app's, Escape, or a key that only moves the focus", () => {
+		const key = (k: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey", boolean>> = {}) => takes({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...mods });
+		for (const k of ["a", "Enter", " ", "Backspace", "ArrowDown"]) expect(key(k), k).toBe(true);
+		for (const [k, mods] of [["j", { metaKey: true }], ["k", { ctrlKey: true }], ["x", { altKey: true }], ["Escape", {}], ["Tab", {}], ["Shift", {}], ["Meta", {}]] as const) expect(key(k, mods), k).toBe(false);
 	});
 });

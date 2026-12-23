@@ -7,7 +7,6 @@ import { discoverUrls, writesOf, type GitStep } from "../state/panels.js";
 import { isRunning } from "../state/taskname.js";
 import { useKisoPages } from "../state/kisopages.js";
 import { alongside, changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
-import { watchPages } from "../state/siteview.js";
 import { nameOf, titleIn } from "../stream/Artifacts.js";
 import { I } from "../stream/Icons.js";
 import { FileIcon } from "../stream/links.js";
@@ -71,7 +70,6 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
 export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose, onStop }: Props): ReactNode {
 	const { tabs, front, width } = side;
 	// each page of the model's in this conversation has a tab, added beside the others: none comes to the front by itself, nor takes the focus
-	useEffect(watchPages, []);
 	const kiso = useKisoPages(sessionId);
 	const mine = kiso.map((p) => p.tab).join();
 	useEffect(() => {
