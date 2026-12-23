@@ -1,5 +1,5 @@
 import { originKey } from "./policy.js";
-import { cutTo, HIDDEN, kept, keptAddress, secretName, type Clean } from "./redact.js";
+import { cutTo, HIDDEN, kept, lined, keptAddress, secretName, type Clean } from "./redact.js";
 import type { RefusedRequest } from "./tabs.js";
 
 /**
@@ -189,7 +189,7 @@ export class PageRecord {
 }
 
 const clock = (at: number): string => new Date(at).toTimeString().slice(0, 8);
-const line = ({ at, level, text, times }: Logged, clean: Clean): string => `- ${clock(at)} ${level}: ${cutTo(clean(text), MAX_LOG_BYTES)}${times > 1 ? ` (${times} times)` : ""}`;
+const line = ({ at, level, text, times }: Logged, clean: Clean): string => `- ${clock(at)} ${level}: ${lined(cutTo(clean(text), MAX_LOG_BYTES))}${times > 1 ? ` (${times} times)` : ""}`;
 
 /** An address of the page's own server without the server. */
 function asked({ method, url, type, status, ms, size, failed }: Request, page: string, clean: Clean): string {

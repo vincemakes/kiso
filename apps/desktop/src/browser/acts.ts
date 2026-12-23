@@ -1,6 +1,6 @@
 import type { WebContents } from "electron";
 import { outlineOf, text, type AxNode, type Target } from "./outline.js";
-import { secretField } from "./redact.js";
+import { lined, secretField } from "./redact.js";
 import { apart, cleanOf, docOf, inTime, pause } from "./script.js";
 import type { Clean } from "./redact.js";
 import type { Act, BrowserCall, BrowserReply } from "./steps.js";
@@ -174,7 +174,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const what = { click: "Clicked", type: secret ? `Typed ${[...call.text!].length} characters into` : route === "set" ? "Set" : "Typed into", press: `Pressed ${call.key} in`, scroll: `Scrolled ${call.by} pixels at`, back: "Went back, leaving" }[call.act];
 	const first = `${what} ${call.target ?? (call.act === "back" ? from.url : "the page")}${secret ? " (a secret field: what was typed is not shown)" : ""}.`;
 	const kept = holds === undefined || [holds].flat().some((h) => h.replace(/\s+/g, " ").trim() === call.text!.replace(/\s+/g, " ").trim());
-	const held = kept ? [] : [secret ? `It does not hold what was typed: it holds ${[...String([holds].flat()[0])].length} characters.` : `It holds "${String([holds].flat()[0]).slice(0, 200)}", not what was typed.`];
+	const held = kept ? [] : [secret ? `It does not hold what was typed: it holds ${[...String([holds].flat()[0])].length} characters.` : `It holds "${lined(String([holds].flat()[0]).slice(0, 200))}", not what was typed.`];
 	const modified = key != null && (key.modifiers & 6) !== 0 && key.command === undefined && key.text === undefined ? [`The browser itself does nothing with ${call.key}: only the page's own handlers heard it.`] : [];
 	if (typeof seen === "string") return { text: [first, ...held, `${seen} Its outline was not read.`].join("\n") };
 	const next = remember(tab, seen);
@@ -186,7 +186,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 			first,
 			...held,
 			...modified,
-			...(seen.doc !== snapshot.doc ? [`A new document: ${page.getURL()} "${page.getTitle()}".`] : page.getURL() !== from.url || page.getTitle() !== from.title ? [`Now at ${page.getURL()} "${page.getTitle()}".`] : []),
+			...(seen.doc !== snapshot.doc ? [`A new document: ${page.getURL()} "${lined(page.getTitle())}".`] : page.getURL() !== from.url || page.getTitle() !== from.title ? [`Now at ${page.getURL()} "${lined(page.getTitle())}".`] : []),
 			...(call.act === "scroll" ? [`The page stands at ${await (await apart(page))<number>("Math.round(scrollY)").catch(() => "?")} from its top.`] : []),
 			...(added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed)] : ["Nothing changed in the outline."]),
 			`Snapshot ${next.id} of ${tab.id}.`,

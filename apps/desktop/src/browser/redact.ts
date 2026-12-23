@@ -113,6 +113,9 @@ export function cleaner(values: Iterable<string> = []): Clean {
 }
 
 /** A JSON value's text with what stands under a secret's name taken out, at any depth, and each of its strings cleaned. */
+/** Text of the page's, on lines of its own: each line after its first is indented, so the page never starts a line of Kiso's own (a header, an outline's entry). */
+export const lined = (text: string): string => text.replace(/\r\n?|[\n\u2028\u2029\u0085]/g, "\n    ");
+
 export function cleanJson(json: string, clean: Clean): string {
 	const plain = (v: unknown): boolean => (typeof v === "string" && v !== "") || typeof v === "number";
 	try {
