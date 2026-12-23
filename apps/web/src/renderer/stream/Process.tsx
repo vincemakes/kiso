@@ -6,6 +6,7 @@ import { groupDelta, groupLabel, rowsOf, segmentsOf } from "../state/groups.js";
 import { folded, type Item, type Step as StepItem, type Turn } from "../state/model.js";
 import { Blocks } from "./Answer.js";
 import { Approval } from "./Approval.js";
+import { Busy } from "./Busy.js";
 import { Chevron } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
@@ -57,6 +58,9 @@ function keep(key: string, kept: Kept): void {
 	}
 }
 
+/** How long the live line keeps a step that has ended before it says that the model thinks: a quick one is over before it can be read. */
+const READ_MS = 1_200;
+
 function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Props, "items"> & { readonly id: string; readonly items: readonly Item[]; readonly interrupted: boolean; readonly live: boolean }): ReactNode {
 	const store = `kiso-fold:${useContext(WorkContext)}:${useContext(RunContext)}:${id}`;
 	const [saved] = useState(() => recall(store));
@@ -89,9 +93,13 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	}, [choice, shown, store]);
 	const flip = (id: string): void => setShown((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
 	const toggle = (id: string): void => ((byHand.current = true), flip(id));
-	// the quiet form's live line: the first step still running (a described command by its description), and how many run with it
+	// the quiet form's live line: the first step still running (a described command by its description), and how many run with it; after it
+	// the last one, until the model thinks, and long enough to be read (owner, 2026-12-23: a moving mark, then what is done now; never "Working")
 	const going = steps.filter((s) => s.status === "running" || s.status === "calling" || s.status === "waiting");
-	const now1 = live && !every ? going[0] : undefined;
+	const quiet = live && !every;
+	const newestRow = items.at(-1), ran = steps.at(-1);
+	const thinks = newestRow?.kind === "thinking" && newestRow.endedAt === null && now - (ran?.endedAt ?? 0) > READ_MS;
+	const now1 = quiet ? (going[0] ?? (thinks ? undefined : ran)) : undefined;
 	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
 	const row = (item: Item): ReactNode =>
 		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} /> : null;
@@ -101,15 +109,17 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	return (
 		<div className={`grp${isFolded ? " folded" : ""}${every ? "" : " quiet"}`} data-kind="group" data-folded={isFolded} {...(choice !== undefined ? { "data-hand": choice ? "closed" : "open" } : {})}>
 			<button className="ph" onClick={() => setChoice(!isFolded)} aria-expanded={!isFolded}>
-				{/* the one live indicator of a run sits on its last group line: the label shimmers while it works */}
-				<span key={live ? "live" : "done"} ref={live ? light : null} className={`lab${live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
-					{live && !every ? (now1 === undefined ? t.working : `${doing(now1, rel)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
+				{/* the one live indicator of a run sits on its last group line: the mark moves beside what is done now; with every step shown, the label shimmers */}
+				{quiet ? <span className="s-ic"><Busy seed={turn.id} /></span> : null}
+				<span key={live ? "live" : "done"} ref={live && every ? light : null} className={`lab${quiet ? " now" : live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
+					{quiet ? (now1 === undefined ? t.thinking : `${doing(now1, rel)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
 				</span>
 				<Delta d={groupDelta(steps)} />
-				<Chevron />
+				{quiet ? null : <Chevron />}
 				{/* the model has been asked and has said nothing yet: how long (every attempt counted) and how much it was sent, in place of the run's clock */}
 				{live && wait != null ? <span className="clk" data-kind="wait">{waitLine(wait, now)}</span> : live ? <span className="clk">{clock(now - (turn.startedAt ?? now))}</span> : null}
 				{live && turn.live?.output != null ? <span className="clk">{`${tokens(turn.live.output)} out`}</span> : null}
+				{quiet ? <Chevron /> : null}
 				{/* a group line sums up a closed group: its pictures show on it only while it is folded */}
 				{isFolded ? <Thumbs items={steps.flatMap(artifactsOf)} /> : null}
 			</button>

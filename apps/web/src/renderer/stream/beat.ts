@@ -1,5 +1,5 @@
 /**
- * What moves for as long as a run goes on (the mark, the light over "Working", the sidebar's dot), on one beat of 30 a second. The cost
+ * What moves for as long as a run goes on (the mark, the light over what it does now, the sidebar's dot), on one beat of 30 a second. The cost
  * is in the frames, each one the whole window, so the three share theirs: a change on every screen refresh, or each on its own clock,
  * costs up to twice as much (four times on a 120 Hz screen) and looks no different at these sizes and speeds. Reduced motion: at rest.
  */
