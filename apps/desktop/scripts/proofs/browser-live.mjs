@@ -11,7 +11,9 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { checker, scratch, sleep, start, waitUntil } from "./lib.mjs";
 
-const { check, verdict } = checker("browser-live");
+const { check: told, verdict } = checker("browser-live");
+let failed = 0;
+const check = (ok, label) => (told(ok, label), (failed += ok ? 0 : 1));
 const requests = [];
 let steps = [];
 const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -22,7 +24,8 @@ const model = createServer((req, res) => {
 		const body = JSON.parse(raw || "{}");
 		requests.push(body);
 		const result = String(body.messages?.findLast((m) => m.role === "tool")?.content ?? "");
-		const step = (await steps.shift()?.(result)) ?? "Done.";
+		// a step that throws ends the run, and is said at the checks, so they all still run
+		const step = await Promise.resolve(steps.shift()?.(result)).catch((e) => ((facts.thrown = String(e?.message ?? e).slice(0, 600)), (steps = []), "Done.")) ?? "Done.";
 		res.writeHead(200, { "content-type": "text/event-stream" });
 		if (typeof step === "string") return res.end(`${chunk({ role: "assistant", content: step })}${chunk({}, "stop")}data: [DONE]\n\n`);
 		const [name, input] = step;
@@ -73,7 +76,8 @@ async function aimed(id) {
 	return { on: tip.left >= field.left && tip.left <= field.right && tip.top >= field.top && tip.top <= field.bottom, tip: [Math.round(tip.left), Math.round(tip.top)], field: [field.left, field.top, field.right, field.bottom].map(Math.round) };
 }
 const person = (id, text) => app.main(`(async () => {
-	const v = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html"));
+	const v = electron.BaseWindow.getAllWindows().find((w) => w.isVisible())?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html"));
+	if (v === undefined) return ["no view", electron.BaseWindow.getAllWindows().map((w) => [w.isVisible(), w.contentView.children.map((v) => v.webContents?.getURL?.() ?? "")])];
 	const page = v.webContents, drawn = v.getBounds().width / (await page.executeJavaScript("innerWidth"));
 	const r = JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())'));
 	const x = Math.round((r.x + r.width / 2) * drawn), y = Math.round((r.y + r.height / 2) * drawn);
@@ -148,7 +152,7 @@ const done = await waitUntil(async () => {
 await sleep(1_000);
 const answers = requests.at(-1).messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
 const pictures = requests.map((r) => [...JSON.stringify(r.messages).matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]{40,})/g)].map((m) => Buffer.from(m[1].slice(0, 40), "base64"))).at(-1).map((b) => [b.readUInt32BE(16), b.readUInt32BE(20)]);
-check(done, `the run ended (${answers.length} answers)`);
+check(done && facts.thrown === undefined, `the run ended (${answers.length} answers${facts.thrown === undefined ? "" : `; a step threw: ${facts.thrown}`})`);
 check(facts.tab === true && facts.front === "changes" && facts.focus === "TEXTAREA", `the page's tab came in beside: in front stayed ${facts.front}, the focus in ${facts.focus}`);
 check(facts.bounds !== null && facts.bounds.width > 0 && facts.bounds.width < 1280, `in front, the model's own view stands in the person's window, drawn smaller (${JSON.stringify(facts.bounds)})`);
 const [, name, , phone] = answers;
@@ -171,4 +175,6 @@ await app.quit(true);
 await app.exited;
 model.close();
 model.closeAllConnections();
+// a failure on a machine nobody watches is read from its log
+if (failed > 0) console.log(`FACTS ${JSON.stringify(facts)}`);
 verdict();

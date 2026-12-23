@@ -177,9 +177,9 @@ heard.length = 0;
 crashed.forcefullyCrashRenderer();
 check(await waitUntil(() => heard.some((e) => e.type === "closed" && e.reason === "crashed"), 5_000) && tabs.owner(again.tab) === undefined, "a crashed tab is closed and said so");
 
-// kiso's page hears of a model's tab only as the model's (live.ts): never as a tab of the person's, which it could drive
+// kiso's page hears of a model's tab only as the model's (live.ts), and that it closed: never as a tab of the person's, which it could drive
 const ofModel = events.filter((e) => e.tab === id || e.tab === again.tab);
-check(window.contentView.children.length === 1 && ofModel.every((e) => e.type === "model"), `kiso's window never held a model's tab, and its page heard of one only as the model's (${[...new Set(ofModel.map((e) => e.type))].join(", ")})`);
+check(window.contentView.children.length === 1 && ofModel.every((e) => e.type === "model" || e.type === "closed"), `kiso's window never held a model's tab, and its page heard of one only as the model's, and its end (${[...new Set(ofModel.map((e) => e.type))].join(", ")})`);
 
 // partition names: ids that the old name made one stay apart
 const long = "k".repeat(64);
