@@ -157,7 +157,13 @@ const done = await waitUntil(async () => {
 }, 120_000, 200);
 await sleep(1_000);
 const answers = requests.at(-1).messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
-const pictures = requests.map((r) => [...JSON.stringify(r.messages).matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]{40,})/g)].map((m) => Buffer.from(m[1].slice(0, 40), "base64"))).at(-1).map((b) => [b.readUInt32BE(16), b.readUInt32BE(20)]);
+/** a picture's width and height, from a PNG's header or a JPEG's frame */
+const sized = (b) => {
+	if (b[0] === 0x89) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+	for (let i = 2; i + 9 < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+	return [];
+};
+const pictures = [...JSON.stringify(requests.at(-1).messages).matchAll(/data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/=]{40,})/g)].map((m) => sized(Buffer.from(m[1], "base64")));
 check(done && facts.thrown === undefined, `the run ended (${answers.length} answers${facts.thrown === undefined ? "" : `; a step threw: ${facts.thrown}`})`);
 check(facts.bench === true, "the person opened the Workbench on the conversation");
 check(facts.tab === true && facts.read !== undefined && facts.front === facts.read && facts.focus === "TEXTAREA", `the page's tab came in beside: in front stayed ${facts.front} (was ${facts.read}), the focus in ${facts.focus}`);
