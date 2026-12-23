@@ -62,6 +62,7 @@ const shown = () => app.main(`(() => { const w = electron.BaseWindow.getAllWindo
 /** Where Kiso's pointer stands over the model's view, against the field the model acted on there, both in kiso's page's pixels. */
 async function aimed(id) {
 	await waitUntil(() => app.eval(`document.querySelector(".kp-pointer") !== null`), 5_000);
+	if ((await waitUntil(shown, 10_000)) !== true) return { on: false, why: "the model's view is not in the person's window", where: await app.main(`electron.BaseWindow.getAllWindows().map((w) => [w.isVisible(), w.contentView.children.map((v) => v.webContents?.getURL?.() ?? "")])`) };
 	const { W, r } = await app.main(`(async () => {
 		const page = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")).webContents;
 		return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())')) };
