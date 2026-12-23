@@ -24,29 +24,18 @@ const oneColour = (colour, other) => `<svg xmlns="http://www.w3.org/2000/svg" vi
 </svg>
 `;
 
-const TILES = ["#8fb2f4", "#d9d3e2", "#f2ab88"], INK = ["#2a3350", "#1b2036", "#23192a"]; // as --tile-1 to --tile-3 and --ink-1 to --ink-3 in styles/tokens.css
+const COLOURS = ["#6a9bf6", "#a593df", "#f79a6c"]; // between the sidebar's two sets (--logo-1 to --logo-3 in styles/tokens.css): it stands on white, and on a light or a dark tab
 /** Corner to corner, in the 100 by 100 of what it fills. */
 const across = (id, colours) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="92" y2="92">${colours.map((c, i) => `<stop offset="${i / 2}" stop-color="${c}"/>`).join("")}</linearGradient>`;
-const small = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${across("kiso-tab", TILES)}${across("kiso-ink", INK)}<path fill="url(#kiso-tab)" d="${TILE}"/><path transform="${scaled(0.8)}" fill="url(#kiso-ink)" fill-rule="evenodd" d="${MARK}"/></svg>
+const small = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${across("kiso-tab", COLOURS)}<path fill="url(#kiso-tab)" fill-rule="evenodd" d="${MARK}"/></svg>
 `;
 
-/** A disc of colour blurred by 15 (a Gaussian), as a gradient: Chrome's own blur leaves streaks at 1024 px. */
-const glow = (id, x, y, r, colour, opacity) => {
-	const end = r + 45, at = (d) => { let sum = 0; for (let u = -r; u <= r; u++) for (let v = -r; v <= r; v++) if (u * u + v * v <= r * r) sum += Math.exp(-((u - d) ** 2 + v * v) / 450); return sum / (450 * Math.PI); };
-	const falls = Array.from({ length: 25 }, (_, i) => `<stop offset="${+(i / 24).toFixed(4)}" stop-color="${colour}" stop-opacity="${(i === 24 ? 0 : at((end * i) / 24) * opacity).toFixed(4)}"/>`).join("");
-	return `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${end}">${falls}</radialGradient>`;
-};
-
-/** The large logo: home's wash made stronger, and the mark in ink. `view` is the part of the drawing that is seen. */
+/** The large logo: the mark in its colours on white. `view` is the part of the drawing that is seen. */
 const large = (ground, view) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}"><defs>
-<linearGradient id="t" x2="1" y2="1"><stop stop-color="#dfe8f8"/><stop offset="1" stop-color="#f6e4da"/></linearGradient>${across("f", INK)}
-<linearGradient id="h" x1=".5" x2=".5" y2="1"><stop stop-color="#fff"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<clipPath id="q"><path d="${ground}"/></clipPath>
+<linearGradient id="t" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f3f4f8"/></linearGradient>${across("f", COLOURS)}
 <filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="#161a26" flood-opacity=".2"/></filter>
-<filter id="o" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" flood-color="#161a26" flood-opacity=".2"/></filter>
-${glow("a", 12, 10, 46, "#7fa6ee", 0.75)}${glow("b", 92, 94, 44, "#efa47f", 0.78)}</defs>
+<filter id="o" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" flood-color="#161a26" flood-opacity=".2"/></filter></defs>
 <path d="${ground}" fill="url(#t)" filter="url(#o)"/>
-<g clip-path="url(#q)"><path d="${ground}" fill="url(#a)"/><path d="${ground}" fill="url(#b)"/>${ground === TILE ? `<path d="${TILE}" fill="none" stroke="url(#h)" stroke-width="1.1"/>` : ""}</g>
 <path transform="${scaled(0.69)}" d="${MARK}" fill-rule="evenodd" fill="url(#f)" filter="url(#s)"/></svg>`;
 
 const chrome = await startChrome();
