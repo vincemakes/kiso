@@ -1,11 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
 import { editDiff } from "../state/diff.js";
-import type { Ask } from "../state/model.js";
+import type { Ask, Item } from "../state/model.js";
 import { Warn } from "./Icons.js";
+import { SeenContext, seenOf } from "./seen.js";
 
-/** The card's title and the detail under it, by what is being asked. */
-export function describe(ask: Ask): { title: string; detail: { text: string; mark: "" | "a" | "d" }[] } {
+/** what the browser's actions ask for: to look (as a look does), to use the page, or to run a script in it */
+const ASKS: Readonly<Record<string, string>> = { click: "askUse", type: "askUse", press: "askUse", eval: "askScript" };
+
+/** The card's title and the detail under it, by what is being asked; `seen`: the conversation's items, for a page's address and an entry's name. */
+export function describe(ask: Ask, seen: readonly Item[] = []): { title: string; detail: { text: string; mark: "" | "a" | "d" }[] } {
 	const i = ask.input;
 	const str = (k: string): string => (typeof i[k] === "string" ? (i[k] as string) : "");
 	if (ask.name === "shell") return { title: t.askRun, detail: [{ text: str("command"), mark: "" }] };
@@ -15,7 +19,15 @@ export function describe(ask: Ask): { title: string; detail: { text: string; mar
 	}
 	if (ask.name === "write_file") return { title: fmt(t.askWrite, { path: str("path") }), detail: str("content").split("\n").slice(0, 12).map((text) => ({ text: `+ ${text}`, mark: "a" as const })) };
 	// the page, and what is done in it; never what `type` would put in a field: it may be a password
-	if (ask.name === "browser") return { title: str("action") === "open" ? fmt(t.askOpen, { target: str("target") }) : fmt(t.askUse, { page: str("page") }), detail: [{ text: [t.verb[`browser_${str("action")}`] ?? str("action"), str("target") || str("key") || str("expression")].join(" "), mark: "" }] };
+	if (ask.name === "browser") {
+		const action = str("action");
+		const { host, entry } = seenOf(seen, str("page"), str("target"));
+		const page = host ?? fmt(t.askPage, { page: str("page") });
+		const title = action === "open" ? fmt(t.askOpen, { target: str("target") }) : fmt((t as unknown as Record<string, string>)[ASKS[action] ?? "askLook"]!, { page });
+		const at = entry ?? str("target");
+		const what = action === "eval" ? str("expression") : str("key") !== "" && at !== "" ? fmt(t.askKeyIn, { key: str("key"), entry: at }) : at || str("key");
+		return { title, detail: [{ text: [action === "type" ? t.askInto : (t.verb[`browser_${action}`] ?? action), what].filter(Boolean).join(" "), mark: "" }] };
+	}
 	return { title: fmt(t.askOther, { name: ask.name }), detail: [{ text: JSON.stringify(i), mark: "" }] };
 }
 
@@ -29,6 +41,7 @@ function summary(ask: Ask): string {
 /** An approval, as its own card. It is never folded into the process while open. */
 export function Approval({ ask, onAnswer }: { readonly ask: Ask; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
 	const [sent, setSent] = useState(false);
+	const seen = useContext(SeenContext);
 	if (ask.decision !== "open") {
 		return (
 			<div className="note" data-kind="ask-decided">
@@ -37,7 +50,7 @@ export function Approval({ ask, onAnswer }: { readonly ask: Ask; readonly onAnsw
 			</div>
 		);
 	}
-	const { title, detail } = describe(ask);
+	const { title, detail } = describe(ask, seen);
 	const answer = (allow: boolean): void => {
 		setSent(true);
 		onAnswer?.(ask.decisionId, allow);

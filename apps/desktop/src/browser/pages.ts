@@ -7,7 +7,7 @@ import { cleaner, cleanJson, cutTo, withNote, type Clean } from "./redact.js";
 import { act, outlined, remember, type Seen } from "./acts.js";
 import { queued, Taken } from "./lease.js";
 import { Busy, cleanOf, evaluate, frame, seen } from "./script.js";
-import { asksToUse, portOf, yesFor } from "./using.js";
+import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
 import { ALL_MODEL_TABS, loaded, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
@@ -37,6 +37,8 @@ interface Work {
 	/** ports the person allowed; and allowed to be used, with who listened then (using.ts) */
 	readonly allowed: Set<number>;
 	readonly using: Map<number, string>;
+	/** who listened on a port when the person was asked to allow using it: the yes is for them */
+	readonly asked: Map<number, string>;
 	/** ports opened without a question in Full access, let through only while the conversation is in it */
 	readonly unasked: Set<number>;
 	full: boolean;
@@ -105,7 +107,11 @@ export class ModelPages {
 			}
 			if (call.op === "open") return await this.#open(id, work, call, stop);
 			const tab = this.#tabs.modelTabs(id).find((t) => t.id === call.page);
-			if (call.op === "judge") return { text: "", ask: tab !== undefined && ((await this.#left(id, work, tab)) || (call.act === true && (await this.#unused(id, work, tab)) !== undefined)) };
+			if (call.op === "judge") {
+				const unused = tab !== undefined && call.act === true ? await this.#unused(id, work, tab) : undefined;
+				if (unused !== undefined) work.asked.set(unused.port, unused.listeners);
+				return { text: "", ask: tab !== undefined && (unused !== undefined || (await this.#left(id, work, tab))) };
+			}
 			if (tab === undefined) return refuse(`There is no page ${call.page} in this conversation now: it ${work.gone.get(call.page) ?? "was closed, or Kiso was started again since"}. Open it again.`);
 			if (call.op === "close") {
 				this.#tabs.close(tab.id);
@@ -156,7 +162,7 @@ export class ModelPages {
 
 	#work(id: string): Work {
 		let work = this.#works.get(id);
-		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), using: new Map(), unasked: new Set(), full: false, gone: new Map(), untold: new Set(), proved: 0 }));
+		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), using: new Map(), asked: new Map(), unasked: new Set(), full: false, gone: new Map(), untold: new Set(), proved: 0 }));
 		return work;
 	}
 
@@ -337,7 +343,9 @@ export class ModelPages {
 		if (barred !== undefined) return barred;
 		const unused = asksToUse(call.act) ? await this.#unused(id, work, tab) : undefined;
 		if (unused !== undefined && !call.allowed) return refuse(`${unused.origin} was allowed to be looked at, not used, and nobody was asked to allow using it. Nothing was done.`);
-		if (unused !== undefined) work.using.set(unused.port, unused.listeners); // the person's yes, for who listens there now
+		const changed = unused === undefined ? undefined : askedOther(work.asked, unused);
+		if (changed !== undefined) return refuse(changed);
+		if (unused !== undefined) work.using.set(unused.port, unused.listeners);
 		let went = false;
 		try {
 			// a click, a redirect or going back may have left for an address that is no longer the conversation's: judged again before it is read

@@ -51,7 +51,7 @@ function page(extra = []) {
 	const commands = {
 		"Page.getFrameTree": () => ({ frameTree: { frame: { id: "F", loaderId: state.loader } } }),
 		"DOM.describeNode": ({ backendNodeId }) => ({ node: dom(backendNodeId) }),
-		"DOM.getDocument": () => ({ root: { backendNodeId: 1, nodeName: "#document", children: [{ backendNodeId: 2, nodeName: "BODY", children: [...state.nodes.keys()].map(dom) }] } }),
+		"DOM.getDocument": () => state.document?.() ?? ({ root: { backendNodeId: 1, nodeName: "#document", children: [{ backendNodeId: 2, nodeName: "BODY", children: [...state.nodes.keys()].map(dom) }] } }),
 		"DOM.disable": () => ({}),
 		"Accessibility.getPartialAXTree": ({ backendNodeId }) => { const n = node(backendNodeId); return { nodes: [{ role: { value: n.role }, name: { value: n.name } }] }; },
 		"DOM.scrollIntoViewIfNeeded": () => ({}),
@@ -136,6 +136,34 @@ test("the same node with another role, name or kind is stale", async () => {
 		const { text } = await p.run({ act: "click", target: "e4", snapshot: s.id });
 		assert.match(text, /^STALE_SNAPSHOT/, JSON.stringify(change));
 		assert.equal(p.sends(), 0);
+	}
+});
+
+test("a page nested deeper than any stack is read by kind; a tree not read, or not in time, leaves kinds unknown and nothing stale", async () => {
+	const p = page();
+	// 200,000 levels: a walk by recursion runs out of stack
+	p.state.document = () => {
+		let deep = { backendNodeId: 4, nodeName: "BUTTON", attributes: [] };
+		for (let i = 0; i < 200_000; i++) deep = { backendNodeId: 1_000_000 + i, nodeName: "DIV", children: [deep] };
+		return { root: { backendNodeId: 1, nodeName: "#document", children: [deep, { backendNodeId: 6, nodeName: "INPUT", attributes: ["type", "password"] }] } };
+	};
+	const s = await p.snap();
+	assert.equal(s.targets.get(4).kind, "BUTTON");
+	for (const fails of [() => { throw new Error("Failed to convert response to JSON: CBOR: stack limit exceeded"); }, () => new Promise((r) => setTimeout(() => r({ root: { backendNodeId: 1, nodeName: "#document" } }), 400))]) {
+		const q = page();
+		q.state.document = fails;
+		const t0 = Date.now();
+		const t = await q.snap();
+		assert.ok(Date.now() - t0 < 390, "bounded in time");
+		assert.ok([...t.targets.values()].every((x) => x.kind === ""), "unknown");
+		const { text, error } = await q.run({ act: "click", target: "e4", snapshot: t.id });
+		assert.equal(error, undefined, text);
+		assert.match(text, /^Clicked e4\./);
+		// known at the snapshot and changed since is still stale
+		const r = page();
+		const u = await r.snap();
+		r.state.nodes.set(4, { ...r.state.nodes.get(4), type: "button" });
+		assert.match((await r.run({ act: "click", target: "e4", snapshot: u.id })).text, /^STALE_SNAPSHOT/);
 	}
 });
 
@@ -268,7 +296,7 @@ test("after typing, a field that does not hold what was typed is said so; a secr
 });
 
 test("a native list takes an option by its text, a date field its value, a rich text field is typed into", async () => {
-	const options = [["Small", "s"], ["Large", "l"]];
+	const options = [["Small", "s"], ["Large", "l"], ["Sold out", "x", true]];
 	const p = page([[20, { role: "combobox", name: "Size", tag: "SELECT", options }], [21, { role: "textbox", name: "Day", tag: "INPUT", type: "date" }], [22, { role: "textbox", name: "Notes", tag: "DIV", editable: true }]]);
 	const chosen = await p.run({ act: "type", target: "e20", text: "Large" });
 	assert.equal(chosen.error, undefined, chosen.text);
@@ -276,6 +304,10 @@ test("a native list takes an option by its text, a date field its value, a rich 
 	assert.deepEqual(p.state.set.at(-1), [20, "Large"]);
 	const none = await p.run({ act: "type", target: "e20", text: "Huge" });
 	assert.match(none.text, /^NOT_ACTIONABLE: e20 has no option "Huge"\. Its options: "Small", "Large"\./);
+	const sets = p.state.set.length;
+	const off = await p.run({ act: "type", target: "e20", text: "Sold out" });
+	assert.match(off.text, /^NOT_ACTIONABLE: e20's option "Sold out" is disabled\. Nothing was done\.$/);
+	assert.equal(p.state.set.length, sets, "a disabled option is not set");
 	const day = await p.run({ act: "type", target: "e21", text: "2026-12-31" });
 	assert.match(day.text, /^Set e21\./);
 	assert.deepEqual(p.state.set.at(-1), [21, "2026-12-31"]);
@@ -292,13 +324,24 @@ test("a native list takes an option by its text, a date field its value, a rich 
 test("the editing keys work as the browser's own commands; another chord says the browser did nothing with it", async () => {
 	assert.deepEqual(keyOf("Meta+a"), { key: "a", code: 65, modifiers: 4, command: "selectAll" });
 	assert.deepEqual(keyOf("Control+a"), { key: "a", code: 65, modifiers: 2, command: "selectAll" });
-	assert.deepEqual(["Meta+c", "Meta+x", "Meta+v", "Meta+z", "Meta+Shift+z", "Control+y"].map((k) => keyOf(k).command), ["copy", "cut", "paste", "undo", "redo", "redo"]);
+	assert.deepEqual(["Meta+z", "Meta+Shift+z", "Control+y"].map((k) => keyOf(k).command), ["undo", "redo", "redo"]);
 	const p = page();
 	const all = await p.run({ act: "press", key: "Meta+a", target: "e5" });
 	assert.deepEqual(p.state.input[0][1].commands, ["selectAll"]);
 	assert.ok(!/does nothing/.test(all.text), all.text);
 	const other = await p.run({ act: "press", key: "Control+k", target: "e5" });
 	assert.match(other.text, /The browser itself does nothing with Control\+k: only the page's own handlers heard it\./);
+});
+
+test("the clipboard is the person's: a key that copies, cuts or pastes is refused before anything is sent", async () => {
+	for (const key of ["Meta+v", "Meta+c", "Meta+x", "Control+v", "Ctrl+c", "Cmd+X", "Shift+Meta+v", "Shift+Insert", "Shift+Delete", "Control+Insert"]) {
+		const p = page();
+		const { text, error } = await p.run({ act: "press", key, target: "e5" });
+		assert.equal(error, "refused", key);
+		assert.match(text, /^NOT_ACTIONABLE: .* uses the clipboard, and the clipboard is the person's: use `type` to put text in a field\. Nothing was done\.$/, key);
+		assert.deepEqual(p.state.input, [], `${key}: nothing sent`);
+	}
+	for (const key of ["v", "Shift+v", "Alt+v", "Delete", "Meta+a", "Meta+z"]) assert.equal((await page().run({ act: "press", key, target: "e5" })).error, undefined, key);
 });
 
 test("after the action the page is at an address that is not the conversation's: no outline of it, no snapshot", async () => {

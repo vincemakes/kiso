@@ -17,11 +17,11 @@ const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: "c", objec
 const model = createServer((req, res) => {
 	let raw = "";
 	req.on("data", (d) => (raw += d));
-	req.on("end", () => {
+	req.on("end", async () => {
 		const body = JSON.parse(raw || "{}");
 		requests.push(body);
 		const result = String(body.messages?.findLast((m) => m.role === "tool")?.content ?? "");
-		const step = steps.shift()?.(result) ?? "Done.";
+		const step = (await steps.shift()?.(result)) ?? "Done.";
 		res.writeHead(200, { "content-type": "text/event-stream" });
 		if (typeof step === "string") return res.end(`${chunk({ role: "assistant", content: step })}${chunk({}, "stop")}data: [DONE]\n\n`);
 		const [name, input] = step;
@@ -51,13 +51,41 @@ writeFileSync(FORM, `<title>Sign up</title><h1>Sign up</h1>
 // what each kind of field takes, and a frame
 writeFileSync(join(workspace, "kinds.html"), `<title>Kinds</title><label>Size <select id="size"><option value="s">Small</option><option value="l">Large</option></select></label>
 <label>Day <input type="date" id="day"></label><div id="notes" contenteditable="true" role="textbox" aria-label="Notes"></div>
-<label><input type="checkbox" id="gift"> Gift wrap</label><iframe title="Frame" srcdoc="<button>Inside</button>"></iframe>`);
+<label><input type="checkbox" id="gift"> Gift wrap</label><iframe title="Frame" srcdoc="<button>Inside</button>"></iframe>
+<label>Coupon <input id="coupon"></label><label>Colour <select id="colour"><option value="">Pick one</option><option value="r">Red</option><option value="b">Blue</option></select></label>
+<button id="copy">Copy code</button><p id="said"></p>
+<script>
+// as a framework's controlled field: it keeps the value it last set, and an input event that brings no other value is not heard
+window.app = { coupon: "", colour: "" };
+for (const [id, key] of [["coupon", "coupon"], ["colour", "colour"]]) {
+	const el = document.getElementById(id), own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value");
+	let tracked = own.get.call(el);
+	Object.defineProperty(el, "value", { configurable: true, get() { return own.get.call(this); }, set(v) { tracked = String(v); own.set.call(this, v); } });
+	const heard = () => { const now = own.get.call(el); if (now !== tracked) (tracked = now, app[key] = now); };
+	el.addEventListener("input", heard);
+	el.addEventListener("change", heard);
+}
+// the page's own copy button, after a real click
+document.getElementById("copy").addEventListener("click", () => {
+	const t = document.createElement("textarea");
+	t.value = "kiso-proof-copied";
+	document.body.append(t);
+	t.select();
+	const old = document.execCommand("copy");
+	t.remove();
+	(navigator.clipboard?.writeText("kiso-proof-copied") ?? Promise.reject(new Error("none"))).then(() => "written", (e) => e.name).then((api) => (document.getElementById("said").textContent = "execCommand " + old + ", clipboard API " + api));
+});
+</script>`);
 
 /** the last answer's page, snapshot, and an entry by its role and name */
 const page = (said) => /Page (t\w+)/.exec(said)?.[1] ?? /of (t\w+)\.$/m.exec(said)?.[1];
 const snap = (said) => /Snapshot (s\d+)/.exec(said)?.[1];
 const entry = (said, role, name) => new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(said)?.[1];
 const named = (said, name) => entry(said, "\\S+", name);
+/** the platform's command key */
+const CHORD = process.platform === "darwin" ? "Meta" : "Control";
+/** the clipboard before the page's own copy button, and after it: the person's own is put back */
+const clip = {};
 let at = { page: "", snapshot: "", outline: "" };
 /** acts on what the last answer said, and keeps its page, snapshot and outline (an action's answer has only what changed) */
 const act = (action, more) => (said) => {
@@ -96,6 +124,15 @@ steps = [
 	act("type", (o) => ({ target: named(o, "Notes"), text: "Ring twice" })),
 	act("click", (o) => ({ target: named(o, "Gift wrap") })),
 	() => ["browser", { action: "eval", page: at.page, expression: "[size.value, day.value, notes.innerText.trim(), gift.checked]" }],
+	act("type", (o) => ({ target: named(o, "Coupon"), text: "SAVE10" })),
+	act("type", (o) => ({ target: named(o, "Colour"), text: "Blue" })),
+	// the browser's own editing keys, in the real app: select all and type over it, then undo that
+	act("press", (o) => ({ target: named(o, "Notes"), key: `${CHORD}+a` })),
+	act("type", (o) => ({ target: named(o, "Notes"), text: "Leave at the door" })),
+	act("press", (o) => ({ target: named(o, "Notes"), key: `${CHORD}+z` })),
+	act("press", (o) => ({ target: named(o, "Notes"), key: `${CHORD}+v` })),
+	async (said) => ((clip.before = await app.main("electron.clipboard.readText()")), await app.main(`electron.clipboard.writeText("kiso-proof-before")`), act("click", (o) => ({ target: entry(o, "button", "Copy code") }))(said)),
+	async (said) => ((clip.after = await app.main("electron.clipboard.readText()")), await app.main(`electron.clipboard.writeText(${JSON.stringify(clip.before ?? "")})`), ["browser", { action: "eval", page: at.page, expression: "[app.coupon, coupon.value, app.colour, colour.value, notes.innerText.trim(), said.textContent]" }]),
 ];
 const all = steps.length;
 await post("run", { input: "Fill in the form and check that it works." });
@@ -119,7 +156,7 @@ check(/^NOT_ACTIONABLE: e\d+ is disabled\. Nothing was done\./.test(disabled), `
 check(/^NOT_ACTIONABLE: `Hyper\+x` is not a key/.test(key), "a key Kiso does not know is refused");
 check(/^Scrolled 2000 pixels at the page\./.test(scroll) && /stands at \d{3,} from its top/.test(scroll), `the wheel scrolls the page (${scroll.split("\n").slice(0, 2).join(" | ")})`);
 check(/^STALE_SNAPSHOT: s\d+ is not a snapshot of t\w+/.test(stale) && page(reopened) !== undefined, `a snapshot of the page before it was opened again is stale (${stale.split("\n")[0]})`);
-const [, , , , enter, last, kinds, first, size, day, notes, gift, values] = second;
+const [, , , , enter, last, kinds, first, size, day, notes, gift, values, coupon, colour, chosen, over, undo, paste, copied, held] = second;
 check(/^Pressed Enter in e\d+\./.test(enter) && /\+ text: Welcome, Ana \(ana@example\.com\)/.test(enter) && !/TypeError/.test(enter), `repaired, Enter submits and the page says so (${(/.*Welcome.*/.exec(enter) ?? [enter.slice(0, 300)])[0]})`);
 check(/textbox "Password" = \[hidden\]|textbox "Password" = "•+"/.test(last) || !/textbox "Password" = "/.test(last), "the look after it: the password field's value is not in the outline");
 check(/button "Inside"/.test(kinds) ? !/\[e\d+\] button "Inside"/.test(kinds) : true, `what stands in a frame gets no id (${(/.*"Inside".*/.exec(kinds) ?? ["not in the outline"])[0]})`);
@@ -128,6 +165,14 @@ check([size, day].every((a) => /^Set e\d+\./.test(a) && !/It holds|does not hold
 check(/^Typed into e\d+\./.test(notes) && !/It holds/.test(notes), `a rich text field is typed into (${notes.split("\n")[0]})`);
 check(/^Clicked e\d+\./.test(gift) && /checkbox "Gift wrap" \(on\)/.test(gift), "a box is clicked on");
 check(/"l",\s*"2026-12-31",\s*"Ring twice",\s*true/.test(values), `and the page holds each (${values.split("\n").slice(0, 2).join(" | ")})`);
+check(/^Typed into e\d+\./.test(coupon) && /^Set e\d+\./.test(colour) && /^\[\s*"SAVE10",\s*"SAVE10",\s*"b",\s*"b"/.test(held), `a framework's controlled field and list take the new value (${held.split("\n")[0]})`);
+check(/^Pressed/.test(chosen) && /^Typed into e\d+\./.test(over) && /^Pressed/.test(undo), `select all, type over, undo answered (${[chosen, over, undo].map((a) => a.split("\n")[0]).join(" | ")})`);
+// observed, not judged: what the editing keys did in this build of Chromium
+console.log(`OBSERVED coupon, colour and notes after select all, typing and undo: ${held.split("\n")[0]}`);
+check(/^NOT_ACTIONABLE: .*\+v uses the clipboard, and the clipboard is the person's/.test(paste), `paste is refused (${paste.split("\n")[0]})`);
+check(/^Clicked e\d+\./.test(copied), "the page's own copy button is clicked");
+// observed, not judged: whether a page's own button can write the person's clipboard after a real click
+console.log(`OBSERVED the page's copy button: clipboard ${clip.after === "kiso-proof-copied" ? "WRITTEN" : `not written (${JSON.stringify(clip.after)})`}; the page said ${/execCommand[^"\]]*/.exec(held)?.[0] ?? "nothing"}`);
 check(answers.every((a) => !a.includes(SECRET) && !a.includes("correct-horse")), "what was typed into the password field is in no answer");
 check(readFileSync(FORM, "utf8").includes('getElementById("name")'), "the file was repaired by the conversation's own command");
 const shown = await app.main("electron.BaseWindow.getAllWindows().filter((w) => w.isVisible()).length");

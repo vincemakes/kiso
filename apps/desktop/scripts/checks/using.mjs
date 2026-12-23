@@ -1,7 +1,7 @@
 // Using a page the person allowed only to be looked at (src/browser/using.ts): when it needs a yes of its own, and when that yes holds.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asksToUse, needsYes, yesFor } from "../../dist/browser/using.js";
+import { askedOther, asksToUse, needsYes, yesFor } from "../../dist/browser/using.js";
 
 const url = new URL("http://localhost:4000/form");
 const system = (pids) => ({ listeners: new Map([[4000, new Set(pids)]]) });
@@ -25,4 +25,10 @@ test("the yes holds for the processes that listened then: another owner of the p
 
 test("clicking, typing and keys ask; scrolling and going back never do", () => {
 	assert.deepEqual(["click", "type", "press", "scroll", "back", "look", undefined].map(asksToUse), [true, true, true, false, false, false, false]);
+});
+
+test("the yes is for who listened when the person was asked: another program on the port since is refused, and asked anew", () => {
+	const now = { origin: "http://127.0.0.1:4000", port: 4000, listeners: "222" };
+	assert.equal(askedOther(new Map([[4000, "222"]]), now), undefined);
+	for (const asked of [new Map([[4000, "111"]]), new Map(), new Map([[5000, "222"]])]) assert.equal(askedOther(asked, now), "The program listening at http://127.0.0.1:4000 changed while the person was asked, so their yes is not for it. Nothing was done: act again to ask them anew.");
 });

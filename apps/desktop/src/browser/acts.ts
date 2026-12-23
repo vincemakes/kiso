@@ -53,11 +53,24 @@ const ask = <T>(page: WebContents, method: string, params?: object): Promise<T> 
 type DomNode = { readonly backendNodeId: number; readonly nodeName: string; readonly attributes?: readonly string[]; readonly children?: readonly DomNode[]; readonly shadowRoots?: readonly DomNode[]; readonly contentDocument?: DomNode };
 const kindOf = ({ nodeName, attributes = [] }: DomNode): string => `${nodeName} ${attributes.includes("type") ? attributes[attributes.indexOf("type") + 1] : ""}`.trim();
 
-/** Each target's kind, read from the page in one call (one per entry took 0.3 to 0.7 s for 400 of them): `DOM.disable` after it, so the page sends no stream of changes. */
+/** how long the page's whole tree may take: 50,000 elements took 300 to 325 ms in headless Chrome (12 MB) */
+const KINDS_MS = 300;
+
+/**
+ * Each target's kind, read from the page in one call (one per entry took 0.3 to 0.7 s for 400 of them): `DOM.disable` after it, so the
+ * page sends no stream of changes. Walked with a stack, as outline.ts does. Not read in time, or not at all (a tree nested past some 300
+ * levels cannot be sent), a kind is "": unknown, which `act` does not count as a change.
+ */
 export async function kinds(page: WebContents, targets: ReadonlyMap<number, Target>): Promise<Snapshot["targets"]> {
 	const found = new Map<number, string>();
-	const walk = (node: DomNode): void => void (targets.has(node.backendNodeId) && found.set(node.backendNodeId, kindOf(node)), [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument ? [node.contentDocument] : [])].forEach(walk));
-	await ask<{ root: DomNode }>(page, "DOM.getDocument", { depth: -1 }).then(({ root }) => walk(root), () => undefined);
+	const walk = (root: DomNode): void => {
+		for (const stack = [root]; stack.length > 0; ) {
+			const node = stack.pop()!;
+			if (targets.has(node.backendNodeId)) found.set(node.backendNodeId, kindOf(node));
+			for (const next of [node.children, node.shadowRoots, node.contentDocument && [node.contentDocument]]) for (const child of next ?? []) stack.push(child);
+		}
+	};
+	await inTime(page.debugger.sendCommand("DOM.getDocument", { depth: -1 }) as Promise<{ root: DomNode }>, KINDS_MS).then(({ root }) => walk(root)).catch(() => found.clear());
 	await ask(page, "DOM.disable").catch(() => undefined);
 	return new Map([...targets].map(([id, t]) => [id, { ...t, kind: found.get(id) ?? "" }] as const));
 }
@@ -67,15 +80,16 @@ const STATE = `function () {
 	const r = this.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, s = getComputedStyle(this);
 	const root = this.getRootNode(), hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
 	const on = hit !== null && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
-	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value]) : [] };
+	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
 const SELECT = `function () { this.focus(); if (this.select) this.select(); else { const r = document.createRange(); r.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(r); } }`;
 /** a native list's option, or a date's value: its popup or its parts take no typing from the debugger */
-const SET = `function (v) { this.focus(); if (this.tagName === "SELECT") v = [...this.options].find((o) => o.label.trim() === v.trim() || o.value === v).value; this.value = v; for (const t of ["input", "change"]) this.dispatchEvent(new Event(t, { bubbles: true })); }`;
+/** the value is set through its prototype: a framework keeps its own setter on a field it controls, and would not hear the change */
+const SET = `function (v) { this.focus(); if (this.tagName === "SELECT") v = [...this.options].find((o) => o.label.trim() === v.trim() || o.value === v).value; Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), "value").set.call(this, v); for (const t of ["input", "change"]) this.dispatchEvent(new Event(t, { bubbles: true })); }`;
 const VALUE = `function () { return this.isContentEditable ? this.innerText : this.tagName === "SELECT" ? [this.selectedOptions[0]?.label ?? "", this.value] : this.value; }`;
 
-type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string])[] };
+type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string, boolean?])[] };
 
 const stale = (why: string): BrowserReply => ({ text: `STALE_SNAPSHOT: ${why} Nothing was done. Look again, and act on the new snapshot.`, error: "refused" });
 const notActionable = (why: string): BrowserReply => ({ text: `NOT_ACTIONABLE: ${why} Nothing was done.`, error: "refused" });
@@ -89,8 +103,10 @@ function routeOf({ tag, type, ro }: Where): "typed" | "set" | string {
 	return type === "range" ? "is a slider: use `press` with ArrowLeft or ArrowRight" : type === "file" ? "is a file field, and file choosers are refused" : `is a ${type} field, which cannot be typed into`;
 }
 
-/** The browser's own editing keys, which a key event alone does not do. */
-const COMMANDS: Readonly<Record<string, string>> = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo", y: "redo" };
+/** The browser's own editing keys, which a key event alone does not do. Copy, cut and paste are not among them (CLIPBOARD). */
+const COMMANDS: Readonly<Record<string, string>> = { a: "selectAll", z: "undo", y: "redo" };
+/** Keys that read or write the clipboard, which is the person's: what they copied, maybe a password, would reach the page and the model. */
+const CLIPBOARD = /^(?:(?:Alt|Shift)\+)*(?:(?:Control|Ctrl|Meta|Cmd)\+)(?:(?:Alt|Shift|Control|Ctrl|Meta|Cmd)\+)*[cxv]$|^(?:(?:\w+)\+)*(?:Shift\+(?:\w+\+)*(?:Insert|Delete)|(?:Control|Ctrl)\+(?:\w+\+)*Insert)$/i;
 
 /** A key as the model writes one, `Shift+Tab` or `a`, for the debugger; null when it is not known. */
 export function keyOf(written: string): { readonly key: string; readonly code: number; readonly modifiers: number; readonly text?: string; readonly command?: string } | null {
@@ -125,7 +141,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		if (was === undefined || node === undefined) return stale(`${call.target} is not an entry of ${snapshot.id} that can be acted on.`);
 		const now = await ask<{ nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[] }>(page, "Accessibility.getPartialAXTree", { backendNodeId: node, fetchRelatives: false }).catch(() => ({ nodes: [] }));
 		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
-		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || kind !== was.kind) return stale(`${call.target} is gone, or is no longer the ${was.role} "${was.name}" it was.`);
+		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} "${was.name}" it was.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
 		where = await on(page, node, STATE);
 		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown.`);
@@ -134,12 +150,16 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	}
 	const route = call.act === "type" && where !== undefined ? routeOf(where) : undefined;
 	if (route !== undefined && route !== "typed" && route !== "set") return notActionable(`${call.target} ${route}.`);
-	if (where?.tag === "SELECT" && !where.options.some(([label, value]) => label.trim() === call.text!.trim() || value === call.text)) return notActionable(`${call.target} has no option "${call.text}". Its options: ${where.options.slice(0, 20).map(([label]) => `"${label}"`).join(", ")}.`);
+	const option = where?.tag === "SELECT" ? where.options.find(([label, value]) => label.trim() === call.text!.trim() || value === call.text) : undefined;
+	if (where?.tag === "SELECT" && option === undefined) return notActionable(`${call.target} has no option "${call.text}". Its options: ${where.options.filter((o) => o[2] !== true).slice(0, 20).map(([label]) => `"${label}"`).join(", ")}.`);
+	// a person cannot choose a disabled option; neither may the model
+	if (option?.[2] === true) return notActionable(`${call.target}'s option "${option[0]}" is disabled.`);
 	const from = { url: page.getURL(), title: page.getTitle() };
 	const secret = call.act === "type" && where !== undefined && (/password|one-time-code|\bcc-/i.test(where.filled) || secretField(`${where.filled} ${snapshot.targets.get(node!)!.name}`));
 	if (secret) tab.record.secrets.add(call.text!);
 	const history = page.navigationHistory;
 	if (call.act === "back" && (!history.canGoBack() || history.getEntryAtIndex?.(history.getActiveIndex() - 1)?.url === "about:blank")) return notActionable("There is no page before this one.");
+	if (call.key !== undefined && CLIPBOARD.test(call.key)) return notActionable(`${call.key} uses the clipboard, and the clipboard is the person's: use \`type\` to put text in a field.`);
 	const key = call.key === undefined ? undefined : keyOf(call.key);
 	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key Kiso knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
 	const point = where ?? { x: tab.size.width / 2, y: 400 };

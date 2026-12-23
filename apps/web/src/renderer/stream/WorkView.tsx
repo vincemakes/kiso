@@ -1,7 +1,8 @@
 import { MeAttachments } from "./Attachments.js";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KeyContext, WorkContext } from "./links.js";
 import { PinnedContext } from "./Artifacts.js";
+import { SeenContext } from "./seen.js";
 import { Composer } from "./Composer.js";
 import { useLink } from "./LinkLine.js";
 import { Turn } from "./Turn.js";
@@ -70,6 +71,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const version = useSyncExternalStore(session.subscribe, session.version);
 	const down = useLink(session);
 	const { turns, tasks } = session.state;
+	const seen = useMemo(() => turns.flatMap((turn) => turn.items), [turns]);
 	const elsewhere = elsewhereOf(session.state); // finding #42: another process holds the Work: watched, nothing answered, stopped or sent here
 	const live = isLive(session.state);
 	const running = live && elsewhere === null && !session.stale(); // the state kept from before a switch away says nothing yet about a run
@@ -261,7 +263,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	}, [session, auto]);
 	const isPinned = useCallback(() => pinned.current, []);
 	return (
-		<PinnedContext.Provider value={isPinned}>
+		<PinnedContext.Provider value={isPinned}><SeenContext.Provider value={seen}>
 			<div
 				className="scroll"
 				ref={scroller}
@@ -350,6 +352,6 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{session.loaded() ? home?.where : null}
 				</Composer>
 			)}
-		</PinnedContext.Provider>
+		</SeenContext.Provider></PinnedContext.Provider>
 	);
 }

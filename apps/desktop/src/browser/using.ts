@@ -35,3 +35,7 @@ export function needsYes(facts: UseFacts, url: URL, system: System | null): bool
 /** The yes that using `url` needs now, to ask for and to keep; undefined when it needs none. */
 export const yesFor = (facts: UseFacts, url: URL, system: System | null): { readonly origin: string; readonly port: number; readonly listeners: string } | undefined =>
 	needsYes(facts, url, system) ? { origin: url.origin, port: portOf(url), listeners: listenersOf(system, portOf(url)) } : undefined;
+
+/** Why the person's yes does not hold for who listens now: it is for who listened when they were asked, and another program there was not asked about. */
+export const askedOther = (asked: ReadonlyMap<number, string>, now: { readonly origin: string; readonly port: number; readonly listeners: string }): string | undefined =>
+	asked.get(now.port) === now.listeners ? undefined : `The program listening at ${now.origin} changed while the person was asked, so their yes is not for it. Nothing was done: act again to ask them anew.`;
