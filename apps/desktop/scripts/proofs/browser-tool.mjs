@@ -233,7 +233,8 @@ const modelViews = (app) => app.main(`electron.webContents.getAllWebContents().f
 	writeFileSync(join(workspace, "broken.html"), `<title>Broken</title><h1>Broken</h1><img src="https://pictures.example.com/a.png"><script>console.error("No rows"); draw();</script>`);
 	const broken = await turn(app, "card", [browser({ action: "open", target: strange }), browser({ action: "open", target: "broken.html", width: 390 })]);
 	check(await waitUntil(() => app.eval(`(document.querySelector('[data-work="card"]')?.click(), document.querySelector("[data-kind=page-card]") !== null)`), 20_000), `the conversation shows a card (${broken.answers[1].split("\n")[0]})`);
-	const says = async () => (await app.eval(`document.querySelector("[data-kind=page-card]").innerText`)).replace(/\s+/g, " ");
+	// its texts, not innerText: that is empty while Chromium has not drawn the turn (content-visibility), as in a window behind others
+	const says = async () => (await app.eval(`(() => { const all = [], walk = document.createTreeWalker(document.querySelector("[data-kind=page-card]"), NodeFilter.SHOW_TEXT); while (walk.nextNode()) all.push(walk.currentNode.data); return all.join(" "); })()`)).replace(/\s+/g, " ");
 	check((await waitUntil(() => app.eval(`[...document.querySelectorAll("[data-kind=page-card] .tn-img")].map((i) => i.naturalWidth > 0).join() === "true,true"`), 10_000)) && /^Broken 2 console errors · 1 refused address broken\.html 390 wide/.test(await says()), `with the two pictures and what is wrong (${await says()})`);
 	const own = () => app.main(`electron.webContents.getAllWebContents().map((w) => w.getURL()).filter((u) => u === ${JSON.stringify(strange)}).length`);
 	check((await app.count("[data-kind=panel]")) === 0 && (await own()) === 1, "and nothing opened by itself in the person's tabs");
