@@ -58,12 +58,20 @@ check(tcp === 0 && udp === 0 && !/notes\.txt/.test(readFileSync(previewLog, "utf
 await app.click(`${FRONT} [data-open=outputs]`);
 await sleep(2500);
 check((await q(`(() => { const t = document.querySelector('${FRONT} [data-output="gone.html"]').closest(".out").querySelector(".thumb"); return t.querySelector("svg") !== null && t.querySelector("iframe, img") === null; })()`)), "a deleted file's card shows its icon and no frame");
-// a card's two doors: hidden until the card is hovered or focused, then over the picture, clear of the name
-const doors = () => q(`(() => { const c = document.querySelector('${FRONT} .card.out'); const d = c.querySelector(".doors"); return [...d.children].map((b) => b.dataset.door).join() + "|" + getComputedStyle(d).opacity + "|" + (d.getBoundingClientRect().bottom <= c.querySelector(".cap").getBoundingClientRect().top); })()`);
-const unseen = await doors();
-await q(`document.querySelector('${FRONT} .card.out .hit').focus()`);
-await sleep(300);
-check(/^open,save\|0\|true$/.test(unseen) && /^open,save\|1\|true$/.test(await doors()), `a card shows the default app and Save a copy on focus, not before, and never over its name (${unseen} then ${await doors()})`);
+// a card's two doors: where the browser can hover, hidden until the card is hovered or focused, then drawn over the picture and clear of
+// the name; on a touch screen (emulated), none. A browser on a machine with no pointer cannot hover, nor be told to: it says so instead.
+const doors = () => q(`(() => { const c = document.querySelector('${FRONT} .card.out'); const d = c.querySelector(".doors"), r = d.getBoundingClientRect(); return [...d.children].map((b) => b.dataset.door).join() + "|" + getComputedStyle(d).opacity + "|" + (r.height > 0 && r.bottom <= c.querySelector(".cap").getBoundingClientRect().top); })()`);
+await q(`document.querySelector('${FRONT} .card.out').scrollIntoView()`);
+if (await q("matchMedia('(hover: hover)').matches")) {
+	const unseen = await doors();
+	await q(`document.querySelector('${FRONT} .card.out .hit').focus()`);
+	await sleep(300);
+	const seen = await doors();
+	check(/^open,save\|0\|true$/.test(unseen) && /^open,save\|1\|true$/.test(seen), `a card shows the default app and Save a copy on focus, not before, and never over its name (${unseen} then ${seen})`);
+} else console.log("note this browser cannot hover: a card's doors on focus are not shown here");
+await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+check((await q(`getComputedStyle(document.querySelector('${FRONT} .card.out .doors')).display`)) === "none", "on a touch screen a card has no doors");
+await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: false });
 const all = await shots();
 check(all > 0 && all <= 6, `nine pages, ${all} frames`);
 await app.click(`${FRONT} [data-output="evil.html"]`);
