@@ -68,7 +68,7 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		open = undefined;
 	};
 	// a stack, not a call for each level: a page may be nested deeper than calls may
-	const stack = nodes.filter((n) => n.parentId === undefined || !byId.has(n.parentId)).map((node) => ({ node, block: node.nodeId, named: false })).reverse();
+	const stack = nodes.filter((n) => n.parentId === undefined || !byId.has(n.parentId)).map((node) => ({ node, block: node.nodeId, named: false, framed: false })).reverse();
 	const seen = new Set<string>();
 	for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
 		const { node } = at;
@@ -77,6 +77,8 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		const role = text(node.role);
 		const name = text(node.name);
 		let { block, named } = at;
+		// what is in a frame is read, never acted on: Kiso acts in the page's own document only
+		const framed = at.framed || role === "Iframe" || (role === "RootWebArea" && byId.has(node.parentId ?? ""));
 		if (node.ignored !== true) {
 			if (role === "StaticText") {
 				if (!named && name !== "") {
@@ -95,7 +97,7 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 				const value = text(node.value);
 				const shown = value !== "" && HOLDERS.has(role) && secret(name, value) ? HIDDEN : `"${cut(clean(value))}"`;
 				const is = states(node);
-				const ref = node.backendDOMNodeId !== undefined && !SEEN.has(role) && out.length < MAX_ENTRIES ? node.backendDOMNodeId : undefined;
+				const ref = node.backendDOMNodeId !== undefined && !SEEN.has(role) && !framed && out.length < MAX_ENTRIES ? node.backendDOMNodeId : undefined;
 				if (ref !== undefined) targets.set(ref, { role, name });
 				out.push(`${ref === undefined ? "" : `[e${ref}] `}${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
 				if (FIELDS.has(role)) continue;
@@ -105,7 +107,7 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		}
 		for (const id of [...(node.childIds ?? [])].reverse()) {
 			const child = byId.get(id);
-			if (child !== undefined) stack.push({ node: child, block, named });
+			if (child !== undefined) stack.push({ node: child, block, named, framed });
 		}
 	}
 	flush();

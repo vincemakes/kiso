@@ -279,6 +279,8 @@ export class BrowserTabs {
 		const failed = await Promise.race([page.loadURL(url).then(() => undefined, (error: { code?: string }) => error.code ?? "ERR_FAILED"), after(LOAD_MS)]);
 		// a page that goes elsewhere while it loads ends the first load, not the opening
 		if (failed === "ERR_ABORTED") await loaded(page, end - Date.now());
+		// the blank page the debugger needed is not a page to go back to
+		if (!page.isDestroyed()) page.navigationHistory.clear();
 		const empty = page.isDestroyed() || /^(about:blank)?$/.test(page.getURL());
 		if (empty || (failed !== undefined && failed !== "ERR_ABORTED")) return { tab: tab.id, failed: failed ?? `no answer in ${LOAD_MS / 1_000} seconds` };
 		return { tab: tab.id };
@@ -357,7 +359,7 @@ export class BrowserTabs {
 		const tab = this.#tabs.get(id);
 		if (tab === undefined) return;
 		this.#tabs.delete(id);
-		tab.lease.end(reason === "closed" ? "the page was closed" : `the page ${reason === "no debugger" ? "lost its debugger" : reason === "crashed" ? "crashed" : "was closed"}`);
+		tab.lease.end(reason === "closed" ? "the page was closed" : `the page ${reason === "no debugger" ? "lost its debugger, and with it what was typed in it and where it stood" : reason === "crashed" ? "crashed, and with it what was typed in it and where it stood" : "was closed"}`);
 		const page = tab.view.webContents;
 		(tab.owner === "model" ? this.#unseen! : this.#window).contentView.removeChildView(tab.view);
 		if (!page.isDestroyed()) {

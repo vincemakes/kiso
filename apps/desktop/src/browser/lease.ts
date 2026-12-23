@@ -19,6 +19,7 @@ export const SENT_WAIT_MS = 2_000;
 
 export class Taken extends Error {}
 const STOPPED = "it was stopped before it was sent";
+const TAKEN = "the person took over before it was sent";
 
 interface Job {
 	/** answers the caller; once */
@@ -75,7 +76,7 @@ export class Lease {
 				if (over || this.#id !== lease || this.#holder !== "agent") throw new Taken();
 				job.sent = true;
 			};
-			const taken = { kind: "refused", why: "the person took over before it was sent" } as const;
+			const taken = { kind: "refused", why: TAKEN } as const;
 			job.run = call(sent).then(
 				(value) => job.end(this.#id === lease ? { kind: "done", value } : job.sent ? { kind: "done", value, taken: true } : taken),
 				(error: unknown) => job.end(job.sent ? { kind: "uncertain" } : error instanceof Taken || this.#id !== lease ? taken : { kind: "refused", why: `it failed: ${(error as Error).message}` }),
@@ -94,7 +95,7 @@ export class Lease {
 		this.#id++;
 		let resolve = (): void => undefined;
 		this.#back = { promise: new Promise((r) => (resolve = r)), resolve: () => resolve() };
-		for (const job of this.#waiting) job.end({ kind: "refused", why: "the person took over before it was sent" });
+		for (const job of this.#waiting) job.end({ kind: "refused", why: TAKEN });
 		this.#waiting.clear();
 		const job = this.#running;
 		if (job?.sent === true && job.run !== undefined && (await Promise.race([job.run, after(this.#wait)])) === "late") job.end({ kind: "uncertain" });
@@ -122,10 +123,13 @@ export class Lease {
 	}
 }
 
-/** A call on a page, after the ones before it and under its lease, in words for the model. */
-export async function queued(page: string, lease: Lease, call: (sent: () => void) => Promise<BrowserReply>, stop?: AbortSignal): Promise<BrowserReply> {
+/** A call on a page, after the ones before it and under its lease, in words for the model. `reads`: it only reads the page, which was opened
+ *  (`open`) or is looked at (`look`), so a takeover cuts it short rather than leaves it undone. */
+export async function queued(page: string, lease: Lease, call: (sent: () => void) => Promise<BrowserReply>, stop?: AbortSignal, reads?: "open" | "look"): Promise<BrowserReply> {
 	const ended = await lease.run(call, stop);
 	if (ended.kind === "done") return ended.taken === true ? { ...ended.value, text: `${ended.value.text}\nThe person took over ${page} as it ended: what it did stands. Look again once it is given back.` } : ended.value;
 	if (ended.kind === "uncertain") return { text: `It was sent, and ${page} was taken over or ended before it was through: it may have taken effect, in part or in whole. Kiso does not repeat it: look before you act again.`, error: "failed" };
+	if (ended.why === TAKEN && reads === "open") return { text: `Page ${page} is open, and the person took it over before Kiso looked at it. Look at ${page} once they give it back.` };
+	if (ended.why === TAKEN && reads === "look") return { text: `The look at ${page} was cut short: the person took it over. Look again once they give it back.`, error: "refused" };
 	return { text: `Nothing was done: ${ended.why}.`, error: "refused" };
 }

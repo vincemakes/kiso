@@ -1,7 +1,8 @@
 // The model acting in its own page, in the whole app, with a scripted model behind a real provider's wire: it fills a form of three
 // fields and a box, submits it, reads the planted fault in the answer, repairs the file, and submits again. What it typed into the
 // password field is in none of the answers. A disabled button, an old snapshot and a key Kiso does not know are refused, and nothing is
-// done. Opens a window: run it on a machine nobody is using (the Desktop CI job).
+// done. On a second page, a native list, a date field, a rich text field and a box are each used as the tool says, back from a page with
+// none before it is refused, and what stands in a frame gets no id. Opens a window: run it on a machine nobody is using (the Desktop CI job).
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -47,10 +48,16 @@ writeFileSync(FORM, `<title>Sign up</title><h1>Sign up</h1>
 <div style="height:3000px"></div><p>The end</p>
 <script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); const name = document.getElementById("nmae").value; document.getElementById("out").textContent = "Welcome, " + name + " (" + document.getElementById("email").value + ")"; });</script>`);
 
+// what each kind of field takes, and a frame
+writeFileSync(join(workspace, "kinds.html"), `<title>Kinds</title><label>Size <select id="size"><option value="s">Small</option><option value="l">Large</option></select></label>
+<label>Day <input type="date" id="day"></label><div id="notes" contenteditable="true" role="textbox" aria-label="Notes"></div>
+<label><input type="checkbox" id="gift"> Gift wrap</label><iframe title="Frame" srcdoc="<button>Inside</button>"></iframe>`);
+
 /** the last answer's page, snapshot, and an entry by its role and name */
 const page = (said) => /Page (t\w+)/.exec(said)?.[1] ?? /of (t\w+)\.$/m.exec(said)?.[1];
 const snap = (said) => /Snapshot (s\d+)/.exec(said)?.[1];
 const entry = (said, role, name) => new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(said)?.[1];
+const named = (said, name) => entry(said, "\\S+", name);
 let at = { page: "", snapshot: "", outline: "" };
 /** acts on what the last answer said, and keeps its page, snapshot and outline (an action's answer has only what changed) */
 const act = (action, more) => (said) => {
@@ -82,6 +89,13 @@ steps = [
 	(said) => ((at = { page: page(said), snapshot: snap(said), outline: said }), ["browser", { action: "click", page: at.page, snapshot: old, target: entry(said, "button", "Create account") }]),
 	...fill(true),
 	() => ["browser", { action: "look", page: at.page, picture: false }],
+	() => ["browser", { action: "open", target: "kinds.html", picture: false }],
+	act("back"),
+	act("type", (o) => ({ target: named(o, "Size"), text: "Large" })),
+	act("type", (o) => ({ target: named(o, "Day"), text: "2026-12-31" })),
+	act("type", (o) => ({ target: named(o, "Notes"), text: "Ring twice" })),
+	act("click", (o) => ({ target: named(o, "Gift wrap") })),
+	() => ["browser", { action: "eval", page: at.page, expression: "[size.value, day.value, notes.innerText.trim(), gift.checked]" }],
 ];
 const all = steps.length;
 await post("run", { input: "Fill in the form and check that it works." });
@@ -105,9 +119,15 @@ check(/^NOT_ACTIONABLE: e\d+ is disabled\. Nothing was done\./.test(disabled), `
 check(/^NOT_ACTIONABLE: `Hyper\+x` is not a key/.test(key), "a key Kiso does not know is refused");
 check(/^Scrolled 2000 pixels at the page\./.test(scroll) && /stands at \d{3,} from its top/.test(scroll), `the wheel scrolls the page (${scroll.split("\n").slice(0, 2).join(" | ")})`);
 check(/^STALE_SNAPSHOT: s\d+ is not a snapshot of t\w+/.test(stale) && page(reopened) !== undefined, `a snapshot of the page before it was opened again is stale (${stale.split("\n")[0]})`);
-const [, , , , enter, last] = second;
+const [, , , , enter, last, kinds, first, size, day, notes, gift, values] = second;
 check(/^Pressed Enter in e\d+\./.test(enter) && /\+ text: Welcome, Ana \(ana@example\.com\)/.test(enter) && !/TypeError/.test(enter), `repaired, Enter submits and the page says so (${(/.*Welcome.*/.exec(enter) ?? [enter.slice(0, 300)])[0]})`);
 check(/textbox "Password" = \[hidden\]|textbox "Password" = "•+"/.test(last) || !/textbox "Password" = "/.test(last), "the look after it: the password field's value is not in the outline");
+check(/button "Inside"/.test(kinds) ? !/\[e\d+\] button "Inside"/.test(kinds) : true, `what stands in a frame gets no id (${(/.*"Inside".*/.exec(kinds) ?? ["not in the outline"])[0]})`);
+check(/^NOT_ACTIONABLE: There is no page before this one\./.test(first), `back from a page with none before it is refused (${first.split("\n")[0]})`);
+check([size, day].every((a) => /^Set e\d+\./.test(a) && !/It holds|does not hold/.test(a)), `a native list and a date field are set (${size.split("\n")[0]} | ${day.split("\n")[0]})`);
+check(/^Typed into e\d+\./.test(notes) && !/It holds/.test(notes), `a rich text field is typed into (${notes.split("\n")[0]})`);
+check(/^Clicked e\d+\./.test(gift) && /checkbox "Gift wrap" \(on\)/.test(gift), "a box is clicked on");
+check(/"l",\s*"2026-12-31",\s*"Ring twice",\s*true/.test(values), `and the page holds each (${values.split("\n").slice(0, 2).join(" | ")})`);
 check(answers.every((a) => !a.includes(SECRET) && !a.includes("correct-horse")), "what was typed into the password field is in no answer");
 check(readFileSync(FORM, "utf8").includes('getElementById("name")'), "the file was repaired by the conversation's own command");
 const shown = await app.main("electron.BaseWindow.getAllWindows().filter((w) => w.isVisible()).length");

@@ -46,6 +46,8 @@ export const en = {
 	askEdit: "Allow editing {path}?",
 	askRun: "Allow running this command?",
 	askOther: "Allow {name}?",
+	askOpen: "Allow Kiso to open {target}?",
+	askUse: "Allow Kiso to use the page {page}, not only look at it?",
 	approved: "Allowed",
 	denied: "Denied",
 	more: "+{n} lines",

@@ -1,7 +1,8 @@
 import type { WebContents } from "electron";
-import { text, type Target } from "./outline.js";
+import { outlineOf, text, type AxNode, type Target } from "./outline.js";
 import { secretField } from "./redact.js";
-import { apart, docOf, inTime, pause } from "./script.js";
+import { apart, cleanOf, docOf, inTime, pause } from "./script.js";
+import type { Clean } from "./redact.js";
 import type { Act, BrowserCall, BrowserReply } from "./steps.js";
 import { loaded, type ModelTab } from "./tabs.js";
 
@@ -40,12 +41,25 @@ export function remember(tab: ModelTab, seen: Seen): Snapshot {
 	return snapshot;
 }
 
+/** The outline of what was seen, cleaned, and what a snapshot keeps of it. */
+export async function outlined(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly doc: string }): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly clean: Clean; readonly seen: Seen }> {
+	const clean = await cleanOf(tab);
+	const { lines, left, targets } = outlineOf(got.nodes, clean, (name, value) => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value));
+	return { lines, left, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets) } };
+}
+
 const ask = <T>(page: WebContents, method: string, params?: object): Promise<T> => inTime(page.debugger.sendCommand(method, params) as Promise<T>);
 
-/** Each target's kind, read from the page. */
+type DomNode = { readonly backendNodeId: number; readonly nodeName: string; readonly attributes?: readonly string[]; readonly children?: readonly DomNode[]; readonly shadowRoots?: readonly DomNode[]; readonly contentDocument?: DomNode };
+const kindOf = ({ nodeName, attributes = [] }: DomNode): string => `${nodeName} ${attributes.includes("type") ? attributes[attributes.indexOf("type") + 1] : ""}`.trim();
+
+/** Each target's kind, read from the page in one call (one per entry took 0.3 to 0.7 s for 400 of them): `DOM.disable` after it, so the page sends no stream of changes. */
 export async function kinds(page: WebContents, targets: ReadonlyMap<number, Target>): Promise<Snapshot["targets"]> {
-	const kind = (id: number): Promise<string> => ask<{ node: { nodeName: string; attributes?: string[] } }>(page, "DOM.describeNode", { backendNodeId: id }).then(({ node: { nodeName, attributes = [] } }) => `${nodeName} ${attributes[attributes.indexOf("type") + 1] ?? ""}`.trim(), () => "");
-	return new Map(await Promise.all([...targets].map(async ([id, t]) => [id, { ...t, kind: await kind(id) }] as const)));
+	const found = new Map<number, string>();
+	const walk = (node: DomNode): void => void (targets.has(node.backendNodeId) && found.set(node.backendNodeId, kindOf(node)), [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument ? [node.contentDocument] : [])].forEach(walk));
+	await ask<{ root: DomNode }>(page, "DOM.getDocument", { depth: -1 }).then(({ root }) => walk(root), () => undefined);
+	await ask(page, "DOM.disable").catch(() => undefined);
+	return new Map([...targets].map(([id, t]) => [id, { ...t, kind: found.get(id) ?? "" }] as const));
 }
 
 /** In the page's own terms, of the target: where its centre is, and whether a person could use it there. */
@@ -53,18 +67,33 @@ const STATE = `function () {
 	const r = this.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, s = getComputedStyle(this);
 	const root = this.getRootNode(), hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
 	const on = hit !== null && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
-	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, field: this.isContentEditable || /^(INPUT|TEXTAREA)$/.test(this.tagName), filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" ") };
+	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
 const SELECT = `function () { this.focus(); if (this.select) this.select(); else { const r = document.createRange(); r.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(r); } }`;
+/** a native list's option, or a date's value: its popup or its parts take no typing from the debugger */
+const SET = `function (v) { this.focus(); if (this.tagName === "SELECT") v = [...this.options].find((o) => o.label.trim() === v.trim() || o.value === v).value; this.value = v; for (const t of ["input", "change"]) this.dispatchEvent(new Event(t, { bubbles: true })); }`;
+const VALUE = `function () { return this.isContentEditable ? this.innerText : this.tagName === "SELECT" ? [this.selectedOptions[0]?.label ?? "", this.value] : this.value; }`;
 
-type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly field: boolean; readonly filled: string };
+type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string])[] };
 
 const stale = (why: string): BrowserReply => ({ text: `STALE_SNAPSHOT: ${why} Nothing was done. Look again, and act on the new snapshot.`, error: "refused" });
 const notActionable = (why: string): BrowserReply => ({ text: `NOT_ACTIONABLE: ${why} Nothing was done.`, error: "refused" });
 
+/** How `type` puts text in: typed, or set (a native list, a date); or why it cannot. */
+function routeOf({ tag, type, ro }: Where): "typed" | "set" | string {
+	if (tag === "EDITABLE" || tag === "TEXTAREA" || (tag === "INPUT" && /^(text|search|email|url|tel|password|number|)$/.test(type))) return ro ? "is read-only" : "typed";
+	if (tag === "SELECT" || (tag === "INPUT" && /^(date|time|datetime-local|month|week)$/.test(type))) return ro ? "is read-only" : "set";
+	if (tag !== "INPUT") return "is not a field";
+	if (/^(checkbox|radio|submit|button|reset|image)$/.test(type)) return `is a ${type}: use \`click\``;
+	return type === "range" ? "is a slider: use `press` with ArrowLeft or ArrowRight" : type === "file" ? "is a file field, and file choosers are refused" : `is a ${type} field, which cannot be typed into`;
+}
+
+/** The browser's own editing keys, which a key event alone does not do. */
+const COMMANDS: Readonly<Record<string, string>> = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo", y: "redo" };
+
 /** A key as the model writes one, `Shift+Tab` or `a`, for the debugger; null when it is not known. */
-export function keyOf(written: string): { readonly key: string; readonly code: number; readonly modifiers: number; readonly text?: string } | null {
+export function keyOf(written: string): { readonly key: string; readonly code: number; readonly modifiers: number; readonly text?: string; readonly command?: string } | null {
 	const [, mods = "", key = ""] = /^((?:(?:Alt|Control|Ctrl|Meta|Cmd|Shift)\+)*)(.+)$/.exec(written) ?? [];
 	const MODS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Cmd: 4, Shift: 8 };
 	const modifiers = mods.split("+").reduce((m, p) => m | (MODS[p] ?? 0), 0);
@@ -73,11 +102,16 @@ export function keyOf(written: string): { readonly key: string; readonly code: n
 	const named = NAMED[key];
 	if (named !== undefined) return { key: key === "Space" ? " " : key, code: named[0], modifiers, ...(named[1] !== undefined && plain ? { text: named[1] } : {}) };
 	if ([...key].length !== 1) return null;
-	return { key, code: key.toUpperCase().charCodeAt(0), modifiers, ...(plain ? { text: key } : {}) };
+	const command = plain ? undefined : key.toLowerCase() === "z" && (modifiers & 8) !== 0 ? "redo" : COMMANDS[key.toLowerCase()];
+	return { key, code: key.toUpperCase().charCodeAt(0), modifiers, ...(plain ? { text: key } : {}), ...(command !== undefined ? { command } : {}) };
 }
 
-/** An action, checked first, then sent once (`sent` marks the moment), then the page read again by `read`. */
-export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: () => Promise<Seen>): Promise<BrowserReply> {
+/**
+ * An action, checked first, then sent (`sent` marks the moment, and is asked again before each later input: a person who took over
+ * gets no more of it), then the page read again by `read`, which says instead why it may not be read, when it went to an address that
+ * is not the conversation's.
+ */
+export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: () => Promise<Seen | string>): Promise<BrowserReply> {
 	const { page } = tab;
 	const snapshot = snapshots.get(tab.lease)?.all.find((s) => s.id === call.snapshot);
 	if (snapshot === undefined) return stale(`${call.snapshot} is not a snapshot of ${tab.id} that is kept.`);
@@ -90,37 +124,48 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		const was = node === undefined ? undefined : snapshot.targets.get(node);
 		if (was === undefined || node === undefined) return stale(`${call.target} is not an entry of ${snapshot.id} that can be acted on.`);
 		const now = await ask<{ nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[] }>(page, "Accessibility.getPartialAXTree", { backendNodeId: node, fetchRelatives: false }).catch(() => ({ nodes: [] }));
-		const [kind] = (await kinds(page, new Map([[node, was]]))).values();
-		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || kind?.kind !== was.kind) return stale(`${call.target} is gone, or is no longer the ${was.role} "${was.name}" it was.`);
+		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
+		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || kind !== was.kind) return stale(`${call.target} is gone, or is no longer the ${was.role} "${was.name}" it was.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
 		where = await on(page, node, STATE);
 		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown.`);
 		if (where.off) return notActionable(`${call.target} is disabled.`);
 		if (!where.on) return notActionable(`${call.target} is covered by something else at its centre.`);
-		if (call.act === "type" && !where.field) return notActionable(`${call.target} is not a field.`);
 	}
+	const route = call.act === "type" && where !== undefined ? routeOf(where) : undefined;
+	if (route !== undefined && route !== "typed" && route !== "set") return notActionable(`${call.target} ${route}.`);
+	if (where?.tag === "SELECT" && !where.options.some(([label, value]) => label.trim() === call.text!.trim() || value === call.text)) return notActionable(`${call.target} has no option "${call.text}". Its options: ${where.options.slice(0, 20).map(([label]) => `"${label}"`).join(", ")}.`);
 	const from = { url: page.getURL(), title: page.getTitle() };
 	const secret = call.act === "type" && where !== undefined && (/password|one-time-code|\bcc-/i.test(where.filled) || secretField(`${where.filled} ${snapshot.targets.get(node!)!.name}`));
 	if (secret) tab.record.secrets.add(call.text!);
-	if (call.act === "back" && !page.navigationHistory.canGoBack()) return notActionable("There is no page before this one.");
+	const history = page.navigationHistory;
+	if (call.act === "back" && (!history.canGoBack() || history.getEntryAtIndex?.(history.getActiveIndex() - 1)?.url === "about:blank")) return notActionable("There is no page before this one.");
 	const key = call.key === undefined ? undefined : keyOf(call.key);
 	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key Kiso knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
-	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" ? SELECT : FOCUS);
-	await send(page, call.act, point, call, key ?? undefined);
+	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
+	await send(page, call.act, point, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
 	await pause(SETTLE_MS);
 	await loaded(page, LOAD_MS);
+	const holds = call.act === "type" && node !== undefined ? await on<string | readonly string[]>(page, node, VALUE).catch(() => undefined) : undefined;
 	const seen = await read();
+	const what = { click: "Clicked", type: secret ? `Typed ${[...call.text!].length} characters into` : route === "set" ? "Set" : "Typed into", press: `Pressed ${call.key} in`, scroll: `Scrolled ${call.by} pixels at`, back: "Went back, leaving" }[call.act];
+	const first = `${what} ${call.target ?? (call.act === "back" ? from.url : "the page")}${secret ? " (a secret field: what was typed is not shown)" : ""}.`;
+	const kept = holds === undefined || [holds].flat().some((h) => h.replace(/\s+/g, " ").trim() === call.text!.replace(/\s+/g, " ").trim());
+	const held = kept ? [] : [secret ? `It does not hold what was typed: it holds ${[...String([holds].flat()[0])].length} characters.` : `It holds "${String([holds].flat()[0]).slice(0, 200)}", not what was typed.`];
+	const modified = key != null && (key.modifiers & 6) !== 0 && key.command === undefined && key.text === undefined ? [`The browser itself does nothing with ${call.key}: only the page's own handlers heard it.`] : [];
+	if (typeof seen === "string") return { text: [first, ...held, `${seen} Its outline was not read.`].join("\n") };
 	const next = remember(tab, seen);
 	const added = seen.lines.filter((l) => !snapshot.lines.includes(l));
 	const removed = snapshot.lines.filter((l) => !seen.lines.includes(l));
 	const list = (sign: string, lines: readonly string[]): string[] => [...lines.slice(0, MAX_CHANGED).map((l) => `${sign} ${l}`), ...(lines.length > MAX_CHANGED ? [`${sign} (${lines.length - MAX_CHANGED} more)`] : [])];
-	const what = { click: "Clicked", type: secret ? `Typed ${[...call.text!].length} characters into` : "Typed into", press: `Pressed ${call.key} in`, scroll: `Scrolled ${call.by} pixels at`, back: "Went back, leaving" }[call.act];
 	return {
 		text: [
-			`${what} ${call.target ?? (call.act === "back" ? from.url : "the page")}${secret ? " (a secret field: what was typed is not shown)" : ""}.`,
+			first,
+			...held,
+			...modified,
 			...(seen.doc !== snapshot.doc ? [`A new document: ${page.getURL()} "${page.getTitle()}".`] : page.getURL() !== from.url || page.getTitle() !== from.title ? [`Now at ${page.getURL()} "${page.getTitle()}".`] : []),
 			...(call.act === "scroll" ? [`The page stands at ${await (await apart(page))<number>("Math.round(scrollY)").catch(() => "?")} from its top.`] : []),
 			...(added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed)] : ["Nothing changed in the outline."]),
@@ -130,23 +175,37 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 }
 
 /** A function of the page's run on a node, in a world of Kiso's own. */
-async function on<T>(page: WebContents, node: number, fn: string): Promise<T | undefined> {
+async function on<T>(page: WebContents, node: number, fn: string, arg?: string): Promise<T | undefined> {
 	const { frameTree } = await ask<{ frameTree: { frame: { id: string } } }>(page, "Page.getFrameTree");
 	const { executionContextId } = await ask<{ executionContextId: number }>(page, "Page.createIsolatedWorld", { frameId: frameTree.frame.id });
 	const { object } = await ask<{ object: { objectId: string } }>(page, "DOM.resolveNode", { backendNodeId: node, executionContextId }).catch(() => ({ object: { objectId: "" } }));
 	if (object.objectId === "") return undefined;
-	return (await ask<{ result: { value?: T } }>(page, "Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: fn, returnByValue: true })).result.value;
+	return (await ask<{ result: { value?: T } }>(page, "Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: fn, returnByValue: true, ...(arg !== undefined ? { arguments: [{ value: arg }] } : {}) })).result.value;
 }
 
-async function send(page: WebContents, action: Act, { x, y }: { x: number; y: number }, call: { readonly text?: string; readonly by?: number }, key?: NonNullable<ReturnType<typeof keyOf>>): Promise<void> {
-	const input = (method: string, params: object): Promise<unknown> => page.debugger.sendCommand(method, params);
-	if (action === "click") for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await input("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
-	else if (action === "scroll") await input("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: call.by });
-	else if (action === "back") page.navigationHistory.goBack();
-	else if (action === "type" && call.text !== "") await input("Input.insertText", { text: call.text });
+/** The input, each part only while the model still has the page (`still`); a button or a key that went down always comes up. */
+async function send(page: WebContents, action: Act, { x, y }: { x: number; y: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>): Promise<void> {
+	const input = (method: string, params: object): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, params));
+	const pair = async (down: () => Promise<unknown>, up: () => Promise<unknown>): Promise<void> => {
+		still();
+		try {
+			await down();
+		} finally {
+			await up().catch(() => undefined);
+		}
+	};
+	if (action === "click") {
+		still();
+		await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+		const mouse = (type: string) => () => input("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+		await pair(mouse("mousePressed"), mouse("mouseReleased"));
+	} else if (action === "scroll") (still(), await input("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: call.by }));
+	else if (action === "back") (still(), page.navigationHistory.goBack());
+	else if (set !== undefined) (still(), await set());
+	else if (action === "type" && call.text !== "") (still(), await input("Input.insertText", { text: call.text }));
 	else {
 		const k = key ?? { key: "Backspace", code: 8, modifiers: 0 };
-		await input("Input.dispatchKeyEvent", { type: k.text === undefined ? "rawKeyDown" : "keyDown", key: k.key, windowsVirtualKeyCode: k.code, modifiers: k.modifiers, ...(k.text !== undefined ? { text: k.text } : {}) });
-		await input("Input.dispatchKeyEvent", { type: "keyUp", key: k.key, windowsVirtualKeyCode: k.code, modifiers: k.modifiers });
+		const of = { key: k.key, windowsVirtualKeyCode: k.code, modifiers: k.modifiers };
+		await pair(() => input("Input.dispatchKeyEvent", { type: k.text === undefined ? "rawKeyDown" : "keyDown", ...of, ...(k.text !== undefined ? { text: k.text } : {}), ...(k.command !== undefined ? { commands: [k.command] } : {}) }), () => input("Input.dispatchKeyEvent", { type: "keyUp", ...of }));
 	}
 }

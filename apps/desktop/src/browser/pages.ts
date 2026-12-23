@@ -1,26 +1,23 @@
-import { connect } from "node:net";
 import type { WebContents } from "electron";
 import type { BrowserCall, BrowserReply, Command, View } from "./steps.js";
 import type { TabEvent } from "./calls.js";
-import { outlineOf, type AxNode } from "./outline.js";
-import { ownedPorts, readSystem, Roots, type System } from "./owner.js";
+import { answers, ownedPorts, readSystem, Roots, type System } from "./owner.js";
 import { refusals } from "./record.js";
-import { cleaner, cleanJson, cutTo, secretField, withNote, type Clean } from "./redact.js";
-import { act, kinds, remember, type Seen } from "./acts.js";
+import { cleaner, cleanJson, cutTo, withNote, type Clean } from "./redact.js";
+import { act, outlined, remember, type Seen } from "./acts.js";
 import { queued, Taken } from "./lease.js";
 import { Busy, cleanOf, evaluate, frame, seen } from "./script.js";
+import { asksToUse, portOf, yesFor } from "./using.js";
 import { ALL_MODEL_TABS, loaded, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
- * Main's half of the model's `browser` tool (tool.ts is the host's): it opens a page of a conversation, looks at it and closes it, and it
- * alone decides which addresses that conversation may load. The answers are words for the model.
- *
- * Three kinds of address are let through: a file's, on a preview server of the host's; a server of a command the conversation runs; and a
- * port the person allowed in this conversation, or, only while it is in Full access, any port it opened there. The first two are proved again at every use, and every 2 seconds while the conversation has a
+ * Main's half of the model's `browser` tool (tool.ts is the host's): it opens, looks at, uses and closes a conversation's pages, and it
+ * alone decides which addresses that conversation may load. The answers are words for the model, and reach it only through a `Clean`
+ * (redact.ts). Three kinds of address are let through: a file's, on a preview server of the host's; a server of a command the
+ * conversation runs; and a port the person allowed in this conversation (used only after a yes of its own, using.ts), or, only while it is
+ * in Full access, any port it opened there. The first two are proved again at every use, and every 2 seconds while the conversation has a
  * page open: until the next proof, up to 2 seconds, a port that changed hands stays reachable. When the system does not answer, nothing
  * is proved.
- *
- * What a page says reaches the model only through a `Clean` (redact.ts).
  */
 
 const WATCH_MS = 2_000;
@@ -37,8 +34,9 @@ interface Work {
 	/** origins of preview servers its files were opened from, whether each is proved now, and the last question to the system before a file
 	 *  was opened there: the server may be newer than its answer, or an older one's, which says nothing of it */
 	readonly files: Map<string, { readonly proved: boolean; readonly since: number }>;
-	/** ports the person allowed */
+	/** ports the person allowed; and allowed to be used, with who listened then (using.ts) */
 	readonly allowed: Set<number>;
+	readonly using: Map<number, string>;
 	/** ports opened without a question in Full access, let through only while the conversation is in it */
 	readonly unasked: Set<number>;
 	full: boolean;
@@ -59,15 +57,6 @@ interface Answer {
 type Judged = { readonly kind: "own" | "unasked" } | { readonly kind: "ask" | "refused"; readonly why: string };
 
 const refuse = (text: string, error: "refused" | "failed" = "refused"): BrowserReply => ({ text, error });
-const portOf = (url: URL): number => Number(url.port || (url.protocol === "https:" ? 443 : 80));
-
-/** Whether anything answers there. */
-const answers = (host: string, port: number): Promise<boolean> =>
-	new Promise((resolve) => {
-		const socket = connect({ host: host.replace(/^\[|\]$/g, ""), port, timeout: 1_000 });
-		const end = (is: boolean) => (): void => (socket.destroy(), resolve(is));
-		socket.once("connect", end(true)).once("error", end(false)).once("timeout", end(false));
-	});
 
 export class ModelPages {
 	readonly #tabs: BrowserTabs;
@@ -116,14 +105,14 @@ export class ModelPages {
 			}
 			if (call.op === "open") return await this.#open(id, work, call, stop);
 			const tab = this.#tabs.modelTabs(id).find((t) => t.id === call.page);
-			if (call.op === "judge") return { text: "", ask: tab !== undefined && (await this.#left(id, work, tab)) };
+			if (call.op === "judge") return { text: "", ask: tab !== undefined && ((await this.#left(id, work, tab)) || (call.act === true && (await this.#unused(id, work, tab)) !== undefined)) };
 			if (tab === undefined) return refuse(`There is no page ${call.page} in this conversation now: it ${work.gone.get(call.page) ?? "was closed, or Kiso was started again since"}. Open it again.`);
 			if (call.op === "close") {
 				this.#tabs.close(tab.id);
 				return { text: `Closed ${tab.id}.` };
 			}
 			tab.use.calls++;
-			return await queued(tab.id, tab.lease, (sent) => (call.op === "look" ? this.#look(id, work, tab, call) : call.op === "eval" ? this.#eval(id, work, tab, call.expression, sent) : this.#act(id, work, tab, call, sent)), stop).finally(() => done(tab));
+			return await queued(tab.id, tab.lease, (sent) => (call.op === "look" ? this.#look(id, work, tab, call) : call.op === "eval" ? this.#eval(id, work, tab, call.expression, sent) : this.#act(id, work, tab, call, sent)), stop, call.op === "look" ? "look" : undefined).finally(() => done(tab));
 		} catch (error) {
 			return refuse(`The browser failed: ${cleaner()((error as Error).message)}`, "failed");
 		}
@@ -144,7 +133,7 @@ export class ModelPages {
 	/** What happened to a model's tab (tabs.ts). */
 	heard(event: TabEvent): void {
 		if (event.type !== "closed" || event.reason === "closed") return;
-		for (const work of this.#works.values()) work.gone.set(event.tab, event.reason === "crashed" ? "crashed" : event.reason === "no debugger" ? "lost its debugger (DevTools opened, or it crashed)" : event.reason === "room" ? `was closed to make room: at most ${ALL_MODEL_TABS} pages are open at once over all conversations` : "was closed");
+		for (const work of this.#works.values()) work.gone.set(event.tab, event.reason === "crashed" ? "crashed, and with it what was typed in it and where it stood" : event.reason === "no debugger" ? "lost its debugger (it crashed, or DevTools opened), and with it what was typed in it and where it stood" : event.reason === "room" ? `was closed to make room: at most ${ALL_MODEL_TABS} pages are open at once over all conversations` : "was closed");
 	}
 
 	/** The conversation is over: its pages, its storage and every permission it had. */
@@ -167,7 +156,7 @@ export class ModelPages {
 
 	#work(id: string): Work {
 		let work = this.#works.get(id);
-		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), unasked: new Set(), full: false, gone: new Map(), untold: new Set(), proved: 0 }));
+		if (work === undefined) this.#works.set(id, (work = { roots: new Roots(), owned: new Map(), files: new Map(), allowed: new Set(), using: new Map(), unasked: new Set(), full: false, gone: new Map(), untold: new Set(), proved: 0 }));
 		return work;
 	}
 
@@ -264,7 +253,7 @@ export class ModelPages {
 		if ("error" in opened) return refuse(`The page could not be opened: ${opened.error}.`);
 		const tab = this.#tabs.modelTabs(id).find((t) => t.id === opened.tab);
 		if (tab === undefined) return refuse(`The page ${work.gone.get(opened.tab) ?? "was closed"} while it opened.`, "failed");
-		return queued(tab.id, tab.lease, () => this.#opened(id, work, tab, opened.failed, call), stop).finally(() => done(tab));
+		return queued(tab.id, tab.lease, () => this.#opened(id, work, tab, opened.failed, call), stop, "open").finally(() => done(tab));
 	}
 
 	/** Under the limit over all conversations: the page of another one that was used longest ago is closed, and never one in use. */
@@ -286,6 +275,12 @@ export class ModelPages {
 			return refuse([`The page could not be opened: ${why}.`, ...words].join("\n"), "failed");
 		}
 		return this.#look(id, work, tab, call, call.file);
+	}
+
+	/** The page's port, when using it needs the person's yes now (using.ts); undefined when it does not. */
+	async #unused(id: string, work: Work, { page }: ModelTab): Promise<{ readonly origin: string; readonly port: number; readonly listeners: string } | undefined> {
+		const url = new URL(page.getURL());
+		return yesFor({ ...work, own: work.files.get(url.origin)?.proved === true || work.owned.has(portOf(url)) }, url, (await this.#ask()).system);
 	}
 
 	/** Why a page may not be read now, or undefined: its address is proved again. */
@@ -336,20 +331,18 @@ export class ModelPages {
 		return "error" in got ? refuse(text, "failed") : { text };
 	}
 
-	/** The outline of what was seen, cleaned, and what a snapshot keeps of it. */
-	async #outline(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly doc: string }): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly clean: Clean; readonly seen: Seen }> {
-		const clean = await cleanOf(tab);
-		const { lines, left, targets } = outlineOf(got.nodes, clean, (name, value) => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value));
-		return { lines, left, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets) } };
-	}
-
 	/** An action of the model's in its page (acts.ts), with what the page said and asked for meanwhile. */
 	async #act(id: string, work: Work, tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void): Promise<BrowserReply> {
 		const barred = await this.#barred(id, work, tab, call.allowed);
 		if (barred !== undefined) return barred;
+		const unused = asksToUse(call.act) ? await this.#unused(id, work, tab) : undefined;
+		if (unused !== undefined && !call.allowed) return refuse(`${unused.origin} was allowed to be looked at, not used, and nobody was asked to allow using it. Nothing was done.`);
+		if (unused !== undefined) work.using.set(unused.port, unused.listeners); // the person's yes, for who listens there now
 		let went = false;
 		try {
-			const reply = await act(tab, call, () => ((went = true), sent()), async () => (await this.#outline(tab, await seen(tab.page, false))).seen);
+			// a click, a redirect or going back may have left for an address that is no longer the conversation's: judged again before it is read
+			const read = async (): Promise<Seen | string> => (await this.#barred(id, work, tab, false))?.text ?? (await outlined(tab, await seen(tab.page, false))).seen;
+			const reply = await act(tab, call, () => ((went = true), sent()), read);
 			const clean = await cleanOf(tab);
 			if (reply.error !== undefined) return { ...reply, text: clean(reply.text) };
 			return { text: withNote([clean(reply.text), ...refusals(tab.refused, clean), ...tab.record.take(tab.page.getURL(), clean), ...tab.said.splice(0).map((what) => `Not shown to anyone: ${cutTo(clean(what), 400)}.`)]) };
@@ -370,7 +363,7 @@ export class ModelPages {
 			let got = await seen(page, view.picture);
 			// the page went elsewhere between the picture and the outline: once more
 			if (got.moved) got = await seen(page, view.picture);
-			const { lines, left, clean, seen: now } = await this.#outline(tab, got);
+			const { lines, left, clean, seen: now } = await outlined(tab, got);
 			const snapshot = remember(tab, now);
 			const others = this.#tabs.modelTabs(id).filter((t) => t.id !== tab.id);
 			const status = this.#tabs.modelTabs(id).find((t) => t.id === tab.id)?.status ?? 0;

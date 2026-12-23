@@ -167,3 +167,21 @@ test("a call stopped while it waits (behind another, or for the person) leaves t
 	assert.equal((await after).value, "next", "and what came after it still runs once the lease is back");
 	assert.equal(ran, false);
 });
+
+test("an open or a look the person cut short says so: the page is open, or the look was not finished; never that nothing was done", async () => {
+	for (const [reads, words] of [["open", /^Page t1 is open, and the person took it over before Kiso looked at it\. Look at t1 once they give it back\.$/], ["look", /^The look at t1 was cut short: the person took it over\./]]) {
+		const lease = new Lease();
+		// taken while it runs, and while another waits behind it
+		const running = queued("t1", lease, async () => (await later(30), { text: "Page t1: ..." }), undefined, reads);
+		const waiting = queued("t1", lease, async () => ({ text: "Page t1: ..." }), undefined, reads);
+		await later(5);
+		await lease.take();
+		for (const reply of [await running, await waiting]) assert.match(reply.text, words, reads);
+	}
+	// an action is unchanged: nothing was done
+	const lease = new Lease();
+	const act = queued("t1", lease, async () => (await later(30), { text: "Clicked." }));
+	await later(5);
+	await lease.take();
+	assert.match((await act).text, /^Nothing was done: the person took over before it was sent\./);
+});

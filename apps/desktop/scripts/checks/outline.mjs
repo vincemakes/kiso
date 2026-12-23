@@ -62,3 +62,12 @@ test("what can be acted on has an id, the debugger's node; what is only read has
 	assert.deepEqual(lines, ['heading 1 "Form"', '[e102] textbox "Email"', '[e103] button "Send"', 'image "Logo"', "text: Hi"]);
 	assert.deepEqual([...targets], [[102, { role: "textbox", name: "Email" }], [103, { role: "button", name: "Send" }]]);
 });
+
+test("what is in a frame is read and gets no id: Kiso acts in the page's own document only", () => {
+	const tree = nodes(["RootWebArea", "t", {}, ["button", "Out", {}], ["Iframe", "Pay", {}, ["RootWebArea", "card", {}, ["textbox", "Card number", {}], ["button", "Pay now", {}]]]]);
+	for (const [i, n] of tree.entries()) n.backendDOMNodeId = 100 + i;
+	const { lines, targets } = outlineOf(tree, ...as);
+	assert.ok(lines.includes('[e101] button "Out"'), lines.join("\n"));
+	assert.ok(lines.some((l) => /^textbox "Card number"/.test(l)) && lines.some((l) => /^button "Pay now"/.test(l)), lines.join("\n"));
+	assert.deepEqual([...targets.keys()], [101]);
+});

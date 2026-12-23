@@ -14,6 +14,8 @@ export function describe(ask: Ask): { title: string; detail: { text: string; mar
 		return { title: fmt(t.askEdit, { path: str("path") }), detail: diff };
 	}
 	if (ask.name === "write_file") return { title: fmt(t.askWrite, { path: str("path") }), detail: str("content").split("\n").slice(0, 12).map((text) => ({ text: `+ ${text}`, mark: "a" as const })) };
+	// the page, and what is done in it; never what `type` would put in a field: it may be a password
+	if (ask.name === "browser") return { title: str("action") === "open" ? fmt(t.askOpen, { target: str("target") }) : fmt(t.askUse, { page: str("page") }), detail: [{ text: [t.verb[`browser_${str("action")}`] ?? str("action"), str("target") || str("key") || str("expression")].join(" "), mark: "" }] };
 	return { title: fmt(t.askOther, { name: ask.name }), detail: [{ text: JSON.stringify(i), mark: "" }] };
 }
 
