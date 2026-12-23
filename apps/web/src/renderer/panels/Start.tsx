@@ -22,6 +22,16 @@ const MADE = 6;
 /** the keys as a screen reader names them */
 const ARIA: Readonly<Record<string, string>> = { "⇧⌘D": "Shift+Meta+D", "⇧⌘B": "Shift+Meta+B", "⇧⌘F": "Shift+Meta+F", "⌘J": "Meta+J" };
 
+/** The background tasks' fact: a dot while one runs, the number, and its word ("1 running"), which a narrow row leaves out on purpose
+ *  (styles/workbench.css) rather than cut; the row's name keeps it. */
+const Tally = ({ running, all }: { readonly running: number; readonly all: number }): ReactNode => (
+	<>
+		{running > 0 ? <i className="dot" /> : null}
+		{running > 0 ? running : all}
+		<span className="word"> {(running > 0 ? t.start.running : t.start.finished).replace("{n}", "").trim()}</span>
+	</>
+);
+
 interface Props {
 	readonly state: State;
 	readonly wkey: string | null;
@@ -97,7 +107,7 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, <I.globe key="i" />, address ?? null, address ?? t.start.anySite] as const] : []),
 		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, null, folderLine],
 		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, null, termLine],
-		...(task === undefined ? [] : [[{ kind: "term", task: task.id }, t.railTasks, <I.refresh key="i" />, <>{running > 0 ? <i className="dot" /> : null}{tasksLine}</>, tasksLine] as const]),
+		...(task === undefined ? [] : [[{ kind: "term", task: task.id }, t.railTasks, <I.refresh key="i" />, <Tally running={running} all={state.tasks.length} />, tasksLine] as const]),
 	];
 	const keys = inApp();
 	const hint = sites ? t.startFieldSite : here() ? t.startField : t.startFieldAway;
