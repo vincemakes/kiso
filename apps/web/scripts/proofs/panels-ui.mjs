@@ -3,7 +3,7 @@
 // loaded in a sandboxed frame, a refused address; each page tab keeps its frame), "Show the model", two pages of one folder, the half and
 // full widths, and no diff or terminal tiles in the stream (thumbnails are for what a step made).
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, checker, launchApp, png, waitUntil, sleep } from "./lib.mjs";
 
@@ -26,10 +26,11 @@ writeFileSync(join(workspace, "shot.png"), png(30, 20, [[183, 121, 31]]));
 writeFileSync(join(workspace, "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>');
 writeFileSync(join(workspace, "note.txt"), "first words\n");
 for (const name of ["a", "b"]) writeFileSync(join(workspace, `${name}.html`), `<!doctype html><h1>${name}</h1>`);
-// Open in hands a file to the Mac's doors: here a program that writes down what it was given, in place of the system's
+// Open in hands a file to the Mac's doors: here a program that writes down what it was given, in place of the system's, and that has no
+// app for any file, as `open` says it
 const heard = join(scratch("pn-opener"), "heard.txt");
 const opener = join(scratch("pn-bin"), "opener.sh");
-writeFileSync(opener, `#!/bin/sh\nprintf '%s\\n' "$@" > "${heard}"\n`, { mode: 0o755 });
+writeFileSync(opener, `#!/bin/sh\nprintf '%s\\n' "$@" > "${heard}"\n[ "$1" = open ] && echo "No application knows how to open $(basename "$2") (Error Domain=X Code=-10814)" >&2 && exit 1\nexit 0\n`, { mode: 0o755 });
 const away = scratch("pn-away");
 writeFileSync(join(away, "secret.md"), "secret");
 const app = await launchApp({ data: scratch("pn-data"), workspace, env: { KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0", KISO_WEB_SESSION: "pn", KISO_WEB_OPENER: opener }, fauxScript: [
@@ -128,6 +129,17 @@ await q(`${front("[data-act=open-in]")}.click()`);
 check((await q("[...document.querySelectorAll('.cmenu [data-door]')].map((e) => e.dataset.door + ':' + e.textContent).join()")) === "open:Default app,reveal:Show in Finder,save:Save a copy,copy:Copy path", "Open in: the default app, Finder, a copy and the path");
 await q(`document.querySelector('.cmenu [data-door=reveal]').click()`);
 check(await waitUntil(() => existsSync(heard) && readFileSync(heard, "utf8") === `reveal\n${realpathSync(workspace)}/README.md\n`), "Show in Finder hands the file's real path to the door");
+await q(`${front("[data-act=open-in]")}.click()`);
+await q(`document.querySelector('.cmenu [data-door=open]').click()`);
+check(await waitUntil(async () => (await q(`document.querySelector('[data-kind=open-in-refused]')?.textContent`)) === "Not opened: No application knows how to open README.md."), "an opener that fails says why, in the panel");
+await app.shotBoth("open-in-refused");
+// Save a copy keeps a name in any script: the download really gets it (a report in Chinese, a space, a quote, an emoji)
+const named = "\u62a5\u544a 'v1' \"x\" \u{1f600}.md", downloads = scratch("pn-downloads");
+writeFileSync(join(workspace, named), "# named");
+await app.cdp("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+await q(`Object.assign(document.createElement('a'), { href: '/desk/fs/save?path=' + encodeURIComponent(${JSON.stringify(named)}), download: ${JSON.stringify(named)} }).click()`);
+// Chrome makes a double quote "_" in any download's name, as Windows allows none; the plain form would have made every other mark "_" too
+check(await waitUntil(() => readdirSync(downloads).includes(named.replace('"x"', "_x_"))), `Save a copy keeps the file's own name (got ${JSON.stringify(readdirSync(downloads))})`);
 const saved = (path) => q(`fetch('/desk/fs/save?path=${path}').then(async (r) => r.status + ':' + (r.ok ? await r.text() : ''))`);
 symlinkSync(join(away, "secret.md"), join(workspace, "out.md"));
 check((await saved("README.md")).startsWith("200:# Title") && (await saved("out.md")) === "403:" && (await q(`fetch('/desk/output-open', { method: 'POST', body: JSON.stringify({ path: 'out.md', door: 'open' }) }).then((r) => r.status)`)) === 403, "a copy is the file's bytes; a link out of the folder is refused to both doors");

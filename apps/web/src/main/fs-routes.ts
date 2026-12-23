@@ -50,7 +50,7 @@ export async function folderDoors(space: Space, req: IncomingMessage, url: URL, 
 		case "/desk/output-open": {
 			if (!post) return { status: 405, body: {} };
 			const asked = await body();
-			openOutput(space.workspace, typeof asked["path"] === "string" ? asked["path"] : "", asked["door"]);
+			await openOutput(space.workspace, typeof asked["path"] === "string" ? asked["path"] : "", asked["door"]);
 			return { status: 200, body: {} };
 		}
 		// Save a copy: the file's bytes, as a download

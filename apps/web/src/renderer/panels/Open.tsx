@@ -66,6 +66,8 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow }: 
 	const mode: Mode = chosen !== null && modes.includes(chosen) ? chosen : modes[0] === "source" && change !== null ? "changes" : modes[0]!;
 	const [file, setFile] = useState<{ readonly reply: FileReply | null; readonly why: string | null }>({ reply: null, why: null });
 	const [actual, setActual] = useState(false);
+	const [unopened, setUnopened] = useState<string | null>(null); // why Open in opened nothing, a line under the header
+	useEffect(() => setUnopened(null), [path]);
 	// what is shown is the file as read when its tab last came to the front, and again when the model writes it; a picture of the
 	// folder is read the same way, so one that is gone says so
 	const writes = writesOf(state, root, path);
@@ -97,13 +99,16 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow }: 
 						))
 					: null}
 				{file.why === null ? (
-					<button className="pill show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
-						<I.eye />
-						{t.show.model}
-					</button>
+					<span className="mode-acts">
+						<button className="pill show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
+							<I.eye />
+							{t.show.model}
+						</button>
+						<OpenIn path={path} root={root} wkey={wkey} onWhy={setUnopened} />
+					</span>
 				) : null}
-				{file.why === null ? <OpenIn path={path} root={root} wkey={wkey} /> : null}
 			</div>
+			{unopened !== null ? <div className="pnote warn" data-kind="open-in-refused">{fmt(t.openIn.refused, { why: unopened })}</div> : null}
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
 			{anew !== undefined && mode === "page" ? <div className="pnote anew" data-kind="anew">{t.fileAnew}</div> : null}
 			{preview.why !== null ? <div className="empty">{fmt(t.previewFailed, { why: preview.why })}</div> : null}

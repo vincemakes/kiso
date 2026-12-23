@@ -14,7 +14,7 @@ function fileOf(workspace: string, rel: string): { readonly real: string; readon
 
 /** Open in (Open.tsx): Show in Finder, or the default app only for the kinds a conversation makes for a person to look at (artifacts.ts),
  *  never a script or anything else that runs when opened: a file with an execute bit is refused whatever its name. */
-export function openOutput(workspace: string, rel: string, door: unknown): void {
+export function openOutput(workspace: string, rel: string, door: unknown): Promise<void> {
 	const { real, mode } = fileOf(workspace, rel);
 	if (door !== "open" && door !== "reveal") throw new Refusal(400, "no such door");
 	if (door === "open") {
@@ -22,15 +22,19 @@ export function openOutput(workspace: string, rel: string, door: unknown): void 
 		if (artifactKind(real) === undefined) throw new Refusal(403, "only a page, a picture, a document or media opens outside kiso");
 		if ((mode & 0o111) !== 0) throw new Refusal(403, "a file that can run is not opened outside kiso");
 	}
-	openDoor(door, real);
+	return openDoor(door, real);
 }
 
-/** Save a copy: the file's bytes, as a download of its own name, at most 64 MB. */
+/** Save a copy: the file's bytes, as a download of its own name, at most 64 MB. The header wins over the link's `download` name. */
 export function savedCopy(workspace: string, rel: string): { readonly status: number; readonly body: Buffer; readonly headers: Readonly<Record<string, string>> } {
 	const { real, size } = fileOf(workspace, rel);
 	if (size > 64 * 1024 * 1024) throw new Refusal(413, "too large to save from here");
-	// the name in the header is the file's own, with anything but letters, digits, dot and dash made "_"
-	const name = basename(real).replace(/[^\w.-]/g, "_");
-	const headers = { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "x-content-type-options": "nosniff", "cache-control": "no-store" };
+	// the name as the file has it, UTF-8 and percent-encoded (RFC 6266, 8187), so a name in any script survives; encodeURIComponent leaves
+	// ' ( ) * as they are, which that form does not allow. A browser that does not read it takes the plain name: anything but letters,
+	// digits, dot and dash made "_". Neither form can carry a quote, a CR or an LF into the header.
+	const own = encodeURIComponent(basename(real)).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+	const plain = basename(real).replace(/[^\w.-]/g, "_");
+	const disposition = `attachment; filename="${plain}"; filename*=UTF-8''${own}`;
+	const headers = { "content-type": "application/octet-stream", "content-disposition": disposition, "x-content-type-options": "nosniff", "cache-control": "no-store" };
 	return { status: 200, body: readFileSync(real), headers };
 }
