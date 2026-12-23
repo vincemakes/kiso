@@ -115,7 +115,7 @@
 .trio button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; text-align: left; font-size: 13px; }
 .trio button + button { border-left: 0.5px solid var(--line); }
 .trio button:hover { background: var(--hover); }
-.trio button > span { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.trio button > span { display: flex; align-items: center; gap: 8px; max-width: 100%; font-weight: 500; }
 .trio .i16 { color: var(--mute); }
 .trio small { color: var(--mute); font-size: 12.5px; }
 
@@ -135,3 +135,30 @@
 .ghost.lines i:nth-child(even) { width: 70%; }
 .nothing b { font-weight: 600; font-size: 14.5px; }
 .nothing p { max-width: 300px; margin: 0; color: var(--mute); font-size: 13px; line-height: 1.5; }
+.trio kbd { margin-left: auto; padding-left: 6px; font: inherit; font-size: 11.5px; font-weight: 400; color: var(--mute); opacity: 0.75; }
+/* the entries are one row, as they were; the card's own width decides (the Workbench can be dragged). A title with its key takes about
+   151 px and without it 106: a key shows only where every one fits, and its entry still names it. The number line never wraps: "…" ends
+   one of words too long, and Changes' numbers shorten instead (Counts.tsx); the hover title has the line whole. Five entries (a task exists) that do not fit in one row with their keys are three over two. */
+[data-panel-body="start"] { container: start / inline-size; }
+.trio small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trio .counts { display: block; overflow: hidden; }
+.counts > span { display: none; }
+.counts[data-form="whole"] > [data-is="whole"], .counts[data-form="short"] > [data-is="short"], .counts[data-form="bare"] > [data-is="bare"] { display: inline; }
+@container start (width < 453px) { .trio[data-n="3"] kbd { display: none; } }
+@container start (width < 604px) { .trio[data-n="4"] kbd { display: none; } }
+@container start (width < 755px) {
+	.trio[data-n="5"] { position: relative; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+	.trio[data-n="5"] > button:nth-child(4) { border-left: 0; }
+	/* one line between the rows, the card's whole width, past the sixth cell that is not there */
+	.trio[data-n="5"]::before { content: ""; position: absolute; top: 50%; left: 0; right: 0; border-top: 0.5px solid var(--line); }
+}
+@container start (width < 453px) { .trio[data-n="5"] kbd { display: none; } }
+/* under about 330 px a row of entries cuts their titles: two to a row, an odd last one across both, a line between the rows */
+@container start (width < 330px) {
+	.trio[data-n] { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.trio[data-n]::before { content: none; }
+	.trio[data-n] > button:nth-child(odd) { border-left: 0; }
+	.trio[data-n] > button:nth-child(even) { border-left: 0.5px solid var(--line); }
+	.trio[data-n] > button:nth-child(n + 3) { border-top: 0.5px solid var(--line); }
+	.trio[data-n] > button:nth-child(odd):last-child { grid-column: span 2; }
+}

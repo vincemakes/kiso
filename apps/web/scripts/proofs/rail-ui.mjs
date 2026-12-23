@@ -1,7 +1,7 @@
 // The rail in a browser tab (rev 3 of the design, owner 2026-11-02): every number it shows equals the same number recomputed from the
 // durable log by this script (a call is its latest report, a run the sum of its calls). Context folds to one row and opens to the
 // detail; a background task has its row, its last output in the hover, and a stop that ends it; Changes names the
-// file the run edited; Outputs lists what it made and opens it the one way; there is no state of the run itself (no steps, no "Done");
+// file the run edited; Outputs lists what it made (not what it only edited) and opens it the one way; there is no state of the run itself (no steps, no "Done");
 // the footer names the folder, branch and tier; and the rail takes width from the Work (in a window under 864 px it floats over the
 // Work as a drawer instead). Screenshots go outside the repository.
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ const data = scratch("rail-data");
 const app = await launchApp({ data, workspace, env: { KISO_WEB_MODE: "accept-edits", KISO_WEB_MIN_FG_MS: "0", KISO_WEB_SESSION: "rail" }, fauxScript: [
 	{ events: [{ type: "text_delta", text: "Reading." }, call("c1", "read_file", { path: "README.md" }), use(1000, 80, 0), stop] },
 	{ events: [call("c2", "edit_file", { path: "README.md", edits: [{ oldText: "1. one\n2. two\n3. three", newText: "1. first\n2. second" }] }), use(1300, 60, 1000), use(1300, 64, 1000), stop] },
-	{ events: [call("c3", "shell", { command: "echo hello-from-task; sleep 60", description: "Wait sixty seconds and then report what this long-named background command printed for the proof", foregroundMs: 300 }), use(1400, 40, 1300), stop] },
+	{ events: [call("c3", "shell", { command: "printf '# Notes' > notes.md; echo hello-from-task notes.md; sleep 60", description: "Wait sixty seconds and then report what this long-named background command printed for the proof", foregroundMs: 300 }), use(1400, 40, 1300), stop] },
 	{ events: [{ type: "text_delta", text: "All done." }, use(1500, 120, 1400), { type: "stop", reason: "end_turn" }] },
 ] });
 const q = (js) => app.evaluate(js);
@@ -63,7 +63,7 @@ check((await app.count("[data-field=changes-row]")) === 0 && (await app.text("[d
 await app.click("[data-act=fold-changes]");
 check((await app.count("[data-field=change]")) === 0, "a section folds from its header");
 await app.click("[data-act=fold-changes]");
-check((await app.count("[data-field=output]")) === 1 && (await q("document.querySelector('[data-field=output]').dataset.artifact")) === "README.md", "Outputs lists what the Work made: the markdown file it edited, once");
+check((await app.count("[data-field=output]")) === 1 && (await q("document.querySelector('[data-field=output]').dataset.artifact")) === "notes.md", "Outputs lists what the Work made, the notes a command wrote, and not the file it only edited: that is in Changes alone");
 const first = await q("document.querySelector('[data-kind=rail] .rail-b section')?.dataset.section");
 check(first === "env" && (await field("env-where")) === "This computer" && (await app.text("[data-env-row=f0]")).startsWith(workspace.split("/").pop()) && (await app.text("[data-env-row=b0]")) === "feature-rail" && (await app.count("[data-field=tier]")) === 0, "Environment comes first: this computer, the folder with its parent, the branch; no tier chip (the composer's pill has it)");
 const icons = await q("JSON.stringify([...document.querySelectorAll('[data-kind=rail] svg')].map((e) => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.width)), c.strokeWidth]; }))").then(JSON.parse);

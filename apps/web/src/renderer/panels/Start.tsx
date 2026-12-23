@@ -5,12 +5,13 @@ import type { GitReply } from "../../shared/git.js";
 import type { State } from "../state/model.js";
 import { changesOf, discoverUrls, filesIn, previewUrl, scopeOf, totalOf } from "../state/panels.js";
 import type { What } from "../state/sides.js";
+import { inApp } from "../state/in-app.js";
 import { hasSiteView, readsAs, siteUrl } from "../state/siteview.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { atHits, ControlsContext } from "../stream/ComposerMenus.js";
 import { I, Mark } from "../stream/Icons.js";
-import { Lines } from "../stream/Step.js";
-import { useOpenTab } from "./context.js";
+import { Counts, linesText } from "./Counts.js";
+import { KEYS, useOpenTab } from "./context.js";
 import { Outputs } from "./Outputs.js";
 import { foundUrls, here } from "./Preview.js";
 import { Shot } from "./Thumbnail.js";
@@ -18,6 +19,8 @@ import { Shot } from "./Thumbnail.js";
 /** what is typed reads as an address, not as a file's name */
 const ADDRESS = /^([a-z][a-z0-9+.-]*:\/\/|localhost\b|127\.0\.0\.1\b|[\w.-]+:\d)/i;
 const MADE = 6;
+/** the keys as a screen reader names them */
+const ARIA: Readonly<Record<string, string>> = { "⇧⌘D": "Shift+Meta+D", "⇧⌘B": "Shift+Meta+B", "⇧⌘F": "Shift+Meta+F", "⌘J": "Meta+J" };
 
 interface Props {
 	readonly state: State;
@@ -76,12 +79,24 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 	const running = state.tasks.filter(isRunning).length;
 	// what the Terminal shows: the background tasks, and the latest run's commands
 	const commands = (state.turns.at(-1)?.items ?? []).filter((i) => i.kind === "step" && i.name === "shell").length;
-	const row: readonly (readonly [What, string, ReactNode, ReactNode])[] = [
-		[{ kind: "changes" }, t.panelDiff, <I.code key="i" />, changes.length === 0 ? t.start.noChanges : <>{fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length })} <Lines {...totalOf(changes)} /></>],
-		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, state.tasks.length + commands === 0 ? t.start.nothingRun : [running > 0 ? fmt(t.start.running, { n: running }) : "", state.tasks.length > running ? fmt(t.start.finished, { n: state.tasks.length - running }) : "", commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : ""].filter((x) => x !== "").join(", ")],
-		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder })],
-		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, <I.globe key="i" />, t.start.anySite] as const] : []),
+	// the background tasks have an entry of their own once there are any, on the running one (else the latest) in the Terminal
+	const task = state.tasks.find(isRunning) ?? state.tasks.at(-1);
+	const total = totalOf(changes);
+	const filesLine = fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length });
+	const termLine = commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : task === undefined ? t.start.nothingRun : t.start.noCommands;
+	const tasksLine = running > 0 ? fmt(t.start.running, { n: running }) : fmt(t.start.finished, { n: state.tasks.length });
+	const folderLine = inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder });
+	// each entry: what it opens, its label, its whole name where the label is short, its mark, its line and that line as words
+	const row: readonly (readonly [What, string, string, ReactNode, ReactNode, string])[] = [
+		changes.length === 0
+			? [{ kind: "changes" }, t.panelDiff, t.panelDiff, <I.code key="i" />, t.start.noChanges, t.start.noChanges]
+			: [{ kind: "changes" }, t.panelDiff, t.panelDiff, <I.code key="i" />, <Counts files={filesLine} {...total} />, `${filesLine} ${linesText(total.added, total.removed)}`.trim()],
+		[{ kind: "term", task: null }, t.panelTerm, t.panelTerm, <I.term key="i" />, termLine, termLine],
+		...(task === undefined ? [] : [[{ kind: "term", task: task.id }, t.start.tasks, t.railTasks, <I.refresh key="i" />, tasksLine, tasksLine] as const]),
+		[{ kind: "files", dir: "" }, t.panelFiles, t.panelFiles, <I.folder key="i" />, folderLine, folderLine],
+		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, t.start.browser, <I.globe key="i" />, t.start.anySite, t.start.anySite] as const] : []),
 	];
+	const keys = inApp();
 	const hint = sites ? t.startFieldSite : here() ? t.startField : t.startFieldAway;
 	return (
 		<div data-panel-body="start">
@@ -159,13 +174,17 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 					<p>{t.start.emptyLine}</p>
 				</div>
 			) : null}
-			<div className="card trio">
-				{row.map(([what, label, icon, line]) => (
-					<button key={what.kind} data-open={what.kind} onClick={() => open(what)}>
-						<span>{icon}{label}</span>
-						<small>{line}</small>
-					</button>
-				))}
+			<div className="card trio" data-n={row.length}>
+				{row.map(([what, label, name, icon, line, words]) => {
+					// a key is in the entry's name too, for where the card is too narrow to show it (styles/workbench.css)
+					const key = keys && !(what.kind === "term" && what.task !== null) ? KEYS[what.kind] : undefined;
+					return (
+						<button key={label} data-open={what.kind === "term" && what.task !== null ? "tasks" : what.kind} onClick={() => open(what)} title={`${name}${key === undefined ? "" : ` ${key}`}\n${words}`} aria-label={`${name}, ${words}`} aria-keyshortcuts={key === undefined ? undefined : ARIA[key]}>
+							<span>{icon}{label}{key === undefined ? null : <kbd data-key={key}>{key}</kbd>}</span>
+							<small>{line}</small>
+						</button>
+					);
+				})}
 			</div>
 		</div>
 	);

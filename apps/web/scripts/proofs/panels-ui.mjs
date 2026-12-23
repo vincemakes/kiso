@@ -3,7 +3,7 @@
 // loaded in a sandboxed frame, a refused address; each page tab keeps its frame), "Show the model", two pages of one folder, the half and
 // full widths, and no diff or terminal tiles in the stream (thumbnails are for what a step made).
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, checker, launchApp, png, waitUntil, sleep } from "./lib.mjs";
 
@@ -26,7 +26,13 @@ writeFileSync(join(workspace, "shot.png"), png(30, 20, [[183, 121, 31]]));
 writeFileSync(join(workspace, "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>');
 writeFileSync(join(workspace, "note.txt"), "first words\n");
 for (const name of ["a", "b"]) writeFileSync(join(workspace, `${name}.html`), `<!doctype html><h1>${name}</h1>`);
-const app = await launchApp({ data: scratch("pn-data"), workspace, env: { KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0", KISO_WEB_SESSION: "pn" }, fauxScript: [
+// Open in hands a file to the Mac's doors: here a program that writes down what it was given, in place of the system's
+const heard = join(scratch("pn-opener"), "heard.txt");
+const opener = join(scratch("pn-bin"), "opener.sh");
+writeFileSync(opener, `#!/bin/sh\nprintf '%s\\n' "$@" > "${heard}"\n`, { mode: 0o755 });
+const away = scratch("pn-away");
+writeFileSync(join(away, "secret.md"), "secret");
+const app = await launchApp({ data: scratch("pn-data"), workspace, env: { KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0", KISO_WEB_SESSION: "pn", KISO_WEB_OPENER: opener }, fauxScript: [
 	{ events: [call("c0", "read_file", { path: "README.md" }), stop] },
 	{ events: [call("c1", "edit_file", { path: "README.md", edits: [{ oldText: "1. one\n2. two\n3. three", newText: "1. first\n2. second" }] }), stop] },
 	{ events: [call("c2", "shell", { command: `echo "  Local:   ${devUrl}"; sleep 20`, foregroundMs: 300 }), stop] },
@@ -55,7 +61,10 @@ const openFile = async (name) => {
 	return waitUntil(async () => (await q(`${front("[data-panel-body=open]")}?.dataset.path`)) === name);
 };
 await app.click("[data-act=workbench]");
-check(await waitUntil(async () => (await app.count("[data-panel-body=start] [data-open]")) === 4) && (await tabs()) === "start", "the header's key opens a start page with its four tiles");
+const entries = () => q("[...document.querySelectorAll('[data-panel-body=start] .trio [data-open]')].map((e) => e.dataset.open).join()");
+check(await waitUntil(async () => (await entries()) === "changes,term,tasks,files") && (await tabs()) === "start", "the header's key opens a start page with its entries: the running task has one of its own");
+check((await app.count("[data-panel-body=start] [data-open=outputs]")) === 0, "nothing is listed as made: the run only edited a file");
+check((await app.count(".trio kbd")) === 0, "in a browser the entries show no keys: they are the browser's own");
 check(await app.evaluate(`document.querySelector("[data-field=start]").placeholder === "Open a file or a local address" && document.querySelector("[data-open=page]") === null`), "a browser's field opens files and local addresses, and there is no Browser tile");
 await app.shot("workbench-start");
 await app.click("[data-open=changes]");
@@ -82,6 +91,9 @@ check(await waitUntil(async () => (await q(`document.querySelector('.mdprev h1')
 await app.click(".ptab[data-what=files]");
 await q(`document.querySelector('[data-entry="README.md"]').click()`);
 check((await tabs()) === "changes,files,file", "the same file comes to the front, not a second time");
+await app.click("[data-act=tab-new]");
+await app.click("[data-open=tasks]");
+check(await waitUntil(async () => (await q(`document.querySelector('.ttabs .ptab.on')?.dataset.task ?? ''`)).startsWith("t")), "Background tasks opens the Terminal on the running task");
 await app.click("[data-act=tab-new]");
 await app.click("[data-open=term]");
 check(await waitUntil(async () => (await q(`document.querySelector('[data-log=task]')?.textContent ?? ''`)).includes(devUrl), 15_000), "the Terminal shows the background task's log");
@@ -112,6 +124,13 @@ await app.click("[data-act=panel-full]");
 await openFile("README.md");
 await q(`${front("[data-act=show-model]")}.click()`);
 check(await waitUntil(async () => (await box()).endsWith("@README.md ")) && (await q(`document.querySelector('.panel').classList.contains('half')`)), "a file goes as its path; a full Workbench makes room for the box");
+await q(`${front("[data-act=open-in]")}.click()`);
+check((await q("[...document.querySelectorAll('.cmenu [data-door]')].map((e) => e.dataset.door + ':' + e.textContent).join()")) === "open:Default app,reveal:Show in Finder,save:Save a copy,copy:Copy path", "Open in: the default app, Finder, a copy and the path");
+await q(`document.querySelector('.cmenu [data-door=reveal]').click()`);
+check(await waitUntil(() => existsSync(heard) && readFileSync(heard, "utf8") === `reveal\n${realpathSync(workspace)}/README.md\n`), "Show in Finder hands the file's real path to the door");
+const saved = (path) => q(`fetch('/desk/fs/save?path=${path}').then(async (r) => r.status + ':' + (r.ok ? await r.text() : ''))`);
+symlinkSync(join(away, "secret.md"), join(workspace, "out.md"));
+check((await saved("README.md")).startsWith("200:# Title") && (await saved("out.md")) === "403:" && (await q(`fetch('/desk/output-open', { method: 'POST', body: JSON.stringify({ path: 'out.md', door: 'open' }) }).then((r) => r.status)`)) === 403, "a copy is the file's bytes; a link out of the folder is refused to both doors");
 for (const name of ["shot.png", "logo.svg"]) {
 	await openFile(name);
 	await q(`${front("[data-act=show-model]")}.click()`);

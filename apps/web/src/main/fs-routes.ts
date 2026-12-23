@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, realpathSync } from "node:fs";
-import { listDir, readPreview, readTaskLog, Refusal } from "./files.js";
+import type { IncomingMessage } from "node:http";
+import { existing, listDir, readPreview, readTaskLog, Refusal } from "./files.js";
+import { openOutput, savedCopy } from "./output-doors.js";
 import type { Space } from "./space.js";
 
 /**
- * The read doors of the page: a Work's folder (a tree, a file, the list the
- * composer's @ picks from) and a background task's log. GET only, behind the host's guard; every path is
- * judged by files.ts, a task id only by the task manager of a session that
- * exists in the Work's folder.
+ * The doors of a Work's folder: what the page reads (a tree, a file, the list the composer's @ picks from, a background task's log),
+ * which paths exist, and Open in's ways out (output-doors.ts). Behind the host's guard; every path is judged by files.ts, a task id
+ * only by the task manager of a session that exists in the Work's folder.
  */
 
 export const SAFE_ID = /^[A-Za-z0-9._-]+$/;
@@ -33,6 +34,30 @@ export function deskRead(url: URL, space: Space): { readonly status: number; rea
 	} catch (error) {
 		if (error instanceof Refusal) return { status: error.status, body: { code: "refused", message: error.message } };
 		return { status: 500, body: { code: "internal", message: "unreadable" } };
+	}
+}
+
+/** The doors of a Work's folder the host answers in one place: what the page reads, which paths exist, and what leaves kiso. */
+export const FOLDER_DOORS: ReadonlySet<string> = new Set(["/desk/fs/tree", "/desk/fs/file", "/desk/task-log", "/desk/exists", "/desk/output-open", "/desk/fs/save"]);
+
+/** One of FOLDER_DOORS, answered. `body`: the request's JSON object. A refusal is thrown, and the host answers it in words. */
+export async function folderDoors(space: Space, req: IncomingMessage, url: URL, body: () => Promise<Record<string, unknown>>): Promise<{ readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }> {
+	const post = req.method === "POST";
+	switch (url.pathname) {
+		case "/desk/exists":
+			return post ? { status: 200, body: { found: existing(realpathSync(space.workspace), (await body())["paths"]) } } : { status: 405, body: {} };
+		// Open in (Open.tsx): a file of the folder in the Mac's default app or Finder; output-doors.ts judges the path and the kind
+		case "/desk/output-open": {
+			if (!post) return { status: 405, body: {} };
+			const asked = await body();
+			openOutput(space.workspace, typeof asked["path"] === "string" ? asked["path"] : "", asked["door"]);
+			return { status: 200, body: {} };
+		}
+		// Save a copy: the file's bytes, as a download
+		case "/desk/fs/save":
+			return req.method === "GET" ? savedCopy(space.workspace, url.searchParams.get("path") ?? "") : { status: 405, body: {} };
+		default:
+			return req.method === "GET" ? deskRead(url, space) : { status: 405, body: {} };
 	}
 }
 

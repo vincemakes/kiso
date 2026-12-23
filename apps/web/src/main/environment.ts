@@ -92,8 +92,14 @@ export function openRow(space: Space, session: string, linked: Pr | undefined, i
 	if (folder === undefined || !existsSync(folder.path)) throw new Refusal(404, "that folder is not there any more");
 	// the page sends the row's path only to be compared: the rows moved since it drew them when they differ
 	if (folder.path !== path) throw new Refusal(409, "the folders changed; try again");
-	if ((process.platform !== "darwin" && process.env["KISO_WEB_OPENER"] === undefined) || (door !== "reveal" && door !== "terminal")) throw new Refusal(501, "this host cannot open it");
+	if (door !== "reveal" && door !== "terminal") throw new Refusal(501, "this host cannot open it");
+	openDoor(door, folder.path);
+}
+
+/** The one way kiso hands a path to the Mac (Finder, Terminal, a file's default app): as `execFile`'s argument, never a shell's words. */
+export function openDoor(door: "reveal" | "terminal" | "open", path: string): void {
+	if (process.platform !== "darwin" && process.env["KISO_WEB_OPENER"] === undefined) throw new Refusal(501, "this host cannot open it");
 	const custom = process.env["KISO_WEB_OPENER"]; // the proofs: a program run as `opener <door> <path>` instead of the system's
-	if (custom !== undefined && custom !== "") execFile(custom, [door, folder.path], () => undefined);
-	else execFile("open", door === "reveal" ? ["-R", folder.path] : ["-a", "Terminal", folder.path], () => undefined);
+	if (custom !== undefined && custom !== "") execFile(custom, [door, path], () => undefined);
+	else execFile("open", door === "reveal" ? ["-R", path] : door === "terminal" ? ["-a", "Terminal", path] : [path], () => undefined);
 }

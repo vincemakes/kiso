@@ -10,6 +10,7 @@ import { Markdown } from "../stream/Answer.js";
 import { I } from "../stream/Icons.js";
 import { useImageSrc } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
+import { OpenIn } from "./OpenIn.js";
 import { coloured } from "./tokens.js";
 
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -101,6 +102,7 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow }: 
 						{t.show.model}
 					</button>
 				) : null}
+				{file.why === null ? <OpenIn path={path} root={root} wkey={wkey} /> : null}
 			</div>
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
 			{anew !== undefined && mode === "page" ? <div className="pnote anew" data-kind="anew">{t.fileAnew}</div> : null}

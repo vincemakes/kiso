@@ -92,6 +92,7 @@ export const I = {
 	clip: i16(<path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />),
 	close: i16(<path d="M6 6l12 12M18 6 6 18" />),
 	download: i16(<path d="M12 4v12M7 11l5 5 5-5M5 20h14" />),
+	copy: i16(<><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>),
 	chevron: i16(<path d="m6 9 6 6 6-6" />),
 	refresh: i16(<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />),
 	memory: i16(<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z" />),
