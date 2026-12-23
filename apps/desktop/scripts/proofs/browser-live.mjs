@@ -5,7 +5,7 @@
 // stale and looks again. While it is theirs, their own click and typing at the drawn size land in the field they aimed at, and kiso's
 // page loaded again shows the tab theirs, with Return control. Submitted, the page's planted fault is in the answer. At 390 wide the
 // page is drawn whole at its ratio, and typing lands too. Taken over once more, Stop ends the waiting call and the run. Opens a window:
-// run it on a machine nobody is using (the Desktop CI job).
+// run it on a machine nobody is using (the Desktop CI job), with its display awake: an asleep one draws no frame, and the views stay unplaced.
 import { realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -53,8 +53,7 @@ const keep = (said) => (/^Page t/.test(said) ? (at = { page: page(said), snapsho
 const act = (action, more) => (said) => (keep(said), ["browser", { action, page: at.page, snapshot: at.snapshot, ...(typeof more === "function" ? more(at.outline) : more) }]);
 
 const app = await start({ home, workspace, env: { KISO_DESKTOP_BROWSER: "1", KISO_WEB_MODE: "default", KISO_WEB_MIN_FG_MS: "0" } });
-await app.eval(`location.search = "?session=live"`).catch(() => undefined);
-await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySelector('[data-act="workbench"]') !== null`).catch(() => false), 30_000);
+await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySelector('[data-act="new"]') !== null`).catch(() => false), 30_000);
 const post = (action, body) => app.eval(`fetch("/v1/sessions/live/${action}", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.text())`);
 const state = () => app.eval(`fetch("/v1/sessions/live/state").then((r) => r.json())`);
 const click = (q) => app.eval(`(() => { const el = document.querySelector(${JSON.stringify(q)}); el?.click(); return el !== null; })()`);
@@ -87,14 +86,21 @@ const person = (id, text) => app.main(`(async () => {
 	await new Promise((ok) => setTimeout(ok, 200));
 	return page.executeJavaScript('[document.activeElement?.id ?? "", document.getElementById(${JSON.stringify(id)}).value]');
 })()`);
-// the person reads the folder's changes; the composer has the focus
-await click('[data-act="workbench"]');
-await waitUntil(() => app.eval(`document.querySelector('.ptab') !== null`), 10_000);
-await app.eval(`document.querySelector("textarea")?.focus()`);
+/** The person opens the conversation from the sidebar, once its run has made it, and its Workbench. */
+const bench = async () =>
+	(await waitUntil(() => app.eval(`(document.querySelector('[data-work="live"]')?.click(), document.querySelector('[data-act="workbench"]') !== null)`), 20_000)) &&
+	(await click('[data-act="workbench"]')) &&
+	(await waitUntil(() => app.eval(`document.querySelector('.ptab') !== null`), 10_000));
+// the person reads the folder's changes; the composer has the focus. This is the model's first request's: the run has made the conversation
+async function reading() {
+	facts.bench = await bench();
+	facts.read = await app.eval(`document.querySelector('.ptab.on')?.dataset.what`);
+	await app.eval(`document.querySelector("textarea")?.focus()`);
+}
 
 const facts = {};
 steps = [
-	() => ["browser", { action: "open", target: "order.html", picture: true }],
+	async () => (await reading(), ["browser", { action: "open", target: "order.html", picture: true }]),
 	async (said) => {
 		facts.tab = await waitUntil(() => app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`), 10_000);
 		facts.front = await app.eval(`document.querySelector('.ptab.on')?.dataset.what`);
@@ -114,8 +120,8 @@ steps = [
 		facts.typed = await person("time", "10:15");
 		// kiso's page loads again while the person has the page: the tab is back, theirs, with Return control
 		await app.eval("location.reload()").catch(() => undefined);
-		await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySelector('[data-act="workbench"]') !== null`).catch(() => false), 30_000);
-		if (!(await app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`))) await click('[data-act="workbench"]');
+		await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySelector('[data-act="new"]') !== null`).catch(() => false), 30_000);
+		if (!(await app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`))) await bench();
 		await waitUntil(() => app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`), 10_000);
 		await click('.ptab[data-what="kiso"]');
 		facts.reloaded = await waitUntil(async () => (await holder()) === "human" && (await app.count('[data-act="give-back"]')) === 1, 10_000);
@@ -153,7 +159,8 @@ await sleep(1_000);
 const answers = requests.at(-1).messages.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
 const pictures = requests.map((r) => [...JSON.stringify(r.messages).matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]{40,})/g)].map((m) => Buffer.from(m[1].slice(0, 40), "base64"))).at(-1).map((b) => [b.readUInt32BE(16), b.readUInt32BE(20)]);
 check(done && facts.thrown === undefined, `the run ended (${answers.length} answers${facts.thrown === undefined ? "" : `; a step threw: ${facts.thrown}`})`);
-check(facts.tab === true && facts.front === "changes" && facts.focus === "TEXTAREA", `the page's tab came in beside: in front stayed ${facts.front}, the focus in ${facts.focus}`);
+check(facts.bench === true, "the person opened the Workbench on the conversation");
+check(facts.tab === true && facts.read !== undefined && facts.front === facts.read && facts.focus === "TEXTAREA", `the page's tab came in beside: in front stayed ${facts.front} (was ${facts.read}), the focus in ${facts.focus}`);
 check(facts.bounds !== null && facts.bounds.width > 0 && facts.bounds.width < 1280, `in front, the model's own view stands in the person's window, drawn smaller (${JSON.stringify(facts.bounds)})`);
 const [, name, , phone] = answers;
 check(/^Typed into e\d+\./.test(name) && /textbox "Name" = "Test Customer"/.test(name) && !/It holds/.test(name), `drawn smaller, typing lands in the field it names (${name?.split("\n")[0]})`);
