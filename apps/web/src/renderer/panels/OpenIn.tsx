@@ -7,13 +7,16 @@ import { Menu, Row } from "../stream/Menu.js";
 import { here } from "./Preview.js";
 
 /** what the default app may open, as the host judges it (main/output-doors.ts): a page, a picture, a document, a table, slides, media */
-const OPENABLE = /\.(html?|png|jpe?g|gif|webp|svg|pdf|md|csv|tsv|docx|rtf|odt|xlsx|ods|pptx|odp|mp4|webm|mov|m4v|mp3|wav|m4a|ogg|flac)$/i;
+export const OPENABLE = /\.(html?|png|jpe?g|gif|webp|svg|pdf|md|csv|tsv|docx|rtf|odt|xlsx|ods|pptx|odp|mp4|webm|mov|m4v|mp3|wav|m4a|ogg|flac)$/i;
 
 /** Hand a file to the browser's own download, as the lightbox's button does. */
-const download = (href: string, name: string): void => {
+export const download = (href: string, name: string): void => {
 	const a = Object.assign(document.createElement("a"), { href, download: name });
 	a.click();
 };
+
+/** Save a copy of a file of the folder: the host's download of it (main/output-doors.ts). */
+export const saveHref = (path: string, wkey: string | null): string => `/desk/fs/save?${new URLSearchParams({ path, ...(wkey === null ? {} : { key: wkey }) }).toString()}`;
 
 /**
  * Open in: the item leaves kiso. The default app (a page: the default browser) and Show in Finder act on the Mac's screen, so only a
@@ -26,7 +29,7 @@ export function OpenIn({ path, root, wkey, onWhy }: { readonly path: string; rea
 	const local = inFolder && here();
 	const name = path.split("/").pop() ?? path;
 	const door = (d: "open" | "reveal"): void => void openOutput(wkey, path, d).then(() => onWhy(null), (e: Error) => onWhy(e.message));
-	const save = inFolder ? `/desk/fs/save?${new URLSearchParams({ path, ...(wkey === null ? {} : { key: wkey }) }).toString()}` : logged;
+	const save = inFolder ? saveHref(path, wkey) : logged;
 	return (
 		<Menu act="open-in" end label={<>{t.openIn.label}<I.chevron /></>}>
 			{(close) => (

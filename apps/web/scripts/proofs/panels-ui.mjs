@@ -62,10 +62,10 @@ const openFile = async (name) => {
 	return waitUntil(async () => (await q(`${front("[data-panel-body=open]")}?.dataset.path`)) === name);
 };
 await app.click("[data-act=workbench]");
-const entries = () => q("[...document.querySelectorAll('[data-panel-body=start] .trio [data-open]')].map((e) => e.dataset.open).join()");
-check(await waitUntil(async () => (await entries()) === "changes,term,tasks,files") && (await tabs()) === "start", "the header's key opens a start page with its entries: the running task has one of its own");
+const entries = () => q("[...document.querySelectorAll('[data-panel-body=start] .go [data-open]')].map((e) => e.dataset.open).join()");
+check(await waitUntil(async () => (await entries()) === "changes,files,term,tasks") && (await tabs()) === "start", "the header's key opens a start page with its entries: the running task has one of its own");
 check((await app.count("[data-panel-body=start] [data-open=outputs]")) === 0, "nothing is listed as made: the run only edited a file");
-check((await app.count(".trio kbd")) === 0, "in a browser the entries show no keys: they are the browser's own");
+check((await app.count(".go kbd")) === 0, "in a browser the entries show no keys: they are the browser's own");
 check(await app.evaluate(`document.querySelector("[data-field=start]").placeholder === "Open a file or a local address" && document.querySelector("[data-open=page]") === null`), "a browser's field opens files and local addresses, and there is no Browser tile");
 await app.shot("workbench-start");
 await app.click("[data-open=changes]");

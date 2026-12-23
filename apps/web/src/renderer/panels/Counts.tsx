@@ -7,27 +7,25 @@ const short = (n: number): string => (n >= 100_000 ? `${Math.round(n / 1000)}k` 
 export const linesText = (added: number, removed: number): string => [added > 0 ? `+${added}` : "", removed > 0 ? `−${removed}` : ""].filter((x) => x !== "").join(" ");
 
 /**
- * The Changes entry's line, on one line whatever its width: whole ("128 files +12480 −9933"); then, short of room, the counts from
- * 10,000 up as "12.5k", both alike; then without the file count. A number is never cut. Which form fits is read only when the entry's
- * width changes; the whole line stays in the entry's title and name.
+ * The Changes entry's lines, whole ("+12480 −9933"), or, only where the row has no room for them, the counts from 10,000 up as
+ * "12.5k", both alike. A number is never cut. Which form fits is read only when the row's width changes; the entry's title and name
+ * keep them whole.
  */
-export function Counts({ files, added, removed }: { readonly files: string; readonly added: number; readonly removed: number }): ReactNode {
-	const line = useRef<HTMLSpanElement>(null);
+export function Counts({ added, removed }: { readonly added: number; readonly removed: number }): ReactNode {
+	const line = useRef<HTMLElement>(null);
+	const big = added >= 10_000 || removed >= 10_000;
 	useLayoutEffect(() => {
 		const el = line.current;
-		if (el === null) return;
+		if (el === null || !big) return;
 		const fit = (): void => {
-			for (const form of ["whole", "short", "bare"]) {
-				el.dataset["form"] = form;
-				if (el.scrollWidth <= el.clientWidth) return;
-			}
+			el.dataset["form"] = "whole";
+			if (el.scrollWidth > el.clientWidth) el.dataset["form"] = "short";
 		};
 		fit();
 		const watch = new ResizeObserver(fit);
 		watch.observe(el.closest("button") ?? el);
 		return () => watch.disconnect();
-	}, [files, added, removed]);
-	const big = added >= 10_000 || removed >= 10_000;
+	}, [added, removed, big]);
 	const pair = (f: (n: number) => string): ReactNode => (
 		<>
 			{added > 0 ? <em className="plus">+{f(added)}</em> : null}
@@ -36,10 +34,9 @@ export function Counts({ files, added, removed }: { readonly files: string; read
 		</>
 	);
 	return (
-		<span ref={line} className="counts" data-form="whole">
-			<span data-is="whole">{files} {pair(String)}</span>
-			<span data-is="short">{files} {pair(big ? short : String)}</span>
-			<span data-is="bare">{pair(big ? short : String)}</span>
-		</span>
+		<small ref={line} className="counts" data-form="whole">
+			<span data-is="whole">{pair(String)}</span>
+			{big ? <span data-is="short">{pair(short)}</span> : null}
+		</small>
 	);
 }

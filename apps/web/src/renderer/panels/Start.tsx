@@ -9,7 +9,7 @@ import { inApp } from "../state/in-app.js";
 import { hasSiteView, readsAs, siteUrl } from "../state/siteview.js";
 import { isRunning, taskNameOf } from "../state/taskname.js";
 import { atHits, ControlsContext } from "../stream/ComposerMenus.js";
-import { I, Mark } from "../stream/Icons.js";
+import { I } from "../stream/Icons.js";
 import { Counts, linesText } from "./Counts.js";
 import { KEYS, useOpenTab } from "./context.js";
 import { Outputs } from "./Outputs.js";
@@ -32,7 +32,8 @@ interface Props {
 	readonly git: GitReply | null;
 }
 
-/** A new tab: one field, the page a running task serves, what was made here, and the way to Changes, Terminal and Files. */
+/** A new tab: one field, the way to Changes, the Browser, Files, the Terminal and the background tasks, the page a running task
+ *  serves, and what was made here. A new conversation is the field and the entries alone. */
 export function Start({ state, wkey, root, frames, inFolder, git }: Props): ReactNode {
 	const open = useOpenTab();
 	const controls = useContext(ControlsContext);
@@ -86,15 +87,17 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 	const termLine = commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : task === undefined ? t.start.nothingRun : t.start.noCommands;
 	const tasksLine = running > 0 ? fmt(t.start.running, { n: running }) : fmt(t.start.finished, { n: state.tasks.length });
 	const folderLine = inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder });
-	// each entry: what it opens, its label, its whole name where the label is short, its mark, its line and that line as words
-	const row: readonly (readonly [What, string, string, ReactNode, ReactNode, string])[] = [
+	const address = served?.url.replace(/^https?:\/\/|\/$/g, "");
+	// each entry: what it opens, its name, its mark, a short fact after the name (none where it would say nothing) and its words for a
+	// screen reader and the hover title, which keep what the row leaves out
+	const row: readonly (readonly [What, string, ReactNode, ReactNode, string])[] = [
 		changes.length === 0
-			? [{ kind: "changes" }, t.panelDiff, t.panelDiff, <I.code key="i" />, t.start.noChanges, t.start.noChanges]
-			: [{ kind: "changes" }, t.panelDiff, t.panelDiff, <I.code key="i" />, <Counts files={filesLine} {...total} />, `${filesLine} ${linesText(total.added, total.removed)}`.trim()],
-		[{ kind: "term", task: null }, t.panelTerm, t.panelTerm, <I.term key="i" />, termLine, termLine],
-		...(task === undefined ? [] : [[{ kind: "term", task: task.id }, t.start.tasks, t.railTasks, <I.refresh key="i" />, tasksLine, tasksLine] as const]),
-		[{ kind: "files", dir: "" }, t.panelFiles, t.panelFiles, <I.folder key="i" />, folderLine, folderLine],
-		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, t.start.browser, <I.globe key="i" />, t.start.anySite, t.start.anySite] as const] : []),
+			? [{ kind: "changes" }, t.panelDiff, <I.code key="i" />, null, t.start.noChanges]
+			: [{ kind: "changes" }, t.panelDiff, <I.code key="i" />, <Counts {...total} />, `${filesLine} ${linesText(total.added, total.removed)}`.trim()],
+		...(sites ? [[{ kind: "page", url: "" }, t.start.browser, <I.globe key="i" />, address ?? null, address ?? t.start.anySite] as const] : []),
+		[{ kind: "files", dir: "" }, t.panelFiles, <I.folder key="i" />, null, folderLine],
+		[{ kind: "term", task: null }, t.panelTerm, <I.term key="i" />, null, termLine],
+		...(task === undefined ? [] : [[{ kind: "term", task: task.id }, t.railTasks, <I.refresh key="i" />, <>{running > 0 ? <i className="dot" /> : null}{tasksLine}</>, tasksLine] as const]),
 	];
 	const keys = inApp();
 	const hint = sites ? t.startFieldSite : here() ? t.startField : t.startFieldAway;
@@ -127,6 +130,20 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 					{site !== null ? <button data-site={site} onClick={() => open({ kind: "page", url: site })}><b>{fmt(t.start.openSite, { url: site })}</b></button> : null}
 				</div>
 			) : null}
+			<div className="card go">
+				{row.map(([what, name, icon, fact, words]) => {
+					// the background tasks have no key of their own: they open the Terminal on the running one
+					const key = keys && !(what.kind === "term" && what.task !== null) ? KEYS[what.kind] : undefined;
+					return (
+						<button key={name} data-open={what.kind === "term" && what.task !== null ? "tasks" : what.kind} onClick={() => open(what)} title={`${name}${key === undefined ? "" : ` ${key}`}\n${words}`} aria-label={`${name}, ${words}`} aria-keyshortcuts={key === undefined ? undefined : ARIA[key]}>
+							{icon}
+							<b>{name}</b>
+							{fact === null ? null : what.kind === "changes" ? fact : <small>{fact}</small>}
+							{key === undefined ? null : <kbd data-key={key}>{key}</kbd>}
+						</button>
+					);
+				})}
+			</div>
 			{served !== undefined ? (
 				<div className="card live">
 					{here() && frames > 0 ? (
@@ -138,7 +155,7 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 					<div className="info">
 						<small><i className="dot" />{fmt(t.start.runningFor, { time: span(served.task.elapsedMs) })}</small>
 						<b>{taskNameOf(state, served.task).title}</b>
-						<code>{served.url.replace(/^https?:\/\/|\/$/g, "")}</code>
+						<code>{address}</code>
 						<div>
 							{here() ? <button className="pill" data-local={served.url} onClick={() => open({ kind: "page", url: served.url })}>{t.start.openPage}</button> : null}
 							<button className="pill plain" data-task-output={served.task.id} onClick={() => open({ kind: "term", task: served.task.id })}>{t.start.output}</button>
@@ -158,34 +175,12 @@ export function Start({ state, wkey, root, frames, inFolder, git }: Props): Reac
 			{made > 0 ? (
 				<section>
 					<div className="mhead">
-						<b>{t.madeHere}</b>
+						<b>{t.start.outputs}</b>
 						<button data-open="outputs" onClick={() => open({ kind: "outputs" })}>{fmt(t.start.all, { n: made })}</button>
 					</div>
 					<Outputs state={state} wkey={wkey} root={root} frames={frames - (served !== undefined && here() ? 1 : 0)} max={MADE} />
 				</section>
-			) : served === undefined ? (
-				<div className="card nothing">
-					<div aria-hidden="true">
-						<span className="ghost bars"><i /><i /><i /><i /></span>
-						<span className="ghost front"><Mark size={30} /></span>
-						<span className="ghost lines"><i /><i /><i /><i /></span>
-					</div>
-					<b>{t.start.emptyTitle}</b>
-					<p>{t.start.emptyLine}</p>
-				</div>
 			) : null}
-			<div className="card trio" data-n={row.length}>
-				{row.map(([what, label, name, icon, line, words]) => {
-					// a key is in the entry's name too, for where the card is too narrow to show it (styles/workbench.css)
-					const key = keys && !(what.kind === "term" && what.task !== null) ? KEYS[what.kind] : undefined;
-					return (
-						<button key={label} data-open={what.kind === "term" && what.task !== null ? "tasks" : what.kind} onClick={() => open(what)} title={`${name}${key === undefined ? "" : ` ${key}`}\n${words}`} aria-label={`${name}, ${words}`} aria-keyshortcuts={key === undefined ? undefined : ARIA[key]}>
-							<span>{icon}{label}{key === undefined ? null : <kbd data-key={key}>{key}</kbd>}</span>
-							<small>{line}</small>
-						</button>
-					);
-				})}
-			</div>
 		</div>
 	);
 }

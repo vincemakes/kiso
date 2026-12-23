@@ -48,6 +48,8 @@ await waitUntil(async () => (await app.count("[data-kind=footer]")) > 0, 40_000)
 rmSync(join(workspace, "gone.html"));
 await app.click("[data-act=workbench]");
 check(await waitUntil(() => said.length > 0, 15_000), "the running page is drawn without a click");
+// a card draws once it is seen: the outputs are under the entries and the running page
+await q(`document.querySelector('${FRONT} .card.out')?.scrollIntoView()`);
 await sleep(3000);
 check(said[0] === "NotAllowedError", `its sound is refused: ${said[0]}`);
 check((await q("document.activeElement.tagName")) !== "IFRAME", "it took no focus");
@@ -56,6 +58,12 @@ check(tcp === 0 && udp === 0 && !/notes\.txt/.test(readFileSync(previewLog, "utf
 await app.click(`${FRONT} [data-open=outputs]`);
 await sleep(2500);
 check((await q(`(() => { const t = document.querySelector('${FRONT} [data-output="gone.html"]').closest(".out").querySelector(".thumb"); return t.querySelector("svg") !== null && t.querySelector("iframe, img") === null; })()`)), "a deleted file's card shows its icon and no frame");
+// a card's two doors: hidden until the card is hovered or focused, then over the picture, clear of the name
+const doors = () => q(`(() => { const c = document.querySelector('${FRONT} .card.out'); const d = c.querySelector(".doors"); return [...d.children].map((b) => b.dataset.door).join() + "|" + getComputedStyle(d).opacity + "|" + (d.getBoundingClientRect().bottom <= c.querySelector(".cap").getBoundingClientRect().top); })()`);
+const unseen = await doors();
+await q(`document.querySelector('${FRONT} .card.out .hit').focus()`);
+await sleep(300);
+check(/^open,save\|0\|true$/.test(unseen) && /^open,save\|1\|true$/.test(await doors()), `a card shows the default app and Save a copy on focus, not before, and never over its name (${unseen} then ${await doors()})`);
 const all = await shots();
 check(all > 0 && all <= 6, `nine pages, ${all} frames`);
 await app.click(`${FRONT} [data-output="evil.html"]`);
