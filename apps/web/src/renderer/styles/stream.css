@@ -5,7 +5,8 @@
 .chev { flex: none; color: var(--faint); transition: transform 0.15s ease, opacity 0.12s; }
 .grp:not(.folded) > .ph .chev, .think.open .th-h .chev { transform: rotate(90deg); }
 .ph .lab { font-weight: 400; }
-.ph .clk { font-variant-numeric: tabular-nums; }
+.ph .clk { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ph .lab.now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* a long description: one line still */
 .delta { display: inline-flex; gap: 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 em.plus { font-style: normal; color: var(--green); }
 em.minus { font-style: normal; color: var(--red); }

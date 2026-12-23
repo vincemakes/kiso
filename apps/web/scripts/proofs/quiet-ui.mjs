@@ -15,24 +15,27 @@ writeFileSync(join(workspace, "src", "backoff.ts"), "export const wait = (n: num
 writeFileSync(join(workspace, "src", "backoff.test.ts"), "test('it grows', () => {});\n");
 const app = await launchApp({ steps: "off", data: scratch("quiet-data"), workspace, env: { KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0", KISO_WEB_SESSION: "quiet" }, fauxScript: [
 	{ events: [say("I'll find where the wait is computed, then add a limit."), call("c1", "read_file", { path: "src/backoff.ts" }), call("c2", "read_file", { path: "src/backoff.test.ts" }), call("c3", "write_file", { path: "src/limit.ts", content: "export const MAX = 30_000;\n" }), call("c4", "shell", { command: "sleep 2; echo 42 tests passed", description: "Run the retry tests", foregroundMs: 5000 }), call("c5", "shell", { command: "echo 'no permission to push' >&2; exit 1", description: "Push the branch" }), { type: "stop", reason: "tool_use" }] },
-	{ events: [say("The wait now stops at 30 seconds."), { type: "stop", reason: "end_turn" }] },
+	{ events: [{ type: "delay", ms: 400 }, { type: "thinking", text: "Both ran." }, { type: "delay", ms: 1500 }, say("The wait now stops at 30 seconds."), { type: "stop", reason: "end_turn" }] },
 	{ events: [...Array.from({ length: 35 }, (_, i) => call(`l${i}`, "list_dir", { path: "src" })), { type: "stop", reason: "tool_use" }] },
 	{ events: [say("Listed."), { type: "stop", reason: "end_turn" }] },
 ] });
 const q = (js) => app.evaluate(js);
 const group = () => q("(() => { const g = document.querySelector('[data-kind=group]'); return { folded: g.dataset.folded, quiet: g.classList.contains('quiet'), expanded: g.querySelector('.ph').getAttribute('aria-expanded'), label: g.querySelector('.lab').textContent, steps: g.querySelectorAll('.step').length }; })()");
-await q(`window.__lines = new Set(); window.__open = new Set(); new MutationObserver(() => { const l = document.querySelector('[data-kind=live]'); if (l) window.__lines.add(l.textContent); window.__open.add(document.querySelectorAll('.step').length); }).observe(document.getElementById('root'), { subtree: true, childList: true, characterData: true }); true`);
+await q(`window.__lines = new Set(); window.__open = new Set(); new MutationObserver(() => { const l = document.querySelector('[data-kind=live]'); if (l && window.__lines.add(l.textContent) && window.__last !== l.textContent) (window.__last = l.textContent), (window.__turns ??= []).push(l.textContent + (l.parentElement.querySelector(":scope > .s-ic [data-kind=busy]") ? "" : " (no mark)")); window.__open.add(document.querySelectorAll('.step').length); }).observe(document.getElementById('root'), { subtree: true, childList: true, characterData: true }); true`);
 await q(`window.__kiso.send("the retry waits forever, fix it")`);
 check(await waitUntil(async () => (await app.count("[data-kind=footer]")) === 1, 30_000), "the run ends");
 const lines = await q("[...window.__lines]");
 // a read's line lives for milliseconds and a slow runner can miss it; the write's and the described command's last
 check(lines.some((l) => l.startsWith("Run the retry tests")) && lines.some((l) => l.startsWith("Writing limit.ts")) && lines.some((l) => l.endsWith("· 2 running")) && !lines.some((l) => /^Running the retry/.test(l)), `live, what runs now: a step by its verb and file, a described command by its description as written, how many run with it (${lines.join(" | ")})`);
+// a moving mark, then what is done now: the last step stays while the model has said nothing, then "Thinking"; never "Working"
+const turns = await q("window.__turns"), push = turns.findIndex((l) => l.startsWith("Push the branch"));
+check(push > 0 && turns[push + 1] === "Thinking" && !turns.some((l) => l.startsWith("Working") || l.endsWith("(no mark)")), `a moving mark beside what is done now, and Thinking after it (${turns.join(" | ")})`);
 check((await q("[...window.__open].join()")) === "0", "live, no row of the group was ever in the page");
 let g = await group();
 check(g.folded === "true" && g.quiet && g.steps === 0 && g.label === "Read 2 files, created a file, ran 2 commands (1 failed)", `ended: today's counts, failures with them, and still no row in the page (${JSON.stringify(g)})`);
 await app.click("[data-kind=group] .ph");
 await sleep(300);
-const rows = () => q("[...document.querySelectorAll('.grp.quiet .pb-in > *')].map((r) => r.querySelector('.s-row').textContent + '|' + (r.querySelector('.s-err')?.textContent ?? '') + '|' + (r.querySelector('.s-out') ? 'out' : '') + '|' + (r.querySelector('.s-row').getAttribute('aria-expanded') ?? ''))");
+const rows = () => q("[...document.querySelectorAll('.grp.quiet .pb-in > :not(.think)')].map((r) => r.querySelector('.s-row').textContent + '|' + (r.querySelector('.s-err')?.textContent ?? '') + '|' + (r.querySelector('.s-out') ? 'out' : '') + '|' + (r.querySelector('.s-row').getAttribute('aria-expanded') ?? ''))");
 const [reads, wrote, ran, failed] = await rows();
 check((await group()).expanded === "true" && (await q("getComputedStyle(document.querySelector('.grp.quiet .pb-in')).borderRadius")) === "12px", "opened by hand: aria-expanded, one frame round its rows");
 check(reads.startsWith("Readbackoff.ts, backoff.test.ts") && (await app.count("[data-kind=reads]")) === 1, `two reads that stand together are one row naming the files (${reads})`);

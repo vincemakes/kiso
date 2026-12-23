@@ -176,9 +176,11 @@ A finger on a screen under 864 px wide; with a mouse, at any width, and in the a
 
 Quiet by default, with a switch for every step: Settings, General, App, **Show each step while Kiso works**, off, kept on the device like the theme.
 
-- **Off.** While Kiso works, one line says what it is doing now: the step running, shimmering, with the run's clock. A command the model
+- **Off.** While Kiso works, one line says what it is doing now: the moving mark, then the step running, then the run's clock. A command the model
   described is its description as written, never reworded and with no verb put before it; any other step is a verb and its object
-  ("Reading backoff.ts"); more than one at once adds "· 3 running"; between steps it says "Working". When the run ends the line gives the
+  ("Reading backoff.ts"); more than one at once adds "· 3 running". While
+  the model thinks it says "Thinking". A step that has ended stays until then, and for 1.2 s at least, so that a quick one can be read. It never says "Working".
+  Narration is not in this line: it is text of the conversation. When the run ends the line gives the
   counts, failures with them.
 - **Opened by hand,** the group has **one frame** round its rows, with a hairline between them: icon, what was done, the changed lines,
   pictures at the end, a time from 1 s on. Reads that stand together are one row. A failed row is red and says why at once. A row opens to
