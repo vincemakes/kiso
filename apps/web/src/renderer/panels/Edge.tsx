@@ -62,7 +62,7 @@ export function Edge({ which }: { readonly which: Which }): ReactNode {
 	const at = drag ?? shown;
 	const label = at === null ? null : at.w <= M ? fmt(t.edgeNarrowest, { n: at.w }) : at.w >= at.max ? fmt(t.edgeWidest, { n: at.w }) : String(at.w);
 	return (
-		<div className={`edge edge-${which}${drag !== null ? " drag" : ""}`} role="separator" aria-orientation="vertical" aria-label={which === "side" ? t.edgeSidebar : t.edgeWorkbench} aria-valuemin={M} aria-valuenow={at?.w} tabIndex={0}
+		<div className={`edge edge-${which}`} role="separator" aria-orientation="vertical" aria-label={which === "side" ? t.edgeSidebar : t.edgeWorkbench} aria-valuemin={M} aria-valuenow={at?.w} tabIndex={0}
 			onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={reset} onKeyDown={key} onBlur={() => setShown(null)} data-edge={which}>
 			{label === null ? null : <span className="edge-tip" data-field="edge-width">{label}</span>}
 		</div>
