@@ -130,7 +130,7 @@ level. Behind them is a very light wash from blue to warm, so that the glass has
 is one quiet line that opens ("Edited a file, ran 2 commands"). See "What Kiso did" below.
 
 **The conversation's composer.** A white box in a glass tray. The tray's lower edge holds the model, its effort and the access level. The text
-scrolls under it. "↓ Latest" stands at the right end of the tray,
+scrolls under it and ends behind its lower row: nothing shows again below the tray, which stands 8 px over the sheet's foot (owner, 2026-12-23). "↓ Latest" stands at the right end of the tray,
 where it covers no words.
 
 **Overview.** One card per subject: environment, context, background tasks, changes, outputs. A title folds its card. Up to four changed files are
