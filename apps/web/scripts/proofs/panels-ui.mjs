@@ -104,6 +104,7 @@ check(await waitUntil(async () => (await q(`${front("[data-local]")}?.dataset.lo
 await q(`${front("[data-local]")}.click()`);
 check(await waitUntil(async () => (await q(`document.querySelector('[data-frame]')?.dataset.frame ?? ''`)) === devUrl && (await q(`document.querySelector('.ptab.on')?.textContent`)) === devUrl.replace(/^https?:\/\//, ""), 10_000), "it loads in a page tab named by its address");
 check((await q(`document.querySelector('[data-frame]').getAttribute('sandbox')`)).split(" ").sort().join() === "allow-forms,allow-same-origin,allow-scripts" && await waitUntil(async () => hits > 0, 8000), "in a sandboxed frame, and the server was reached (the page's policy allows the frame)");
+check((await app.count("[data-act=annotate]")) === 0 && (await app.count("[data-attachment=comments]")) === 0, "in a browser the page's bar has no Annotate: only the desktop app's view can be commented on");
 await type("url", "https://example.com");
 check((await app.count(".pnote.warn")) === 1 && (await q(`document.querySelector('[data-frame]').dataset.frame`)) === devUrl, "an address that is not on this computer is refused and the page stays");
 await type("url", `localhost:${await q("location.port")}`);

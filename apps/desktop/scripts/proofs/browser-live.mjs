@@ -98,6 +98,29 @@ async function reading() {
 	await app.eval(`document.querySelector("textarea")?.focus()`);
 }
 
+/** Taken over, the person comments on the Phone field at its drawn place: the outline over it, and a pin. */
+async function commented() {
+	await click('.kisopage [data-act="annotate"]');
+	if (!(await waitUntil(() => app.eval(`document.querySelector(".kisopage .annot") !== null`), 3_000))) return "no layer";
+	const { W, r } = await app.main(`(async () => {
+		const page = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")).webContents;
+		return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById("phone").getBoundingClientRect())')) };
+	})()`);
+	const hole = await app.eval(`document.querySelector(".kp-hole").getBoundingClientRect().toJSON()`);
+	const k = hole.width / W;
+	const [x, y] = [hole.left + (r.left + r.width / 2) * k, hole.top + (r.top + r.height / 2) * k];
+	const on = (type) => app.eval(`document.querySelector(".kisopage .annot").dispatchEvent(new (${type === "click" ? "MouseEvent" : "PointerEvent"})("${type}", { bubbles: true, clientX: ${x}, clientY: ${y} }))`);
+	await on("pointermove");
+	await waitUntil(() => app.eval(`document.querySelector(".kisopage [data-field=outline]") !== null`), 3_000);
+	const o = await app.eval(`document.querySelector(".kisopage [data-field=outline]")?.getBoundingClientRect().toJSON() ?? null`);
+	await on("click");
+	await waitUntil(() => app.eval(`document.querySelector(".kisopage [data-field=comment]") !== null`), 3_000);
+	await app.eval(`(() => { const el = document.querySelector(".kisopage [data-field=comment]"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "Digits only."); el.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector(".kisopage [data-act=comment-save]").click(); })()`);
+	const pinned = await waitUntil(() => app.eval(`document.querySelectorAll(".kisopage .an-pin").length === 1`), 3_000);
+	const fits = o !== null && Math.abs(o.left - (hole.left + r.left * k)) < 3 && Math.abs(o.width - r.width * k) < 3;
+	return [fits, pinned, await app.eval(`document.querySelector("[data-attachment=comments]")?.textContent ?? ""`)].join("|");
+}
+
 const facts = {};
 steps = [
 	async () => (await reading(), ["browser", { action: "open", target: "order.html", picture: true }]),
@@ -113,6 +136,7 @@ steps = [
 	act("type", (o) => ({ target: entry(o, "textbox", "Phone"), text: "555 0134" })),
 	async (said) => {
 		facts.aimed = await aimed("phone");
+		facts.annotAgent = await app.eval(`[document.querySelector('.kisopage [data-act="annotate"]')?.disabled, document.querySelector('.kisopage [data-act="annotate"]')?.title].join()`);
 		await click('[data-act="take-over"]');
 		facts.taken = await waitUntil(async () => (await holder()) === "human", 5_000);
 		facts.veil = await app.count(".kp-veil");
@@ -125,12 +149,13 @@ steps = [
 		await waitUntil(() => app.eval(`document.querySelector('.ptab[data-what="kiso"]') !== null`), 10_000);
 		await click('.ptab[data-what="kiso"]');
 		facts.reloaded = await waitUntil(async () => (await holder()) === "human" && (await app.count('[data-act="give-back"]')) === 1, 10_000);
+		facts.annotated = await commented();
 		const sent = requests.length;
 		// the model's next call, under the snapshot of before: it waits; meanwhile nothing goes to the model
 		setTimeout(async () => ((facts.waited = requests.length === sent), await click('[data-act="give-back"]')), 1_500);
 		return act("type", (o) => ({ target: entry(o, "textbox", "Pickup"), text: "09:30" }))(said);
 	},
-	(said) => ((facts.stale = said), ["browser", { action: "look", page: at.page, picture: false }]),
+	async (said) => ((facts.stale = said), (facts.annotGiven = await app.eval(`[document.querySelectorAll(".kisopage .annot").length, document.querySelector('.kisopage [data-act="annotate"]')?.disabled, document.querySelector("[data-attachment=comments]")?.textContent ?? ""].join("|")`)), ["browser", { action: "look", page: at.page, picture: false }]),
 	act("type", (o) => ({ target: entry(o, "textbox", "Pickup"), text: "09:30" })),
 	act("click", (o) => ({ target: entry(o, "button", "Place order") })),
 	(said) => ((facts.submit = said), ["browser", { action: "look", page: at.page, width: 390, picture: true }]),
@@ -179,6 +204,9 @@ check(/^STALE_SNAPSHOT: The person had control of the page since s\d+/.test(fact
 check(/^Clicked e\d+\./.test(facts.submit ?? "") && /TypeError/.test(facts.submit ?? ""), `submitted, the planted fault is in the answer (${(/.*TypeError.*/.exec(facts.submit ?? "") ?? [""])[0]})`);
 check(JSON.stringify(facts.typed) === '["time","10:15"]', `the person's own click and typing, at the drawn size, land in the field they aimed at (${JSON.stringify(facts.typed)})`);
 check(facts.reloaded === true, "kiso's page loaded again while the person had the page: the tab is back, theirs, with Return control, and it works");
+check(facts.annotAgent === "true,Take over to comment", `while Kiso has its page, Annotate is off, and says how to have it (${facts.annotAgent})`);
+check(/^true\|true\|1 comment · /.test(facts.annotated ?? ""), `taken over, a comment outlines the field at its drawn size and pins it (${facts.annotated})`);
+check(/^0\|true\|1 comment · /.test(facts.annotGiven ?? ""), `given back, Annotate ends and the comment waits in the composer (${facts.annotGiven})`);
 check(/^Typed into e\d+\./.test(facts.narrow ?? "") && /textbox "Name" = "Small Screen"/.test(facts.narrow ?? ""), `at 390 wide the model's typing lands too (${facts.narrow?.split("\n")[0]})`);
 check(facts.narrowBounds !== null && Math.abs(facts.narrowBounds.width / facts.narrowBounds.height - 390 / 800) < 0.02, `and it is drawn whole, at its ratio (${JSON.stringify(facts.narrowBounds)})`);
 check(facts.narrowAimed?.on === true, `and at 390 (${JSON.stringify(facts.narrowAimed)})`);

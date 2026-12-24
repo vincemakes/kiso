@@ -204,3 +204,28 @@ input.hdr-title.edit:hover { background: transparent; }
 /* the Workbench is the right side: the sidebar's mark, mirrored */
 :is([data-act="workbench"], .flip) .ico { transform: scaleX(-1); }
 .lb-b.show { width: auto; padding: 0 12px; font-size: 13px; }
+/* Annotate (panels/Annotate.tsx): the button in the page's bar, and over the page, in kiso's own page, the outline, the pins and the box */
+.urlbar button.annotate { width: auto; display: inline-flex; gap: 6px; padding: 0 11px; background: var(--raise); color: var(--ink); box-shadow: var(--card); }
+.urlbar button.annotate.on, .urlbar button.annotate.on:hover { background: var(--blue-fill); color: var(--on-blue); box-shadow: none; }
+.siteview { position: relative; }
+.annot { position: absolute; inset: 0; z-index: 2; outline: none; cursor: crosshair; overflow: hidden; border-radius: 0 0 12px 12px; }
+.an-box { position: absolute; pointer-events: none; border-radius: 6px; box-shadow: var(--blue-halo); }
+.an-pin { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: var(--blue-fill); color: var(--on-blue); font-size: 12px; font-weight: 600; box-shadow: var(--pin-lift); cursor: pointer; }
+.an-pop { position: absolute; width: 288px; padding: 12px; border-radius: 12px; background: var(--raise); box-shadow: var(--float); color: var(--ink); font-size: 13.5px; cursor: default; }
+.an-pop p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.an-pop textarea { display: block; width: 100%; min-height: 56px; margin-bottom: 10px; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; }
+.an-pop > div { display: flex; justify-content: flex-end; gap: 6px; }
+.an-pop > div button { height: 28px; padding: 0 11px; border-radius: 8px; background: var(--sunk); box-shadow: var(--card); font-size: 13px; }
+.an-pop > div button.primary { background: var(--blue-fill); color: var(--on-blue); box-shadow: none; }
+.an-pop > div button:disabled { opacity: 0.45; }
+/* a narrow bar: Show Kiso, then Annotate, as their icons, named in their tooltips, and the address kept readable */
+.urlbar { container-type: inline-size; }
+.urlbar .u { min-width: 120px; }
+@container (max-width: 560px) {
+	.urlbar .pill.show .pl { display: none; }
+	.urlbar .pill.show { padding: 0 8px; gap: 0; }
+}
+@container (max-width: 440px) {
+	.urlbar .pill.annotate .pl { display: none; }
+	.urlbar button.pill.annotate { padding: 0 8px; gap: 0; }
+}

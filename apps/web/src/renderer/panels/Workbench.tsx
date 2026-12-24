@@ -16,6 +16,7 @@ import { KisoPage } from "./KisoPage.js";
 import { Open } from "./Open.js";
 import { Outputs } from "./Outputs.js";
 import { Preview } from "./Preview.js";
+import { NotesWork, workOf } from "./Annotate.js";
 import { showModel } from "./show.js";
 import { Start } from "./Start.js";
 import { Term } from "./Term.js";
@@ -183,12 +184,14 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 				</button>
 			</div>
 			<div className="pv-b">
+				<NotesWork.Provider value={workOf(wkey, sessionId)}>
 				{live.map((x) => (
 						// keyed by kind too: a tab that turns into something else (a start page into its Outputs) starts at its top
 						<div key={`${x.id} ${x.what.kind}`} className={`tabpane ${x.what.kind}`} style={{ display: x.id === front ? "flex" : "none" }} data-pane={x.id}>
 							{body(x)}
 						</div>
 				))}
+				</NotesWork.Provider>
 			</div>
 		</aside>
 	);

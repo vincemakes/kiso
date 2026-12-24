@@ -366,7 +366,7 @@ export const en = {
 	show: {
 		model: "Show Kiso", failed: "{name} could not be taken as a picture, so nothing was added.",
 		picture: "Put this picture into your next message", path: "Put this file's path into your next message",
-		address: "Put this address into your next message. Only the address goes, not a picture of the page.",
+		address: "Show Kiso: put this address into your next message. Only the address goes, not a picture of the page.",
 	},
 	reload: "Reload",
 	homeTitle: "What should we work on?",

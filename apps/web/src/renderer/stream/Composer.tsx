@@ -11,6 +11,9 @@ import { AtPicker, atHits, ControlsContext, ModelMenu, TierMenu } from "./Compos
 import { NoModelCard } from "./ModelCards.js";
 import { openModelSheet } from "../home/ModelSheet.js";
 import { Menu, Row } from "./Menu.js";
+import { KeyContext, WorkContext } from "./links.js";
+import { CommentsChip, workOf } from "../panels/Annotate.js";
+import { dropNotes, frozen, notesOf, putBack, watchNotes } from "../state/comments.js";
 
 interface Props {
 	readonly running: boolean;
@@ -48,6 +51,9 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	const c = useContext(ControlsContext);
 	const { text, attached, waiting, setText, setAttached, setWaiting } = useBox(view); // the line, its attachments and a held Send: the Work's, not this box's
 	const [note, setNote] = useState<string | null>(null);
+	// the comments on a page that wait for this line (panels/Annotate.tsx): they go with it, and are let go of only once it has gone
+	const work = workOf(useContext(KeyContext), useContext(WorkContext));
+	const { notes, shots } = useSyncExternalStore(watchNotes, () => notesOf(work));
 	// folders added since the last message: a view of what has happened already, so they alone are nothing to send
 	const fresh = useSyncExternalStore(watchFolders, () => c?.folders.fresh() ?? NONE);
 	const [drag, setDrag] = useState(false);
@@ -102,7 +108,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	const profile = c?.settings?.profiles.find((p) => p.name === c.settings?.profile) ?? null;
 	const pictures = attached.some((a) => a.kind === "image") && profile !== null;
 	const blocked = pictures && profile!.images === false;
-	const ready = (text.trim() !== "" || attached.length > 0) && !blocked;
+	const ready = (text.trim() !== "" || attached.length > 0 || notes.length > 0) && !blocked;
 	const waits = down !== null || held !== null;
 	const add = async (list: readonly File[]): Promise<void> => {
 		const got = await Promise.all(list.map(attach));
@@ -111,7 +117,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	};
 	// one row until the line wraps (or something is attached); once grown it stays so until the box is empty, so the wrap cannot flicker
 	const [wrapped, setWrapped] = useState(false);
-	const grown = inline || wrapped || attached.length > 0 || fresh.length > 0;
+	const grown = inline || wrapped || attached.length > 0 || fresh.length > 0 || notes.length > 0;
 	const placeholder = hint !== null ? (short ? t.declineHintShort : hint) : running ? t.inputRunning : (suggestion ?? t.inputPlaceholder);
 	useLayoutEffect(() => {
 		const el = box.current;
@@ -142,9 +148,12 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	const submit = (): void => {
 		if (!ready || down !== null || held !== null) return;
 		if (c != null && (settings === null || noModel) && !running) return setWaiting(settings === null ? "unknown" : "model");
-		const [was, kept] = [text, attached];
-		const sent = (running ? onSteer : onSend)(lineOf(text.trim(), attached));
-		void Promise.resolve(sent).catch((e: unknown) => (setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
+		const [was, kept, sending] = [text, attached, notes];
+		const go = (more: readonly Attachment[]): Promise<void> => Promise.resolve((running ? onSteer : onSend)(lineOf(was.trim(), [...kept, ...more])));
+		const done = sending.length === 0 ? go([]) : frozen(sending, shots, profile?.images !== false).then(go);
+		// the comments leave the box with the line, so a second Enter has none to send; a refused line brings them back
+		dropNotes(work, sending.map((n) => n.id));
+		void done.catch((e: unknown) => (putBack(work, sending, shots), setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
 		setText("");
 		setAttached([]);
 		setNote(null);
@@ -215,8 +224,9 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 			{note !== null ? <div className="cnote" data-kind="attach-note">{note}</div> : null}
 			{waiting === "model" ? <NoModelCard onDemo={() => c?.reread()} /> : null}
 			<div className={`box${grown ? " grown" : ""}${drag ? " drag" : ""}`} onDragOver={over} onDragLeave={() => setDrag(false)} onDrop={drop} data-drag={drag ? "1" : "0"} data-grown={grown ? "1" : "0"}>
-				{attached.length > 0 || fresh.length > 0 ? (
+				{attached.length > 0 || fresh.length > 0 || notes.length > 0 ? (
 					<div className="atts" data-kind="attachments">
+						<CommentsChip work={work} pictures={profile?.images !== false} />
 						{attached.map((a, i) => (
 							<span key={`${a.name}-${i}`} className={`att ${a.kind === "image" ? "image" : "file"}`} data-attachment={a.kind} title={a.kind === "file" ? a.name : (a.path ?? a.name)}>
 								{a.kind === "image" ? <img src={`data:${a.mediaType};base64,${a.data}`} alt="" /> : <><I.file /><span>{a.name}</span></>}
