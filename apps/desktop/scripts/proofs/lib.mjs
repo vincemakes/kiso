@@ -9,6 +9,31 @@ import { fileURLToPath } from "node:url";
 import { checker, scratch, sleep, waitUntil } from "../../../web/scripts/proofs/lib.mjs";
 
 export { checker, scratch, sleep, waitUntil };
+
+const FRONT = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
+const fill = (app, field, text) => app.eval(`(() => { const el = ${FRONT(`[data-field=${field}]`)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+/** the "+" menu's entry of this kind (it opens a menu, not a start page) */
+export const fromMenu = async (app, kind) => {
+	await app.eval(`document.querySelector("[data-act=tab-new]").click()`);
+	await waitUntil(() => app.eval(`document.querySelector("[data-menu=tab-new] [data-open=${kind}]") !== null`));
+	await app.eval(`document.querySelector("[data-menu=tab-new] [data-open=${kind}]").click()`);
+};
+/** a site in a new page tab: the menu's Browser, the address typed in its empty bar */
+export async function browse(app, url) {
+	await fromMenu(app, "page");
+	await waitUntil(() => app.eval(`${FRONT("[data-field=url]")}?.value === ""`));
+	await fill(app, "url", url);
+	await sleep(400);
+	await app.eval(`${FRONT("[data-field=url]")}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+}
+/** a file of the folder in the Files tab: the menu's Files, the file its filter finds */
+export async function openFile(app, name) {
+	await fromMenu(app, "files");
+	await waitUntil(() => app.eval(`${FRONT("[data-field=files-filter]")} !== null`));
+	await fill(app, "files-filter", name);
+	await waitUntil(() => app.eval(`${FRONT(`[data-found="${name}"]`)} !== null`), 10_000);
+	await app.eval(`${FRONT(`[data-found="${name}"]`)}.click()`);
+}
 const DESKTOP = fileURLToPath(new URL("../..", import.meta.url));
 /** KISO_DESKTOP_APP: a packaged app (`.../Kiso.app`) to prove instead of this folder's build */
 const PACKED = process.env.KISO_DESKTOP_APP;

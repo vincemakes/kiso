@@ -3,7 +3,7 @@
 // and a quit. Opens a window: run it on a machine nobody is using.
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { checker, below, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
+import { browse, checker, fromMenu, below, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("page tab");
 const site = createServer((req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end(`<title>site ${req.url}</title><body style="background:#2f6bff">${req.url}</body>`)));
@@ -61,14 +61,14 @@ await type("url", `${S}/two`);
 check(await waitUntil(async () => (await views()).at(-1).url === `${S}/two` && (await views()).length === 2, 10_000), "an address typed in the bar loads in the same view");
 
 // another tab in front: the view stays, under kiso's page, never hidden
-await app.eval(`document.querySelector("[data-act=tab-new]").click()`);
+await fromMenu(app, "files");
 check(await waitUntil(async () => { const v = await views(); return v.length === 2 && v.at(-1).partition === "default" && v[0].url === `${S}/two`; }, 5_000), "another tab in front: the page tab's view is under kiso's page");
 check(await app.main(`electron.BaseWindow.getAllWindows()[0].contentView.children[0].getVisible()`), "and not hidden");
 const stack = () => app.main(`electron.BaseWindow.getAllWindows()[0].contentView.children.map((v) => v.webContents === undefined ? "stop:" + JSON.stringify(v.getBounds()) : v.webContents.session === electron.session.defaultSession ? "kiso" : "site:" + JSON.stringify(v.getBounds())).join(" ")`);
 const st = await stack();
 const width = await app.main("electron.BaseWindow.getAllWindows()[0].getContentBounds().width");
 check(/^site:\S+ kiso$/.test(st) && JSON.parse(/^site:(\S+)/.exec(st)[1]).x >= width, `it has left the window's visible area: nothing of it shows through kiso's translucent page (${st})`);
-await type("start", `${S}/three`);
+await browse(app, `${S}/three`);
 check(await waitUntil(async () => (await views()).at(-1).url === `${S}/three` && (await views()).length === 3, 10_000), "a second page tab has a view of its own, in front");
 await app.eval(`document.querySelector('.ptabs [data-what=page]').click()`);
 check(await waitUntil(async () => (await views()).at(-1).url === `${S}/two`, 5_000), "the first page tab in front again: its view is over the page again");

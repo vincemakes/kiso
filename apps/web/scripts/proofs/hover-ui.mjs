@@ -19,12 +19,13 @@ const app = await launchApp({ data: scratch("hv-data"), workspace, env: { KISO_W
 const q = (js) => app.evaluate(js);
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
 const there = (el) => waitUntil(() => q(`${el} !== null`));
-const start = async () => { await app.click("[data-act=tab-new]"); await there(front("[data-field=start]")); };
 const openFile = async (name) => {
-	await start();
-	await q(`(() => { const el = ${front("[data-field=start]")}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(name)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	await there(front(`[data-hit="${name}"]`));
-	await q(`${front(`[data-hit="${name}"]`)}.click()`);
+	await app.click("[data-act=tab-new]");
+	await there(`document.querySelector('[data-menu=tab-new] [data-open=files]')`);
+	await app.click("[data-menu=tab-new] [data-open=files]");
+	await q(`(() => { const el = ${front("[data-field=files-filter]")}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(name)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	await there(front(`[data-found="${name}"]`));
+	await q(`${front(`[data-found="${name}"]`)}.click()`);
 	await there(front(`[data-path="${name}"]`));
 };
 const move = (at) => app.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });

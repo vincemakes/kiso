@@ -64,7 +64,7 @@ check(all > 0 && all <= 6, `nine pages, ${all} frames`);
 await app.click(`${FRONT} [data-output="evil.html"]`);
 check(await waitUntil(() => tcp > 0, 15_000), "the same page opened does reach outside: the listener sees what would leave");
 await app.click("[data-act=tab-new]");
-await app.click(`${FRONT} [data-open=outputs]`);
+await app.click("[data-menu=tab-new] [data-open=outputs]");
 await sleep(1500);
 check((await shots()) < all, `an opened page takes a thumbnail's place: ${await shots()} frames`);
 const ask = (served) => q(`fetch("/desk/preview", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify({ served }))} }).then((r) => r.json()).then((r) => r.framable)`);
