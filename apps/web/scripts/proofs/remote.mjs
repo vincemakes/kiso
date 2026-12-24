@@ -159,8 +159,8 @@ const third = { cookie: cookieOf(await pair((await link()).split("#c=")[1])) };
 
 // what it may not open, and what nothing tells it
 const refused = [];
-for (const [path, body] of [["/desk/login", { profile: "x", key: "k" }], ["/desk/pick-folder", {}], ["/desk/env-open", {}], ["/desk/preview", { path: "page.html" }], ["/desk/preview-close", {}]]) refused.push((await through(path, { ...third, origin: AT }, body)).status);
-check(refused.every((r) => r === 403), `a key, a window here, a preview: refused (${refused})`);
+for (const [path, body] of [["/desk/login", { profile: "x", key: "k" }], ["/desk/pick-folder", {}], ["/desk/env-open", {}], ["/desk/output-open", { path: "page.html", door: "open" }], ["/desk/preview", { path: "page.html" }], ["/desk/preview-close", {}]]) refused.push((await through(path, { ...third, origin: AT }, body)).status);
+check(refused.every((r) => r === 403), `a key, a window or an app opened here, a preview: refused (${refused})`);
 // the tiers are a device's to choose, full access too (the owner, 2026-12-14); with any lock missing nobody sets one
 const tierOf = async (who, path = "/desk/settings") => (await ask(path, who)).json();
 const unset = [];

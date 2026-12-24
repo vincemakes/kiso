@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { canonicalPath, claimProjectDir, projectDirFor } from "@vincemakes/kiso-code/config";
-import { atFiles, deskRead, SAFE_ID } from "./fs-routes.js";
+import { atFiles, FOLDER_DOORS, folderDoors, SAFE_ID } from "./fs-routes.js";
 import { attachable } from "./attached.js";
 import { contextParts } from "./context.js";
 import { changeMemory, memoryOf } from "./memory.js";
@@ -12,7 +12,7 @@ import { answerCard, answerHeld, workLinks } from "./start-session-tool.js";
 import { WORK_ACTS, workAct, type WorkAct } from "./works.js";
 import { commit, gitRead, openPr, tryRun } from "./git.js";
 import { kindOf, prOfUrl, type PrStates } from "./prs.js";
-import { existing, Refusal, resolveInside } from "./files.js";
+import { Refusal, resolveInside } from "./files.js";
 import { artifactKind } from "./artifacts.js";
 import { answers, framable, type Previews } from "./preview.js";
 import { listDirs, validateFolder } from "./folders.js";
@@ -62,7 +62,7 @@ export interface DeskContext {
 
 /** What only this computer's own pages may ask: a key typed in, a window or an app opened here, a preview served here. Against
  *  accidents: a signed-in device can ask the model for as much. */
-const HERE_ONLY: ReadonlySet<string> = new Set(["/desk/login", "/desk/models", "/desk/pick-folder", "/desk/env-open", "/desk/preview", "/desk/preview-close"]);
+const HERE_ONLY: ReadonlySet<string> = new Set(["/desk/login", "/desk/models", "/desk/pick-folder", "/desk/env-open", "/desk/output-open", "/desk/preview", "/desk/preview-close"]);
 const NOT_AWAY = "only on the computer kiso runs on";
 
 /** An answer: JSON, or bytes (an image) with their headers. */
@@ -247,14 +247,8 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			if (space === null || !SAFE_ID.test(session) || !space.store.ids().includes(session)) return json(404, {});
 			return json(200, { moved: space.tasks.managerFor(session).detachAll("person") });
 		}
-		if (path === "/desk/fs/tree" || path === "/desk/fs/file" || path === "/desk/task-log") {
-			if (space === null) return json(404, {});
-			return req.method === "GET" ? deskRead(url, space) : json(405, {});
-		}
-		if (path === "/desk/exists") {
-			if (space === null) return json(404, {});
-			return post ? json(200, { found: existing(realpathSync(space.workspace), (await readJson(req))["paths"]) }) : json(405, {});
-		}
+		// the folder's own doors: a tree, a file, a task's log, which paths exist, Open in and a saved copy (fs-routes.ts)
+		if (FOLDER_DOORS.has(path)) return space === null ? json(404, {}) : await folderDoors(space, req, url, () => readJson(req));
 		// an image block of a result, from the Work's log: its bytes, or an https address passed on
 		const image = /^\/desk\/image\/([A-Za-z0-9._-]+)\/(\d+)\/(\d+|[kp]\d+)$/.exec(path);
 		if (image !== null) {
@@ -301,7 +295,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			const body = await readJson(req);
 			const session = str(body["session"]) ?? "";
 			if (!SAFE_ID.test(session) || !space.store.ids().includes(session)) return json(404, {});
-			openRow(space, session, ctx.settings.marksOf(session).pr, Number(body["index"]), str(body["door"]) ?? "", str(body["path"]) ?? "");
+			await openRow(space, session, ctx.settings.marksOf(session).pr, Number(body["index"]), str(body["door"]) ?? "", str(body["path"]) ?? "");
 			return json(200, {});
 		}
 		if (path === "/desk/history") return req.method === "GET" ? json(200, await ctx.history.snapshot({ key: ctx.current.key, dir: ctx.current.dir }, url.searchParams.get("fresh") ?? undefined)) : json(405, {});

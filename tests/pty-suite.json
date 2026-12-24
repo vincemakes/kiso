@@ -274,6 +274,10 @@
  ],
  "exempt": [
   {
+   "file": "tests/web-output-doors.test.ts",
+   "reason": "spawns nothing. It pins what Open in hands to the opener by replacing node:child_process with a fake (vi.mock): execFile only records its program, arguments and options and calls back with a scripted exit. The classifier reads the module name in that vi.mock call; the file also imports ../apps/web/src/main/output-doors.js, whose opener spawns when it runs for real. Verified: the one child_process entry point it reaches is mocked; no pty helper."
+  },
+  {
    "file": "apps/cli/tests/windows-launch.test.ts",
    "reason": "spawns nothing. It pins how the small spawns start (cmd.exe for a shim, rundll32 for a URL) and drives the external editor with node:child_process mocked (vi.mock: spawnSync only records its arguments). The classifier follows the import of ../src/external-editor.js, which spawns when it runs for real. Verified: the one child_process entry point it reaches is mocked; no pty helper."
   },

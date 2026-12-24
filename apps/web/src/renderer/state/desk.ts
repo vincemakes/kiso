@@ -85,3 +85,5 @@ export const sendPresence = (key: string | null, session: string, focused: boole
 export const changeWorkFolders = (key: string | null, session: string, change: { readonly add: string } | { readonly remove: string }): Promise<{ readonly added: readonly { readonly path: string }[] }> => call(withKey("/desk/work-folders", key), { session, ...change });
 /** Show a row's folder in Finder or open it in a terminal: the host recomputes the row from its index; the path is sent only to be compared with it. `key`: the folder the Work is in. */
 export const openRow = (key: string | null, session: string, index: number, door: "reveal" | "terminal", path: string): Promise<unknown> => call(withKey("/desk/env-open", key), { session, index, door, path });
+/** Open in: a file of the folder in the Mac's default app, or shown in Finder; the host judges the path and the kind (main/output-doors.ts). */
+export const openOutput = (key: string | null, path: string, door: "open" | "reveal"): Promise<unknown> => call(withKey("/desk/output-open", key), { path, door });

@@ -109,7 +109,7 @@ await fill("start", "");
 
 // the Browser tile
 const n = await views();
-check((await app.eval(`[...${front(".trio")}.children].map((b) => b.dataset.open).join()`)) === "changes,term,files,page", "Changes, Terminal, Files, Browser");
+check((await app.eval(`[...${front(".go")}.children].map((b) => b.dataset.open).join()`)) === "changes,page,files,term", "Changes, Browser, Files, Terminal");
 await app.eval(`${front("[data-open=page]")}?.click()`);
 check(await waitUntil(async () => (await shown()) === "page " && (await app.eval(`document.activeElement === ${front("[data-field=url]")}`)), 3_000), "Browser opens a page tab, its address empty and in focus");
 check((await views()) === n, "an empty page tab has no view: main is asked for nothing");
