@@ -108,7 +108,16 @@ export class Terminals {
 		const env = termEnv(await this.#env(), folder, app.getVersion());
 		const start = (cols: number, rows: number): Pty => new Pty(folder, env, cols, rows, (data) => void (!page.isDestroyed() && page.send(TERM_OUT, data)), () => void this.close(id, false, "ended"));
 		this.#terms.set(id, { id, work, pty: null, start, view, placed: { x: 0, y: 0, width: 0, height: 0 }, behind: true, running: "", claimed: true });
-		page.on("did-finish-load", () => this.#theme !== null && page.send(TERM_THEME, this.#theme));
+		page.on("did-finish-load", () => {
+			if (this.#theme !== null) page.send(TERM_THEME, this.#theme);
+			// the shell starts whatever the view's place: a page whose first size did not come starts it at 80 by 24, sized when it does
+			setTimeout(() => {
+				const term = this.#terms.get(id);
+				if (term === undefined || term.pty !== null) return;
+				process.stderr.write(`kiso: terminal ${id} had no size from its page a second after it loaded; started at 80x24\n`);
+				this.#start(term, 80, 24);
+			}, 1_000);
+		});
 		page.on("render-process-gone", () => void this.close(id, false, "crashed"));
 		page.on("will-navigate", (event) => event.preventDefault());
 		page.setWindowOpenHandler(() => ({ action: "deny" }));

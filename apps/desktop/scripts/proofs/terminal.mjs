@@ -216,18 +216,25 @@ check(await waitUntil(() => tty !== "" && onTty(tty) === "", 5_000), `nothing of
 
 // two terminals, Terminal and Terminal 2; quitting asks once, naming what runs (an idle shell is not named); a nohup lives on
 const names = () => app.eval(`[...document.querySelectorAll(".ptab[data-what=term]")].map((t) => t.textContent.trim()).join("|")`);
+// opened one right after the other, with no wait between: the first goes behind before its page has drawn
 await fromMenu(app, "term");
-await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 1, 15_000);
 await fromMenu(app, "term");
 check(await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 2 && /^Terminal\|Terminal 2$/.test(await names()), 15_000), `the menu opens a second terminal: ${await names()}`);
+/** for a red: each terminal's page, as it stands */
+const shells = () => execFileSync("/bin/ps", ["-A", "-o", "tty=,comm="], { encoding: "utf8" }).split("\n").filter((l) => /zsh/.test(l) && !/^\s*\?\?/.test(l)).map((l) => l.trim()).join(", ");
+const pagesSay = async () => (await app.main(`Promise.all(${TERMS}.map((w) => w.executeJavaScript("JSON.stringify({ seen: document.visibilityState, focus: document.hasFocus(), rows: document.querySelectorAll('.xterm-rows > div').length, text: (document.querySelector('.xterm-rows')?.innerText ?? '').trim().length })").catch((e) => String(e)))).then((a) => a.join(" "))`)) + `; shells: ${shells()}`;
+check(await shows(/\S/, 5_000), `Terminal 2, in front, shows its prompt (${await pagesSay()})`);
 await snap("two");
-await shows(/\S/, 15_000);
 await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
-await sleep(600);
+check(await shows(/\S/, 5_000), `Terminal, in front again, shows its own (${await pagesSay()})`);
+await run("echo FIRST$((40+2))");
+check(await shows(/^FIRST42\s*$/m, 5_000), `and its shell answers (${await tail(3)}; ${await pagesSay()})`);
 await app.eval(`document.querySelector("[data-kind=composer] textarea")?.focus()`);
 await app.eval(`dispatchEvent(new KeyboardEvent("keydown", { key: "j", metaKey: true, bubbles: true }))`);
 await sleep(400);
 check((await app.eval(`document.querySelector(".ptab.on")?.textContent.trim()`)) === "Terminal", "⌘J goes to the terminal last in front");
+// whether main had to start a shell its page gave no size to (view.ts): said, not judged, so the next run tells why one stayed empty
+console.log(`OBSERVED shells started with no size from their page: ${(app.said().match(/had no size from its page/g) ?? []).length}`);
 await inTerm(`0`);
 await run("tty; sleep 301 & nohup sleep 302 >/dev/null 2>&1 & echo NOHUP $!; sleep 300");
 const ran = await shows(/NOHUP \d+/);

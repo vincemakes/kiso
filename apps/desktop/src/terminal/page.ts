@@ -65,7 +65,8 @@ const tip = document.getElementById("tip")!;
 const hover = { hover: (e: MouseEvent, url: string): void => void ((tip.textContent = url), (tip.hidden = !e.metaKey)), leave: (): void => void (tip.hidden = true) };
 const held = (e: KeyboardEvent | MouseEvent): void => void (document.body.classList.toggle("cmd", e.metaKey), e.metaKey || (tip.hidden = true));
 for (const on of ["keydown", "keyup", "mousemove"] as const) addEventListener(on, held, true);
-const term: Xterm = new Terminal({ scrollback: 5_000, fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.15, cursorBlink: true, macOptionIsMeta: false, minimumContrastRatio: 4.5, theme: themed(first), linkHandler: { activate: (e, url, range) => void (e.metaKey && osc8(url, range)), ...hover } });
+// lines at 1.1: the DOM renderer draws box characters from the font, whose vertical lines still join at 1.1 and part from 1.15
+const term: Xterm = new Terminal({ scrollback: 5_000, fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.1, cursorBlink: true, macOptionIsMeta: false, minimumContrastRatio: 4.5, theme: themed(first), linkHandler: { activate: (e, url, range) => void (e.metaKey && osc8(url, range)), ...hover } });
 const fit = new FitAddon();
 term.loadAddon(fit);
 // a plain link opens in the Browser tab on a press with ⌘, as terminals do
@@ -81,6 +82,8 @@ window.kisoTerm.listen((data) => term.write(data, () => send({ op: "drawn", byte
 new ResizeObserver(() => fit.fit()).observe(document.body);
 fit.fit();
 send({ op: "resize", cols: term.cols, rows: term.rows });
+// the shell starts at the first size main takes (view.ts): one that did not arrive is sent again when the terminal comes to the front
+addEventListener("focus", () => send({ op: "resize", cols: term.cols, rows: term.rows }));
 
 const OPENS: Readonly<Record<string, string>> = { d: "changes", b: "page", f: "files" };
 term.attachCustomKeyEventHandler((e) => {
