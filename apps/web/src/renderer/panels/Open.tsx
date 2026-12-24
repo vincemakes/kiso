@@ -56,9 +56,12 @@ interface Props {
 	readonly chosen: Mode | null;
 	readonly onMode: (mode: Mode) => void;
 	readonly onShow: () => void;
+	/** in the Files tab: the path, and the tree's key, on the one row with the modes and the keys */
+	readonly lead?: ReactNode;
+	readonly tail?: ReactNode;
 }
 
-export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow }: Props): ReactNode {
+export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, lead, tail }: Props): ReactNode {
 	const change = changesOf(state, root).find((c) => c.path === path) ?? null;
 	const served = SERVED.find(([re]) => re.test(path))?.[1];
 	const modes: Mode[] = path.startsWith("log:") || IMAGE.test(path) ? ["image"] : MARKDOWN.test(path) ? ["rendered", "source"] : served === "page" ? ["page", "source"] : served !== undefined ? [served] : ["source"];
@@ -88,26 +91,47 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow }: 
 		};
 	}, [wkey, path, reads, writes]);
 	const r = file.reply;
+	const show = IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path;
+	const switches =
+		modes.length > 1
+			? modes.map((m) => (
+					<button key={m} className={m === mode ? "on" : ""} onClick={() => onMode(m)} data-mode={m}>
+						{m === "source" && DOCUMENT.test(path) ? t.modeText : LABEL[m]}
+					</button>
+				))
+			: null;
+	const row =
+		lead === undefined ? null : (
+			<div className="fvh">
+				{lead}
+				{switches === null ? null : <span className="modes">{switches}</span>}
+				{file.why === null ? (
+					<>
+						<button className="sbtn" title={`${t.show.model}\n${show}`} aria-label={t.show.model} onClick={onShow} data-act="show-model">
+							<I.eye />
+						</button>
+						<OpenIn small path={path} root={root} wkey={wkey} onWhy={setUnopened} />
+					</>
+				) : null}
+				{tail}
+			</div>
+		);
 	return (
 		<div data-panel-body="open" data-path={path} data-mode={mode} className={served !== undefined && mode !== "source" && mode !== "changes" ? (mode === "page" && hasSiteView() ? "served site" : "served") : ""}>
-			<div className="modes">
-				{modes.length > 1
-					? modes.map((m) => (
-							<button key={m} className={m === mode ? "on" : ""} onClick={() => onMode(m)} data-mode={m}>
-								{m === "source" && DOCUMENT.test(path) ? t.modeText : LABEL[m]}
+			{row ?? (
+				<div className="modes">
+					{switches}
+					{file.why === null ? (
+						<span className="mode-acts">
+							<button className="pill show" title={show} onClick={onShow} data-act="show-model">
+								<I.eye />
+								{t.show.model}
 							</button>
-						))
-					: null}
-				{file.why === null ? (
-					<span className="mode-acts">
-						<button className="pill show" title={IMAGE.test(path) || path.startsWith("log:") ? t.show.picture : t.show.path} onClick={onShow} data-act="show-model">
-							<I.eye />
-							{t.show.model}
-						</button>
-						<OpenIn path={path} root={root} wkey={wkey} onWhy={setUnopened} />
-					</span>
-				) : null}
-			</div>
+							<OpenIn path={path} root={root} wkey={wkey} onWhy={setUnopened} />
+						</span>
+					) : null}
+				</div>
+			)}
 			{unopened !== null ? <div className="pnote warn" data-kind="open-in-refused">{fmt(t.openIn.refused, { why: unopened })}</div> : null}
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
 			{anew !== undefined && mode === "page" ? <div className="pnote anew" data-kind="anew">{t.fileAnew}</div> : null}

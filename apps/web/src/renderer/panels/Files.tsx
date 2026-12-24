@@ -55,26 +55,37 @@ export function Files({ state, wkey, root, git, what, onWhat, onShow }: Props): 
 	useEffect(() => {
 		const again = seen.current !== sig;
 		seen.current = sig;
+		// a shut folder is forgotten, so one changed while shut is read when it is opened again
+		if (again) setLevels((m) => new Map([...m].filter(([dir]) => open.has(dir))));
 		for (const dir of open) if (again || !levels.has(dir)) read(dir);
 		if (again) setAll(null);
 	}, [sig, opened]);
 	useEffect(() => void (find !== "" && all === null && fetchAtFiles(wkey).then(setAll, () => setAll({ files: [], truncated: false }))), [find, all, wkey]);
 	// the file in view has its place shown in the tree
 	useEffect(() => void box.current?.querySelector(".ft .on")?.scrollIntoView({ block: "nearest" }), [what.path, levels]);
-	// back at a file: its scroll place, once there is enough of it to scroll to
+	// whenever another file comes into view (chosen here, or opened from the conversation), the last one's view and scroll place are
+	// kept; back at a file: its view, and its scroll place once there is enough of it to scroll to
+	const last = useRef({ path: what.path, mode: what.mode, top: 0 });
 	useLayoutEffect(() => {
-		const top = what.path === null ? 0 : (kept.get(`${wkey} ${what.path}`)?.top ?? 0);
+		const was = last.current;
+		if (was.path === what.path) return void (was.mode = what.mode);
+		if (was.path !== null) kept.set(`${wkey} ${was.path}`, { mode: was.mode, top: was.top });
+		const back = what.path === null ? undefined : kept.get(`${wkey} ${what.path}`);
+		last.current = { path: what.path, mode: what.mode ?? back?.mode ?? null, top: 0 };
+		if (what.mode === null && back?.mode != null) onWhat({ ...what, mode: back.mode });
+		const top = back?.top ?? 0;
 		const pane = box.current?.querySelector<HTMLElement>(".fv");
 		if (pane === null || pane === undefined || top === 0) return;
 		let tries = 30;
 		const go = (): void => void ((pane.scrollTop = top) < top && pane.scrollHeight < top + pane.clientHeight && tries-- > 0 && setTimeout(go, 50));
 		go();
-	}, [what.path]);
+	}, [what.path, what.mode]);
 	const narrow = (): boolean => (box.current?.clientWidth ?? NARROW) < NARROW;
 	const choose = (path: string): void => {
-		if (what.path !== null) kept.set(`${wkey} ${what.path}`, { mode: what.mode, top: box.current?.querySelector(".fv")?.scrollTop ?? 0 });
 		setShow("file");
-		if (path !== what.path) onWhat({ ...what, path, mode: kept.get(`${wkey} ${path}`)?.mode ?? null, open: [...new Set([...what.open, ...path.split("/").slice(0, -1).map((_, i, p) => p.slice(0, i + 1).join("/"))])] });
+		if (path === what.path) return;
+		const { anew: _, ...rest } = what;
+		onWhat({ ...rest, path, mode: kept.get(`${wkey} ${path}`)?.mode ?? null, open: [...new Set([...what.open, ...path.split("/").slice(0, -1).map((_, i, p) => p.slice(0, i + 1).join("/"))])] });
 	};
 	const toggle = (dir: string): void => onWhat({ ...what, open: open.has(dir) ? what.open.filter((p) => p !== dir && !p.startsWith(`${dir}/`)) : [...what.open, dir] });
 	const rows: ReactNode[] = [];
@@ -88,7 +99,7 @@ export function Files({ state, wkey, root, git, what, onWhat, onShow }: Props): 
 			const mark = marks.get(path);
 			const inside = folder && changed.some((c) => c.startsWith(`${path}/`));
 			rows.push(
-				<button key={path} type="button" className={`${path === what.path ? "on" : ""}${shut === null ? "" : " shut"}${mark !== undefined || inside ? " ch" : ""}`} style={indent(depth)} data-entry={path} data-mark={mark} title={shut ?? path} onClick={() => (shut !== null ? setNote(note?.path === path ? null : { path, text: shut }) : folder ? toggle(path) : choose(path))}>
+				<button key={path} type="button" className={`${path === what.path ? "on" : ""}${shut === null ? "" : " shut"}${mark !== undefined || inside ? " ch" : ""}`} style={indent(depth)} role="treeitem" aria-level={depth + 1} aria-expanded={folder ? open.has(path) : undefined} aria-selected={path === what.path} data-entry={path} data-mark={mark} title={shut ?? path} onClick={() => (shut !== null ? setNote(note?.path === path ? null : { path, text: shut }) : folder ? toggle(path) : choose(path))}>
 					{e.kind === "dir" ? <span className={`cv${open.has(path) && folder ? " down" : ""}`}><Chevron /></span> : <i className="cv" />}
 					<span>{e.name}</span>
 					{mark !== undefined ? <i className={`mk ${mark}`} title={mark === "A" ? t.side.added : mark === "M" ? t.side.modified : t.side.deleted}>{mark}</i> : inside ? <i className="dot" title={t.side.changedIn} /> : null}
@@ -103,28 +114,30 @@ export function Files({ state, wkey, root, git, what, onWhat, onShow }: Props): 
 	const word = find.trim().toLowerCase();
 	const found = word === "" || all === null ? [] : all.files.filter((f) => f.toLowerCase().includes(word)).slice(0, FOUND);
 	const at = what.path?.lastIndexOf("/") ?? -1;
+	const treeKey = (
+		<button className="sbtn" data-act="files-tree" aria-pressed={what.tree !== false} title={what.tree === false ? t.side.showTree : t.side.hideTree} aria-label={what.tree === false ? t.side.showTree : t.side.hideTree} onClick={() => (narrow() ? setShow(show === "tree" ? "file" : "tree") : onWhat({ ...what, tree: what.tree === false }))}>
+			<svg className="ico" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
+		</button>
+	);
 	return (
 		<div ref={box} data-panel-body="files" data-show={what.path === null ? "tree" : show} data-tree={what.tree === false ? "off" : "on"}>
-			<div className="fv">
-				<div className="fvh">
-					{what.path === null ? null : (
-						<span className="fp" title={what.path}>
-							{at < 0 ? null : <small>{what.path.slice(0, at)}{" / "}</small>}
-							<b>{what.path.slice(at + 1)}</b>
-						</span>
-					)}
-					<button className="sbtn" data-act="files-tree" aria-pressed={what.tree !== false} title={what.tree === false ? t.side.showTree : t.side.hideTree} aria-label={what.tree === false ? t.side.showTree : t.side.hideTree} onClick={() => (narrow() ? setShow(show === "tree" ? "file" : "tree") : onWhat({ ...what, tree: what.tree === false }))}>
-						<svg className="ico" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
-					</button>
-				</div>
-				{what.path === null ? <div className="empty">{t.side.pick}</div> : <Open anew={what.anew} state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => onWhat({ ...what, mode })} onShow={() => onShow(what.path!)} />}
+			<div className="fv" onScroll={(e) => void (last.current.top = e.currentTarget.scrollTop)}>
+				{what.path === null ? (
+					<div className="fvh">
+						<span className="fp" />
+						{treeKey}
+					</div>
+				) : (
+					<Open anew={what.anew} state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => onWhat({ ...what, mode })} onShow={() => onShow(what.path!)} lead={<span className="fp" title={what.path}>{at < 0 ? null : <small>{what.path.slice(0, at)} /</small>}<b>{what.path.slice(at + 1)}</b></span>} tail={treeKey} />
+				)}
+				{what.path === null ? <div className="empty">{t.side.pick}</div> : null}
 			</div>
 			<div className="ftree">
 				<label className="flt">
 					<I.search />
 					<input value={find} placeholder={t.side.filter} aria-label={t.side.filter} data-field="files-filter" onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setFind("")} />
 				</label>
-				<div className="ft" role="tree">
+				<div className="ft" role={word === "" ? "tree" : undefined} aria-label={t.panelFiles}>
 					{word === "" ? rows : found.map((p) => (
 						<button key={p} type="button" className={p === what.path ? "on" : ""} style={indent(0)} data-found={p} title={p} onClick={() => choose(p)}>
 							<span>{p}</span>

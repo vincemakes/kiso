@@ -71,7 +71,18 @@ await hover("Output", front(".pill[data-task-output]"), false);
 await q(`${front(".pill[data-local]")}.click()`);
 await hover("page tab", front(".urlbar [data-act=show-model]"), true);
 await openFile("README.md");
-await hover("file pane", front(".modes [data-act=show-model]"), true);
+{
+	// the Files tab's header: Show Kiso is a key with an eye and no words, like the tree's key beside it; it answers under the pointer
+	const el = front(".fvh [data-act=show-model]");
+	await there(el);
+	await move({ x: 2, y: 2 });
+	await sleep(250);
+	const rest = await look(el);
+	await move(await q(`(() => { const r = ${el}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+	await sleep(250);
+	const on = await look(el);
+	check(!rest.hovered && on.hovered && on.ground !== rest.ground && (await q(`${el}.getAttribute("aria-label")`)) === "Show Kiso", `the file's header: Show Kiso is a named key that answers under the pointer (${rest.ground} -> ${on.ground})`);
+}
 await openFile("shot.png");
 // a picture that was sent opens large
 await there(front(".imgprev"));

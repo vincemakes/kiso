@@ -97,7 +97,8 @@ export function Tasks({ state, wkey, sessionId, chosen, onStop }: Props): ReactN
 						const n = taskNameOf(state, x);
 						const open = flipped.has(x.id);
 						const failed = n.status.startsWith("failed");
-						const when = isLost(x) ? n.status : failed ? `${t.side.failed} · ${clock(x.elapsedMs)}` : n.status === "finished" ? clock(x.elapsedMs) : `${n.status} · ${clock(x.elapsedMs)}`;
+						const took = x.elapsedMs < 1_000 ? t.side.underSecond : clock(x.elapsedMs);
+						const when = isLost(x) ? n.status : failed ? `${t.side.failed} · ${took}` : n.status === "finished" ? took : `${n.status} · ${took}`;
 						return (
 							<div key={x.id} className="tcard" data-task-row={x.id} data-status={n.status}>
 								<button type="button" className="th tt" aria-expanded={open} onClick={() => flip(x.id)} title={`${n.title}\n${n.status}`}>

@@ -29,6 +29,7 @@ symlinkSync(join(outside, "secret.txt"), join(ws, "link-out.txt"));
 symlinkSync(outside, join(ws, "link-dir"));
 symlinkSync(join(ws, "README.md"), join(ws, "link-in.md"));
 symlinkSync(join(khome, "auth.json"), join(ws, "link-auth.json"));
+symlinkSync(join(ws, ".git"), join(ws, "link-git"));
 
 const host = await launch({ data: khome, workspace: ws, fauxScript: [], env: { KISO_HOME: khome } });
 const get = (path, init = {}) => fetch(`${host.origin}${path}`, { ...init, headers: { authorization: `Bearer ${host.token}`, ...(init.headers ?? {}) } });
@@ -42,6 +43,7 @@ const root = await tree();
 const named = (n) => root.entries.find((e) => e.name === n);
 check(["README.md", "src", "node_modules", ".git", ".gitignore", "pic.png"].every((n) => named(n) !== undefined), "the tree lists the folder's files and folders");
 check(named("node_modules").folded === true && named(".git").folded === true && named("src").folded === undefined && named(".github").folded === undefined, "dependencies and git's own folder are listed as not listed (folded); another dot folder opens, and a dot file is listed");
+check((await refused(".GIT/config", 403)) && (await refused("NODE_MODULES/dep/i.js", 403)) && (await refused("link-git/config", 403)) && (await get("/desk/fs/tree?path=link-git")).status === 403 && named("link-git").folded === true, "git's folder is not read in another case, nor through a link into it, which is listed as not listed");
 check(named(".env").outside === true && named(".env").kind === "file" && (await refused(".env", 403)) && (await tree(".github")).entries?.[0]?.name === "ci.yml", "a file that may hold keys is listed as one that does not open, and is refused; the dot folder lists its files");
 check(named("link-out.txt").outside === true && named("link-dir").outside === true && named("link-in.md").kind === "link" && named("link-in.md").outside === undefined, "a link out of the folder is marked outside; a link inside is a plain link");
 check(named("khome") === undefined && named("link-auth.json") === undefined && JSON.stringify(root).indexOf("DECOY") === -1, "the kiso home inside the folder and a link to its credentials are not listed");

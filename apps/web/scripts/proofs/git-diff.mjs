@@ -59,6 +59,10 @@ const refused = {};
 for (const path of ["still.txt", "app", "app/*/page.ts", ".", "", "../x", "/etc/hosts", "no.txt", "a\0b", "--output=x"]) refused[path] = (await ask(ws, path)).status;
 check(Object.values(refused).every((s) => s === 404 || s === 400) && (await ask(ws, "app/i/page.ts", "uncommitted")).status === 404 && (await ask(ws, "app/i/page.ts", "HEAD~1")).status === 400, `refused: what is not a changed file of the view asked for (${JSON.stringify(refused)})`);
 check((await ask(ws, "home/key.txt")).status === 403, "a changed file under the kiso home is refused, as every door refuses it");
+put(".env", "TOKEN=DECOY-ENV\n");
+const env = (await gitRead(ws, new URLSearchParams())).uncommitted.find((f) => f.path === ".env");
+check(env !== undefined && (await ask(ws, ".env", "uncommitted")).status === 403, "a changed file that may hold keys is listed, and its lines are refused, as Files refuses it");
+rmSync(join(ws, ".env"));
 check((await ask(ws, "pic.bin")).kind === "binary" && (await ask(ws, "big.txt")).kind === "large", "a binary file and a diff over 256 KB are named so, with no text");
 
 // a folder that is a part of the repository: its own files, named from it

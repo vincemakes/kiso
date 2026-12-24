@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { extname, isAbsolute, join, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isSecretLocation } from "@vincemakes/kiso-secrets";
 import { canonicalPath } from "@vincemakes/kiso-code/config";
 import { kisoHome } from "@vincemakes/kiso-runtime";
@@ -35,9 +35,21 @@ export class Refusal extends Error {
 }
 
 const inside = (root: string, real: string): boolean => real === root || real.startsWith(root + sep);
-const folded = (name: string, dir: boolean): boolean => dir && (name === "node_modules" || name === ".git");
+// the disk may ignore case, so .GIT is .git
+const folded = (name: string, dir: boolean): boolean => dir && ["node_modules", ".git"].includes(name.toLowerCase());
+/** the parts of a real path below the folder's real root, so a link that leads into a folded folder is caught */
+const below = (root: string, real: string): readonly string[] => {
+	let base = root;
+	try {
+		base = realpathSync(root);
+	} catch {
+		// the root's own path then
+	}
+	return relative(base, real).split(sep).filter((p) => p !== "" && p !== ".");
+};
 /** a place the secrets policy names (keys, passwords, `.env`): listed as protected, never read, a folder never opened */
-const secret = (real: string): boolean => isSecretLocation(real, { home: homedir(), kisoHome: kisoHome(), separator: sep });
+export const SECRET = "it may hold keys or passwords, which Kiso never reads";
+export const secret = (real: string): boolean => isSecretLocation(real, { home: homedir(), kisoHome: kisoHome(), separator: sep });
 
 /** Places no door reads: the kiso home and the policy's protected files, by real path. */
 function protectedPaths(): { readonly dirs: readonly string[]; readonly files: readonly string[] } {
@@ -57,7 +69,7 @@ export function resolveInside(root: string, rel: string): string {
 	// a folder the listing does not open is not read through either
 	const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
 	if (parts.slice(0, -1).some((p) => folded(p, true))) throw new Refusal(403, "not listed");
-	if (secret(target)) throw new Refusal(403, "it may hold keys or passwords, which Kiso never reads");
+	if (secret(target)) throw new Refusal(403, SECRET);
 	let real: string;
 	try {
 		real = realpathSync(target);
@@ -65,8 +77,9 @@ export function resolveInside(root: string, rel: string): string {
 		throw new Refusal(404, "no such file");
 	}
 	if (!inside(root, real)) throw new Refusal(403, "outside the folder");
+	if (below(root, real).slice(0, -1).some((p) => folded(p, true))) throw new Refusal(403, "not listed");
 	if (isProtected(real)) throw new Refusal(403, "protected");
-	if (secret(real)) throw new Refusal(403, "it may hold keys or passwords, which Kiso never reads");
+	if (secret(real)) throw new Refusal(403, SECRET);
 	return real;
 }
 
@@ -74,7 +87,7 @@ export function listDir(root: string, rel: string): TreeReply {
 	const dir = resolveInside(root, rel);
 	if (!statSync(dir).isDirectory()) throw new Refusal(400, "not a folder");
 	const last = rel.split("/").filter((p) => p !== "" && p !== ".").at(-1);
-	if (last !== undefined && folded(last, true)) throw new Refusal(403, "not listed");
+	if ((last !== undefined && folded(last, true)) || folded(below(root, dir).at(-1) ?? "", true)) throw new Refusal(403, "not listed");
 	const entries: TreeEntry[] = [];
 	let more = 0;
 	const names = readdirSync(dir, { withFileTypes: true }).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
@@ -98,7 +111,7 @@ export function listDir(root: string, rel: string): TreeReply {
 		}
 		const stat = statSync(real);
 		const isDir = stat.isDirectory();
-		entries.push({ name: ent.name, kind: link && !isDir ? "link" : isDir ? "dir" : "file", size: isDir ? 0 : stat.size, ...(folded(ent.name, isDir) ? { folded: true as const } : {}) });
+		entries.push({ name: ent.name, kind: link && !isDir ? "link" : isDir ? "dir" : "file", size: isDir ? 0 : stat.size, ...(folded(ent.name, isDir) || below(root, real).some((p) => folded(p, true)) ? { folded: true as const } : {}) });
 	}
 	return { root, path: rel, entries, more };
 }

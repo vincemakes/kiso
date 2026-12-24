@@ -23,7 +23,7 @@ export const saveHref = (path: string, wkey: string | null): string => `/desk/fs
  * page on this computer has them; Save a copy and Copy path are everywhere. A picture of the log has no file of the folder: it is saved.
  * `onWhy`: why a door opened nothing (the host's words), or null once one did; the panel shows it under its header.
  */
-export function OpenIn({ path, root, wkey, onWhy }: { readonly path: string; readonly root: string | null; readonly wkey: string | null; readonly onWhy: (why: string | null) => void }): ReactNode {
+export function OpenIn({ path, root, wkey, onWhy, small }: { readonly path: string; readonly root: string | null; readonly wkey: string | null; readonly onWhy: (why: string | null) => void; readonly small?: boolean }): ReactNode {
 	const logged = useImageSrc(path.startsWith("log:") ? path : "");
 	const inFolder = !path.startsWith("log:");
 	const local = inFolder && here();
@@ -31,7 +31,7 @@ export function OpenIn({ path, root, wkey, onWhy }: { readonly path: string; rea
 	const door = (d: "open" | "reveal"): void => void openOutput(wkey, path, d).then(() => onWhy(null), (e: Error) => onWhy(e.message));
 	const save = inFolder ? saveHref(path, wkey) : logged;
 	return (
-		<Menu act="open-in" end label={<>{t.openIn.label}<I.chevron /></>}>
+		<Menu act="open-in" end {...(small === true ? { className: "sbtn", title: t.openIn.label } : {})} label={small === true ? <I.external /> : <>{t.openIn.label}<I.chevron /></>}>
 			{(close) => (
 				<>
 					{local && OPENABLE.test(path) ? <Row icon={<I.external />} name={/\.html?$/i.test(path) ? t.openIn.browser : t.openIn.app} onPick={() => (close(), door("open"))} data-door="open" /> : null}

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalPath } from "@vincemakes/kiso-code/config";
-import { isProtected, Refusal } from "./files.js";
+import { isProtected, Refusal, SECRET, secret } from "./files.js";
 import type { DiffReply, GitFile, GitReply } from "../shared/git.js";
 
 /**
@@ -115,6 +115,7 @@ async function diffOf(cwd: string, path: string, scope: string | null, whole: bo
 	const dirty = await statusOf(cwd, only(path));
 	if (!(await filesSince(cwd, from, dirty, only(path))).has(path)) throw new Refusal(404, "not a changed file of this folder");
 	if (isProtected(canonicalPath(join(canonicalPath(cwd), path)))) throw new Refusal(403, "protected");
+	if (secret(canonicalPath(join(canonicalPath(cwd), path)))) throw new Refusal(403, SECRET);
 	const what = dirty.get(path) === "??" ? ["--no-index", "--", "/dev/null", path] : ["--relative", from, "--", only(path)];
 	const out = await read(cwd, ["-c", "diff.suppressBlankEmpty=false", "diff", ...PLAIN, `--unified=${whole ? DIFF_CAP : 3}`, "--inter-hunk-context=0", ...what], 10_000).catch((e: Error) => {
 		if (/maxBuffer/.test(e.message)) return null;

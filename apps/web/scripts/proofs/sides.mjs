@@ -24,6 +24,9 @@ check(kinds(A) === "term,files" && front(A).path === "b.ts" && front(A).open.joi
 go(A, changed(at(A).front, { ...front(A), mode: "source" }));
 go(A, opened(file("b.ts")));
 check(front(A).mode === "source" && front(A).path === "b.ts", "the file in view, asked for again, keeps the mode it was left in");
+go(A, opened({ ...file("out/p.html"), anew: 3 }));
+go(A, opened(file("b.ts")));
+check(front(A).anew === undefined && kinds(A) === "term,files", "a page's \"loaded anew\" is not carried to the next file of the Files tab");
 go(A, opened(file("/elsewhere/c.ts")));
 check(kinds(A) === "term,files,file" && front(A).path === "/elsewhere/c.ts", "a file of an added folder (an absolute path) keeps a tab of its own, as a tool's picture does");
 go(A, opened({ kind: "tasks", task: "task-1" }));

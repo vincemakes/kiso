@@ -63,7 +63,15 @@ export function dropSides(sides: Sides, slots: readonly string[]): Sides {
 /** One tab for each file and each address; one for every other kind. */
 const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url) && (a.kind !== "kiso" || a.tab === (b as typeof a).tab);
 /** What an open tab takes from being asked for again: the task or the changed file asked for, or that it is loaded anew. A file keeps the mode it was left in. */
-const again = (was: What, now: What): What => (now.kind === "files" && was.kind === "files" ? (now.path === null ? was : { ...was, path: now.path, mode: now.path === was.path && now.mode === null ? was.mode : now.mode, ...(now.anew === undefined ? {} : { anew: now.anew }), open: [...new Set([...was.open, ...now.open])] }) : (now.kind === "tasks" && now.task !== null) || ("anew" in now && now.anew !== undefined) ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
+const again = (was: What, now: What): What => (now.kind === "files" && was.kind === "files" ? (now.path === null ? was : files(was, now)) : (now.kind === "tasks" && now.task !== null) || ("anew" in now && now.anew !== undefined) ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
+/** The Files tab asked for a file: its folders opened too; the mode it was left in when the same file is asked for; and a page's "loaded
+ *  anew" only for the file it was asked for, never carried to the next one. */
+function files(was: Extract<What, { kind: "files" }>, now: Extract<What, { kind: "files" }>): What {
+	const { anew, ...rest } = was;
+	const same = now.path === was.path;
+	const fresh = now.anew ?? (same ? anew : undefined);
+	return { ...rest, path: now.path, mode: same && now.mode === null ? was.mode : now.mode, open: [...new Set([...was.open, ...now.open])], ...(fresh === undefined ? {} : { anew: fresh }) };
+}
 const nextId = (tabs: readonly Tab[]): number => Math.max(0, ...tabs.map((x) => x.id)) + 1;
 
 /** Open `what`: its tab comes to the front; else a start page in front turns into it; else it is a new tab. */
