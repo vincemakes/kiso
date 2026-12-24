@@ -218,10 +218,14 @@ input.hdr-title.edit:hover { background: transparent; }
 .an-pop > div button { height: 28px; padding: 0 11px; border-radius: 8px; background: var(--sunk); box-shadow: var(--card); font-size: 13px; }
 .an-pop > div button.primary { background: var(--blue-fill); color: var(--on-blue); box-shadow: none; }
 .an-pop > div button:disabled { opacity: 0.45; }
-/* a narrow bar: Annotate and Show Kiso as their icons, named in their tooltips, and the address kept readable */
+/* a narrow bar: Show Kiso, then Annotate, as their icons, named in their tooltips, and the address kept readable */
 .urlbar { container-type: inline-size; }
 .urlbar .u { min-width: 120px; }
 @container (max-width: 560px) {
-	.urlbar .pill .pl { display: none; }
-	.urlbar button.pill.annotate, .urlbar .pill.show { padding: 0 8px; gap: 0; }
+	.urlbar .pill.show .pl { display: none; }
+	.urlbar .pill.show { padding: 0 8px; gap: 0; }
+}
+@container (max-width: 440px) {
+	.urlbar .pill.annotate .pl { display: none; }
+	.urlbar button.pill.annotate { padding: 0 8px; gap: 0; }
 }

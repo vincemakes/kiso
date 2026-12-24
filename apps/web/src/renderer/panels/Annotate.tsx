@@ -41,6 +41,7 @@ function Layer({ tab, onLeave }: { readonly tab: string; readonly onLeave: () =>
 	const work = useContext(NotesWork);
 	const el = useRef<HTMLDivElement>(null);
 	const busy = useRef(false);
+	const sized = useRef("");
 	const { notes } = useSyncExternalStore(watchNotes, () => notesOf(work));
 	const mine = notes.filter((n) => n.tab === tab);
 	const [hover, setHover] = useState<Box | null>(null);
@@ -53,6 +54,9 @@ function Layer({ tab, onLeave }: { readonly tab: string; readonly onLeave: () =>
 	// a page that does not answer (main gives up after a second) leaves the pins where they were
 	const look = async (): Promise<void> => {
 		if (busy.current || el.current === null || el.current.offsetParent === null || document.visibilityState !== "visible") return;
+		// the outline under the pointer is of where the page was: when the view changes size it goes, until the pointer moves again
+		const size = `${el.current.clientWidth}x${el.current.clientHeight}`;
+		if (size !== sized.current) (sized.current = size, setHover(null));
 		busy.current = true;
 		// the element a new comment is being written on is followed too, so its outline and box stay on it while the page scrolls
 		const fresh = draft !== null && draft.edit === undefined ? draft.picked : null;
@@ -105,7 +109,7 @@ function Layer({ tab, onLeave }: { readonly tab: string; readonly onLeave: () =>
 	const below = (b: Box): React.CSSProperties => ({ left: Math.max(8, Math.min(b[0], (el.current?.clientWidth ?? 0) - 296)), top: b[1] + b[3] + 150 > (el.current?.clientHeight ?? 0) ? Math.max(8, b[1] - 148) : b[1] + b[3] + 8 });
 
 	return (
-		<div ref={el} className="annot" data-overlay="annotate" data-veil tabIndex={-1} onPointerMove={move} onPointerLeave={() => setHover(null)} onClick={(e) => void pick(e as unknown as PointerEvent)} onWheel={(e) => void ask({ op: "wheel", tab, ...at(e), dx: e.deltaX, dy: e.deltaY }).then(look)} onKeyDown={keys} aria-label={t.annotate.title}>
+		<div ref={el} className="annot" data-overlay="annotate" data-veil tabIndex={-1} onPointerMove={move} onPointerLeave={() => setHover(null)} onClick={(e) => void pick(e as unknown as PointerEvent)} onWheel={(e) => void (setHover(null), ask({ op: "wheel", tab, ...at(e), dx: e.deltaX, dy: e.deltaY }).then(look))} onKeyDown={keys} aria-label={t.annotate.title}>
 			{draft !== null ? <i className="an-box" style={place(drafted ?? draft.picked.box)} data-field="drafted" /> : hover !== null ? <i className="an-box" style={place(hover)} data-field="outline" /> : null}
 			{mine.map((n) => {
 				const b = boxes[n.id];
