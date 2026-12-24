@@ -1,4 +1,4 @@
-import type { Footer, State, Step } from "../state/model.js";
+import type { Footer, State, Step, Turn } from "../state/model.js";
 import { artifactsOf, focusOf } from "../stream/Artifacts.js";
 import { changesOf } from "../state/panels.js";
 import type { ArtifactRef } from "../../shared/frames.js";
@@ -35,7 +35,7 @@ const made = (a: ArtifactRef, step: Step): boolean => (a.uri.startsWith("log:") 
  */
 export function outputsOf(state: State): RailOutput[] {
 	const steps = [...state.turns].reverse().flatMap((turn) => [...turn.items].reverse().filter((i): i is Step => i.kind === "step"));
-	const ours = new Set(steps.flatMap((s) => artifactsOf(s).filter((a) => made(a, s)).map(focusOf)));
+	const ours = oursOf(state.turns);
 	const seen = new Set<string>();
 	const out: RailOutput[] = [];
 	for (const step of steps)
@@ -46,6 +46,16 @@ export function outputsOf(state: State): RailOutput[] {
 			out.push({ a, focus, at: step.endedAt ?? step.startedAt });
 		}
 	return out;
+}
+
+/** What the Work made, by what each opens: the one rule (made) over all its turns, so a file made and later edited is still its own. */
+export const oursOf = (turns: readonly Turn[]): ReadonlySet<string> =>
+	new Set(turns.flatMap((turn) => turn.items.filter((i): i is Step => i.kind === "step").flatMap((s) => artifactsOf(s).filter((a) => made(a, s)).map(focusOf))));
+
+/** An answer's chips: what this turn's steps opened that the Work made, once each, in the order the turn reached them. */
+export function madeIn(turn: Turn, ours: ReadonlySet<string>): ArtifactRef[] {
+	const seen = new Set<string>();
+	return turn.items.flatMap((i) => (i.kind === "step" ? artifactsOf(i) : [])).filter((a) => ours.has(focusOf(a)) && !seen.has(focusOf(a)) && Boolean(seen.add(focusOf(a))));
 }
 
 /** The files every run of the Work changed, summed per path (the rail's Changes: what this Work did to the folder). */
