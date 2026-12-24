@@ -35,7 +35,16 @@ const run = async (command) => (await typed(command), await key("Return"));
 const shows = (re, ms = 8_000) => waitUntil(async () => re.test(await screen()), ms);
 const asked = () => inTerm(`w.executeJavaScript("(() => { const q = document.getElementById('q'); return q.hidden ? null : q.querySelector('p').textContent; })()")`);
 const answer = (yes) => inTerm(`w.executeJavaScript("document.querySelector('#q [data-answer=${yes ? "yes" : "no"}]').click(), 0")`);
-const onTty = (tty) => execFileSync("/bin/ps", ["-t", tty.replace("/dev/", ""), "-o", "pid=,command="], { encoding: "utf8" }).trim();
+/** the screen's last lines, for a check that failed */
+const tail = async (n = 6) => JSON.stringify((await screen()).split("\n").filter((l) => l.trim() !== "").slice(-n).join(" | "));
+/** what is on a tty; ps ends with 1 when nothing is */
+const onTty = (tty) => {
+	try {
+		return execFileSync("/bin/ps", ["-t", tty.replace("/dev/", ""), "-o", "pid=,command="], { encoding: "utf8" }).trim();
+	} catch (e) {
+		return String(e.stdout ?? "").trim();
+	}
+};
 
 await app.send("hello");
 check(await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 30_000), "a conversation with its Workbench");
@@ -44,8 +53,8 @@ await sleep(500);
 await fromMenu(app, "term");
 check(await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 1, 15_000) && (await shows(/\S/, 15_000)), "the menu's Terminal opens a shell in a view of its own");
 const prefs = await inTerm(`w.getLastWebPreferences()`);
-check(prefs.sandbox && prefs.contextIsolation && !prefs.nodeIntegration && /terminal\/preload\.cjs$/.test(prefs.preload ?? ""), "its view is sandboxed and isolated, with the terminal's own preload");
-check((await inTerm(`w.executeJavaScript("[typeof window.kisoTerm, typeof window.kisoBrowser, typeof require].join()")`)) === "object,undefined,undefined", "its page has its own door and nothing else");
+check(prefs.sandbox && prefs.contextIsolation && !prefs.nodeIntegration, `its view is sandboxed and isolated, with no node (${JSON.stringify([prefs.sandbox, prefs.contextIsolation, prefs.nodeIntegration])})`);
+check((await inTerm(`w.executeJavaScript("[typeof window.kisoTerm, typeof window.kisoBrowser, typeof require].join()")`)) === "object,undefined,undefined", "its page has its own door (the terminal's preload) and nothing else");
 check((await inTerm(`w.executeJavaScript("fetch('https://example.com/').then(() => 'reached', () => 'refused')")`)) === "refused", "and no network");
 
 // drawn in the panel's own colours, and in Kiso's own light or dark, not only the system's
@@ -79,7 +88,7 @@ await key("D", ["control"]);
 check(await shows(/033\s+\\t\s+033\s+\[\s+A\s+001\s+\\n/), "Esc, Tab, ↑ and Ctrl-A reach the program as bytes");
 
 // an input method: nothing while composing, one commit
-await run("od -c");
+await run("od -An -tx1");
 await sleep(400);
 await inTerm(`(async () => { w.debugger.attach("1.3"); for (const text of ["zhong", "zhongwen"]) await w.debugger.sendCommand("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }); return 0; })()`);
 await sleep(400);
@@ -87,7 +96,7 @@ const composing = await screen();
 await inTerm(`(async () => { await w.debugger.sendCommand("Input.insertText", { text: "\\u4e2d\\u6587" }); w.debugger.detach(); return 0; })()`);
 await key("Return");
 await key("D", ["control"]);
-check(!/z\s+h\s+o/.test(composing) && (await shows(/344\s+270\s+255\s+346\s+226\s+207\s+\\n/)), "composed text is sent once, when it is committed, and nothing while composing");
+check(!/7a\s+68\s+6f/.test(composing) && (await shows(/e4\s+b8\s+ad\s+e6\s+96\s+87\s+0a/)), `composed text is sent once, when it is committed, and nothing while composing (${JSON.stringify(composing.trim().split("\n").slice(-2).join(" | "))} then ${await tail()})`);
 await run(`bash -c 'printf "\\344\\270\\255\\346\\226\\207abc"; IFS= read -rs -d R -p $(printf "\\033[6n") at; echo; echo "COL\${at#*;}"'`);
 check(await shows(/COL8\b/), "two wide characters take two cells each: the cursor stands at column 8");
 
@@ -103,13 +112,15 @@ check(!/P1/.test(await screen()), "Cancel writes nothing");
 await inTerm(`(w.paste(), 0)`);
 await waitUntil(async () => (await asked()) !== null);
 await answer(true);
-check((await shows(/echo P1\[31m\s*\necho P1\[31m/)) && !/\^\[|\^C/.test(await screen()), "Paste writes the lines without the control characters");
+const afterCat = async () => (await screen()).split("cat -").at(-1) ?? "";
+check((await shows(/echo P1\[31m\s*\necho P2\s*\necho P1\[31m\s*\necho P2/)) && !/\^\[|\^C/.test(await afterCat()), `Paste writes the lines without the control characters (${JSON.stringify(await afterCat())})`);
 await key("C", ["control"]);
+await sleep(1_000);
 // at the shell's prompt the paste is bracketed: no question, nothing run
-await app.main(`(electron.clipboard.writeText("echo B1\\necho B2"), 0)`);
+await app.main(`(electron.clipboard.writeText("echo B$((0+1))\\necho B$((0+2))"), 0)`);
 await inTerm(`(w.paste(), 0)`);
 await sleep(600);
-check((await asked()) === null && (await shows(/echo B2/)) && !/^B1$/m.test(await screen()), "at the prompt a paste is bracketed: not asked, and not run");
+check((await asked()) === null && (await shows(/echo B\$\(\(0\+2\)\)/)) && !/^B[12]$/m.test(await screen()), `at the prompt a paste is bracketed: not asked, and not run (${await asked()}, ${await tail()})`);
 await key("C", ["control"]);
 
 // a flood: Ctrl-C answers within a second
@@ -118,9 +129,14 @@ await run("yes");
 await sleep(3_000);
 await key("C", ["control"]);
 const asked1 = Date.now();
+// the prompt is back once the screen's last line is a prompt and no more y comes; what is typed while the program dies may be flushed
+// by the tty, as in any terminal, so the command is typed after it
+const prompt = async () => /[%$#]\s*$/.test((await screen()).split("\n").filter((l) => l.trim() !== "").at(-1) ?? "");
+const back = await waitUntil(prompt, 5_000, 20);
+const took = Date.now() - asked1;
 await run("echo F$((1+1))");
-check(await shows(/^F2$/m, 5_000), `after 3 s of yes, Ctrl-C and the prompt answer (${Date.now() - asked1} ms)`);
-check(Date.now() - asked1 < 1_000 + 300, "within a second");
+check(back && (await shows(/^F2$/m, 5_000)), `after 3 s of yes, Ctrl-C brings the prompt back, and it answers (${took} ms, ${await tail(3)})`);
+check(took < 1_000, `within a second (${took} ms)`);
 check((await app.main(`process.memoryUsage().rss`)) < 1.5e9, "and main did not fill its memory");
 
 // ⌘K clears; ⌘J goes back to the composer
@@ -131,16 +147,21 @@ check(await waitUntil(() => app.eval(`document.activeElement?.closest("[data-kin
 
 // kiso's page loads again: the same shell comes back in its tab
 await run("export KEEP=k$((100+23))");
+const work = await app.eval(`window.__kiso.state.snapshot?.sessionId`);
 await app.main("(electron.webContents.getAllWebContents().find((w) => w.session === electron.session.defaultSession).reload(), 0)");
 await app.attach();
+await waitUntil(async () => (await app.count(`[data-work="${work}"]`)) > 0, 15_000);
+await app.eval(`document.querySelector('[data-work="${work}"]')?.click()`);
+await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 15_000);
 await app.eval(`document.querySelector("[data-act=workbench]")?.click()`);
-check(await waitUntil(async () => (await app.count(".ptab[data-what=term]")) === 1, 15_000), "after a reload of kiso's page the conversation's terminal has its tab again");
+check(await waitUntil(async () => (await app.count(".ptab[data-what=term]")) === 1, 15_000), `after a reload of kiso's page the conversation's terminal has its tab again (${await app.eval(`JSON.stringify([location.pathname + location.search, document.querySelectorAll("[data-act=workbench]").length, [...document.querySelectorAll(".ptab")].map((t) => t.dataset.what), window.__kiso?.state.snapshot?.sessionId ?? null])`)}, ${JSON.stringify(await app.main(`${TERMS}.map((w) => w.getURL())`))})`);
 await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
+await sleep(800);
 await run("echo KEEP=$KEEP");
-check((await shows(/KEEP=k123/)) && (await app.main(`${TERMS}.length`)) === 1, "with the same shell");
+check((await shows(/KEEP=k123/)) && (await app.main(`${TERMS}.length`)) === 1, `with the same shell (${await app.main(`${TERMS}.length`)} terminals, ${await tail(3)})`);
 
 // links open on a press with ⌘ only; an OSC 8 link whose words are not its address asks first
-const cell = (words) => inTerm(`w.executeJavaScript(${JSON.stringify(`(() => { for (const row of document.querySelectorAll(".xterm-rows > div")) { const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const i = n.textContent.indexOf(${JSON.stringify(words)}); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; } } } return null; })()`)})`);
+const cell = (words) => inTerm(`w.executeJavaScript(${JSON.stringify(`(() => { for (const row of [...document.querySelectorAll(".xterm-rows > div")].reverse()) { const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const i = n.textContent.indexOf(${JSON.stringify(words)}); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; } } } return null; })()`)})`);
 const press = async (at, modifiers = []) => {
 	for (const type of ["mouseMove", "mouseMove", "mouseDown", "mouseUp"]) await inTerm(`(w.sendInputEvent({ type: ${JSON.stringify(type)}, x: ${at.x}, y: ${at.y}, button: "left", clickCount: 1, modifiers: ${JSON.stringify(modifiers)} }), 0)`), await sleep(120);
 };

@@ -23,7 +23,8 @@ const host = app.host();
 check(host !== undefined && host !== app.pid, "the host runs in a process of its own");
 check(await app.main(`(() => { const p = electron.webContents.getAllWebContents(); const w = p[0].getLastWebPreferences(); return p.length === 1 && w.sandbox && w.contextIsolation && !w.nodeIntegration && !w.nodeIntegrationInSubFrames && !w.webviewTag; })()`), "one page: sandboxed, isolated, no Node");
 check((await app.eval("typeof require + typeof process + typeof window.electron")) === "undefinedundefinedundefined", "the page sees nothing of Electron");
-check((await app.main("electron.ipcMain.eventNames().filter((name) => name !== 'error').join()")) === "kiso:own-origin", "main listens for one question from a page, whose origin it is; the page tab's calls are answered beside it (src/browser/bridge.ts, switch.mjs)");
+const heard = await app.main("electron.ipcMain.eventNames().filter((name) => name !== 'error').sort().join()");
+check(heard === "kiso:own-origin,kiso:term", `main listens for one question from a page, whose origin it is, and for its terminals' pages, each checked by its sender (src/terminal/view.ts); the page tab's calls are answered beside it (src/browser/bridge.ts, switch.mjs) (${heard})`);
 check((await app.eval("typeof window.kisoBrowser")) === "object" && (await app.main("electron.BaseWindow.getAllWindows()[0].contentView.children.length")) === 1, "the page tab's real view is on by default: its door is there, and no view until a page tab opens");
 check(await app.main("electron.app.commandLine.hasSwitch('use-mock-keychain')"), "the keychain is never asked");
 
