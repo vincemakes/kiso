@@ -13,7 +13,7 @@ import { openModelSheet } from "../home/ModelSheet.js";
 import { Menu, Row } from "./Menu.js";
 import { KeyContext, WorkContext } from "./links.js";
 import { CommentsChip, workOf } from "../panels/Annotate.js";
-import { dropNotes, frozen, notesOf, watchNotes } from "../state/comments.js";
+import { dropNotes, frozen, notesOf, putBack, watchNotes } from "../state/comments.js";
 
 interface Props {
 	readonly running: boolean;
@@ -151,10 +151,9 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 		const [was, kept, sending] = [text, attached, notes];
 		const go = (more: readonly Attachment[]): Promise<void> => Promise.resolve((running ? onSteer : onSend)(lineOf(was.trim(), [...kept, ...more])));
 		const done = sending.length === 0 ? go([]) : frozen(sending, shots, profile?.images !== false).then(go);
-		void done.then(
-			() => dropNotes(work, sending.map((n) => n.id)),
-			(e: unknown) => (setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))),
-		);
+		// the comments leave the box with the line, so a second Enter has none to send; a refused line brings them back
+		dropNotes(work, sending.map((n) => n.id));
+		void done.catch((e: unknown) => (putBack(work, sending, shots), setText((now) => (now === "" ? was : now)), setAttached((now) => (now.length === 0 ? kept : now)), setNote(e instanceof Error ? e.message : String(e))));
 		setText("");
 		setAttached([]);
 		setNote(null);

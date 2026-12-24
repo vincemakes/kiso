@@ -54,6 +54,11 @@ function set(work: string, notes: readonly Note[], shots: readonly Shot[] = note
 export const addNote = (work: string, note: Note): void => set(work, [...notesOf(work).notes, note]);
 export const editNote = (work: string, id: string, words: string): void => set(work, notesOf(work).notes.map((n) => (n.id === id ? { ...n, words } : n)));
 export const dropNotes = (work: string, ids: readonly string[]): void => set(work, notesOf(work).notes.filter((n) => !ids.includes(n.id)));
+/** comments a line that was refused had taken, back before any made since, with their pictures */
+export function putBack(work: string, taken: readonly Note[], shots: readonly Shot[]): void {
+	const now = notesOf(work);
+	set(work, [...taken.filter((n) => !now.notes.some((m) => m.id === n.id)), ...now.notes], [...shots.filter((s) => !now.shots.includes(s)), ...now.shots]);
+}
 export const addShot = (work: string, shot: Shot): void => set(work, notesOf(work).notes, [...notesOf(work).shots, shot]);
 /** what a look at a tab found: each comment there here, gone, or on a page that is another since */
 export function sawTab(work: string, tab: string, doc: string | null, boxes: readonly (Box | null)[]): void {

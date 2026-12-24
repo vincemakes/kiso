@@ -29,9 +29,9 @@ export function useAnnotate(tab: string | null, why: string | null): { readonly 
 	useEffect(() => setOn(false), [tab, why]);
 	const button =
 		tab === null ? null : (
-			<button className={`pill annotate${on ? " on" : ""}`} aria-pressed={on} disabled={why !== null} title={why ?? (on ? t.annotate.leave : t.annotate.title)} onClick={() => setOn(!on)} data-act="annotate">
+			<button className={`pill annotate${on ? " on" : ""}`} aria-pressed={on} disabled={why !== null} title={why ?? (on ? t.annotate.leave : t.annotate.title)} aria-label={t.annotate.button} onClick={() => setOn(!on)} data-act="annotate">
 				<I.note />
-				{t.annotate.button}
+				<span className="pl">{t.annotate.button}</span>
 			</button>
 		);
 	return { button, layer: on && tab !== null ? <Layer tab={tab} onLeave={() => setOn(false)} /> : null };
@@ -54,17 +54,19 @@ function Layer({ tab, onLeave }: { readonly tab: string; readonly onLeave: () =>
 	const look = async (): Promise<void> => {
 		if (busy.current || el.current === null || el.current.offsetParent === null || document.visibilityState !== "visible") return;
 		busy.current = true;
-		const got = await ask<{ doc: string; boxes: (Box | null)[] }>({ op: "pins", tab, ids: mine.map((n) => n.ref) });
+		// the element a new comment is being written on is followed too, so its outline and box stay on it while the page scrolls
+		const fresh = draft !== null && draft.edit === undefined ? draft.picked : null;
+		const got = await ask<{ doc: string; boxes: (Box | null)[] }>({ op: "pins", tab, ids: [...mine.map((n) => n.ref), ...(fresh === null ? [] : [fresh.id])] });
 		busy.current = false;
 		if (got === null) return;
-		sawTab(work, tab, got.doc, got.boxes);
-		setBoxes(Object.fromEntries(mine.map((n, i) => [n.id, n.doc === got.doc ? (got.boxes[i] ?? null) : null])));
+		sawTab(work, tab, got.doc, got.boxes.slice(0, mine.length));
+		setBoxes({ ...Object.fromEntries(mine.map((n, i) => [n.id, n.doc === got.doc ? (got.boxes[i] ?? null) : null])), ...(fresh === null ? {} : { draft: fresh.doc === got.doc ? (got.boxes[mine.length] ?? null) : null }) });
 	};
 	useEffect(() => {
 		void look();
 		const timer = setInterval(() => void look(), 250);
 		return () => clearInterval(timer);
-	}, [mine.map((n) => n.id).join()]);
+	}, [mine.map((n) => n.id).join(), draft?.picked.id]);
 	useEffect(() => el.current?.focus(), []);
 
 	const move = (e: PointerEvent): void => {
@@ -84,23 +86,27 @@ function Layer({ tab, onLeave }: { readonly tab: string; readonly onLeave: () =>
 		const { picked } = draft;
 		const id = `${picked.doc}-${picked.id}`;
 		addNote(work, { ...picked, id, ref: picked.id, tab, words: draft.words, state: "here" });
-		// a picture at each save, with every comment of this page that it shows (state/comments.ts keeps the fewest that show them all)
-		const shot = await ask<{ jpeg: string }>({ op: "picture", tab });
+		// a picture at each save, with every comment of this page that it shows (state/comments.ts keeps the fewest that show them all):
+		// where each stands is asked again right before it, since the page may have scrolled; with no answer, no picture rather than a wrong mark
+		const all = [...mine.filter((n) => n.doc === picked.doc), { id, ref: picked.id }];
+		const now = await ask<{ doc: string; boxes: (Box | null)[] }>({ op: "pins", tab, ids: all.map((n) => n.ref) });
+		const shot = now?.doc === picked.doc ? await ask<{ jpeg: string }>({ op: "picture", tab }) : null;
 		const { clientWidth: w, clientHeight: h } = el.current ?? { clientWidth: 0, clientHeight: 0 };
 		const seen = (b: Box | null | undefined): b is Box => b != null && b[0] + b[2] > 0 && b[1] + b[3] > 0 && b[0] < w && b[1] < h;
-		const pins = [...mine.filter((n) => n.doc === picked.doc && seen(boxes[n.id])).map((n) => ({ id: n.id, box: boxes[n.id]! })), ...(seen(picked.box) ? [{ id, box: picked.box }] : [])];
+		const pins = all.flatMap((n, i) => ((b) => (seen(b) ? [{ id: n.id, box: b }] : []))(now?.boxes[i]));
 		if (shot !== null && w > 0) addShot(work, { tab, jpeg: shot.jpeg, width: w, pins });
 	};
 	const keys = (e: KeyboardEvent): void => {
 		if (e.key === "Escape") (e.stopPropagation(), draft !== null ? setDraft(null) : open !== null ? setOpen(null) : onLeave());
 	};
 	const shown = notes.find((n) => n.id === open);
+	const drafted = draft === null ? null : (boxes[draft.edit ?? "draft"] ?? null);
 	// under the element, or over it where the page ends too soon for the box
 	const below = (b: Box): React.CSSProperties => ({ left: Math.max(8, Math.min(b[0], (el.current?.clientWidth ?? 0) - 296)), top: b[1] + b[3] + 150 > (el.current?.clientHeight ?? 0) ? Math.max(8, b[1] - 148) : b[1] + b[3] + 8 });
 
 	return (
 		<div ref={el} className="annot" data-overlay="annotate" data-veil tabIndex={-1} onPointerMove={move} onPointerLeave={() => setHover(null)} onClick={(e) => void pick(e as unknown as PointerEvent)} onWheel={(e) => void ask({ op: "wheel", tab, ...at(e), dx: e.deltaX, dy: e.deltaY }).then(look)} onKeyDown={keys} aria-label={t.annotate.title}>
-			{draft !== null ? <i className="an-box" style={place(draft.picked.box)} /> : hover !== null ? <i className="an-box" style={place(hover)} data-field="outline" /> : null}
+			{draft !== null ? <i className="an-box" style={place(drafted ?? draft.picked.box)} data-field="drafted" /> : hover !== null ? <i className="an-box" style={place(hover)} data-field="outline" /> : null}
 			{mine.map((n) => {
 				const b = boxes[n.id];
 				return b == null ? null : (
@@ -119,7 +125,7 @@ function Layer({ tab, onLeave }: { readonly tab: string; readonly onLeave: () =>
 				</div>
 			) : null}
 			{draft !== null ? (
-				<div className="an-pop" style={below(draft.picked.box)} data-kind="comment-box">
+				<div className="an-pop" style={below(drafted ?? draft.picked.box)} data-kind="comment-box">
 					<textarea autoFocus value={draft.words} placeholder={t.annotate.placeholder} aria-label={t.annotate.placeholder} onChange={(e) => setDraft({ ...draft, words: e.target.value })} onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), void save())} data-field="comment" />
 					<div>
 						<button onClick={() => setDraft(null)} data-act="comment-cancel">{t.annotate.cancel}</button>
@@ -164,8 +170,11 @@ export function CommentsChip({ work, pictures }: { readonly work: string; readon
 							</button>
 						</div>
 					))}
-					<pre data-field="comments-text">{words}</pre>
 					{(shown ?? []).flatMap((a, i) => (a.kind === "image" ? [<img key={i} src={`data:image/jpeg;base64,${a.data}`} alt={fmt(t.annotate.picture, { n: i })} data-field="comments-picture" />] : []))}
+					<details data-kind="comments-exact">
+						<summary>{t.annotate.receives}</summary>
+						<pre data-field="comments-text">{words}</pre>
+					</details>
 				</div>
 			) : null}
 		</span>

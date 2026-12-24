@@ -31,7 +31,7 @@ const site = createServer((req, res) => {
 <p id="leak" style="margin:20px">echo ${SECRET} here</p><p id="gone" style="margin:20px">Soon gone</p>
 <iframe id="same" src="/inner" style="width:260px;height:50px;margin:0 20px"></iframe>
 <iframe id="other" src="http://localhost:${site.address().port}/other" style="width:260px;height:50px"></iframe>
-<div style="height:1600px"></div><p id="far" style="margin:20px">Far below</p>
+<div style="height:1600px"></div><p id="far" style="margin:20px">Far below</p><p id="last" style="margin:20px">Last line</p><div style="height:1400px"></div>
 <script>window.muts = 0; new MutationObserver((r) => (window.muts += r.length)).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 window.seen = []; for (const k of ["pointermove", "mousemove", "pointerdown", "mousedown", "click", "keydown"]) addEventListener(k, () => seen.push(k), true);</script></body>`);
 });
@@ -85,12 +85,24 @@ async function snap(name) {
 	await app.main(`(electron.nativeTheme.themeSource = "system", 0)`);
 	await sleep(400);
 }
+/** the contrast of white words on Annotate's blue, as drawn, in each theme: the button when on, a pin, and Comment */
+async function contrasts() {
+	const out = {};
+	for (const theme of ["light", "dark"]) {
+		await app.main(`(electron.nativeTheme.themeSource = "${theme}", 0)`);
+		await sleep(500);
+		out[theme] = await app.eval(`(() => { const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+			return [".annotate.on", ".an-pin", ".an-pop .primary"].map((q) => { const s = getComputedStyle(document.querySelector(${JSON.stringify('.tabpane:not([style*="none"]) ')} + q)); const [a, b] = [lum(s.color), lum(s.backgroundColor)]; return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100; }); })()`);
+	}
+	await app.main(`(electron.nativeTheme.themeSource = "system", 0)`);
+	return out;
+}
 const near = (a, b, d = 3) => Math.abs(a - b) <= d;
 const chip = () => app.eval(`document.querySelector("[data-attachment=comments]")?.textContent ?? null`);
 const pins = () => app.eval(`[...document.querySelectorAll('.tabpane:not([style*="none"]) .an-pin')].map((p) => p.dataset.pin + "@" + Math.round(p.getBoundingClientRect().left + 12) + "," + Math.round(p.getBoundingClientRect().top + 12))`);
 const toggle = () => app.eval(`${front("[data-act=annotate]")}.click()`);
 /** Point at an element, read the outline drawn over it, click, write, save: the outline's box against the element's, in the window's pixels. */
-async function comment(q, words, shot) {
+async function comment(q, words, shot, measure) {
 	const [h, r] = [await hole(), await rectOf(q)];
 	const [x, y] = [h.x + r.left + r.width / 2, h.y + r.top + r.height / 2];
 	await onLayer("pointermove", x, y);
@@ -101,6 +113,7 @@ async function comment(q, words, shot) {
 	if (!(await waitUntil(() => app.eval(`${front("[data-field=comment]")} !== null`), 3_000))) return { fits: false, o, r, why: "no box for the words" };
 	await setField(front("[data-field=comment]"), words);
 	if (shot) await snap("box");
+	if (measure) globalThis.contrast = await contrasts();
 	const before = (await pins()).length;
 	await app.eval(`${front("[data-act=comment-save]")}.click()`);
 	await waitUntil(async () => (await pins()).length > before, 3_000);
@@ -149,7 +162,8 @@ check((await chip()) === `1 comment · 127.0.0.1:${site.address().port}/order`, 
 const [p1] = await pins();
 check(p1 !== undefined && near(Number(p1.split("@")[1].split(",")[0]), one.r.left + one.r.width, 2) && near(Number(p1.split(",")[1]), one.r.top, 2), `pin 1 stands on the button's corner (${p1} for ${JSON.stringify(one.r)})`);
 
-await comment(`document.getElementById("h")`, "Bigger title.");
+await comment(`document.getElementById("h")`, "Bigger title.", false, true);
+check(Object.values(globalThis.contrast ?? {}).flat().length === 6 && Object.values(globalThis.contrast).flat().every((c) => c >= 4.5), `white on Annotate's blue reads at 4.5 to 1 or more, light and dark: the button, a pin, Comment (${JSON.stringify(globalThis.contrast)})`);
 await comment(`document.getElementById("ed")`, "Wider box.");
 await comment(`document.getElementById("ta")`, "Taller area.");
 await comment(`document.getElementById("leak")`, "Remove this echo.");
@@ -168,15 +182,17 @@ await app.eval(`${front('.an-pin[data-pin="2"]')}.click()`);
 await waitUntil(() => app.eval(`${front("[data-kind=comment]")} !== null`), 2_000);
 check((await app.eval(`${front("[data-kind=comment] p")}.textContent`)) === "Bigger title.", "a pin shows its words, with Edit and Delete");
 await snap("pin");
-if (SHOTS !== undefined) {
+{
 	// the narrowest the panel goes: the window at its smallest
 	const was = await app.main(`${W}.getContentSize()`);
 	await app.main(`(${W}.setContentSize(800, 640), 0)`);
 	await sleep(1_200);
 	await snap("pin-narrow");
+	globalThis.narrow = await app.eval(`[Math.round(${front("[data-field=url]")}.closest(".u").getBoundingClientRect().width), ${front("[data-act=annotate] .pl")}.offsetParent === null, ${front("[data-act=show-model] .pl")}.offsetParent === null].join()`);
 	await app.main(`(${W}.setContentSize(${was[0]}, ${was[1]}), 0)`);
 	await sleep(1_200);
 }
+check(/^(\d+),true,true$/.test(globalThis.narrow) && Number(globalThis.narrow.split(",")[0]) >= 120, `at the narrowest, Annotate and Show Kiso are their icons and the address keeps its room (${globalThis.narrow})`);
 await app.eval(`${front("[data-act=comment-edit]")}.click()`);
 await waitUntil(() => app.eval(`${front("[data-field=comment]")} !== null`), 2_000);
 await setField(front("[data-field=comment]"), "Bigger title,\nand bolder.");
@@ -209,6 +225,21 @@ await sleep(600);
 	for (let i = 0; i < 10 && (await rectOf(`document.getElementById("far")`)).top > h.height - 80; i++) (await onLayer("wheel", h.x + 200, h.y + 200, { deltaY: 600 }), await sleep(250));
 	const far = await comment(`document.getElementById("far")`, "Far one.");
 	check(far.fits, `scrolled down, a comment far below (${JSON.stringify(far)})`);
+	// picked, then the page scrolled while the words are written: the outline follows the element, and the picture marks it where it is
+	const r0 = await rectOf(`document.getElementById("last")`);
+	await onLayer("pointermove", h.x + r0.left + 20, h.y + r0.top + r0.height / 2);
+	await sleep(300);
+	await onLayer("click", h.x + r0.left + 20, h.y + r0.top + r0.height / 2);
+	await waitUntil(() => app.eval(`${front("[data-field=comment]")} !== null`), 3_000);
+	await setField(front("[data-field=comment]"), "Scrolled one.");
+	await onLayer("wheel", h.x + 200, h.y + 200, { deltaY: 160 });
+	await sleep(900);
+	const r1 = await rectOf(`document.getElementById("last")`);
+	const d = await app.eval(`${front("[data-field=drafted]")}.getBoundingClientRect().toJSON()`);
+	check(r1.top < r0.top - 40 && near(d.top, h.y + r1.top) && near(d.left, h.x + r1.left), `the page scrolled while the box was open: the outline went with the element (${Math.round(d.top - h.y)} for ${Math.round(r1.top)}, was ${Math.round(r0.top)})`);
+	await app.eval(`${front("[data-act=comment-save]")}.click()`);
+	await sleep(1_200);
+	globalThis.scrolled = { r1, w: h.width };
 }
 
 // what goes: the person sees it before it does
@@ -223,13 +254,18 @@ await sleep(600);
 	check(/6\. The person: Inner one\.\n   page: role "button", selector "#in", text "Inner button"/.test(text) && /7\. The person: The other frame\.\n   page: role "frame", selector "#other", in a frame from "http:\/\/localhost:\d+", which Kiso cannot see into/.test(text), "into a same-origin frame; a cross-origin frame is the frame and its origin");
 	check(!/This goes/.test(text) || /This element is no longer on the page/.test(text), "the comment on a gone element says so");
 	check(pictures >= 2 && pictures <= 4 && /Picture 1 shows the page with comments? [\d, and]+ numbered on its element\./.test(text), `the pictures that show them, at most four, and which shows which (${pictures})`);
+	// the newest picture marks the scrolled comment's element where it stood at the save: the edge of its frame is drawn blue there
+	const { r1, w } = globalThis.scrolled;
+	const marked = await app.eval(`(async () => { const out = []; for (const i of document.querySelectorAll("[data-field=comments-picture]")) { await i.decode(); const c = Object.assign(document.createElement("canvas"), { width: i.naturalWidth, height: i.naturalHeight }); const g = c.getContext("2d"); g.drawImage(i, 0, 0); const k = i.naturalWidth / ${w}; const at = (x, y) => [...g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data]; out.push([at(${r1.left}, ${r1.top + r1.height / 2}), at(${r1.left}, ${r1.top + r1.height / 2 + 120})]); } return out; })()`);
+	const blue = ([r, g, b]) => b > r + 50 && b > g + 30; // the frame's blue, softened by the JPEG
+	check(marked.some(([here, stale]) => blue(here) && !blue(stale)), `picked, scrolled, saved: the picture marks the element where it is, not where it was picked (${JSON.stringify(marked)})`);
 	globalThis.previewText = text;
 	globalThis.previewPictures = pictures;
 }
 // one taken out from the preview
-check((await chip())?.startsWith("9 comments · ") === true, `nine comments wait (${await chip()})`);
+check((await chip())?.startsWith("10 comments · ") === true, `ten comments wait (${await chip()})`);
 await app.eval(`document.querySelectorAll("[data-act=comment-remove]")[7].click()`);
-check(await waitUntil(async () => (await chip())?.startsWith("8 comments · ") === true, 2_000) && !(await preview()).text.includes("This goes."), `a comment taken out in the preview, and it no longer goes (${await chip()})`);
+check(await waitUntil(async () => (await chip())?.startsWith("9 comments · ") === true, 2_000) && !(await preview()).text.includes("This goes."), `a comment taken out in the preview, and it no longer goes (${await chip()})`);
 await closePreview();
 
 // Esc leaves the mode; the comments stay
@@ -298,15 +334,22 @@ check((await pins()).length === 0 && (await chip()) !== null, "a reload: the pin
 check((await preview()).text.includes("The page has changed since this comment"), "and the line says the page has changed since");
 await closePreview();
 
-// a send during a run arrives whole
+// Send pressed twice while the host is slow to take the line: the comments go once, idle and during a run
+await app.eval(`(() => { const f = window.fetch; window.slowHost = f; window.fetch = (u, o) => (/\\/(run|steer)$/.test(String(u)) && o?.method === "POST" ? new Promise((ok) => setTimeout(ok, 1_500)).then(() => f(u, o)) : f(u, o)); return 0; })()`);
+const times = (words) => (JSON.stringify(requests.at(-1)?.messages ?? []).match(new RegExp(words, "g")) ?? []).length;
+await setField(`document.querySelector(".box textarea")`, "twice idle");
+await app.eval(`(document.querySelector(".sendb").click(), document.querySelector(".sendb").click(), document.querySelector(".box textarea").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })), 0)`);
+check(await waitUntil(() => lineWith("twice idle").text !== "", 15_000) && (await sleep(2_500), times("After reload\\.")) === 1 && (await chip()) === null, `idle, Send twice and Enter: the model gets the comments once (${times("After reload\\.")})`);
+// a send during a run arrives whole, and once
 slow = 4_000;
 await setField(`document.querySelector(".box textarea")`, "first");
 await app.eval(`document.querySelector(".sendb").click()`);
-await sleep(800);
+await comment(`document.getElementById("go")`, "During run.");
 await setField(`document.querySelector(".box textarea")`, "and this");
-await app.eval(`document.querySelector(".sendb").click()`);
+await app.eval(`(document.querySelector(".sendb").click(), document.querySelector(".sendb").click(), 0)`);
 slow = 0;
-check(await waitUntil(() => requests.some((r) => JSON.stringify(r).includes("After reload.") && JSON.stringify(r).includes("and this")), 20_000) && (await waitUntil(async () => (await chip()) === null, 5_000)), "sent while a run goes, the comments arrive with the line, whole");
+check(await waitUntil(() => requests.some((r) => JSON.stringify(r).includes("During run.") && JSON.stringify(r).includes("and this")), 20_000) && (await waitUntil(async () => (await chip()) === null, 5_000)) && (await sleep(2_500), times("During run\\.")) === 1, `sent twice while a run goes, the comments arrive whole and once (${times("During run\\.")})`);
+await app.eval(`(window.fetch = window.slowHost, 0)`);
 
 // a page that stops answering: the mode and the composer do not freeze
 await setField(front("[data-field=url]"), `${S}/stuck`);

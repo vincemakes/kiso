@@ -67,9 +67,11 @@ const scaled = (box: Box | null, f: number): Box | null => (box === null ? null 
 export async function pick(page: WebContents, f: number, x: number, y: number, keep: boolean): Promise<Picked | { readonly box: Box } | null> {
 	const found = await ask<Picked>(page, PICK(x / f, y / f, keep));
 	if (found === null || !keep) return found === null ? null : { box: scaled(found.box, f)! };
-	const clean = cleaner(secretsIn((await ask<[string, string, string, string][]>(page, READ_FIELDS)) ?? []));
-	const text = found.text.replace(/\s+/g, " ").trim();
-	return { ...found, box: scaled(found.box, f)!, role: clean(found.role), name: clean(found.name), selector: clean(found.selector), text: clean(text).slice(0, MAX_TEXT), frame: clean(found.frame), address: clean(keptAddress(page.getURL())) };
+	// with the page's secrets unread, nothing of its words can be cleaned: its role and selector alone go
+	const fields = await ask<[string, string, string, string][]>(page, READ_FIELDS);
+	const clean = cleaner(secretsIn(fields ?? []));
+	const [name, text] = fields === null ? ["", ""] : [clean(found.name), clean(found.text.replace(/\s+/g, " ").trim()).slice(0, MAX_TEXT)];
+	return { ...found, box: scaled(found.box, f)!, role: clean(found.role), name, selector: clean(found.selector), text, frame: clean(found.frame), address: clean(keptAddress(page.getURL())) };
 }
 
 /** Where the picked elements are now, null for one that is gone; and the document's mark. */

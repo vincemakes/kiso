@@ -102,9 +102,9 @@ function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, fail
 						<I.external />
 					</button>
 				)}
-				<button className="pill show" title={t.show.address} onClick={onShow} disabled={url === ""} data-act="show-model">
+				<button className="pill show" title={t.show.address} aria-label={t.show.model} onClick={onShow} disabled={url === ""} data-act="show-model">
 					<I.eye />
-					{t.show.model}
+					<span className="pl">{t.show.model}</span>
 				</button>
 			</div>
 			{bad ? <div className="pnote warn">{refused}</div> : failed ? <div className="pnote warn">{failed}</div> : anew !== undefined ? <div className="pnote anew" data-kind="anew">{t.pageAnew}</div> : null}

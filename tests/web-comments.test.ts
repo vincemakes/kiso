@@ -4,7 +4,7 @@
 // comments go as a file of the line, which comes back whole when the line is taken back.
 import { describe, expect, it } from "vitest";
 import { lineOf } from "../apps/web/src/renderer/state/attach.js";
-import { chipOf, commentsText, one, pictured, type Note, type Shot } from "../apps/web/src/renderer/state/comments.js";
+import { addNote, addShot, chipOf, commentsText, dropNotes, notesOf, one, pictured, putBack, type Note, type Shot } from "../apps/web/src/renderer/state/comments.js";
 import { draftOf, splitLine } from "../apps/web/src/renderer/state/line.js";
 
 const note = (id: string, over: Partial<Note> = {}): Note => ({ id, ref: id, doc: "d1", tab: "t1", box: [10, 20, 100, 30], role: "button", name: "Place order", selector: "form > button", text: "Place order", frame: "", address: "http://localhost:5173/order", words: "Make this button darker.", state: "here", ...over });
@@ -85,5 +85,20 @@ describe("the chip and the line", () => {
 		expect(splitLine(line)).toEqual({ text: "Fix the comment", files: [{ name: file.name, text: file.text }] });
 		expect(draftOf(line)).toEqual({ text: "Fix the comment", attached: [file] });
 		expect(lineOf("", [file])).toEqual([{ type: "text", text: `${file.name}:\n\`\`\`\n${file.text}\n\`\`\`` }]);
+	});
+	it("leave the composer as the line goes, so a second Send has none; a refused line gives them back first, pictures and all", () => {
+		const [a, b] = [note("a"), note("b")];
+		addNote("w-send", a);
+		addNote("w-send", b);
+		addShot("w-send", shot(["a", "b"]));
+		const { notes, shots } = notesOf("w-send");
+		dropNotes("w-send", notes.map((n) => n.id));
+		expect(notesOf("w-send").notes).toEqual([]);
+		addNote("w-send", note("c"));
+		putBack("w-send", notes, shots);
+		expect(notesOf("w-send").notes.map((n) => n.id)).toEqual(["a", "b", "c"]);
+		expect(notesOf("w-send").shots).toEqual(shots);
+		putBack("w-send", notes, shots);
+		expect(notesOf("w-send").notes.map((n) => n.id)).toEqual(["a", "b", "c"]);
 	});
 });
