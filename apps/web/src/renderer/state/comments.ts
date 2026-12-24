@@ -111,8 +111,9 @@ export function commentsText(notes: readonly Note[], shots: readonly Shot[]): st
 
 /** A picture with its comments' numbers drawn on, as a JPEG; null when this page cannot draw it. */
 async function drawn(shot: Shot, number: (id: string) => number): Promise<string | null> {
-	const image = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${shot.jpeg}`)).blob()).catch(() => null);
-	if (image === null) return null;
+	// an image, not fetch: the page's policy lets no request read a data: address
+	const image = Object.assign(new Image(), { src: `data:image/jpeg;base64,${shot.jpeg}` });
+	if (!(await image.decode().then(() => true, () => false))) return null;
 	const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
 	const g = canvas.getContext("2d")!;
 	const k = image.width / shot.width;
