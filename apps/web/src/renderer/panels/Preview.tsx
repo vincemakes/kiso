@@ -57,8 +57,11 @@ function SiteView(props: Props): ReactNode {
 function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, failed, reload, view, annotate, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly annotate?: ReactNode; readonly children: ReactNode }): ReactNode {
 	const [input, setInput] = useState(at);
 	const [bad, setBad] = useState(false);
-	useEffect(() => setInput(at), [at]);
+	// what the person is typing is theirs: an address the page arrives at meanwhile does not overwrite it (it shows once they go or leave)
+	const editing = useRef(false);
+	useEffect(() => void (editing.current || setInput(at)), [at]);
 	const go = (): void => {
+		editing.current = false;
 		const next = check(input);
 		setBad(next === null);
 		if (next !== null) {
@@ -90,7 +93,7 @@ function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, fail
 				)}
 				<span className="u">
 					{running ? <i className="dot" /> : null}
-					<input value={input} placeholder={view === undefined ? undefined : t.address} aria-label={t.address} title={note} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
+					<input value={input} placeholder={view === undefined ? undefined : t.address} aria-label={t.address} title={note} onChange={(e) => ((editing.current = true), setInput(e.target.value))} onBlur={() => editing.current && ((editing.current = false), setInput(at))} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
 				</span>
 				{annotate}
 				{view === undefined ? (
