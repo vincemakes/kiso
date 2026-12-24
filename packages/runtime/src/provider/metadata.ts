@@ -29,6 +29,9 @@ export interface ModelCapabilities {
 	/** What to leave free for the answer at this endpoint, where a probe showed that it does not set `maxOutputTokens` aside when
 	 *  the request names no `max_tokens`; absent = not measured, and `maxOutputTokens` stands in for it. The vendor's figure above is never edited for it. */
 	readonly outputReserve?: { readonly tokens: number; readonly asOf: string; readonly source: string };
+	/** What a request names as its output cap when the caller sets none, where a probe showed that the endpoint cuts an answer at a
+	 *  lower default of its own and honours a higher one; absent = the request names none. */
+	readonly requestCap?: { readonly tokens: number; readonly asOf: string; readonly source: string };
 	/** "automatic" — the provider caches without request markup (DeepSeek,
 	 *  OpenAI); "explicit" — the request must place cache_control
 	 *  breakpoints (Anthropic); "none" — no caching; "unobservable" — the
@@ -353,6 +356,14 @@ const COMMAND_CODE_EFFORT: Readonly<Record<"deepseek/deepseek-v4.1-flash" | "z-a
 	"xai/grok-4.7": { levels: ["low", "medium", "high", "xhigh"], default: null, wire: "reasoning_effort" },
 };
 
+/** Command Code cuts a DeepSeek V4.1 Flash answer at 32,768 tokens when the request names no cap, reasoning included, and honours a
+ *  higher one. A drawing or a page can think longer than that and end with no file. Probed for this one model of the gateway only. */
+const COMMAND_CODE_FLASH_CAP: NonNullable<ModelCapabilities["requestCap"]> = {
+	tokens: 65_536,
+	asOf: "2026-12-24",
+	source: "probe 2026-12-24: POST https://api.commandcode.ai/provider/v1/chat/completions, deepseek/deepseek-v4.1-flash, one long-answer request: no max_tokens ended `length` at exactly 32,768; max_tokens 65,536 ended `stop` at 51,483",
+};
+
 /** DeepSeek V4.1 Flash at DeepSeek's own endpoint sets nothing aside for the answer: it counts 1 token for it, not the 384K it can
  *  write (measured 2026-12-16). 131,072 is room for a real answer, what another endpoint was seen to grant by default
  *  (UNKNOWN_MAX_OUTPUT); at 0 a context just under the limit would be accepted and its answer cut. */
@@ -634,7 +645,7 @@ const ENTRIES: readonly ModelMetadataEntry[] = [
 	// (live-probed 2026-09-14); glm and grok from OpenRouter's list, which is
 	// a router's statement and is named as such in `source`. Mimo has no
 	// stated efforts anywhere, so it has no row: unknown stays unknown. No
-	// default, window, output cap or price is claimed here: the window falls
+	// default, window, vendor output cap or price is claimed here: the window falls
 	// to the model's identity row, and the gateway's plan has no per-token
 	// price.
 	...(["deepseek/deepseek-v4.1-flash", "z-ai/glm-5.3-flash", "xai/grok-4.7"] as const).map((model): ModelMetadataEntry => ({
@@ -652,6 +663,7 @@ const ENTRIES: readonly ModelMetadataEntry[] = [
 				source: COMMAND_CODE_EFFORT_SOURCE,
 			},
 			inputModalities: null,
+			...(model === "deepseek/deepseek-v4.1-flash" ? { requestCap: COMMAND_CODE_FLASH_CAP } : {}),
 		},
 		capabilitiesAsOf: "2026-10-17",
 		capabilitiesSource: COMMAND_CODE_EFFORT_SOURCE,

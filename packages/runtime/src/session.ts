@@ -484,8 +484,10 @@ export class AgentSession {
 	 *  — the same boundary setAdapter has always drawn. */
 	#effectiveConfig(): SessionConfig {
 		const { provider: _startup, baseUrl: _startupUrl, continuationScope: _startupScope, ...rest } = this.#config;
+		const maxTokens = this.#requestCap();
 		return {
 			...rest,
+			...(maxTokens !== undefined ? { maxTokens } : {}),
 			model: this.#model,
 			...(this.#provider !== undefined ? { provider: this.#provider } : {}),
 			...(this.#baseUrl !== undefined ? { baseUrl: this.#baseUrl } : {}),
@@ -1229,6 +1231,11 @@ export class AgentSession {
 		return window === null || used === undefined ? null : { used, limit: compactionFor(window, this.#outputReserve()).max };
 	}
 
+	/** The output cap the next request names: the host's, else the live binding's measured one (ModelCapabilities.requestCap), else none. */
+	#requestCap(): number | undefined {
+		return this.#config.maxTokens ?? lookupModelMetadata(this.#model, this.#baseUrl)?.capabilities.requestCap?.tokens;
+	}
+
 	/** ADR-0055 Amendment 2 (decision 4): the output reserve — what the
 	 *  endpoint may grant for this binding (compaction-policy.ts). */
 	#outputReserve(): number {
@@ -1280,8 +1287,9 @@ export class AgentSession {
 	/** A1a: the parts of the NEXT request as the kernel would assemble them —
 	 *  the system prompt, the tool table (the same snapshot the loop sends:
 	 *  live extension tools included), the projected messages with their
-	 *  continuation envelopes, and the request's max_tokens (absent when
-	 *  the provider sends none). For `requestBudget` — accounting, no policy. */
+	 *  continuation envelopes, and the host's own max_tokens (absent when it
+	 *  sets none; a measured requestCap is left out, so a new session does not
+	 *  read as 6% full). For `requestBudget` — accounting, no policy. */
 	requestParts(): { readonly systemPrompt?: string; readonly toolSpecs: readonly import("@vincemakes/kiso-core").ToolSpec[]; readonly messages: readonly Message[]; readonly maxTokens?: number } {
 		return {
 			...(this.#config.systemPrompt !== undefined ? { systemPrompt: this.#config.systemPrompt } : {}),
