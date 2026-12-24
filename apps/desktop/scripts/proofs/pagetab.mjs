@@ -65,9 +65,12 @@ await fromMenu(app, "files");
 check(await waitUntil(async () => { const v = await views(); return v.length === 2 && v.at(-1).partition === "default" && v[0].url === `${S}/two`; }, 5_000), "another tab in front: the page tab's view is under kiso's page");
 check(await app.main(`electron.BaseWindow.getAllWindows()[0].contentView.children[0].getVisible()`), "and not hidden");
 const stack = () => app.main(`electron.BaseWindow.getAllWindows()[0].contentView.children.map((v) => v.webContents === undefined ? "stop:" + JSON.stringify(v.getBounds()) : v.webContents.session === electron.session.defaultSession ? "kiso" : "site:" + JSON.stringify(v.getBounds())).join(" ")`);
-const st = await stack();
+// the "+" menu lifts kiso's page over the view before the tab goes behind: wait for the move, not only the order
 const width = await app.main("electron.BaseWindow.getAllWindows()[0].getContentBounds().width");
-check(/^site:\S+ kiso$/.test(st) && JSON.parse(/^site:(\S+)/.exec(st)[1]).x >= width, `it has left the window's visible area: nothing of it shows through kiso's translucent page (${st})`);
+const out = (st) => /^site:\S+ kiso$/.test(st) && JSON.parse(/^site:(\S+)/.exec(st)[1]).x >= width;
+let st = "";
+await waitUntil(async () => out((st = await stack())), 5_000);
+check(out(st), `it has left the window's visible area: nothing of it shows through kiso's translucent page (${st})`);
 await browse(app, `${S}/three`);
 check(await waitUntil(async () => (await views()).at(-1).url === `${S}/three` && (await views()).length === 3, 10_000), "a second page tab has a view of its own, in front");
 await app.eval(`document.querySelector('.ptabs [data-what=page]').click()`);
