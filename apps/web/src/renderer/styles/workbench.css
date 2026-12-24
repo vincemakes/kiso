@@ -4,8 +4,60 @@
 .tabpane, .tabpane.page { margin-left: -1px; padding: 1px 10px 10px 2px; } /* a pixel further out than the cards' place: their shadows reach 2 px left */
 .panel .pv-h { padding: 0 10px 0 6px; }
 .panel.full .tabpane { padding-left: 11px; }
-.card, .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"], .tabpane .browser, .tabpane .diff, .tabpane > .empty { background: var(--raise); border-radius: 12px; box-shadow: var(--card); }
-.tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"] { flex: 1 0 auto; padding: 10px; }
+.card, .tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"], .tabpane [data-panel-body="files"], .tcard, .tabpane .browser, .tabpane .diff, .tabpane > .empty { background: var(--raise); border-radius: 12px; box-shadow: var(--card); }
+.tabpane [data-panel-body="open"], .tabpane [data-panel-body="term"] { flex: 1 0 auto; padding: 10px; }
+/* Files: the file, and the tree beside it on the right; in a narrow panel one at a time */
+.tabpane [data-panel-body="files"] { flex: 1 1 0; min-height: 0; display: flex; overflow: hidden; container-type: inline-size; }
+.fv { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+.fvh { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; height: 42px; flex: none; padding: 0 6px 0 14px; background: var(--raise); border-bottom: 0.5px solid var(--line); }
+.fp { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13.5px; }
+.fp small { color: var(--mute); font-size: inherit; }
+.fp b { font-weight: 600; }
+.fvh .sbtn { margin-left: auto; }
+.fvh .sbtn[aria-pressed="true"] { background: var(--on); color: var(--ink); }
+.fv > .empty { padding: 28px 18px; color: var(--mute); }
+.fv [data-panel-body="open"] { flex: 1 0 auto; padding: 10px; background: none; box-shadow: none; border-radius: 0; }
+.ftree { width: min(236px, 45%); flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 0.5px solid var(--line); }
+.flt { display: flex; align-items: center; gap: 7px; height: 30px; margin: 7px; padding: 0 9px; border-radius: 8px; background: var(--sunk); color: var(--mute); flex: none; }
+.flt input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 13px; color: var(--ink); }
+.ft { flex: 1; min-height: 0; overflow-y: auto; padding: 0 7px 7px; scrollbar-width: thin; }
+.ft button { display: flex; align-items: center; gap: 5px; width: 100%; height: 28px; padding-right: 8px; border-radius: 7px; font-size: 13.5px; text-align: left; white-space: nowrap; }
+.ft button > span:not(.cv) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ft button:hover { background: var(--hover); }
+.ft button.on { background: var(--on); }
+.ft .shut > span:not(.cv) { color: var(--mute); }
+.ft .ch > span:not(.cv) { color: var(--green); }
+.ft .mk { margin-left: auto; padding-left: 6px; font-size: 12.5px; color: var(--green); }
+.ft .mk.D { color: var(--red); }
+.ft .dot { margin-left: auto; background: var(--green); }
+.ft .pnote { white-space: normal; }
+.cv { display: inline-grid; place-items: center; width: 14px; flex: none; color: var(--mute); }
+.cv .chev { transition: transform var(--move); }
+.cv.down .chev { transform: rotate(90deg); }
+@container (min-width: 440px) { [data-tree="off"] > .ftree { display: none; } }
+@container (max-width: 439px) {
+	[data-show="file"] > .ftree, [data-show="tree"] > .fv { display: none; }
+	.ftree { flex: 1; width: auto; border-left: 0; }
+}
+/* Background tasks: the running ones as cards with their output, then the finished ones a row each */
+[data-panel-body="tasks"] { display: flex; flex-direction: column; gap: 8px; }
+.thead { display: flex; align-items: center; gap: 4px; padding: 6px 4px 0; color: var(--mute); font-size: 13px; }
+.thead.fold { width: max-content; }
+.tcard .th { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px 0 10px; width: 100%; text-align: left; }
+.tt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left; }
+.tt b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.tcard .dot { background: var(--running); }
+.tm { margin-left: auto; flex: none; color: var(--mute); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tm.fail { color: var(--red); }
+.tstop { width: 28px; height: 28px; flex: none; border-radius: 7px; display: grid; place-items: center; color: var(--ink2); }
+.tstop:hover { background: var(--on); }
+.tstop i { width: 12px; height: 12px; border-radius: 3px; border: 1.6px solid currentColor; }
+.tbody { padding: 0 12px 12px; }
+.tcmd { margin: 0 0 8px 22px; color: var(--mute); font-size: 12.5px; word-break: break-all; }
+.tbody .log { min-height: 0; max-height: 300px; overflow: auto; background: var(--sunk); color: var(--ink); }
+.fv .diff { box-shadow: none; background: none; }
+.fv .diff > .h { display: none; }
+.tcard > .pnote { padding: 0 12px 8px; }
 .tabpane [data-panel-body="open"].served { flex: 1 1 0; min-height: 0; padding: 0; overflow: hidden; }
 .served > .modes { padding: 8px 10px; align-items: center; border-bottom: 0.5px solid var(--line); }
 .served .pageview { border-radius: 0; box-shadow: none; }

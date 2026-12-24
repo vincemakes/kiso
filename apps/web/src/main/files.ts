@@ -1,5 +1,7 @@
 import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { extname, isAbsolute, join, resolve, sep } from "node:path";
+import { isSecretLocation } from "@vincemakes/kiso-secrets";
 import { canonicalPath } from "@vincemakes/kiso-code/config";
 import { kisoHome } from "@vincemakes/kiso-runtime";
 import { protectedFiles } from "./agent.js";
@@ -33,7 +35,9 @@ export class Refusal extends Error {
 }
 
 const inside = (root: string, real: string): boolean => real === root || real.startsWith(root + sep);
-const folded = (name: string, dir: boolean): boolean => dir && (name === "node_modules" || name.startsWith("."));
+const folded = (name: string, dir: boolean): boolean => dir && (name === "node_modules" || name === ".git");
+/** a place the secrets policy names (keys, passwords, `.env`): listed as protected, never read, a folder never opened */
+const secret = (real: string): boolean => isSecretLocation(real, { home: homedir(), kisoHome: kisoHome(), separator: sep });
 
 /** Places no door reads: the kiso home and the policy's protected files, by real path. */
 function protectedPaths(): { readonly dirs: readonly string[]; readonly files: readonly string[] } {
@@ -50,9 +54,10 @@ export function resolveInside(root: string, rel: string): string {
 	if (rel.includes("\0") || isAbsolute(rel)) throw new Refusal(400, "the path must be relative to the folder");
 	const target = resolve(root, rel);
 	if (!inside(root, target)) throw new Refusal(403, "outside the folder");
-	// a folder the listing does not open is not read through either (a dot folder can hold credentials)
+	// a folder the listing does not open is not read through either
 	const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
 	if (parts.slice(0, -1).some((p) => folded(p, true))) throw new Refusal(403, "not listed");
+	if (secret(target)) throw new Refusal(403, "it may hold keys or passwords, which Kiso never reads");
 	let real: string;
 	try {
 		real = realpathSync(target);
@@ -61,6 +66,7 @@ export function resolveInside(root: string, rel: string): string {
 	}
 	if (!inside(root, real)) throw new Refusal(403, "outside the folder");
 	if (isProtected(real)) throw new Refusal(403, "protected");
+	if (secret(real)) throw new Refusal(403, "it may hold keys or passwords, which Kiso never reads");
 	return real;
 }
 
@@ -86,8 +92,8 @@ export function listDir(root: string, rel: string): TreeReply {
 			continue;
 		}
 		const link = lstatSync(full).isSymbolicLink();
-		if (!inside(root, real)) {
-			entries.push({ name: ent.name, kind: "link", size: 0, outside: true });
+		if (!inside(root, real) || secret(real)) {
+			entries.push({ name: ent.name, kind: inside(root, real) && !link ? (ent.isDirectory() ? "dir" : "file") : "link", size: 0, outside: true });
 			continue;
 		}
 		const stat = statSync(real);

@@ -18,7 +18,9 @@ import { Outputs } from "./Outputs.js";
 import { Preview } from "./Preview.js";
 import { NotesWork, workOf } from "./Annotate.js";
 import { showModel } from "./show.js";
+import { PlusMenu } from "./PlusMenu.js";
 import { Start } from "./Start.js";
+import { Tasks } from "./Tasks.js";
 import { Term } from "./Term.js";
 
 interface Props {
@@ -39,6 +41,8 @@ interface Props {
 	readonly onClose: () => void;
 	/** stops the conversation's run (a page of the model's has a Stop) */
 	readonly onStop: () => void;
+	/** stops one background task */
+	readonly onStopTask: (id: string) => Promise<{ readonly stopped: boolean }>;
 }
 
 /** A tab's name and mark. */
@@ -52,6 +56,8 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
 			return [t.panelDiff, <I.code key="i" />];
 		case "term":
 			return [t.panelTerm, <I.term key="i" />];
+		case "tasks":
+			return [t.railTasks, <I.refresh key="i" />];
 		case "files":
 			return [t.panelFiles, <I.folder key="i" />];
 		case "file":
@@ -68,7 +74,7 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
  * the Work's `Side` (state/sides.ts). The tab in front is drawn; one with a live frame stays drawn behind the others, so its
  * page keeps where it was.
  */
-export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose, onStop }: Props): ReactNode {
+export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose, onStop, onStopTask }: Props): ReactNode {
 	const { tabs, front, width } = side;
 	// each page of the model's in this conversation has a tab, added beside the others: none comes to the front by itself, nor takes the focus
 	const kiso = useKisoPages(sessionId);
@@ -141,9 +147,11 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 			case "changes":
 				return <Changes state={state} root={root} wkey={wkey} git={git} what={what} onWhat={set} onRead={onGit} onDialog={onDialog} />;
 			case "term":
-				return <Term state={state} wkey={wkey} sessionId={sessionId} chosen={what.task} onChoose={(task) => set({ kind: "term", task })} />;
+				return <Term state={state} />;
+			case "tasks":
+				return <Tasks state={state} wkey={wkey} sessionId={sessionId} chosen={what.task} onStop={onStopTask} />;
 			case "files":
-				return <Files state={state} wkey={wkey} root={root} dir={what.dir} onDir={(dir) => set({ kind: "files", dir })} onFile={(path) => onSide(opened({ kind: "file", path, mode: null }))} />;
+				return <Files state={state} wkey={wkey} root={root} git={git} what={what} onWhat={set} onShow={(path) => show({ path })} />;
 			case "file":
 				return <Open anew={what.anew} state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => set({ ...what, mode })} onShow={() => show({ path: what.path })} />;
 			case "kiso":
@@ -169,9 +177,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 						);
 					})}
 				</div>
-				<button className="sbtn" aria-label={t.newTab} title={t.newTab} onClick={() => onSide(opened({ kind: "start" }))} data-act="tab-new">
-					<I.plus />
-				</button>
+				<PlusMenu state={state} root={root} git={git} onOpen={(what) => onSide(opened(what))} />
 				<button className="sbtn" onClick={onFull} aria-label={t.panelFull} title={t.panelFull} data-act="panel-full">
 					<svg className="ico" viewBox="0 0 24 24">
 						<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />

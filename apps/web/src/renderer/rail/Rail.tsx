@@ -7,6 +7,7 @@ import { clock, fmt, t, tokens, windowLabel } from "../i18n/index.js";
 import type { State } from "../state/model.js";
 import { stepOf, type GitStep } from "../state/panels.js";
 import { useOpenTab } from "../panels/context.js";
+import { FILES } from "../state/sides.js";
 import { artifactIcon, I } from "../stream/Icons.js";
 import { nameOf } from "../stream/Artifacts.js";
 import { Lines } from "../stream/Step.js";
@@ -148,7 +149,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 		const on = isRunning(x);
 		return (
 			<Fragment key={x.id}>
-			<div className={`r-row${on ? "" : " dim"}`} data-field="task" data-status={n.status} onClick={() => openTab({ kind: "term", task: x.id })} {...over(x.id)}>
+			<div className={`r-row${on ? "" : " dim"}`} data-field="task" data-status={n.status} onClick={() => openTab({ kind: "tasks", task: x.id })} {...over(x.id)}>
 				<span className="r-ic"><I.term /></span>
 				<span className="r-nm">{n.title}</span>
 				<span className="r-mt">{on || x.endedAt !== null ? `${n.status} · ${clock(x.elapsedMs)}` : n.status}</span>
@@ -318,7 +319,7 @@ export function Rail({ state, env, session, where, onEnvChanged, onStopTask, git
 					)}
 					{phone ? (
 						<section className="r-sec" data-section="bench">
-							{([[{ kind: "term", task: null }, t.panelTerm, <I.term />], [{ kind: "files", dir: "" }, t.panelFiles, <I.folder />]] as const).map(([what, name, icon]) => (
+							{([[{ kind: "term" }, t.panelTerm, <I.term />], [FILES, t.panelFiles, <I.folder />]] as const).map(([what, name, icon]) => (
 								<button key={what.kind} className="r-row" onClick={() => openTab(what)} data-act={`sheet-${what.kind}`}><span className="r-ic">{icon}</span><span className="r-nm">{name}</span></button>
 							))}
 						</section>
