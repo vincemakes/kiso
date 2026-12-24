@@ -367,8 +367,7 @@ export function App(): ReactNode {
 								onSide={setSide}
 								onShown={() => (narrow ? setSide(hidden) : side.width === "full" && setSide(widened))}
 								onFull={() => setSide(widened)}
-								onClose={() => setSide(hidden)}
-								onStop={() => void session.abort()}
+								onClose={() => setSide(hidden)} onStop={() => void session.abort()}
 							/>
 						</Bench> : null}
 					</div>
