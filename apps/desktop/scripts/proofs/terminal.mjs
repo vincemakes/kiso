@@ -9,7 +9,8 @@ import { checker, fromMenu, scratch, says, sleep, start, waitUntil } from "./lib
 
 const { check, verdict } = checker("terminal");
 const DECOY = "npm_decoy_auth_0123456789abcdef";
-const app = await start({ home: scratch("terminal"), workspace: scratch("terminal-work"), script: [says("Seen.")], env: { "npm_config_//registry.npmjs.org/:_authToken": DECOY } });
+// zsh, the Mac's own: a runner's login shell is bash 3.2, which never asks for the bracketed paste
+const app = await start({ home: scratch("terminal"), workspace: scratch("terminal-work"), script: [says("Seen.")], env: { SHELL: "/bin/zsh", "npm_config_//registry.npmjs.org/:_authToken": DECOY } });
 
 /** With KISO_DESKTOP_SHOTS, the window light and dark into that folder: each view as it paints itself, laid over the window's ground */
 const SHOTS = process.env.KISO_DESKTOP_SHOTS;
@@ -20,14 +21,15 @@ async function snap(name) {
 		await app.main(`(electron.nativeTheme.themeSource = "${theme}", 0)`);
 		await sleep(900);
 		const { size, parts } = await app.main(`(async () => { const w = electron.BaseWindow.getAllWindows()[0], [cw] = w.getContentSize(); const parts = []; for (const v of w.contentView.children) { const b = v.getBounds(); if (b.width > 0 && b.x < cw && v.getVisible?.() !== false) parts.push({ b, d: (await v.webContents.capturePage()).toDataURL() }); } return { size: w.getContentSize(), parts }; })()`);
-		const png = await app.eval(`(async () => { const c = Object.assign(document.createElement("canvas"), { width: ${size[0]} * 2, height: ${size[1]} * 2 }); const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = ${theme === "dark" ? '"#202024"' : '"#eceef3"'}; g.fillRect(0, 0, ${size[0]}, ${size[1]}); for (const p of ${JSON.stringify(parts)}) { const i = new Image(); i.src = p.d; await i.decode(); g.drawImage(i, p.b.x, p.b.y, p.b.width, p.b.height); } return c.toDataURL("image/png").split(",")[1]; })()`);
+		const png = await app.eval(`(async () => { const c = Object.assign(document.createElement("canvas"), { width: ${size[0]} * 2, height: ${size[1]} * 2 }); const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = ${theme === "dark" ? '"#202024"' : '"#eceef3"'}; g.fillRect(0, 0, ${size[0]}, ${size[1]}); for (const p of ${JSON.stringify(parts)}) { const i = new Image(); i.src = p.d; await i.decode(); g.save(); if (p.b.width < ${size[0]}) { g.beginPath(); g.roundRect(p.b.x, p.b.y, p.b.width, p.b.height, 12); g.clip(); } g.drawImage(i, p.b.x, p.b.y, p.b.width, p.b.height); g.restore(); } return c.toDataURL("image/png").split(",")[1]; })()`);
 		writeFileSync(join(SHOTS, `terminal-${name}-${theme}.png`), Buffer.from(png, "base64"));
 	}
 	await app.main(`(electron.nativeTheme.themeSource = "system", 0)`);
 	await sleep(400);
 }
 const TERMS = `electron.webContents.getAllWebContents().filter((w) => w.getURL().startsWith("kiso-term://app/"))`;
-const inTerm = (expr) => app.main(`(async () => { const w = ${TERMS}.at(-1); return w === undefined ? null : (${expr}); })()`);
+/** the terminal in front (its view on the window), else the last one opened */
+const inTerm = (expr) => app.main(`(async () => { const win = electron.BaseWindow.getAllWindows()[0], cw = win?.getContentSize()[0] ?? 0, all = ${TERMS}; const on = new Set((win?.contentView.children ?? []).filter((v) => v.getBounds().width > 0 && v.getBounds().x < cw).map((v) => v.webContents?.id)); const w = all.find((t) => on.has(t.id)) ?? all.at(-1); return w === undefined ? null : (${expr}); })()`);
 const screen = async () => (await inTerm(`w.executeJavaScript("document.querySelector('.xterm-rows')?.innerText ?? ''")`)) ?? "";
 const typed = (text) => inTerm(`(w.focus(), w.insertText(${JSON.stringify(text)}), 0)`);
 const key = (keyCode, modifiers = []) => inTerm(`(w.focus(), w.sendInputEvent({ type: "keyDown", keyCode: ${JSON.stringify(keyCode)}, modifiers: ${JSON.stringify(modifiers)} }), w.sendInputEvent({ type: "keyUp", keyCode: ${JSON.stringify(keyCode)}, modifiers: ${JSON.stringify(modifiers)} }), 0)`);
@@ -121,6 +123,7 @@ await app.main(`(electron.clipboard.writeText("echo B$((0+1))\\necho B$((0+2))")
 await inTerm(`(w.paste(), 0)`);
 await sleep(600);
 check((await asked()) === null && (await shows(/echo B\$\(\(0\+2\)\)/)) && !/^B[12]$/m.test(await screen()), `at the prompt a paste is bracketed: not asked, and not run (${await asked()}, ${await tail()})`);
+if ((await asked()) !== null) await answer(false);
 await key("C", ["control"]);
 
 // a flood: Ctrl-C answers within a second
@@ -217,7 +220,8 @@ await sleep(400);
 check((await app.eval(`document.querySelector(".ptab.on")?.textContent.trim()`)) === "Terminal", "⌘J goes to the terminal last in front");
 await inTerm(`0`);
 await run("tty; sleep 301 & nohup sleep 302 >/dev/null 2>&1 & echo NOHUP $!; sleep 300");
-await shows(/NOHUP \d+/);
+const ran = await shows(/NOHUP \d+/);
+const seen = await tail();
 const tty2 = /\/dev\/ttys\d+/.exec(await screen())?.[0] ?? "";
 const nohup = Number(/NOHUP (\d+)/.exec(await screen())?.[1]);
 await sleep(1_500);
@@ -225,7 +229,7 @@ await app.answer(1);
 await app.quit(true);
 await app.exited;
 const said = JSON.stringify(await Promise.resolve(app.said()));
-check(/A terminal is running sleep/.test(said), "quitting asked once, naming what runs in the terminal");
+check(/A terminal is running sleep/.test(said), `quitting asked once, naming what runs in the terminal${ran ? "" : ` (the command never showed: ${seen})`}`);
 check(tty2 !== "" && onTty(tty2).split("\n").filter((l) => l !== "" && !/sleep 302/.test(l)).length === 0, `after quitting, nothing of the terminal's session is left (${tty2})`);
 let lives = false;
 try {
