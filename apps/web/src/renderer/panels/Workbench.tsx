@@ -184,7 +184,8 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 			</div>
 			<div className="pv-b">
 				{live.map((x) => (
-						<div key={x.id} className={`tabpane ${x.what.kind}`} style={{ display: x.id === front ? "flex" : "none" }} data-pane={x.id}>
+						// keyed by kind too: a tab that turns into something else (a start page into its Outputs) starts at its top
+						<div key={`${x.id} ${x.what.kind}`} className={`tabpane ${x.what.kind}`} style={{ display: x.id === front ? "flex" : "none" }} data-pane={x.id}>
 							{body(x)}
 						</div>
 				))}

@@ -52,11 +52,8 @@ export interface PageLook {
 	readonly refused: readonly string[];
 }
 
-/**
- * Something a tool call made that the page can show, tied to that call (so a later search can find where it came from). Internal
- * to apps/web, not a wire type. `uri`: `log:<seq>/<n>` for the n-th block of a result in the log, `file:<path>` for a file of the
- * folder (relative to it).
- */
+/** Something a tool call made that the page can show, tied to that call (a later search can find where it came from); apps/web's own,
+ *  not a wire type. `uri`: `log:<seq>/<n>`, the n-th block of a result in the log; `file:<path>`, a file of the folder, relative to it. */
 export interface ArtifactRef {
 	readonly id: string;
 	readonly workId: string;
@@ -66,6 +63,8 @@ export interface ArtifactRef {
 	readonly mediaType?: string;
 	/** what to call it: a kept picture's file name, or the tool and the result for an image block (a file is named by its path) */
 	readonly name?: string;
+	/** a file the call brought into being, not one it changed (artifacts.ts says how that is known) */
+	readonly born?: true;
 }
 
 /** `event: at` — beside every wire event except the two delta types: when

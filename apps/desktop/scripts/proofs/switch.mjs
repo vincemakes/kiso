@@ -26,7 +26,7 @@ async function open(env) {
 		await app.eval(`${front(`[data-field=${field}]`)}?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
 	};
 	const newTab = async () => { await app.eval(`document.querySelector("[data-act=tab-new]").click()`); await waitUntil(() => app.eval(`${front("[data-field=start]")} !== null`)); };
-	const tiles = () => app.eval(`[...${front(".trio")}.children].map((b) => b.dataset.open).join()`);
+	const tiles = () => app.eval(`[...${front(".go")}.children].map((b) => b.dataset.open).join()`);
 	const hint = () => app.eval(`${front("[data-field=start]")}.placeholder`);
 	const doors = () => app.eval("[typeof window.kisoBrowser, typeof window.kisoPathOf].join()");
 	/** whether main hears the page tab's calls: a second handler for a name is refused */
@@ -42,7 +42,7 @@ async function open(env) {
 	const { app, views, type, newTab, tiles, hint, doors, hears } = await open({});
 	check((await app.main("process.env.KISO_DESKTOP_VIEW ?? null")) === null, "no variable is set");
 	check((await doors()) === "object,function" && (await hears()), "on: the page has its door, and main hears it");
-	check((await tiles()) === "changes,term,files,page" && (await hint()) === "Open a file or a web address", "the Browser tile is there, and the field takes a web address");
+	check((await tiles()) === "changes,page,files,term" && (await hint()) === "Open a file or a web address", "the Browser tile is there, and the field takes a web address");
 	await app.eval(`${front("[data-open=page]")}.click()`);
 	await waitUntil(() => app.eval(`document.activeElement === ${front("[data-field=url]")}`));
 	await type("url", `${S}/one`);
@@ -72,7 +72,7 @@ async function open(env) {
 {
 	const { app, views, type, newTab, tiles, hint, doors, hears } = await open({ KISO_DESKTOP_VIEW: "0" });
 	check((await doors()) === "undefined,function" && !(await hears()), "KISO_DESKTOP_VIEW=0: the page has no door, and main hears no call");
-	check((await tiles()) === "changes,term,files" && (await hint()) === "Open a file or a local address", "no Browser tile, and the field takes a local address");
+	check((await tiles()) === "changes,files,term" && (await hint()) === "Open a file or a local address", "no Browser tile, and the field takes a local address");
 	await type("start", "https://example.com");
 	check((await waitUntil(async () => (await app.count(`[data-panel-body=start] .pnote.warn`)) === 1, 5_000)) && (await app.count("[data-panel-body=web]")) === 0, "a site elsewhere is refused");
 	await type("start", `${S}/one`);

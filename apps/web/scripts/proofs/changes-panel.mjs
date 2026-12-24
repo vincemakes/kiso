@@ -110,7 +110,8 @@ await app.click("[data-scope-row=run]");
 check(await waitUntil(async () => (await cards()) === "docs/invoices.md") && /a change made by a command is not shown/.test(await app.text(".chg-list")), "Latest run: the one file its edit changed, and what this view leaves out");
 await q(`[...document.querySelectorAll('.ptabs [data-act=tab-new]'), document.querySelector('[data-act=tab-new]')].at(-1).click()`);
 await waitUntil(async () => (await app.count("[data-open=changes]")) === 1);
-check((await app.text("[data-open=changes] small")).startsWith("6 files"), "the start page counts what Changes opens on, the branch's six files");
+// the row shows the lines; the file count is in its name, as a screen reader says it
+check((await q(`document.querySelector("[data-open=changes]").getAttribute("aria-label")`)).startsWith("Changes, 6 files"), "the start page counts what Changes opens on, the branch's six files");
 await app.click(".ptab[data-what=changes]");
 check(await waitUntil(async () => (await q("document.querySelector('[data-panel-body=diff]')?.dataset.scope")) === "run"), "a view chosen in the tab is kept while another tab is in front");
 

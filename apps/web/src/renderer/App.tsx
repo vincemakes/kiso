@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Sidebar, subtree } from "./sidebar/Sidebar.js";
 import { I, Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
-import { OpenContext } from "./panels/context.js";
+import { keyed, OpenContext } from "./panels/context.js";
 import { Bench } from "./panels/Bench.js";
 import { Edge } from "./panels/Edge.js";
 import { Workbench } from "./panels/Workbench.js";
@@ -194,9 +194,11 @@ export function App(): ReactNode {
 		[goTo],
 	);
 	const pick = useCallback((): void => void (document.documentElement.dataset["lights"] === undefined ? browse(false) : askFolder(false)).then((path) => path !== null && openFolder(path)), [browse, openFolder]);
-	// ⌘K: another folder
+	// ⌘K: another folder; in the desktop app, the Workbench's keys (panels/context.ts)
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent): void => {
+			const what = view === "work" ? keyed(e) : null;
+			if (what !== null) (e.preventDefault(), openTab(what));
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
 				e.preventDefault();
 				pick();
@@ -204,7 +206,7 @@ export function App(): ReactNode {
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
-	}, [pick]);
+	}, [pick, view, openTab]);
 	// a click on a browser notification: that Work, at that approval
 	useEffect(() => {
 		if (signedIn !== true) return;
