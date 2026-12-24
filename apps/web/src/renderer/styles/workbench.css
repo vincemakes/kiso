@@ -133,3 +133,21 @@
 	.go button { height: 42px; gap: 10px; }
 	.go kbd, .go small .word { display: none; }
 }
+
+/* a page of the model's, live (panels/KisoPage.tsx): drawn as wide as the model sees it, smaller to fit; a veil, an edge and a pointer of
+   Kiso's own over it while Kiso has it; a bar under it, never over the page, so the person's clicks reach the page once it is theirs */
+.kisopage { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* the whole page fits, at its own ratio, under the pane's width and its height less the bar's */
+.kp-stage { --bar: 56px; flex: 1; min-height: 0; container-type: size; display: flex; flex-direction: column; align-items: center; }
+.kp-hole { flex: none; position: relative; aspect-ratio: var(--w) / 800; width: min(100cqw, (100cqh - var(--bar)) * var(--w) / 800); }
+.kp-veil { position: absolute; inset: 0; outline: none; box-shadow: inset 0 0 0 1.5px var(--blue-edge); border-radius: 12px; cursor: default; }
+.kp-pointer { position: absolute; display: flex; align-items: flex-start; gap: 2px; pointer-events: none; transition: left 0.25s ease, top 0.25s ease; }
+.kp-pointer svg { width: 16px; height: 16px; margin: -2px 0 0 -2px; fill: var(--blue); stroke: var(--white); stroke-width: 1; }
+.kp-pointer em { margin-top: 10px; padding: 2px 8px; border-radius: 999px; background: var(--blue); color: var(--white); font: 500 12px var(--sans); white-space: nowrap; }
+.kp-bar { flex: none; box-sizing: border-box; height: calc(var(--bar) - 18px); display: flex; align-items: center; gap: 10px; margin: 8px 0 10px; padding: 5px 5px 5px 14px; border-radius: 999px; background: var(--raise); box-shadow: var(--float); font-size: 13px; }
+.kp-bar .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+.kisopage[data-holder="human"] .kp-bar .dot, .kisopage[data-holder="transferring"] .kp-bar .dot { background: var(--amber); }
+.kp-bar b { font-weight: 600; }
+.kp-bar span { color: var(--mute); }
+.kp-bar button { padding: 4px 12px; border-radius: 999px; background: var(--button); box-shadow: var(--card); font: inherit; }
+.kp-bar button.kp-main { background: var(--main); color: var(--on-main); box-shadow: var(--main-ring); }

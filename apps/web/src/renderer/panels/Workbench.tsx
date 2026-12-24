@@ -5,12 +5,14 @@ import type { GitReply } from "../../shared/git.js";
 import type { State } from "../state/model.js";
 import { discoverUrls, writesOf, type GitStep } from "../state/panels.js";
 import { isRunning } from "../state/taskname.js";
-import { changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
+import { useKisoPages } from "../state/kisopages.js";
+import { alongside, changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
 import { nameOf, titleIn } from "../stream/Artifacts.js";
 import { I } from "../stream/Icons.js";
 import { FileIcon } from "../stream/links.js";
 import { Changes } from "./Changes.js";
 import { Files } from "./Files.js";
+import { KisoPage } from "./KisoPage.js";
 import { Open } from "./Open.js";
 import { Outputs } from "./Outputs.js";
 import { Preview } from "./Preview.js";
@@ -34,6 +36,8 @@ interface Props {
 	readonly onShown: () => void;
 	readonly onFull: () => void;
 	readonly onClose: () => void;
+	/** stops the conversation's run (a page of the model's has a Stop) */
+	readonly onStop: () => void;
 }
 
 /** A tab's name and mark. */
@@ -53,6 +57,8 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
 			return [titles[what.path] || nameOf(what.path), <FileIcon key="i" path={what.path.startsWith("log:") ? "image.png" : what.path} />];
 		case "page":
 			return [what.url.replace(/^https?:\/\//, "") || t.start.browser, <I.globe key="i" />];
+		case "kiso":
+			return [titles[`kiso:${what.tab}`] || t.kiso.page, <I.globe key="i" />];
 	}
 }
 
@@ -61,8 +67,15 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
  * the Work's `Side` (state/sides.ts). The tab in front is drawn; one with a live frame stays drawn behind the others, so its
  * page keeps where it was.
  */
-export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose }: Props): ReactNode {
+export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose, onStop }: Props): ReactNode {
 	const { tabs, front, width } = side;
+	// each page of the model's in this conversation has a tab, added beside the others: none comes to the front by itself, nor takes the focus
+	const kiso = useKisoPages(sessionId);
+	const mine = kiso.map((p) => p.tab).join();
+	useEffect(() => {
+		for (const p of kiso) onSide(alongside({ kind: "kiso", tab: p.tab }));
+		for (const x of tabs) if (x.what.kind === "kiso" && !kiso.some((p) => p.tab === (x.what as { tab: string }).tab)) onSide(closedTab(x.id));
+	}, [mine]);
 	const [root, setRoot] = useState<string | null>(null);
 	const [inFolder, setInFolder] = useState<number | null>(null);
 	// the folder's real path, to match the paths the run wrote against the tree
@@ -70,7 +83,8 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 		void fetchTree(wkey, "").then((r) => (setRoot(r.root), setInFolder(r.entries.length + r.more)), () => undefined);
 	}, [wkey]);
 	// a page of the folder is named by its <title>, read from its text
-	const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
+	const [read, setTitles] = useState<Readonly<Record<string, string>>>({});
+	const titles = { ...read, ...Object.fromEntries(kiso.map((p) => [`kiso:${p.tab}`, p.title || p.url.replace(/^https?:\/\//, "")])) };
 	const pages = tabs.flatMap((x) => (x.what.kind === "file" && /\.html?$/i.test(x.what.path) ? [x.what.path] : []));
 	const written = pages.map((p) => `${p}:${writesOf(state, root, p)}`).join();
 	useEffect(() => {
@@ -80,7 +94,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 	const inFront = tabs.find((x) => x.id === front)?.what;
 	useEffect(() => {
 		document.querySelector(".ptabs .ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
-	}, [front, inFront, tabs.length, width, titles]);
+	}, [front, inFront, tabs.length, width, Object.values(titles).join()]);
 	// a page tab with no address yet asks for one, unless its tab was reached by the keys or the pointer: then it keeps the focus
 	const blank = inFront?.kind === "page" && inFront.url === "";
 	useEffect(() => {
@@ -131,6 +145,8 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 				return <Files state={state} wkey={wkey} root={root} dir={what.dir} onDir={(dir) => set({ kind: "files", dir })} onFile={(path) => onSide(opened({ kind: "file", path, mode: null }))} />;
 			case "file":
 				return <Open anew={what.anew} state={state} wkey={wkey} root={root} path={what.path} chosen={what.mode} onMode={(mode) => set({ ...what, mode })} onShow={() => show({ path: what.path })} />;
+			case "kiso":
+				return <KisoPage tab={what.tab} onStop={onStop} />;
 			case "page":
 				return <Preview anew={what.anew} url={what.url} running={served.includes(what.url)} onNav={(url) => set({ kind: "page", url })} onShow={() => show({ url: what.url })} />;
 		}

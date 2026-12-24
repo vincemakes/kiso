@@ -72,7 +72,22 @@ test("forged: a bad schema", () => {
 test("forged: an unknown tab id, and one of the model's", () => {
 	refused(ok, { op: "close", tab: "t0000000000000000" }, /no such tab/);
 	refused(ok, { op: "navigate", tab: MODEL, url: "https://example.com/" }, /not the person's tab/);
-	refused(ok, { op: "front", tab: MODEL }, /not the person's tab/);
+	refused(ok, { op: "close", tab: MODEL }, /not the person's tab/);
+});
+
+test("a model's page may be shown where its tab is, taken and given back, and nothing else; take and give are for the model's pages only", () => {
+	for (const op of ["front", "back", "take", "give"]) assert.equal(admit(ok, { op, tab: MODEL }, owners).ok, true, op);
+	assert.equal(admit(ok, { op: "bounds", tab: MODEL, rect: { x: 0, y: 0, width: 600, height: 375 } }, owners).ok, true);
+	for (const payload of [{ op: "close", tab: MODEL }, { op: "navigate", tab: MODEL, url: "http://127.0.0.1:5000/" }, { op: "go", tab: MODEL, to: "reload" }, { op: "outside", tab: MODEL }]) refused(ok, payload, /not the person's tab/);
+	for (const op of ["take", "give"]) refused(ok, { op, tab: PERSON }, /not the model's tab/);
+	refused(ok, { op: "take", tab: MODEL, extra: 1 }, /not a valid call/);
+	refused({ ...ok, frameOrigin: "http://127.0.0.1:4378" }, { op: "take", tab: MODEL }, /origin/);
+});
+
+test("kiso's page, as it starts listening, may ask to hear of every page of the model's as it is now; nothing else rides on that call", () => {
+	assert.deepEqual(admit(ok, { op: "models" }, owners), { ok: true, call: { op: "models" } });
+	refused(ok, { op: "models", tab: MODEL }, /not a valid call/);
+	refused({ ...ok, frameOrigin: "http://127.0.0.1:4378" }, { op: "models" }, /origin/);
 });
 
 test("a second server on 127.0.0.1, another port, is another origin", () => {

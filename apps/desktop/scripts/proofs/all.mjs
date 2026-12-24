@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const failed = ["shell-env", "two-hosts", "app", "files", "ends", "browser", "pages", "browser-tool", "browser-acts", "switch", "pagetab", "sitetab", "startfield"].filter((name) => {
+const failed = ["shell-env", "two-hosts", "app", "files", "ends", "browser", "pages", "browser-tool", "browser-acts", "browser-live", "switch", "pagetab", "sitetab", "startfield"].filter((name) => {
 	console.log(`\n== ${name}`);
 	return spawnSync(process.execPath, [fileURLToPath(new URL(`./${name}.mjs`, import.meta.url))], { stdio: "inherit", timeout: 300_000 }).status !== 0;
 });

@@ -13,9 +13,11 @@ import "./styles/panels.css";
 import "./styles/workbench.css";
 import "./styles/phone.css";
 import "./styles/app.css";
+import { watchPages } from "./state/siteview.js";
 import { fitPhone } from "./state/viewport.js";
 
 fitPhone();
+watchPages();
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
 		<App />

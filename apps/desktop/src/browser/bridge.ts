@@ -45,6 +45,8 @@ export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => s
 				return tabs.outside(call.tab), {};
 			case "lift":
 				return tabs.lift(call.on), {};
+			case "models":
+				return tabs.models(), {};
 			case "navigate":
 				return tabs.navigate(call.tab, call.url), {};
 			case "bounds":
@@ -55,6 +57,9 @@ export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => s
 				return tabs.back(call.tab), {};
 			case "close":
 				return tabs.close(call.tab), {};
+			case "take":
+			case "give":
+				return tabs.take(call.tab, call.op === "give"), {};
 		}
 	});
 }

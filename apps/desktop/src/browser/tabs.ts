@@ -3,6 +3,7 @@ import { BaseWindow, session as sessions, shell, WebContentsView, type Event, ty
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
 import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
 import { Lease } from "./lease.js";
+import { liven, place, type Live } from "./live.js";
 import { PageRecord } from "./record.js";
 import { kept, keptAddress } from "./redact.js";
 
@@ -11,16 +12,12 @@ import { kept, keptAddress } from "./redact.js";
  * `kiso-person` for the person's page tab, which may open any site, and `kiso-agent-<session>` for the model's tabs, where every request
  * goes through policy.ts. A page the model made (an output, on its preview server) has a third, `kiso-output-<session>`: it reaches what
  * its sandboxed frame did, but never the person's sign-ins. A tab never moves between them. Site views get no preload. Tab ids are made
- * here and nowhere else.
+ * here and nowhere else. While one of kiso's menus or dialogs stands over a tab, kiso's page is lifted over every view (`lift`), and put
+ * back under the tabs in front when it closes (the 12-16 spike: no flash, and the site goes on painting).
  *
- * While one of kiso's menus or dialogs stands over a tab, kiso's page is lifted over every view (`lift`), and put back under the tabs
- * in front when it closes (the 12-16 spike: no flash, and the site goes on painting).
- *
- * kiso's page is translucent over the window's material, so a tab behind it would show through. A person's tab that is behind leaves the
- * window's visible area, and comes back to its place when it is in front again; nobody screenshots it. A model's tab has to go on
- * painting, which it does not do out there (half of its screenshots never came), so it is never in this window at all: it stands in a
- * window of its own that is never shown, where every one came. Its page is told that it is visible and in focus, or what a page
- * loads only when it is seen would be missing from the picture.
+ * kiso's page is translucent, so a tab behind it would show through: a person's tab that is behind leaves the window's visible area. A
+ * model's tab has to go on painting, which it does not do out there, so it stands in a window of its own that is never shown, and comes
+ * into the person's only while its tab is in front (live.ts). Its page is told that it is visible and in focus.
  */
 
 export const PERSON_PARTITION = "kiso-person";
@@ -34,29 +31,21 @@ export const MODEL_SIZE = { width: 1280, height: 800 } as const;
 const LOAD_MS = 10_000;
 const REFUSED_KEPT = 100;
 
-interface Tab {
-	readonly id: string;
+/** Its place, size, lease and the rest of what a model's tab shows live are Live's (live.ts); `placed` is in the window's pixels. */
+interface Tab extends Live {
 	readonly owner: Owner;
-	readonly view: WebContentsView;
 	/** the session key of a model's tab or an output's; undefined for the person's */
 	readonly agent: string | undefined;
-	/** where it stands when in front, in the window's pixels */
-	placed: Rectangle;
-	behind: boolean;
 	/** what this document was refused, by the one listener that judges its requests */
 	readonly refused: RefusedRequest[];
 	/** what the page asked of the person and nobody was shown, since it was last read */
 	readonly said: string[];
-	/** how wide the model looks at it */
-	readonly size: { width: number };
 	/** the document's HTTP status */
 	status: number;
 	/** what a model's page logged and asked for since it was last read */
 	readonly record: PageRecord;
 	/** the calls that work on it now, and when the last one ended: a page in use is not closed to make room */
 	readonly use: { calls: number; at: number };
-	/** who may act in a model's tab, and its one queue (lease.ts) */
-	readonly lease: Lease;
 }
 
 export interface RefusedRequest {
@@ -64,7 +53,7 @@ export interface RefusedRequest {
 	readonly at: number;
 }
 /** What a model's tab is, for browser/pages.ts. */
-export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use" | "lease"> & { readonly page: WebContents };
+export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use" | "lease" | "point" | "told"> & { readonly page: WebContents };
 
 interface Agent {
 	readonly session: Session;
@@ -173,7 +162,7 @@ export class BrowserTabs {
 		// a message of the model's page would else open on the person's screen before the debugger answers it; the person's own pages show theirs
 		const view = new WebContentsView({ webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, safeDialogs: true, disableDialogs: owner === "model", navigateOnDragDrop: false, spellcheck: false } });
 		const { width, height } = owner === "model" ? MODEL_SIZE : this.#window.getContentBounds();
-		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], size: { width: MODEL_SIZE.width }, status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() }, lease: new Lease() };
+		const tab: Tab = { id: `t${randomBytes(8).toString("hex")}`, owner, view, agent, placed: { x: 0, y: 0, width, height }, behind: true, refused: [], said: [], size: { width: MODEL_SIZE.width, scale: 1 }, status: 0, record: new PageRecord(), use: { calls: 0, at: Date.now() }, lease: new Lease(), work: "", steps: 0, pointer: null, point: () => undefined, told: () => undefined };
 		this.#tabs.set(tab.id, tab);
 		const page = view.webContents;
 		const tell = owner === "model" ? this.#heard : this.#emit;
@@ -236,6 +225,7 @@ export class BrowserTabs {
 	 * use from its first moment, and it is the caller who ends that (`use.calls`).
 	 */
 	async openModel(key: string, url: string, width: number = MODEL_SIZE.width): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
+		const work = key;
 		const agent = this.#agent((key = safeKey(key)));
 		const entry = checkEntry(url, { grants: agent.grants, kisoPorts: this.#kisoPorts() });
 		if (!entry.allow) return { error: entry.reason };
@@ -271,6 +261,7 @@ export class BrowserTabs {
 			await page.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
 			await page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { ...MODEL_SIZE, width, deviceScaleFactor: 1, mobile: false });
 			await page.debugger.sendCommand("Page.setInterceptFileChooserDialog", { enabled: true });
+			liven(tab, work, this.#emit);
 		} catch {
 			this.close(tab.id, "no debugger");
 			return { error: "the debugger could not attach" };
@@ -300,7 +291,7 @@ export class BrowserTabs {
 		const x = Math.max(0, Math.round(rect.x * zoom));
 		const y = Math.max(0, Math.round(rect.y * zoom));
 		// the card's corners, at the page's zoom
-		if (tab.owner !== "model") tab.view.setBorderRadius(Math.round(12 * zoom));
+		tab.view.setBorderRadius(Math.round(12 * zoom));
 		tab.placed = { x, y, width: Math.max(0, Math.min(width - x, Math.round(rect.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(rect.height * zoom))) };
 		this.#place(tab);
 	}
@@ -329,10 +320,20 @@ export class BrowserTabs {
 		else for (const tab of this.#tabs.values()) if (!tab.behind) this.#window.contentView.addChildView(tab.view);
 	}
 
-	/** At its place; a person's tab that is behind just past the window's right edge, at its own size. */
+	/** At its place; a person's tab that is behind just past the window's right edge, at its own size; a model's in its own window. */
 	#place(tab: Tab): void {
-		const out = tab.owner !== "model" && tab.behind; // the model's stand still, in their own window
-		tab.view.setBounds(out ? { ...tab.placed, x: this.#window.getContentBounds().width } : tab.placed);
+		if (tab.owner === "model") return place(tab, this.#window, this.#unseen!, MODEL_SIZE);
+		tab.view.setBounds(tab.behind ? { ...tab.placed, x: this.#window.getContentBounds().width } : tab.placed);
+	}
+
+	/** Kiso's page started listening: it hears of every page of the model's again, as it is now. */
+	models = (): void => [...this.#tabs.values()].forEach((t) => t.owner === "model" && t.told());
+
+	/** The person takes a model's page, or gives it back (lease.ts); kiso's page hears it from the lease. */
+	take(id: string, give: boolean): void {
+		const lease = this.#tabs.get(id)?.lease;
+		if (give) lease?.give();
+		else void lease?.take();
 	}
 
 	/** Over kiso's page. */
@@ -350,7 +351,7 @@ export class BrowserTabs {
 		const tab = this.#tabs.get(id);
 		if (tab === undefined) return;
 		tab.behind = true;
-		this.#window.contentView.addChildView(tab.view, 0);
+		if (tab.owner !== "model") this.#window.contentView.addChildView(tab.view, 0);
 		this.#place(tab);
 	}
 
@@ -361,7 +362,7 @@ export class BrowserTabs {
 		this.#tabs.delete(id);
 		tab.lease.end(reason === "closed" ? "the page was closed" : `the page ${reason === "no debugger" ? "lost its debugger, and with it what was typed in it and where it stood" : reason === "crashed" ? "crashed, and with it what was typed in it and where it stood" : "was closed"}`);
 		const page = tab.view.webContents;
-		(tab.owner === "model" ? this.#unseen! : this.#window).contentView.removeChildView(tab.view);
+		(tab.owner === "model" && tab.behind ? this.#unseen! : this.#window).contentView.removeChildView(tab.view);
 		if (!page.isDestroyed()) {
 			if (page.debugger.isAttached()) page.debugger.detach();
 			page.close();
@@ -370,12 +371,15 @@ export class BrowserTabs {
 			const session = tab.owner === "output" ? this.#output(tab.agent) : this.#agent(tab.agent).session;
 			void session.clearStorageData().then(() => session.clearCache(), () => undefined);
 		}
-		(tab.owner === "model" ? this.#heard : this.#emit)({ type: "closed", tab: id, reason });
+		if (tab.owner === "model") this.#heard({ type: "closed", tab: id, reason });
+		this.#emit({ type: "closed", tab: id, reason });
 	}
 
 	/** Every tab of some owners, as when kiso's page loads again and its tabs are no longer anyone's. */
 	closeAll(owners: readonly Owner[], reason: string): void {
 		for (const tab of [...this.#tabs.values()]) if (owners.includes(tab.owner)) this.close(tab.id, reason);
+		// the page that showed a model's page no longer does
+		for (const tab of this.#tabs.values()) if (tab.owner === "model" && !tab.behind) this.back(tab.id);
 		this.#lifted = false;
 	}
 }

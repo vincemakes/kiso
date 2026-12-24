@@ -85,10 +85,15 @@ const SETTLE_MS = 300;
 /** the model's view of a page: as high as always */
 const HEIGHT = 800;
 
+/** The page's width and height, and how much smaller it is drawn where the person sees it (live.ts): the model's picture and every
+ *  position in the page stay the page's own. */
+export const metrics = (page: WebContents, size: { readonly width: number; readonly scale: number }): Promise<unknown> =>
+	inTime(page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width: size.width, height: HEIGHT, deviceScaleFactor: 1, mobile: false, scale: size.scale }));
+
 /** Its width, kept until another is given, and how far down it stands. */
-export async function frame(page: WebContents, size: { width: number }, view: { readonly width?: number; readonly scroll: number }): Promise<{ readonly top: number; readonly height: number }> {
-	size.width = view.width ?? size.width;
-	await inTime(page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width: size.width, height: HEIGHT, deviceScaleFactor: 1, mobile: false }));
+export async function frame(page: WebContents, size: { width: number; readonly scale: number }, view: { readonly width?: number; readonly scroll: number }, resized: () => void = () => undefined): Promise<{ readonly top: number; readonly height: number }> {
+	if ((view.width ?? size.width) !== size.width) (size.width = view.width!), resized();
+	await metrics(page, size);
 	// in a world of its own: what the page made of `scrollTo` is not asked
 	const run = await apart(page);
 	await run(`scrollTo({ top: ${view.scroll}, behavior: "instant" })`);

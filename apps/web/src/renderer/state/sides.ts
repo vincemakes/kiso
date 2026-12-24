@@ -8,7 +8,7 @@ export type Mode = "rendered" | "source" | "changes" | "image" | "page" | "pdf" 
 /** What Changes shows: the whole branch, what is in no commit yet, or the latest run's own edits. */
 export type Scope = "branch" | "uncommitted" | "run";
 
-/** What one tab holds. A later kind (the model's page) is one more member here, a case in the body and a name on its tab. */
+/** What one tab holds. */
 export type What =
 	| { readonly kind: "start" }
 	| { readonly kind: "outputs" }
@@ -22,7 +22,9 @@ export type What =
 	 *  which loads it again even in a tab that has it */
 	| { readonly kind: "file"; readonly path: string; readonly mode: Mode | null; readonly anew?: number }
 	/** http on localhost or 127.0.0.1 only (state/panels.ts); in the desktop app any site, or "" until an address is typed */
-	| { readonly kind: "page"; readonly url: string; readonly anew?: number };
+	| { readonly kind: "page"; readonly url: string; readonly anew?: number }
+	/** a page of the model's own, live, in the desktop app (state/kisopages.ts) */
+	| { readonly kind: "kiso"; readonly tab: string };
 
 export interface Tab {
 	readonly id: number;
@@ -55,7 +57,7 @@ export function dropSides(sides: Sides, slots: readonly string[]): Sides {
 }
 
 /** One tab for each file and each address; one for every other kind. */
-const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url);
+const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url) && (a.kind !== "kiso" || a.tab === (b as typeof a).tab);
 /** What an open tab takes from being asked for again: the task or the changed file asked for, or that it is loaded anew. A file keeps the mode it was left in. */
 const again = (was: What, now: What): What => ((now.kind === "term" && now.task !== null) || ("anew" in now && now.anew !== undefined) ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
 const nextId = (tabs: readonly Tab[]): number => Math.max(0, ...tabs.map((x) => x.id)) + 1;
@@ -69,6 +71,8 @@ export const opened = (what: What) => (s: Side): Side => {
 	const id = nextId(s.tabs);
 	return { ...s, open: true, front: id, tabs: [...s.tabs, { id, what }] };
 };
+/** A tab beside the others, as a page of the model's appears: it comes to the front only of a strip that has none, and opens nothing. */
+export const alongside = (what: What) => (s: Side): Side => (s.tabs.some((x) => same(x.what, what)) ? s : { ...s, front: s.front ?? nextId(s.tabs), tabs: [...s.tabs, { id: nextId(s.tabs), what }] });
 /** A tab's own choice: its mode, folder, task or address. */
 export const changed = (id: number, what: What) => (s: Side): Side => ({ ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, what } : x)) });
 export const fronted = (id: number) => (s: Side): Side => ({ ...s, front: id });
@@ -89,7 +93,7 @@ export const railKey = (s: Side): Side => (s.open ? { ...hidden(s), rail: true }
 export const railShut = (s: Side): Side => (s.rail ? { ...s, rail: false } : s);
 
 /** A tab whose live frame is kept while another tab is in front: a local page, or a page or pdf of the folder. */
-export const holdsFrame = (what: What): boolean => what.kind === "page" || (what.kind === "file" && /\.(html?|pdf)$/i.test(what.path) && (what.mode === null || what.mode === "page" || what.mode === "pdf"));
+export const holdsFrame = (what: What): boolean => what.kind === "page" || what.kind === "kiso" || (what.kind === "file" && /\.(html?|pdf)$/i.test(what.path) && (what.mode === null || what.mode === "page" || what.mode === "pdf"));
 
 /** The tabs that are drawn: the one in front and, of those with a live page, the FRAMES last used (`used`: ids, the latest last).
  *  An older one loads its page again when it comes to the front, so many tabs never pile up live pages. */
