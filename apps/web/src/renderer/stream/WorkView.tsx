@@ -1,6 +1,7 @@
 import { MeAttachments } from "./Attachments.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { KeyContext, WorkContext } from "./links.js";
+import { KeyContext, OursContext, WorkContext } from "./links.js";
+import { oursOf } from "../rail/derive.js";
 import { PinnedContext } from "./Artifacts.js";
 import { SeenContext } from "./seen.js";
 import { Composer } from "./Composer.js";
@@ -72,6 +73,10 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const down = useLink(session);
 	const { turns, tasks } = session.state;
 	const seen = useMemo(() => turns.flatMap((turn) => turn.items), [turns]);
+	// the turns are grown in place (version says when): the same set kept while what it holds is the same, so ended answers stay still
+	const ours = useRef<ReadonlySet<string>>(new Set());
+	const now = oursOf(turns);
+	if (now.size !== ours.current.size || [...now].some((f) => !ours.current.has(f))) ours.current = now;
 	const elsewhere = elsewhereOf(session.state); // finding #42: another process holds the Work: watched, nothing answered, stopped or sent here
 	const live = isLive(session.state);
 	const running = live && elsewhere === null && !session.stale(); // the state kept from before a switch away says nothing yet about a run
@@ -310,9 +315,11 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 						</div>
 					) : null}
 					{turns.length > 0 ? lead : null}
+					<OursContext.Provider value={ours.current}>
 					{turns.map((turn, i) => (
 						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} last={i === turns.length - 1} />
 					))}
+					</OursContext.Provider>
 					{session.pending().map((w) => (
 						<div key={w.id} className="pend" data-kind="pending-steer">
 							<MeAttachments pictures={w.pictures} files={w.files} />
