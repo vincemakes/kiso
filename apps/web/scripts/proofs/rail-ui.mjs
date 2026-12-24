@@ -72,7 +72,7 @@ check(first === "env" && (await field("env-where")) === "This computer" && (awai
 const icons = await q("JSON.stringify([...document.querySelectorAll('[data-kind=rail] svg')].map((e) => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.width)), c.strokeWidth]; }))").then(JSON.parse);
 check(icons.length >= 6 && icons.every(([w, sw]) => w === 15 && sw === "1.75px"), `every icon in the rail is one size and one stroke (${icons.length} icons, 15 px, 1.75)`);
 await app.click("[data-field=output]");
-check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel]')?.dataset.panel")) === "file" && (await app.count("[data-kind=lightbox]")) === 0 && (await q("document.querySelector('.rail').getBoundingClientRect().width")) <= 1), "an output that is not a picture opens in its own tab, which takes the rail's place");
+check(await waitUntil(async () => (await q("document.querySelector('[data-kind=panel]')?.dataset.panel")) === "files" && (await q("document.querySelector('[data-panel-body=files] .fp')?.title")) === "notes.md" && (await app.count("[data-kind=lightbox]")) === 0 && (await q("document.querySelector('.rail').getBoundingClientRect().width")) <= 1), "an output that is not a picture opens in the Files tab, on that file, which takes the rail's place");
 await app.click("[data-act=panel-close]");
 await waitUntil(async () => (await q("document.querySelector('.rail').getBoundingClientRect().width")) === 268);
 await app.shot("rail-open");

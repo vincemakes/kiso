@@ -83,8 +83,6 @@
 .tdet dt { color: var(--mute); }
 .tdet dd { margin: 0; word-break: break-all; }
 .cmd { margin-bottom: 12px; }
-.crumbs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; font-size: 12.5px; color: var(--mute); }
-.crumbs button:hover { color: var(--ink); }
 .tree { font-size: 13.5px; }
 .tree button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: left; }
 .tree button:hover { background: var(--hover); }
@@ -157,14 +155,20 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 input.hdr-title.edit { width: min(440px, 100%); border: 0; outline: 0; background: transparent; font: inherit; font-weight: 600; font-size: 14px; }
 input.hdr-title.edit:hover { background: transparent; }
 .hdr-title.edit::selection { background: var(--mark); }
-/* the Workbench's strip: a tab for everything open; it scrolls, and + stays beside it. The terminal's own row of tasks wears the same */
-.ptabs, .ttabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.ptabs::-webkit-scrollbar, .ttabs::-webkit-scrollbar { display: none; }
+/* the Workbench's strip: a tab for everything open; it scrolls, and + (a menu) stays beside it */
+.ptabs { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.ptabs::-webkit-scrollbar { display: none; }
 /* room for the front tab's edge, which a strip that scrolls would cut; the margin takes the room back, so nothing moves */
 .ptabs { padding: 3px; margin: -3px; scroll-padding: 3px; }
-.ptabs + .sbtn { margin-right: auto; flex: none; }
-.trow { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 10px; }
-.ttabs { flex: 1; flex-wrap: wrap; padding: 1px; }
+.ptabs + .cm { margin-right: auto; flex: none; }
+.cpill.sbtn { padding: 0; border-radius: 8px; justify-content: center; }
+.cmenu[data-menu="tab-new"] { width: 264px; }
+.cmenu[data-menu="tab-new"] .cm-i { height: 34px; }
+.cmenu[data-menu="tab-new"] .cm-i b { font-weight: 400; }
+.cmenu[data-menu="tab-new"] .cm-i small > .dot { margin-right: 5px; vertical-align: 1px; background: var(--running); }
+.cmenu[data-menu="tab-new"] .cm-i .word { display: none; }
+.cmenu[data-menu="tab-new"] kbd { margin-left: auto; font: inherit; font-size: 12px; letter-spacing: 0.12em; color: var(--faint); }
+.cm-sep { border: 0; border-top: 0.5px solid var(--line); margin: 5px 4px; }
 .ptab { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 200px; height: 32px; padding: 0 6px 0 10px; border-radius: 9px; color: var(--ink2); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .ptab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ptab:hover { background: var(--sunk); }
@@ -183,13 +187,6 @@ input.hdr-title.edit:hover { background: transparent; }
 .urlbar a:hover, .urlbar button:hover:enabled { background: var(--track); }
 .urlbar button:disabled { opacity: 0.35; cursor: default; }
 .urlbar button.show { width: auto; display: block; background: var(--raise); }
-/* finding #10: the finished tasks in one list beside the tabs */
-.pfin { position: relative; flex: none; }
-.pmenu { position: absolute; top: 38px; right: 0; z-index: 40; width: 260px; max-height: 320px; overflow-y: auto; background: var(--raise); border-radius: 12px; box-shadow: var(--float); padding: 4px; }
-.pmenu button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; }
-.pmenu button:hover { background: var(--hover); }
-.pmenu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pmenu button small { flex: none; color: var(--mute); font-size: 12px; }
 .uppill { position: relative; display: flex; flex-direction: column; align-items: center; }
 .upchip { display: inline-flex; align-items: center; height: 30px; border-radius: 15px; background: var(--raise); box-shadow: var(--float); font-size: 12.5px; color: var(--ink2); }
 .upmain { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 6px 0 12px; border-radius: 15px 0 0 15px; font: inherit; color: inherit; }

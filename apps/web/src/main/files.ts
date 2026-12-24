@@ -1,5 +1,7 @@
 import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
-import { extname, isAbsolute, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isSecretLocation } from "@vincemakes/kiso-secrets";
 import { canonicalPath } from "@vincemakes/kiso-code/config";
 import { kisoHome } from "@vincemakes/kiso-runtime";
 import { protectedFiles } from "./agent.js";
@@ -33,7 +35,23 @@ export class Refusal extends Error {
 }
 
 const inside = (root: string, real: string): boolean => real === root || real.startsWith(root + sep);
-const folded = (name: string, dir: boolean): boolean => dir && (name === "node_modules" || name.startsWith("."));
+/** A folder no door opens: node_modules and .git (the disk may ignore case, so .GIT is .git). The person's own doors (the Files tab,
+ *  its file and its pages, the chips) open other dot folders, such as .github; the model's (its browser, its outputs) open none of them,
+ *  as a dot folder can hold credentials. */
+const folded = (name: string, dir: boolean, person = false): boolean => dir && (person ? ["node_modules", ".git"].includes(name.toLowerCase()) : name.toLowerCase() === "node_modules" || name.startsWith("."));
+/** the parts of a real path below the folder's real root, so a link that leads into a folded folder is caught */
+const below = (root: string, real: string): readonly string[] => {
+	let base = root;
+	try {
+		base = realpathSync(root);
+	} catch {
+		// the root's own path then
+	}
+	return relative(base, real).split(sep).filter((p) => p !== "" && p !== ".");
+};
+/** a place the secrets policy names (keys, passwords, `.env`): listed as protected, never read, a folder never opened */
+export const SECRET = "it may hold keys or passwords, which Kiso never reads";
+export const secret = (real: string): boolean => isSecretLocation(real, { home: homedir(), kisoHome: kisoHome(), separator: sep });
 
 /** Places no door reads: the kiso home and the policy's protected files, by real path. */
 function protectedPaths(): { readonly dirs: readonly string[]; readonly files: readonly string[] } {
@@ -46,13 +64,14 @@ export function isProtected(real: string): boolean {
 }
 
 /** The real path of `rel` inside `root` (a real path), or a Refusal. */
-export function resolveInside(root: string, rel: string): string {
+export function resolveInside(root: string, rel: string, person = false): string {
 	if (rel.includes("\0") || isAbsolute(rel)) throw new Refusal(400, "the path must be relative to the folder");
 	const target = resolve(root, rel);
 	if (!inside(root, target)) throw new Refusal(403, "outside the folder");
-	// a folder the listing does not open is not read through either (a dot folder can hold credentials)
+	// a folder the listing does not open is not read through either
 	const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
-	if (parts.slice(0, -1).some((p) => folded(p, true))) throw new Refusal(403, "not listed");
+	if (parts.slice(0, -1).some((p) => folded(p, true, person))) throw new Refusal(403, "not listed");
+	if (secret(target)) throw new Refusal(403, SECRET);
 	let real: string;
 	try {
 		real = realpathSync(target);
@@ -60,15 +79,17 @@ export function resolveInside(root: string, rel: string): string {
 		throw new Refusal(404, "no such file");
 	}
 	if (!inside(root, real)) throw new Refusal(403, "outside the folder");
+	if (below(root, real).slice(0, -1).some((p) => folded(p, true, person))) throw new Refusal(403, "not listed");
 	if (isProtected(real)) throw new Refusal(403, "protected");
+	if (secret(real)) throw new Refusal(403, SECRET);
 	return real;
 }
 
 export function listDir(root: string, rel: string): TreeReply {
-	const dir = resolveInside(root, rel);
+	const dir = resolveInside(root, rel, true);
 	if (!statSync(dir).isDirectory()) throw new Refusal(400, "not a folder");
 	const last = rel.split("/").filter((p) => p !== "" && p !== ".").at(-1);
-	if (last !== undefined && folded(last, true)) throw new Refusal(403, "not listed");
+	if ((last !== undefined && folded(last, true, true)) || folded(below(root, dir).at(-1) ?? "", true, true)) throw new Refusal(403, "not listed");
 	const entries: TreeEntry[] = [];
 	let more = 0;
 	const names = readdirSync(dir, { withFileTypes: true }).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
@@ -86,13 +107,13 @@ export function listDir(root: string, rel: string): TreeReply {
 			continue;
 		}
 		const link = lstatSync(full).isSymbolicLink();
-		if (!inside(root, real)) {
-			entries.push({ name: ent.name, kind: "link", size: 0, outside: true });
+		if (!inside(root, real) || secret(real)) {
+			entries.push({ name: ent.name, kind: inside(root, real) && !link ? (ent.isDirectory() ? "dir" : "file") : "link", size: 0, outside: true });
 			continue;
 		}
 		const stat = statSync(real);
 		const isDir = stat.isDirectory();
-		entries.push({ name: ent.name, kind: link && !isDir ? "link" : isDir ? "dir" : "file", size: isDir ? 0 : stat.size, ...(folded(ent.name, isDir) ? { folded: true as const } : {}) });
+		entries.push({ name: ent.name, kind: link && !isDir ? "link" : isDir ? "dir" : "file", size: isDir ? 0 : stat.size, ...(folded(ent.name, isDir, true) || below(root, real).some((p) => folded(p, true, true)) ? { folded: true as const } : {}) });
 	}
 	return { root, path: rel, entries, more };
 }
@@ -109,7 +130,7 @@ function readHead(path: string, length: number): Buffer {
 }
 
 export function readPreview(root: string, rel: string): FileReply {
-	const file = resolveInside(root, rel);
+	const file = resolveInside(root, rel, true);
 	const stat = statSync(file);
 	if (!stat.isFile()) throw new Refusal(400, "not a file");
 	const mime = IMAGES[extname(file).toLowerCase()];
@@ -126,7 +147,7 @@ export function existing(root: string, paths: unknown): string[] {
 	if (!Array.isArray(paths) || paths.length > 64) throw new Refusal(400, "at most 64 paths");
 	return paths.filter((p): p is string => typeof p === "string" && p.length <= 512).filter((rel) => {
 		try {
-			return statSync(resolveInside(root, rel)).isFile();
+			return statSync(resolveInside(root, rel, true)).isFile();
 		} catch {
 			return false;
 		}

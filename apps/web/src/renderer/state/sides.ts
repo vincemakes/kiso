@@ -15,9 +15,13 @@ export type What =
 	/** `scope`: the view chosen in it (absent: the folder's own first); `path`: the file it was opened at; `tree`: its list
 	 *  of files is shut, where the panel has room for it */
 	| { readonly kind: "changes"; readonly scope?: Scope; readonly path?: string; readonly tree?: false }
-	/** `task`: the task or the commands chosen in it; null: a running task, else the commands */
-	| { readonly kind: "term"; readonly task: string | null }
-	| { readonly kind: "files"; readonly dir: string }
+	/** the latest run's commands (the desktop app's real terminal comes later) */
+	| { readonly kind: "term" }
+	/** the background tasks; `task`: the one asked for, opened and in view */
+	| { readonly kind: "tasks"; readonly task: string | null }
+	/** the folder's tree and one file of it beside it: `path` the file (null: none yet), `mode` its view, `open` the folders opened,
+	 *  `tree` false: the tree hidden; `anew` as a file's */
+	| { readonly kind: "files"; readonly path: string | null; readonly mode: Mode | null; readonly open: readonly string[]; readonly tree?: boolean; readonly anew?: number }
 	/** a path of the folder, or `log:<work>/<seq>/<n>`; `mode` null: the file's own first mode; `anew`: when Open on a page card asked for it,
 	 *  which loads it again even in a tab that has it */
 	| { readonly kind: "file"; readonly path: string; readonly mode: Mode | null; readonly anew?: number }
@@ -59,11 +63,25 @@ export function dropSides(sides: Sides, slots: readonly string[]): Sides {
 /** One tab for each file and each address; one for every other kind. */
 const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url) && (a.kind !== "kiso" || a.tab === (b as typeof a).tab);
 /** What an open tab takes from being asked for again: the task or the changed file asked for, or that it is loaded anew. A file keeps the mode it was left in. */
-const again = (was: What, now: What): What => ((now.kind === "term" && now.task !== null) || ("anew" in now && now.anew !== undefined) ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
+const again = (was: What, now: What): What => (now.kind === "files" && was.kind === "files" ? (now.path === null ? was : files(was, now)) : (now.kind === "tasks" && now.task !== null) || ("anew" in now && now.anew !== undefined) ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
+/** The Files tab asked for a file: its folders opened too; the mode it was left in when the same file is asked for; and a page's "loaded
+ *  anew" only for the file it was asked for, never carried to the next one. */
+function files(was: Extract<What, { kind: "files" }>, now: Extract<What, { kind: "files" }>): What {
+	const { anew, ...rest } = was;
+	const same = now.path === was.path;
+	const fresh = now.anew ?? (same ? anew : undefined);
+	return { ...rest, path: now.path, mode: same && now.mode === null ? was.mode : now.mode, open: [...new Set([...was.open, ...now.open])], ...(fresh === undefined ? {} : { anew: fresh }) };
+}
 const nextId = (tabs: readonly Tab[]): number => Math.max(0, ...tabs.map((x) => x.id)) + 1;
 
 /** Open `what`: its tab comes to the front; else a start page in front turns into it; else it is a new tab. */
-export const opened = (what: What) => (s: Side): Side => {
+export const FILES: What = { kind: "files", path: null, mode: null, open: [] };
+/** A file of the folder opens in the Files tab, its folders opened down to it; a tool's picture (`log:`) and a file of an added folder
+ *  (an absolute path) keep a tab of their own. */
+export const inFiles = (w: What): What =>
+	w.kind !== "file" || w.path.startsWith("log:") || w.path.startsWith("/") ? w : { kind: "files", path: w.path, mode: w.mode, open: w.path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/")), ...(w.anew === undefined ? {} : { anew: w.anew }) };
+export const opened = (asked: What) => (s: Side): Side => {
+	const what = inFiles(asked);
 	const has = s.tabs.find((x) => same(x.what, what));
 	if (has !== undefined) return { ...s, open: true, front: has.id, tabs: s.tabs.map((x) => (x.id === has.id ? { ...x, what: again(x.what, what) } : x)) };
 	const front = s.tabs.find((x) => x.id === s.front);
@@ -93,7 +111,7 @@ export const railKey = (s: Side): Side => (s.open ? { ...hidden(s), rail: true }
 export const railShut = (s: Side): Side => (s.rail ? { ...s, rail: false } : s);
 
 /** A tab whose live frame is kept while another tab is in front: a local page, or a page or pdf of the folder. */
-export const holdsFrame = (what: What): boolean => what.kind === "page" || what.kind === "kiso" || (what.kind === "file" && /\.(html?|pdf)$/i.test(what.path) && (what.mode === null || what.mode === "page" || what.mode === "pdf"));
+export const holdsFrame = (what: What): boolean => what.kind === "page" || what.kind === "kiso" || ((what.kind === "file" || what.kind === "files") && /\.(html?|pdf)$/i.test(what.path ?? "") && (what.mode === null || what.mode === "page" || what.mode === "pdf"));
 
 /** The tabs that are drawn: the one in front and, of those with a live page, the FRAMES last used (`used`: ids, the latest last).
  *  An older one loads its page again when it comes to the front, so many tabs never pile up live pages. */

@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { checker, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
+import { checker, openFile, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("switch");
 const site = createServer((req, res) => res.writeHead(200, { "content-type": "text/html" }).end(`<title>site</title><body>${req.url}</body>`));
@@ -25,7 +25,6 @@ async function open(env) {
 		await sleep(400);
 		await app.eval(`${front(`[data-field=${field}]`)}?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
 	};
-	const newTab = async () => { await app.eval(`document.querySelector("[data-act=tab-new]").click()`); await waitUntil(() => app.eval(`${front("[data-field=start]")} !== null`)); };
 	const tiles = () => app.eval(`[...${front(".go")}.children].map((b) => b.dataset.open).join()`);
 	const hint = () => app.eval(`${front("[data-field=start]")}.placeholder`);
 	const doors = () => app.eval("[typeof window.kisoBrowser, typeof window.kisoPathOf].join()");
@@ -35,11 +34,11 @@ async function open(env) {
 	await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 30_000);
 	await app.eval(`document.querySelector("[data-act=workbench]").click()`);
 	await waitUntil(() => app.eval(`${front("[data-field=start]")} !== null`));
-	return { app, views, type, newTab, tiles, hint, doors, hears };
+	return { app, views, type, tiles, hint, doors, hears };
 }
 
 {
-	const { app, views, type, newTab, tiles, hint, doors, hears } = await open({});
+	const { app, views, type, tiles, hint, doors, hears } = await open({});
 	check((await app.main("process.env.KISO_DESKTOP_VIEW ?? null")) === null, "no variable is set");
 	check((await doors()) === "object,function" && (await hears()), "on: the page has its door, and main hears it");
 	check((await tiles()) === "changes,page,files,term" && (await hint()) === "Open a file or a web address", "the Browser tile is there, and the field takes a web address");
@@ -62,15 +61,14 @@ async function open(env) {
 	check(drawn.length === 2 && drawn.every(Boolean), `kiso's page is drawn in no site's view, gone to or opened (${drawn.length} looked at)`);
 	await app.eval(`window.kisoBrowser.call({ op: "close", tab: ${JSON.stringify(asked.tab)} })`);
 
-	await newTab();
-	await type("start", "made.html");
+	await openFile(app, "made.html");
 	check(await waitUntil(async () => (await views()).map(([who]) => who).sort().join() === "kiso,other,person", 15_000), `kiso, the person's site and a page made here are in three partitions (${JSON.stringify((await views()).map(([who]) => who))})`);
 	await app.quit(true);
 	await app.exited;
 }
 
 {
-	const { app, views, type, newTab, tiles, hint, doors, hears } = await open({ KISO_DESKTOP_VIEW: "0" });
+	const { app, views, type, tiles, hint, doors, hears } = await open({ KISO_DESKTOP_VIEW: "0" });
 	check((await doors()) === "undefined,function" && !(await hears()), "KISO_DESKTOP_VIEW=0: the page has no door, and main hears no call");
 	check((await tiles()) === "changes,files,term" && (await hint()) === "Open a file or a local address", "no Browser tile, and the field takes a local address");
 	await type("start", "https://example.com");
@@ -80,8 +78,7 @@ async function open(env) {
 	check(await waitUntil(async () => (await frame()) === `${S}/one allow-scripts allow-same-origin allow-forms`, 10_000), `an address of this computer opens in a sandboxed frame (${await frame()})`);
 	await type("url", "https://example.com");
 	check((await waitUntil(async () => (await app.count(`.tabpane:not([style*="none"]) .pnote.warn`)) === 1, 5_000)) && (await frame()).startsWith(`${S}/one `), "and its bar refuses a site elsewhere too");
-	await newTab();
-	await type("start", "made.html");
+	await openFile(app, "made.html");
 	check(await waitUntil(() => app.eval(`${front("iframe.pageview")}?.getAttribute("sandbox") === "allow-scripts"`), 15_000), "a page made here is in its frame");
 	check((await views()).length === 1, "and the window has kiso's view alone");
 	await app.quit(true);

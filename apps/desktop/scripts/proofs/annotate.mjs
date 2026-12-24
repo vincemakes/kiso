@@ -8,7 +8,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { checker, scratch, sleep, start, waitUntil } from "./lib.mjs";
+import { browse, checker, fromMenu, scratch, sleep, start, waitUntil } from "./lib.mjs";
 
 const { check: told, verdict } = checker("annotate");
 let failed = 0;
@@ -280,15 +280,13 @@ check((await app.main("globalThis.asks")) === 0, "off again, the page is asked n
 // on, but its tab hidden behind another: asked nothing either
 await toggle();
 await sleep(500);
-await app.eval(`document.querySelector("[data-act=tab-new]").click()`);
+await fromMenu(app, "files");
 await sleep(600);
 await app.main("(globalThis.asks = 0)");
 await sleep(1_500);
 check((await app.main("globalThis.asks")) === 0, `on, its tab behind another: asked nothing (${await app.main("globalThis.asks")})`);
 // two tabs: the second page's layer has none of the first one's pins
-await setField(front("[data-field=start]"), `${S}/second`);
-await sleep(300);
-await app.eval(`${front("[data-field=start]")}.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+await browse(app, `${S}/second`);
 await waitUntil(async () => (await app.main(`${person}.length`)) === 2, 10_000);
 await sleep(800);
 await toggle();

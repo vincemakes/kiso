@@ -1,6 +1,6 @@
-// The Workbench's new tab in the app as it is by default. What is drawn, read from the window server at the screen's
+// The Workbench's start page in the app as it is by default. What is drawn, read from the window server at the screen's
 // own pixels: the start field's focus ring as wide on each of its four sides, and the front tab's edge there on all four, as wide as with
-// nothing clipped. What the field opens: a file it finds, else a site; and the Browser tile's empty page tab, its address bar in focus.
+// nothing clipped. What the field opens: a file it finds (in the Files tab), else a site; and the Browser tile's empty page tab, its address bar in focus.
 // SHOTS=<dir> keeps the pictures, and opens the real example.com. Opens a window: run it on a machine nobody is using.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, writeFileSync } from "node:fs";
@@ -23,7 +23,13 @@ if (!process.env.SHOTS) await app.main(`(electron.session.fromPartition("kiso-pe
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
 const fill = (field, text) => app.eval(`(() => { const el = ${front(`[data-field=${field}]`)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 const enter = (field) => app.eval(`${front(`[data-field=${field}]`)}?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
-const newTab = async () => { await app.eval(`document.querySelector("[data-act=tab-new]").click()`); await waitUntil(() => app.eval(`${front("[data-field=start]")} !== null`)); };
+/** the start page: what the right side shows with no tab in it ("+" opens a menu, not a start page) */
+const newTab = async () => {
+	await app.eval(`[...document.querySelectorAll(".ptabs [data-act=tab-close]")].forEach((b) => b.click())`);
+	await waitUntil(async () => (await app.count("[data-kind=panel]")) === 0);
+	await app.eval(`document.querySelector("[data-act=workbench]").click()`);
+	await waitUntil(() => app.eval(`${front("[data-field=start]")} !== null`));
+};
 const shown = () => app.eval(`document.querySelector(".ptab.on")?.dataset.what + " " + (${front("[data-path]")}?.dataset.path ?? ${front("[data-field=url]")}?.value ?? "")`);
 const views = () => app.main(`${W}.contentView.children.length`);
 
@@ -88,9 +94,9 @@ const opens = async (typed, want, name) => {
 	if (name) for (const theme of ["dark", "light"]) (await app.main(`(electron.nativeTheme.themeSource = "${theme}", 0)`), await sleep(1_500), await shot(`${name}-${theme}`));
 };
 // Enter comes at once, before the folder's files are known: the field waits for them rather than guess
-await opens("README.md", "file README.md");
-await opens("index.ts", "file index.ts");
-await opens("example.net", "file notes.example.net.txt");
+await opens("README.md", "files README.md");
+await opens("index.ts", "files index.ts");
+await opens("example.net", "files notes.example.net.txt");
 await opens("https://example.com", "page https://example.com/", "site");
 await opens("example.org", "page https://example.org/");
 await opens("example.org/path", "page https://example.org/path");

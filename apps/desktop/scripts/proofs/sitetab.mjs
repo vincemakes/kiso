@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checker, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
+import { browse, checker, openFile, says, scratch, sleep, start, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("site tab");
 const peeks = [];
@@ -27,12 +27,17 @@ writeFileSync(join(work, "made.html"), `<title>made</title><body style="margin:0
 const app = await start({ home: scratch("sitetab"), workspace: work, script: [says("Seen.")] });
 
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
+/** the field's value as the page holds it */
+const valueOf = (field) => app.eval(`${front(`[data-field=${field}]`)}?.value ?? null`);
+/** Typed into a field, and Enter pressed once the field holds it: once, so an Enter that gets lost is a red, not hidden by a second. */
 const type = async (field, text) => {
 	await app.eval(`(() => { const el = ${front(`[data-field=${field}]`)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	await sleep(400);
+	if (!(await waitUntil(async () => (await valueOf(field)) === text, 5_000))) console.log(`the ${field} field does not hold ${text}: ${await valueOf(field)}`);
 	await app.eval(`${front(`[data-field=${field}]`)}?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
 	await sleep(300);
 };
+/** for a red: what the bar holds, what has the focus, and the top view's address */
+const where = async () => JSON.stringify({ bar: await valueOf("url"), focus: await app.eval(`(() => { const e = document.activeElement; return e === null ? null : [e.tagName, e.dataset.field ?? e.dataset.act ?? e.className].join(" "); })()`), view: await topUrl() });
 const W = "electron.BaseWindow.getAllWindows()[0]";
 /** the views, bottom first: kiso, person, output (another partition) */
 const stack = () => app.main(`${W}.contentView.children.map((v) => v.webContents.session === electron.session.defaultSession ? "kiso" : v.webContents.session === electron.session.fromPartition("kiso-person") ? "person" : "output").join(" ")`);
@@ -143,21 +148,17 @@ const typed = await inTop(`[document.activeElement === f, f.value, ev.join(" ")]
 check(/^true\|\u4e2d\u6587\|compositionstart:.*compositionend:\u4e2d\u6587$/.test(typed), `a composition into the site's focused field: its words reach the page (${typed})`);
 
 // three tabs, three views
-await app.eval(`document.querySelector("[data-act=tab-new]").click()`);
-await sleep(400);
-await type("start", `${S}/three`);
-await app.eval(`document.querySelector("[data-act=tab-new]").click()`);
-await sleep(400);
-await type("start", `${S}/four`);
+await browse(app, `${S}/three`);
+await browse(app, `${S}/four`);
 check(await waitUntil(async () => /^(person ){2}kiso person$/.test(await stack()), 10_000), `three page tabs, three views of the person's (${await stack()})`);
 
 // a page the model made: its own partition, held to its server, none of the person's cookies
 await type("url", `${S}/set`);
-await waitUntil(async () => (await topUrl()) === `${S}/set`);
-await app.eval(`document.querySelector("[data-act=tab-new]").click()`);
-await sleep(400);
-await type("start", "made.html");
+check(await waitUntil(async () => (await topUrl()) === `${S}/set`, 10_000), `the person's tab goes to the site's page that signs them in (${await where()})`);
+await openFile(app, "made.html");
 check(await waitUntil(async () => (await stack()).endsWith("output"), 15_000), `an HTML output opens in a view, in neither the person's partition nor kiso's (${await stack()})`);
+// its view is there before its page is: the address once it has one
+await waitUntil(async () => (await topUrl()) !== "", 10_000);
 const made = await topUrl();
 check(/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(made) && !made.startsWith(S) && !made.startsWith(app.origin), `on its preview server (${made})`);
 await inTop(`location.href = "${S}/one"; window.open("${S}/two"); 0`);

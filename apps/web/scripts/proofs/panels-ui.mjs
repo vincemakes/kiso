@@ -56,9 +56,13 @@ const type = async (field, text) => {
 	await q(`${front(`[data-field=${field}]`)}?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
 	await sleep(300);
 };
+/** "+" opens a menu: the entry of that kind in it */
+const menu = async (kind) => (await app.click("[data-act=tab-new]"), await waitUntil(async () => (await app.count(`[data-menu=tab-new] [data-open=${kind}]`)) === 1), await app.click(`[data-menu=tab-new] [data-open=${kind}]`));
 const openFile = async (name) => {
-	await app.click("[data-act=tab-new]");
-	await type("start", name);
+	await menu("files");
+	await type("files-filter", name);
+	await waitUntil(async () => (await app.count(`[data-found="${name}"]`)) === 1);
+	await app.click(`[data-found="${name}"]`);
 	return waitUntil(async () => (await q(`${front("[data-panel-body=open]")}?.dataset.path`)) === name);
 };
 await app.click("[data-act=workbench]");
@@ -82,24 +86,21 @@ await sleep(900);
 g = await geo();
 check(g.panelLeft === g.mainLeft, "full screen: it covers the Work, up to the rail");
 await app.click("[data-act=panel-full]");
-await app.click("[data-act=tab-new]");
-await app.click("[data-open=files]");
-check(await waitUntil(async () => (await app.count("[data-entry]")) >= 3), "Files lists the folder");
-check((await q(`document.querySelector('[data-entry="node_modules"]').dataset.folded`)) === "true" && (await app.text('[data-entry="node_modules"]')).includes("not listed"), "dependencies are folded as not listed");
-check((await app.text('[data-entry="README.md"]')).includes("changed"), "the file the run changed is marked");
+await menu("files");
+check(await waitUntil(async () => (await app.count("[data-entry]")) >= 3) && (await tabs()) === "changes,files", "the menu's Files opens the folder's tree");
+check((await q(`document.querySelector('[data-entry="node_modules"]').classList.contains('shut')`)) && (await app.click('[data-entry="node_modules"]'), await waitUntil(async () => (await app.text("[data-kind=file-why]"))?.includes("does not open this folder"))), "dependencies are a row that does not open, and a click says why");
+check((await q(`document.querySelector('[data-entry="README.md"]').dataset.mark`)) === "M", "the file the run changed is marked");
 await q(`document.querySelector('[data-entry="README.md"]').click()`);
-check(await waitUntil(async () => (await q(`document.querySelector('.mdprev h1')?.textContent`)) === "Title") && (await tabs()) === "changes,files,file", "a file opens in its own tab, markdown drawn; Files stays");
-await app.click(".ptab[data-what=files]");
+check(await waitUntil(async () => (await q(`document.querySelector('.mdprev h1')?.textContent`)) === "Title") && (await tabs()) === "changes,files", "a file opens beside the tree in the same tab, markdown drawn");
 await q(`document.querySelector('[data-entry="README.md"]').click()`);
-check((await tabs()) === "changes,files,file", "the same file comes to the front, not a second time");
-await app.click("[data-act=tab-new]");
-await app.click("[data-open=tasks]");
-check(await waitUntil(async () => (await q(`document.querySelector('.ttabs .ptab.on')?.dataset.task ?? ''`)).startsWith("t")), "Background tasks opens the Terminal on the running task");
-await app.click("[data-act=tab-new]");
-await app.click("[data-open=term]");
-check(await waitUntil(async () => (await q(`document.querySelector('[data-log=task]')?.textContent ?? ''`)).includes(devUrl), 15_000), "the Terminal shows the background task's log");
-check((await q("[...document.querySelectorAll('.ttabs [data-task]')].map((e) => e.dataset.task).join()")).endsWith(",commands"), "with a row of its own: the running task, then the run's commands");
-await app.click("[data-act=tab-new]");
+check((await tabs()) === "changes,files", "the same file again: no second tab");
+await menu("tasks");
+check(await waitUntil(async () => (await q(`document.querySelector('[data-panel-body=tasks] [data-status=running] [data-log=task]')?.textContent ?? ''`)).includes(devUrl), 15_000), "the menu's Background tasks: the running task on top, its log open");
+await menu("term");
+check(await waitUntil(async () => (await app.count("[data-panel-body=term]")) === 1) && (await tabs()) === "changes,files,tasks,term", "the Terminal has a tab of its own: the run's commands");
+// the start page is what an empty right side shows: every tab closed, the Workbench opened again
+while ((await app.count(".ptabs .ptab")) > 0) await app.click(".ptab.on [data-act=tab-close]");
+await app.click("[data-act=workbench]");
 check(await waitUntil(async () => (await q(`${front("[data-local]")}?.dataset.local`)) === devUrl), "the start page lists the dev server's address found in the log");
 await q(`${front("[data-local]")}.click()`);
 check(await waitUntil(async () => (await q(`document.querySelector('[data-frame]')?.dataset.frame ?? ''`)) === devUrl && (await q(`document.querySelector('.ptab.on')?.textContent`)) === devUrl.replace(/^https?:\/\//, ""), 10_000), "it loads in a page tab named by its address");
@@ -110,11 +111,9 @@ check((await app.count(".pnote.warn")) === 1 && (await q(`document.querySelector
 await type("url", `localhost:${await q("location.port")}`);
 check((await app.count(".pnote.warn")) === 1 && (await q(`document.querySelector('[data-frame]').dataset.frame`)) === devUrl, "this app's own address is refused too");
 await app.shot("workbench-page");
-await app.click("[data-act=tab-new]");
-await type("start", `${devUrl}other`);
-check(await waitUntil(async () => (await app.count("[data-frame]")) === 2), "another address opens a second page tab; the first keeps its frame behind");
+await menu("term");
 await app.click(".ptab.on [data-act=tab-close]");
-check(await waitUntil(async () => (await app.count("[data-frame]")) === 1), "a tab closes; the other stays");
+check(await waitUntil(async () => (await app.count("[data-frame]")) === 1 && (await tabs()) === "page"), "a tab closes; the other stays, its frame kept");
 // "Show the model": into the box, nothing sent
 const box = () => q(`document.querySelector('[data-kind=composer] textarea').value`);
 const turns = () => app.count("[data-kind=footer]");
@@ -157,15 +156,14 @@ await app.shot("workbench-show");
 // two pages of one folder share a preview server: closing one tab leaves the other's running
 const frameOf = () => q(`${front("iframe.pageview")}?.dataset.frame ?? ''`);
 const served = [];
-for (const name of ["a.html", "b.html"]) {
+for (const name of ["b.html", "a.html"]) {
 	await openFile(name);
-	await waitUntil(async () => (await frameOf()) !== "");
+	await waitUntil(async () => (await frameOf()).endsWith(`/${name}`));
 	served.push(await frameOf());
 }
 const reached = (url) => fetch(url).then((r) => r.status, () => "closed");
-await app.click(".ptab.on [data-act=tab-close]");
 await sleep(500);
-check((await reached(served[0])) === 200, "closing one page of a folder leaves the other's preview running");
+check((await reached(served[1])) === 200, "another page of the folder in the Files tab is served at once");
 // the model writes the file in view (a.html: b.html's tab is closed): its page is loaded again. It reads it first: a write over a
 // file it has not read is refused, and nothing would change
 await q(`${front("iframe.pageview")}.dataset.old = "1"`);
@@ -178,14 +176,17 @@ check(await waitUntil(async () => (saw = await shown(), !JSON.parse(saw).lightbo
 const body = () => q(`${front("[data-panel-body=open]")}?.textContent ?? ''`);
 await openFile("note.txt");
 check(await waitUntil(async () => (await body()).includes("first words")), "a text file opens");
-check(await waitUntil(() => q("(() => { const t = document.querySelector('.ptabs .ptab.on'), a = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect(); const all = [...t.parentElement.children].map((e) => { const r = e.getBoundingClientRect(), cut = Math.max(s.left - r.left, r.right - s.right), key = getComputedStyle(e.querySelector('.ptab-x')).visibility === 'visible'; return { cut, key }; }); return t.parentElement.scrollWidth > s.width && a.left >= s.left - 1 && a.right <= s.right + 1 && all.some((x) => x.cut > 2) && all.every((x) => (x.cut > 2 ? !x.key : x.cut > 0 || x.key)); })()")), "a strip that scrolls shows the whole tab in front, a start page that turned into a file included; a tab cut at the edge has no close key to press");
+await menu("changes");
+await menu("tasks");
+await app.click(".ptab[data-what=files]");
+check(await waitUntil(() => q("(() => { const t = document.querySelector('.ptabs .ptab.on'), a = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect(); const all = [...t.parentElement.children].map((e) => { const r = e.getBoundingClientRect(), cut = Math.max(s.left - r.left, r.right - s.right), key = getComputedStyle(e.querySelector('.ptab-x')).visibility === 'visible'; return { cut, key }; }); return t.parentElement.scrollWidth > s.width && a.left >= s.left - 1 && a.right <= s.right + 1 && all.some((x) => x.cut > 2) && all.every((x) => (x.cut > 2 ? !x.key : x.cut > 0 || x.key)); })()")), "a strip that scrolls shows the whole tab in front; a tab cut at the edge has no close key to press");
 writeFileSync(join(workspace, "note.txt"), "second words\n");
-await app.click(".ptab[data-what=term]");
-await app.click(".ptab[title='note.txt']");
+await menu("term");
+await app.click(".ptab[data-what=files]");
 check(await waitUntil(async () => (await body()).includes("second words")), "changed on disk: the tab shows the new content when it comes back");
 rmSync(join(workspace, "note.txt"));
-await app.click(".ptab[data-what=term]");
-await app.click(".ptab[title='note.txt']");
+await menu("term");
+await app.click(".ptab[data-what=files]");
 check(await waitUntil(async () => (await body()).includes("not available") && !(await body()).includes("second words")), "deleted: the tab stays and says the file is not available");
 const open = await app.count(".ptabs .ptab");
 await app.click("[data-act=panel-close]");

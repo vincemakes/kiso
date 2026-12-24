@@ -131,6 +131,7 @@ await app.click("[data-act=change-tree]");
 check(await gone(".ctree") && (await q("document.querySelector('.chg-list').scrollTop")) === at, "the key shuts the tree, and the cards stay where they were");
 await app.click("[data-act=tab-new]");
 await waitUntil(async () => (await app.count("[data-open=files]")) === 1);
+await key("Escape", 27); // the "+" menu, opened and shut again
 await app.click(".ptab[data-what=changes]");
 await waitUntil(async () => (await app.count(".chg-list")) === 1);
 check((await app.count(".ctree")) === 0, "it stays shut while another tab was in front");

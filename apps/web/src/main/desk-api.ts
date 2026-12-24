@@ -263,7 +263,7 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			// the address a running task printed: may the page frame it? (a browser cannot tell a refused frame from a drawn one)
 			if (typeof body["served"] === "string") return json(200, body["any"] === true ? { answers: await answers(body["served"]) } : { framable: await framable(body["served"]) });
 			if (space === null) return json(404, {});
-			const entry = resolveInside(realpathSync(space.workspace), String(body["path"] ?? ""));
+			const entry = resolveInside(realpathSync(space.workspace), String(body["path"] ?? ""), true);
 			if (!statSync(entry).isFile() || artifactKind(entry) === undefined) throw new Refusal(400, "not a page, a document or media");
 			const host = req.headers.host ?? "";
 			return json(200, { url: await ctx.previews.open(entry, host, `http://${host}`, body["thumb"] === true) });

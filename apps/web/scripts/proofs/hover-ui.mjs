@@ -19,12 +19,13 @@ const app = await launchApp({ data: scratch("hv-data"), workspace, env: { KISO_W
 const q = (js) => app.evaluate(js);
 const front = (sel) => `document.querySelector('.tabpane:not([style*="none"]) ${sel}')`;
 const there = (el) => waitUntil(() => q(`${el} !== null`));
-const start = async () => { await app.click("[data-act=tab-new]"); await there(front("[data-field=start]")); };
 const openFile = async (name) => {
-	await start();
-	await q(`(() => { const el = ${front("[data-field=start]")}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(name)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	await there(front(`[data-hit="${name}"]`));
-	await q(`${front(`[data-hit="${name}"]`)}.click()`);
+	await app.click("[data-act=tab-new]");
+	await there(`document.querySelector('[data-menu=tab-new] [data-open=files]')`);
+	await app.click("[data-menu=tab-new] [data-open=files]");
+	await q(`(() => { const el = ${front("[data-field=files-filter]")}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(name)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	await there(front(`[data-found="${name}"]`));
+	await q(`${front(`[data-found="${name}"]`)}.click()`);
 	await there(front(`[data-path="${name}"]`));
 };
 const move = (at) => app.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
@@ -70,7 +71,18 @@ await hover("Output", front(".pill[data-task-output]"), false);
 await q(`${front(".pill[data-local]")}.click()`);
 await hover("page tab", front(".urlbar [data-act=show-model]"), true);
 await openFile("README.md");
-await hover("file pane", front(".modes [data-act=show-model]"), true);
+{
+	// the Files tab's header: Show Kiso is a key with an eye and no words, like the tree's key beside it; it answers under the pointer
+	const el = front(".fvh [data-act=show-model]");
+	await there(el);
+	await move({ x: 2, y: 2 });
+	await sleep(250);
+	const rest = await look(el);
+	await move(await q(`(() => { const r = ${el}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+	await sleep(250);
+	const on = await look(el);
+	check(!rest.hovered && on.hovered && on.ground !== rest.ground && (await q(`${el}.getAttribute("aria-label")`)) === "Show Kiso", `the file's header: Show Kiso is a named key that answers under the pointer (${rest.ground} -> ${on.ground})`);
+}
 await openFile("shot.png");
 // a picture that was sent opens large
 await there(front(".imgprev"));

@@ -45,9 +45,9 @@ const last = (p) => q(`[...document.querySelectorAll('[data-change="${p}"] .a')]
 await waitUntil(async () => (await last("index.html")) !== ""); // its lines are read when its card comes into view
 check((await head("index.html")).includes("+14") && (await head("README.md")).includes("+7") && !/^\+?\s*$/.test(await last("index.html")), `a new file's lines are its lines, no empty one after the last (${await head("index.html")} / ${await head("README.md")} / last "${await last("index.html")}")`);
 // Files: new files are new, the edited one changed
-await app.click("[data-act=tab-new]"); await app.click("[data-open=files]"); await waitUntil(async () => (await app.count("[data-entry]")) >= 3);
-const mark = (n) => q(`document.querySelector('[data-entry="${n}"] span')?.textContent ?? ''`);
-check((await mark("index.html")) === "new" && (await mark("README.md")) === "new" && (await mark("app.js")) === "changed", `Files: the new files say new, the edited one changed (${await mark("index.html")}, ${await mark("app.js")})`);
+await app.click("[data-act=tab-new]"); await app.click("[data-menu=tab-new] [data-open=files]"); await waitUntil(async () => (await app.count("[data-entry]")) >= 3);
+const mark = (n) => q(`document.querySelector('[data-entry="${n}"]')?.dataset.mark ?? ''`);
+check((await mark("index.html")) === "A" && (await mark("README.md")) === "A" && (await mark("app.js")) === "M", `Files: the new files are marked A, the edited one M (${await mark("index.html")}, ${await mark("app.js")})`);
 // code is coloured in its Code view, and reads the same
 await q(`document.querySelector('[data-entry="app.js"]').click()`); await waitUntil(async () => (await app.count("[data-panel-body=open]")) > 0);
 await q(`[...document.querySelectorAll('.tabpane:not([style*="none"]) button')].find((b) => b.textContent.trim() === "Code")?.click()`);
