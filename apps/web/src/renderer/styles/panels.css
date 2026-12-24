@@ -77,12 +77,9 @@
 [data-tok="str"] { color: var(--green); }
 [data-tok="num"] { color: var(--warn); }
 [data-tok="kw"] { color: var(--violet); }
-.tmeta { padding: 4px 0 8px; }
-.tmeta b { font-weight: 600; }
 .tdet { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 12.5px; }
 .tdet dt { color: var(--mute); }
 .tdet dd { margin: 0; word-break: break-all; }
-.cmd { margin-bottom: 12px; }
 .tree { font-size: 13.5px; }
 .tree button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: left; }
 .tree button:hover { background: var(--hover); }

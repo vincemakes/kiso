@@ -2,7 +2,7 @@
 // from this tree and installed, with what they need, into a folder of their own. Nothing is published, and nothing here is read by the
 // root build. The root must be built first (`npm ci && npm run build` at the top of the repository).
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,14 +27,17 @@ const need = (name) => {
 };
 need("@vincemakes/kiso-web");
 Object.keys(own.dependencies).forEach(need); // what the app itself names
+// and what it names from npm (the terminal's, ADR-0068), at the exact versions its manifest pins
+const fromNpm = Object.fromEntries(Object.entries(own.dependencies).filter(([name]) => !name.startsWith("@vincemakes/")));
 
 const staging = join(here, "staging");
 rmSync(staging, { recursive: true, force: true });
 mkdirSync(join(staging, "packs"), { recursive: true });
 step(`packing ${needed.size} kiso packages`);
-const dependencies = Object.fromEntries([...needed].map((name) => [name, `file:packs/${run("npm", ["pack", "--loglevel=error", "-w", name, "--pack-destination", join(staging, "packs")], root).trim().split("\n").at(-1)}`]));
+const dependencies = { ...fromNpm, ...Object.fromEntries([...needed].map((name) => [name, `file:packs/${run("npm", ["pack", "--loglevel=error", "-w", name, "--pack-destination", join(staging, "packs")], root).trim().split("\n").at(-1)}`])) };
 
 run(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.build.json"], here);
+cpSync(join(here, "src/terminal/page.html"), join(here, "dist/terminal/page.html"));
 cpSync(join(here, "dist"), join(staging, "dist"), { recursive: true });
 const { name, version, description, type, main } = own;
 writeFileSync(join(staging, "package.json"), JSON.stringify({ name, version, description, type, main, author: "vincemakes", license: "MIT", private: true, dependencies }));
@@ -67,7 +70,12 @@ await build({
 	},
 });
 const app = join(release, "mac-arm64/Kiso.app");
-for (const name of Object.keys(own.dependencies)) if (!existsSync(join(app, "Contents/Resources/app/node_modules", name, "dist/index.js"))) throw new Error(`${name} is not in the built app`);
+for (const name of Object.keys(own.dependencies)) if (!existsSync(join(app, "Contents/Resources/app/node_modules", name, name in fromNpm ? "package.json" : "dist/index.js"))) throw new Error(`${name} is not in the built app`);
+// node-pty's tarball holds spawn-helper without its executable bit, and nothing of node-pty's sets it (ADR-0068, 3.1): set here, before
+// the bundle is signed, and checked
+const helper = join(app, "Contents/Resources/app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper");
+chmodSync(helper, 0o755);
+if ((statSync(helper).mode & 0o111) !== 0o111) throw new Error(`${helper} is not executable`);
 // signed here and not by the builder, which signs nothing in a pull request's build; "-" is no identity, so no secret is involved
 run("codesign", ["--force", "--deep", "--sign", "-", app]);
 run("codesign", ["--verify", "--deep", "--strict", app]);

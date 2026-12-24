@@ -7,6 +7,8 @@ export interface MenuActions {
 	readonly about: () => void;
 	readonly newConversation: () => void;
 	readonly openFolder: () => void;
+	/** ⌘W: the focused terminal's tab, else the window */
+	readonly close: () => void;
 	readonly settings: () => void;
 	readonly sidebar: () => void;
 	readonly reload: () => void;
@@ -24,7 +26,7 @@ export function setMenus(act: MenuActions): void {
 				label: app.name,
 				submenu: [{ label: "About Kiso", click: () => act.about() }, line, item("Settings…", "Cmd+,", act.settings), line, { role: "services" }, line, { role: "hide", label: "Hide Kiso" }, { role: "hideOthers" }, { role: "unhide" }, line, { role: "quit", label: "Quit Kiso" }],
 			},
-			{ label: "File", submenu: [item("New Conversation", "Cmd+N", act.newConversation), item("Open Folder…", "Cmd+O", act.openFolder), line, { role: "close" }] },
+			{ label: "File", submenu: [item("New Conversation", "Cmd+N", act.newConversation), item("Open Folder…", "Cmd+O", act.openFolder), line, item("Close", "Cmd+W", act.close)] },
 			{ label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, line, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "pasteAndMatchStyle" }, { role: "delete" }, { role: "selectAll" }] },
 			{
 				label: "View",

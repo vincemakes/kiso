@@ -15,8 +15,8 @@ export type What =
 	/** `scope`: the view chosen in it (absent: the folder's own first); `path`: the file it was opened at; `tree`: its list
 	 *  of files is shut, where the panel has room for it */
 	| { readonly kind: "changes"; readonly scope?: Scope; readonly path?: string; readonly tree?: false }
-	/** the latest run's commands (the desktop app's real terminal comes later) */
-	| { readonly kind: "term" }
+	/** the desktop app's terminal (ADR-0068): `id` its view's, from main; null until main has opened it, and when asked for (any will do) */
+	| { readonly kind: "term"; readonly id: string | null }
 	/** the background tasks; `task`: the one asked for, opened and in view */
 	| { readonly kind: "tasks"; readonly task: string | null }
 	/** the folder's tree and one file of it beside it: `path` the file (null: none yet), `mode` its view, `open` the folders opened,
@@ -61,7 +61,7 @@ export function dropSides(sides: Sides, slots: readonly string[]): Sides {
 }
 
 /** One tab for each file and each address; one for every other kind. */
-const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url) && (a.kind !== "kiso" || a.tab === (b as typeof a).tab);
+const same = (a: What, b: What): boolean => a.kind === b.kind && (a.kind !== "file" || a.path === (b as typeof a).path) && (a.kind !== "page" || a.url === (b as typeof a).url) && (a.kind !== "kiso" || a.tab === (b as typeof a).tab) && (a.kind !== "term" || a.id === null || (b as typeof a).id === null || a.id === (b as typeof a).id);
 /** What an open tab takes from being asked for again: the task or the changed file asked for, or that it is loaded anew. A file keeps the mode it was left in. */
 const again = (was: What, now: What): What => (now.kind === "files" && was.kind === "files" ? (now.path === null ? was : files(was, now)) : (now.kind === "tasks" && now.task !== null) || ("anew" in now && now.anew !== undefined) ? now : now.kind === "changes" && now.path !== undefined ? { ...(was as typeof now), ...now } : was);
 /** The Files tab asked for a file: its folders opened too; the mode it was left in when the same file is asked for; and a page's "loaded

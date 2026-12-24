@@ -53,12 +53,11 @@ interface Of {
 }
 
 /** The ways the right side opens, the same on its start page and in its "+" menu: Changes, the Browser (where there is one), Files and
- *  the Terminal; then the background tasks and the outputs, once there are any. */
+ *  the Terminal (the desktop app's only: ADR-0068); then the background tasks and the outputs, once there are any. */
 export function entriesOf({ state, root, git, inFolder = null, address }: Of): readonly Entry[] {
 	const changes = git?.repo === true ? filesIn(git, scopeOf(git)) : changesOf(state, root);
 	const total = totalOf(changes);
 	const running = state.tasks.filter(isRunning).length;
-	const commands = (state.turns.at(-1)?.items ?? []).filter((i) => i.kind === "step" && i.name === "shell").length;
 	const made = outputsOf(state).length;
 	const filesLine = fmt(changes.length === 1 ? t.start.file : t.start.files, { n: changes.length });
 	const keyed = (kind: What["kind"]): Pick<Entry, "key" | "aria"> => (inApp() && KEYS[kind] !== undefined ? { key: KEYS[kind], aria: ARIA[KEYS[kind]!] } : {});
@@ -66,7 +65,7 @@ export function entriesOf({ state, root, git, inFolder = null, address }: Of): r
 		{ what: { kind: "changes" }, act: "changes", name: t.panelDiff, icon: <I.code />, fact: changes.length === 0 ? null : <Counts {...total} />, words: changes.length === 0 ? t.start.noChanges : `${filesLine} ${linesText(total.added, total.removed)}`.trim(), ...keyed("changes") },
 		...(hasSiteView() ? [{ what: { kind: "page", url: "" }, act: "page", name: t.start.browser, icon: <I.globe />, fact: address ?? null, words: address ?? t.start.anySite, ...keyed("page") } as const] : []),
 		{ what: FILES, act: "files", name: t.panelFiles, icon: <I.folder />, fact: null, words: inFolder === null ? t.start.folder : fmt(t.start.inFolder, { n: inFolder }), ...keyed("files") },
-		{ what: { kind: "term" }, act: "term", name: t.panelTerm, icon: <I.term />, fact: null, words: commands > 0 ? fmt(commands === 1 ? t.start.command : t.start.commands, { n: commands }) : state.tasks.length === 0 ? t.start.nothingRun : t.start.noCommands, ...keyed("term") },
+		...(hasSiteView() ? [{ what: { kind: "term", id: null }, act: "term", name: t.panelTerm, icon: <I.term />, fact: null, words: t.start.shell, ...keyed("term") } as const] : []),
 		...(state.tasks.length === 0 ? [] : [{ what: { kind: "tasks", task: null }, act: "tasks", name: t.railTasks, icon: <I.refresh />, fact: <Tally running={running} all={state.tasks.length} />, words: running > 0 ? fmt(t.start.running, { n: running }) : fmt(t.start.finished, { n: state.tasks.length }), after: true } as const]),
 		...(made === 0 ? [] : [{ what: { kind: "outputs" }, act: "outputs", name: t.railOutputs, icon: <I.file />, fact: made, words: fmt(t.start.all, { n: made }), after: true } as const]),
 	];

@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+	<head>
+		<meta charset="utf-8" />
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:" />
+		<link rel="stylesheet" href="xterm.css" />
+		<style>
+			html, body { height: 100%; margin: 0; overflow: hidden; background: var(--ground); color: var(--ink); font: 13px -apple-system, system-ui, sans-serif; }
+			:root { --ground: #ffffff; --ink: #1f2328; --mute: #6b7076; --line: #d9dbe0; --act: #1f2328; --act-ink: #ffffff; }
+			@media (prefers-color-scheme: dark) { :root { --ground: #232427; --ink: #e6e7e9; --mute: #9a9da3; --line: #3a3c41; --act: #e6e7e9; --act-ink: #232427; } }
+			#t { position: absolute; inset: 10px 4px 6px 12px; }
+			#q { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
+			#q p { margin: 0 0 10px; word-break: break-all; }
+			#q div { display: flex; gap: 8px; justify-content: flex-end; }
+			#q button { padding: 4px 12px; border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--ink); font: inherit; }
+			#q button.go { border-color: var(--act); background: var(--act); color: var(--act-ink); }
+		</style>
+		<script type="module" src="page.js"></script>
+	</head>
+	<body>
+		<div id="t"></div>
+		<div id="q" role="dialog" aria-modal="true" hidden>
+			<p></p>
+			<div><button type="button" data-answer="no">Cancel</button><button type="button" class="go" data-answer="yes">Paste</button></div>
+		</div>
+	</body>
+</html>

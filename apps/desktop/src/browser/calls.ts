@@ -23,7 +23,10 @@ export type Call =
 	| { readonly op: "point"; readonly tab: string; readonly x: number; readonly y: number; readonly keep: boolean }
 	| { readonly op: "pins"; readonly tab: string; readonly ids: readonly string[] }
 	| { readonly op: "wheel"; readonly tab: string; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
-	| { readonly op: "picture"; readonly tab: string };
+	| { readonly op: "picture"; readonly tab: string }
+	/** a terminal (ADR-0068): a new one in `cwd` for the conversation `work`; the living ones, after a reload; it goes, asking when something runs */
+	| { readonly op: "term"; readonly cwd: string; readonly work: string }
+	| { readonly op: "terms" };
 
 export type Go = "back" | "forward" | "reload" | "stop";
 const GO: ReadonlySet<string> = new Set(["back", "forward", "reload", "stop"]);
@@ -34,6 +37,9 @@ export type TabEvent =
 	| { readonly type: "loading"; readonly tab: string; readonly loading: boolean }
 	| { readonly type: "failed"; readonly tab: string; readonly url: string; readonly reason: string }
 	| { readonly type: "closed"; readonly tab: string; readonly reason: string }
+	/** a terminal's: what runs in front of its shell (empty when nothing), or a link in it to open in the Browser tab */
+	| { readonly type: "term"; readonly tab: string; readonly running: string }
+	| { readonly type: "term-link"; readonly tab: string; readonly url: string }
 	/** a model's page, as the person sees it live: whose it is, who has it, its steps, and where its last action was, in the page's pixels */
 	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null };
 
@@ -60,10 +66,14 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	pins: ["op", "tab", "ids"],
 	wheel: ["op", "tab", "x", "y", "dx", "dy"],
 	picture: ["op", "tab"],
+	term: ["op", "cwd", "work"],
+	terms: ["op"],
 };
 
 /** what kiso's page may do with a model's page: show it where its tab is, take it or give it back, and comment on it (once taken: annotate.ts) */
 const MODEL_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "take", "give", "point", "pins", "wheel", "picture"]);
+/** and with a terminal: show it where its tab is, and close it */
+const TERM_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "close"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const exactly = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
@@ -80,6 +90,7 @@ export function parseCall(payload: unknown): Call | null {
 	if (op === "output" && (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(payload["url"] as string) || typeof payload["key"] !== "string" || payload["key"].length > 256)) return null;
 	if (op === "go" && (typeof payload["to"] !== "string" || !GO.has(payload["to"]))) return null;
 	if (op === "lift" && typeof payload["on"] !== "boolean") return null;
+	if (op === "term" && !(typeof payload["cwd"] === "string" && payload["cwd"].startsWith("/") && payload["cwd"].length <= 4_096 && typeof payload["work"] === "string" && payload["work"].length <= 512)) return null;
 	if ((op === "point" || op === "wheel") && !(side(payload["x"], -MAX_SIDE) && side(payload["y"], -MAX_SIDE) && (op === "point" ? typeof payload["keep"] === "boolean" : side(payload["dx"], -MAX_SIDE) && side(payload["dy"], -MAX_SIDE)))) return null;
 	if (op === "pins" && !(Array.isArray(payload["ids"]) && payload["ids"].length <= 50 && payload["ids"].every((id) => typeof id === "string" && /^c\d{1,9}$/.test(id)))) return null;
 	if (op === "bounds") {
@@ -105,7 +116,7 @@ export interface Sender {
 
 export type Admitted = { readonly ok: true; readonly call: Call } | { readonly ok: false; readonly reason: string };
 
-export type Owner = "person" | "output" | "model";
+export type Owner = "person" | "output" | "model" | "terminal";
 
 /**
  * The four checks, then the tab: `ownerOf` is main's registry, and only a tab it made for kiso's page (the person's, or an output's)
@@ -120,7 +131,7 @@ export function admit(from: Sender, payload: unknown, ownerOf: (tab: string) => 
 	if ("tab" in call) {
 		const owner = ownerOf(call.tab);
 		if (owner === undefined) return { ok: false, reason: "no such tab" };
-		if (owner === "model" ? !MODEL_OPS.has(call.op) : call.op === "take" || call.op === "give") return { ok: false, reason: owner === "model" ? "not the person's tab" : "not the model's tab" };
+		if (owner === "terminal" ? !TERM_OPS.has(call.op) : owner === "model" ? !MODEL_OPS.has(call.op) : call.op === "take" || call.op === "give") return { ok: false, reason: owner === "terminal" ? "not a terminal's call" : owner === "model" ? "not the person's tab" : "not the model's tab" };
 		if (owner === "output" && (call.op === "navigate" || call.op === "outside")) return { ok: false, reason: "an output stays on its page" };
 	}
 	return { ok: true, call };

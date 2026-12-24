@@ -224,6 +224,12 @@ not another recalibration)
   predicate holds; owner writes to the sidecar only under the lock, and every
   sidecar write under a short lock across processes; Observe never writes.
   Built in four PRs, runtime first — PROPOSED, 2026-12-15
+- 0068 — A real terminal in the desktop app: the person's login shell in a
+  pty in main, drawn by xterm in a view of its own that kiso's page places
+  and never types into or reads; the host never has it. Ends by a hang-up,
+  then what is left of its own session; asks once before quitting when
+  something runs; a flood pauses the pty. The web app has no Terminal —
+  PROPOSED, 2026-12-24
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

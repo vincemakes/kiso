@@ -1,11 +1,12 @@
-// The app's own gates. Size: src is 3,400 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live). Doors: src imports Electron, Node, its own files, the web app's host and
-// the repository's own list of what a token looks like, nothing else; one file listens for a message from kiso's page (src/browser/bridge.ts), and the preload gives the page two things; nothing published to npm, and no CI job but the app's own, brings Electron in.
+// The app's own gates. Size: src is 3,400 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068). Doors: src imports Electron, Node, its own files, the web app's host and
+// the repository's own list of what a token looks like, nothing else; node-pty only in src/terminal/pty.ts and xterm only in src/terminal/page.ts. One file listens for a message from kiso's page (src/browser/bridge.ts) and one for a terminal's page (src/terminal/view.ts); the preload gives kiso's page two things and the terminal's preload gives its page one; the host's process never reaches a terminal; nothing published to npm, and no CI job but the app's own, brings Electron in.
 // Names, paths and dependencies are checked by the web app's gates, run here (package.json).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BUDGET = 3400;
+const BUDGET = 4100;
 const FILE_CAP = 400;
 const OWN = ["@vincemakes/kiso-web/dist/main/env.js", "@vincemakes/kiso-secrets"];
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -18,12 +19,18 @@ for (const file of tracked(".", "src")) {
 	const lines = text.split("\n").length - 1;
 	total += lines;
 	if (lines > FILE_CAP) problems.push(`${file}: ${lines} lines, the cap is ${FILE_CAP}`);
-	for (const [, spec] of text.matchAll(/(?:from|import|require|declare module)\s*\(?\s*"([^"]+)"/g)) if (spec !== "electron" && !OWN.includes(spec) && !/^(node:|\.\/)/.test(spec)) problems.push(`${file}: imports ${spec}`);
-	if ((file !== "src/browser/bridge.ts" && /\bipcMain\b/.test(text)) || (file !== "src/preload.cts" && /\bipcRenderer\b/.test(text)) || (file !== "src/window.ts" && /\bpreload\s*:/.test(text))) problems.push(`${file}: only src/browser/bridge.ts hears the page, and only kiso's page has a preload`);
-	// the page is given two things, where a file is and its page tab, and the electron names its preload may touch are these three
-	if (file.endsWith(".cts") && (file !== "src/preload.cts" || text.split("exposeInMainWorld").length !== 3 || [...text.matchAll(/electron\.(\w+)/g)].some(([, name]) => !["contextBridge", "webUtils", "ipcRenderer"].includes(name)))) problems.push(`${file}: the page gets where a file is and its page tab, and nothing else`);
+	const mayImport = (spec) => spec === "electron" || OWN.includes(spec) || /^(node:|\.\.?\/)/.test(spec) || (file === "src/terminal/pty.ts" && spec === "node-pty") || (file === "src/terminal/page.ts" && /^@xterm\/(xterm|addon-fit|addon-web-links)$/.test(spec));
+	for (const [, spec] of text.matchAll(/(?:from|import|require|declare module)\s*\(?\s*"([^"]+)"/g)) if (!mayImport(spec)) problems.push(`${file}: imports ${spec}`);
+	if ((!["src/browser/bridge.ts", "src/terminal/view.ts"].includes(file) && /\bipcMain\b/.test(text)) || (!["src/preload.cts", "src/terminal/preload.cts"].includes(file) && /\bipcRenderer\b/.test(text)) || (!["src/window.ts", "src/terminal/view.ts"].includes(file) && /\bpreload\s*:/.test(text))) problems.push(`${file}: only src/browser/bridge.ts hears kiso's page and src/terminal/view.ts a terminal's, and only those pages have a preload`);
+	// kiso's page is given two things, where a file is and its page tab, and the electron names its preload may touch are these three; a terminal's page one thing
+	const preload = file === "src/terminal/preload.cts" ? [2, ["contextBridge", "ipcRenderer"]] : [3, ["contextBridge", "webUtils", "ipcRenderer"]];
+	if (file.endsWith(".cts") && ((file !== "src/preload.cts" && file !== "src/terminal/preload.cts") || text.split("exposeInMainWorld").length !== preload[0] || [...text.matchAll(/electron\.(\w+)/g)].some(([, name]) => !preload[1].includes(name)))) problems.push(`${file}: a page gets what its preload names, and nothing else`);
 }
 if (total === 0) problems.push("src: no tracked file was read");
+// the host's process (and what it imports) has no way to a terminal: a remote client of the host sees none
+const reach = new Set(["src/host-process.ts"]);
+for (const file of reach) for (const [, spec] of readFileSync(file, "utf8").matchAll(/from\s+"(\.\.?\/[^"]+)"/g)) reach.add(join(dirname(file), spec).replace(/\.js$/, ".ts"));
+for (const file of reach) if (file.startsWith("src/terminal/")) problems.push(`src/host-process.ts reaches ${file}`);
 if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);
 
 const lock = JSON.parse(readFileSync(`${root}/package-lock.json`, "utf8"));

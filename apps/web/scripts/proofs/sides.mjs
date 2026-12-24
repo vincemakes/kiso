@@ -16,7 +16,7 @@ const file = (path) => ({ kind: "file", path, mode: null });
 check(!at(A).open && at(A).tabs.length === 0 && at(A).rail && !sideOf(m, A, true).rail, "a Work never seen: the rail open, nothing in the Workbench; on a phone the rail starts closed");
 go(A, toggled);
 check(at(A).open && kinds(A) === "start" && !at(B).open && at(B).rail, "the header's key opens a start page in A: B still shows only the rail");
-go(A, opened({ kind: "term" }));
+go(A, opened({ kind: "term", id: null }));
 check(kinds(A) === "term", "a start page in front turns into what is opened from it");
 go(A, opened(file("src/a.ts")));
 go(A, opened(file("b.ts")));

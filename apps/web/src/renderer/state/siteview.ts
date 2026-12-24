@@ -22,7 +22,9 @@ declare global {
 }
 
 type Go = "back" | "forward" | "reload" | "stop";
-type TabEvent = { type: "navigated"; tab: string; url: string; canBack: boolean; canForward: boolean } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string };
+type TabEvent = { type: "navigated"; tab: string; url: string; canBack: boolean; canForward: boolean } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string } | TermEvent;
+/** of a terminal: what runs in front of its shell, a link in it to open, or that it ended */
+export type TermEvent = { type: "term"; tab: string; running: string } | { type: "term-link"; tab: string; url: string } | { type: "closed"; tab: string };
 
 export const hasSiteView = (): boolean => window.kisoBrowser !== undefined;
 
@@ -144,8 +146,11 @@ function hear(bridge: Bridge): void {
 	bridge.listen((event) => {
 		const e = event as TabEvent;
 		listeners.get(e.tab)?.(e);
+		if (e.type === "closed") living.delete(e.tab);
 		heard(e);
 	});
+	// the terminals main kept while this page loaded again: claimed now, each given a tab again by its conversation
+	void bridge.call({ op: "terms" }).then((answer) => (answer as { terms?: Living[] }).terms?.forEach((x) => living.set(x.tab, x)), () => undefined);
 	// what stood before this page listened: a page of the model's opened while no Workbench was drawn, or before kiso's page loaded again
 	void bridge.call({ op: "models" }).catch(() => undefined);
 }
@@ -171,7 +176,7 @@ export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): 
 	useEffect(() => {
 		const el = hole.current;
 		const bridge = window.kisoBrowser;
-		if (bridge === undefined || el === null) return;
+		if (bridge === undefined || el === null || tab === "") return;
 		watch(bridge);
 		const mine: Hole = { el, tab, last: null, front: null };
 		holes.add(mine);
@@ -180,6 +185,25 @@ export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): 
 		return () => (holes.delete(mine), resized.unobserve(el), void bridge.call({ op: "back", tab }), wake());
 	}, [tab]);
 }
+/**
+ * The desktop app's terminals (ADR-0068): main opens, ends and draws them; this page places each one's view where its tab's hole is
+ * (`useModelView`), hears what runs in it, and never types into it or reads it.
+ */
+type Living = { readonly tab: string; readonly work: string; readonly running: string };
+const living = new Map<string, Living>();
+export const livingTerms = (work: string): readonly Living[] => [...living.values()].filter((x) => x.work === work);
+export async function openTerm(cwd: string, work: string): Promise<{ readonly tab: string } | { readonly error: string }> {
+	const answer = ((await window.kisoBrowser?.call({ op: "term", cwd, work })) ?? { error: "" }) as { tab?: string; error?: string };
+	if (answer.tab === undefined) return { error: answer.error ?? "" };
+	living.set(answer.tab, { tab: answer.tab, work, running: "" });
+	return { tab: answer.tab };
+}
+/** false: something runs in it, and the person kept it */
+export const closeTerm = async (tab: string): Promise<boolean> => ((await window.kisoBrowser?.call({ op: "close", tab })) as { closed?: boolean } | undefined)?.closed !== false;
+export const hearTerm = (tab: string, listener: (e: TermEvent) => void): (() => void) => (listeners.set(tab, listener as (e: TabEvent) => void), () => void listeners.delete(tab));
+/** in front, with the focus */
+export const focusTerm = (tab: string): void => void window.kisoBrowser?.call({ op: "front", tab });
+
 /** The person takes the model's page, or gives it back. */
 export const handOver = (tab: string, give: boolean): void => void window.kisoBrowser?.call({ op: give ? "give" : "take", tab });
 
