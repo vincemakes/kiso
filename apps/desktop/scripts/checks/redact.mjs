@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { cleaner, cleanJson, cutTo, HIDDEN, keptAddress, MIN_VALUE, secretField, secretName } from "../../dist/browser/redact.js";
+import { cleaner, cleanJson, cutTo, HIDDEN, keptAddress, lined, MIN_VALUE, secretField, secretName } from "../../dist/browser/redact.js";
 
 const clean = cleaner();
 const GH = `gh${"p_"}${"a1B2".repeat(9)}`;
@@ -140,4 +140,9 @@ test("an address too long to be kept is not in memory behind the note that stand
 	assert.ok(used() - from < 10e6, `${used() - from} bytes`);
 	assert.equal(keptAddress(`https://${"z".repeat(2e5)}.com/a`), "https://a-name-too-long/(an-address-of-200014-characters)");
 	assert.equal(keptAddress("http://127.0.0.1:59380/a"), "http://127.0.0.1:59380/a");
+});
+
+test("the page's text on lines of its own: every kind of line break is followed by an indent", () => {
+	assert.equal(lined("one"), "one");
+	assert.equal(lined("a\nb\r\nc\rd\u2028e\u2029f\u0085g"), "a\n    b\n    c\n    d\n    e\n    f\n    g");
 });

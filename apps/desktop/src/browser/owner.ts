@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { connect } from "node:net";
 import type { Command } from "./steps.js";
 
 /**
@@ -111,3 +112,11 @@ export function leftIn(group: number, table: string): Command[] {
 	return rows.some((r) => r.pid === group) ? [] : rows.filter((r) => r.pgid === group).map(({ pid, started }) => ({ pid, started }));
 }
 export const leftBy = async (command: number): Promise<Command[]> => leftIn(command, await run("/bin/ps", ["-axo", "pid=,pgid=,lstart="]));
+
+/** Whether anything answers there. */
+export const answers = (host: string, port: number): Promise<boolean> =>
+	new Promise((resolve) => {
+		const socket = connect({ host: host.replace(/^\[|\]$/g, ""), port, timeout: 1_000 });
+		const end = (is: boolean) => (): void => (socket.destroy(), resolve(is));
+		socket.once("connect", end(true)).once("error", end(false)).once("timeout", end(false));
+	});

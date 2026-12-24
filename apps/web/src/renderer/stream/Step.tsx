@@ -22,7 +22,8 @@ export function objectOf(step: StepItem): string {
 	const i = step.input ?? {};
 	const pick = (k: string): string => (typeof i[k] === "string" ? (i[k] as string) : "");
 	if (step.name === "shell") return pick("command").split("\n")[0]!;
-	if (step.name === "browser") return pick("target") || pick("expression").split("\n")[0]!;
+	// what `type` puts in a field is never shown: it may be a password
+	if (step.name === "browser") return pick("target") || pick("key") || pick("expression").split("\n")[0]!;
 	if (step.name === "search_text") return pick("pattern");
 	if (step.name === "task_stop") return step.subject ?? pick("id");
 	if (step.name === "list_sessions") return pick("query");

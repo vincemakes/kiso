@@ -1,0 +1,378 @@
+// The model's actions in its page (src/browser/acts.ts), each checked against its snapshot before anything is sent: plan-desktop-browser-
+// 2026-12-20, section 6. The page and its debugger are stood in for; what Chromium does with the input is scripts/proofs/browser-acts.mjs's.
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+
+/** a test address, built so the paths gate sees no address in the file */
+const MAIL = ["ana", "example.com"].join("@");
+
+const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
+registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
+const { act, keyOf, kinds, remember } = await import("../../dist/browser/acts.js");
+const { Lease, Taken } = await import("../../dist/browser/lease.js");
+
+/** a page of a few entries: a button, a field, a password field and a link; `extra` adds more */
+function page(extra = []) {
+	const state = {
+		loader: "L1",
+		url: "http://127.0.0.1:5000/",
+		title: "Form",
+		nodes: new Map([
+			[4, { role: "button", name: "Send", tag: "BUTTON", type: "submit" }],
+			[5, { role: "textbox", name: "Email", tag: "INPUT", type: "email" }],
+			[6, { role: "textbox", name: "Password", tag: "INPUT", type: "password" }],
+			[7, { role: "link", name: "Help", tag: "A" }],
+			...extra,
+		]),
+		where: (id) => {
+			const n = state.nodes.get(id);
+			return { x: 10 * id, y: 20, shown: true, off: false, on: true, tag: n.editable ? "EDITABLE" : n.tag, type: n.type ?? "", ro: n.ro === true, filled: id === 6 ? "password  pw pw" : id === 5 ? "email  email email" : "", options: n.options ?? [] };
+		},
+		/** what each field holds, and how a field keeps what it is given (a maxlength cuts it) */
+		values: new Map(),
+		keep: (id, v) => v,
+		focus: undefined,
+		set: [],
+		input: [],
+		/** each input as it goes, to take over in the middle */
+		onInput: () => undefined,
+		entries: ["http://127.0.0.1:5000/"],
+		back: 0,
+		calls: [],
+	};
+	const node = (id) => state.nodes.get(id) ?? (() => { throw new Error("No node with given id found"); })();
+	const dom = (id) => { const n = node(id); return { backendNodeId: id, nodeName: n.tag, attributes: n.type === undefined ? [] : ["type", n.type] }; };
+	const fn = ({ objectId, functionDeclaration: f, arguments: args }) => {
+		const id = Number(objectId.slice(1));
+		if (f.includes("getBoundingClientRect")) return state.where(id);
+		if (f.includes("dispatchEvent")) return void (state.set.push([id, args[0].value]), state.values.set(id, state.keep(id, args[0].value)));
+		if (f.includes("innerText")) return node(id).options ? [state.values.get(id) ?? "", state.values.get(id) ?? ""] : state.values.get(id) ?? "";
+		state.focus = id;
+		state.onInput(f.includes("createRange") ? "select" : "focus");
+	};
+	const commands = {
+		"Page.getFrameTree": () => ({ frameTree: { frame: { id: "F", loaderId: state.loader } } }),
+		"DOM.describeNode": ({ backendNodeId }) => ({ node: dom(backendNodeId) }),
+		"DOM.getDocument": () => state.document?.() ?? ({ root: { backendNodeId: 1, nodeName: "#document", children: [{ backendNodeId: 2, nodeName: "BODY", children: [...state.nodes.keys()].map(dom) }] } }),
+		"DOM.disable": () => ({}),
+		"Accessibility.getPartialAXTree": ({ backendNodeId }) => { const n = node(backendNodeId); return { nodes: [{ role: { value: n.role }, name: { value: n.name } }] }; },
+		"DOM.scrollIntoViewIfNeeded": () => ({}),
+		"Page.createIsolatedWorld": () => ({ executionContextId: 1 }),
+		"DOM.resolveNode": ({ backendNodeId }) => (node(backendNodeId), { object: { objectId: `o${backendNodeId}` } }),
+		"Runtime.callFunctionOn": (params) => ({ result: { value: fn(params) } }),
+		"Runtime.evaluate": () => ({ result: { value: 0 } }),
+	};
+	const typed = (params) => {
+		if (params.text !== undefined && state.focus !== undefined && params.type !== "keyUp") state.values.set(state.focus, state.keep(state.focus, params.type === "keyDown" && params.key === "Backspace" ? "" : params.text));
+		if (params.key === "Backspace" && params.type === "rawKeyDown") state.values.set(state.focus, "");
+	};
+	const debug = {
+		sendCommand: async (method, params = {}) => {
+			state.calls.push(method);
+			if (!method.startsWith("Input.")) return commands[method](params);
+			state.input.push([method, params]);
+			if (method === "Input.insertText" || method === "Input.dispatchKeyEvent") typed(params);
+			if (params.type === "mouseReleased") state.clicked?.();
+			state.onInput(params.type ?? method);
+			return {};
+		},
+	};
+	const history = { canGoBack: () => state.entries.length > 1, goBack: () => state.back++, getActiveIndex: () => state.entries.length - 1, getEntryAtIndex: (i) => (i >= 0 ? { url: state.entries[i] } : undefined) };
+	const web = { debugger: debug, getURL: () => state.url, getTitle: () => state.title, isDestroyed: () => false, isLoading: () => false, navigationHistory: history };
+	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set() }, size: { width: 1280 } };
+	const lines = () => [...state.nodes].map(([id, n]) => `[e${id}] ${n.role} "${n.name}"`);
+	const seen = async () => ({ doc: `F ${state.loader}`, lines: lines(), targets: await kinds(web, new Map([...state.nodes].map(([id, n]) => [id, { role: n.role, name: n.name }]))) });
+	let sends = 0;
+	/** `taken`: from then on the lease is no longer the model's, as `sent` of lease.ts says */
+	const control = { taken: false, read: seen };
+	const run = async (call) => {
+		const snapshot = call.snapshot ?? (await snap()).id;
+		return act(tab, { op: "act", page: "t1", snapshot, ...call }, () => { if (control.taken) throw new Taken(); sends++; }, () => control.read());
+	};
+	const snap = async () => remember(tab, await seen());
+	return { state, tab, run, snap, sends: () => sends, control };
+}
+
+test("a click on an entry that still stands: sent once at its centre, and the answer is what changed and a new snapshot", async () => {
+	const p = page();
+	const s = await p.snap();
+	p.state.clicked = () => (p.state.title = "Thanks", p.state.nodes.set(8, { role: "heading", name: "Thanks", tag: "H1" }));
+	const { text, error } = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.equal(error, undefined, text);
+	assert.equal(p.sends(), 3, "once to begin, and again before each input that can be held back");
+	assert.deepEqual(p.state.input.map(([, { type, x, y }]) => [type, x, y]), [["mouseMoved", 40, 20], ["mousePressed", 40, 20], ["mouseReleased", 40, 20]]);
+	assert.match(text, /^Clicked e4\./);
+	assert.match(text, /Now at http:\/\/127\.0\.0\.1:5000\/ "Thanks"/);
+	assert.match(text, /\+ \[e8\] heading "Thanks"/);
+	assert.match(text, new RegExp(`Snapshot s${Number(s.id.slice(1)) + 1} of t1\\.`));
+});
+
+test("a button made again with the same name is another node: STALE_SNAPSHOT, nothing sent", async () => {
+	const p = page();
+	const s = await p.snap();
+	p.state.nodes.delete(4);
+	p.state.nodes.set(9, { role: "button", name: "Send", tag: "BUTTON", type: "submit" });
+	const { text, error } = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.equal(error, "refused");
+	assert.match(text, /^STALE_SNAPSHOT: e4 is gone/);
+	assert.equal(p.sends(), 0);
+	assert.equal(p.state.input.length, 0);
+});
+
+test("a change elsewhere on the page refuses nothing", async () => {
+	const p = page();
+	const s = await p.snap();
+	p.state.nodes.delete(7);
+	p.state.nodes.set(10, { role: "link", name: "New", tag: "A" });
+	const { text, error } = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.equal(error, undefined, text);
+	assert.match(text, /\+ \[e10\] link "New"/);
+	assert.match(text, /- \[e7\] link "Help"/);
+});
+
+test("the same node with another role, name or kind is stale", async () => {
+	for (const change of [{ role: "link" }, { name: "Delete" }, { type: "button" }]) {
+		const p = page();
+		const s = await p.snap();
+		p.state.nodes.set(4, { ...p.state.nodes.get(4), ...change });
+		const { text } = await p.run({ act: "click", target: "e4", snapshot: s.id });
+		assert.match(text, /^STALE_SNAPSHOT/, JSON.stringify(change));
+		assert.equal(p.sends(), 0);
+	}
+});
+
+test("a page nested deeper than any stack is read by kind; a tree not read, or not in time, leaves kinds unknown and nothing stale", async () => {
+	const p = page();
+	// 200,000 levels: a walk by recursion runs out of stack
+	p.state.document = () => {
+		let deep = { backendNodeId: 4, nodeName: "BUTTON", attributes: [] };
+		for (let i = 0; i < 200_000; i++) deep = { backendNodeId: 1_000_000 + i, nodeName: "DIV", children: [deep] };
+		return { root: { backendNodeId: 1, nodeName: "#document", children: [deep, { backendNodeId: 6, nodeName: "INPUT", attributes: ["type", "password"] }] } };
+	};
+	const s = await p.snap();
+	assert.equal(s.targets.get(4).kind, "BUTTON");
+	for (const fails of [() => { throw new Error("Failed to convert response to JSON: CBOR: stack limit exceeded"); }, () => new Promise((r) => setTimeout(() => r({ root: { backendNodeId: 1, nodeName: "#document" } }), 400))]) {
+		const q = page();
+		q.state.document = fails;
+		const t0 = Date.now();
+		const t = await q.snap();
+		assert.ok(Date.now() - t0 < 390, "bounded in time");
+		assert.ok([...t.targets.values()].every((x) => x.kind === ""), "unknown");
+		const { text, error } = await q.run({ act: "click", target: "e4", snapshot: t.id });
+		assert.equal(error, undefined, text);
+		assert.match(text, /^Clicked e4\./);
+		// known at the snapshot and changed since is still stale
+		const r = page();
+		const u = await r.snap();
+		r.state.nodes.set(4, { ...r.state.nodes.get(4), type: "button" });
+		assert.match((await r.run({ act: "click", target: "e4", snapshot: u.id })).text, /^STALE_SNAPSHOT/);
+	}
+});
+
+test("another document, another lease, a snapshot not kept, an entry not in it: stale", async () => {
+	const p = page();
+	const s = await p.snap();
+	p.state.loader = "L2";
+	assert.match((await p.run({ act: "click", target: "e4", snapshot: s.id })).text, /^STALE_SNAPSHOT: The page is another document/);
+	const q = page();
+	const t = await q.snap();
+	await q.tab.lease.take();
+	q.tab.lease.give();
+	assert.match((await q.run({ act: "click", target: "e4", snapshot: t.id })).text, /^STALE_SNAPSHOT: The person had control/);
+	assert.match((await q.run({ act: "click", target: "e4", snapshot: "s99" })).text, /^STALE_SNAPSHOT: s99 is not a snapshot/);
+	assert.match((await q.run({ act: "click", target: "e77" })).text, /^STALE_SNAPSHOT: e77 is not an entry/);
+	assert.match((await q.run({ act: "click", target: "button" })).text, /^STALE_SNAPSHOT/);
+	assert.equal(p.sends() + q.sends(), 0);
+});
+
+test("hidden, disabled, or covered at its centre: NOT_ACTIONABLE, nothing sent", async () => {
+	for (const [state, why] of [[{ shown: false }, /not shown/], [{ off: true }, /disabled/], [{ on: false }, /covered/]]) {
+		const p = page();
+		const plain = p.state.where;
+		p.state.where = (id) => ({ ...plain(id), ...state });
+		const { text, error } = await p.run({ act: "click", target: "e4" });
+		assert.equal(error, "refused");
+		assert.match(text, new RegExp(`^NOT_ACTIONABLE: e4 is ${why.source}`));
+		assert.equal(p.state.input.length, 0);
+	}
+});
+
+test("typing: in place of what the field held; into a password field it is never in the answer", async () => {
+	const p = page();
+	const typed = await p.run({ act: "type", target: "e5", text: MAIL });
+	assert.equal(typed.error, undefined, typed.text);
+	assert.deepEqual(p.state.input.at(-1), ["Input.insertText", { text: MAIL }]);
+	const secret = await p.run({ act: "type", target: "e6", text: "hunter2-secret" });
+	assert.equal(secret.error, undefined, secret.text);
+	assert.ok(!secret.text.includes("hunter2"), secret.text);
+	assert.match(secret.text, /Typed 14 characters into e6 \(a secret field/);
+	assert.ok(p.tab.record.secrets.has("hunter2-secret"), "and the page's words are cleaned of it from now on");
+	const empty = await p.run({ act: "type", target: "e5", text: "" });
+	assert.equal(empty.error, undefined);
+	assert.equal(p.state.input.at(-1)[1].key, "Backspace", "an empty text empties the field");
+	assert.match((await p.run({ act: "type", target: "e4", text: "x" })).text, /^NOT_ACTIONABLE: e4 is not a field/);
+});
+
+test("keys: Enter submits, a chord has no text, an unknown name is refused before anything is sent", async () => {
+	assert.deepEqual(keyOf("Enter"), { key: "Enter", code: 13, modifiers: 0, text: "\r" });
+	assert.deepEqual(keyOf("Shift+Tab"), { key: "Tab", code: 9, modifiers: 8 });
+	assert.deepEqual(keyOf("Control+k"), { key: "k", code: 75, modifiers: 2 });
+	assert.deepEqual(keyOf("x"), { key: "x", code: 88, modifiers: 0, text: "x" });
+	assert.equal(keyOf("Hyper+x"), null);
+	assert.equal(keyOf("Enterr"), null);
+	const p = page();
+	assert.match((await p.run({ act: "press", key: "Enterr" })).text, /^NOT_ACTIONABLE: `Enterr` is not a key/);
+	assert.equal(p.state.input.length, 0);
+	const { error } = await p.run({ act: "press", key: "Enter", target: "e5" });
+	assert.equal(error, undefined);
+	assert.deepEqual(p.state.input.map(([, e]) => e.type), ["keyDown", "keyUp"]);
+});
+
+test("the wheel at a target or the page's middle; back only when there is a page before", async () => {
+	const p = page();
+	assert.equal((await p.run({ act: "scroll", by: 600 })).error, undefined);
+	assert.deepEqual(p.state.input.at(-1)[1], { type: "mouseWheel", x: 640, y: 400, deltaX: 0, deltaY: 600 });
+	assert.match((await p.run({ act: "back" })).text, /^NOT_ACTIONABLE: There is no page before this one/);
+	p.state.entries.unshift("http://127.0.0.1:5000/start");
+	assert.equal((await p.run({ act: "back" })).error, undefined);
+	assert.equal(p.state.back, 1);
+});
+
+test("taken over between the checks and the input: nothing is sent", async () => {
+	const p = page();
+	const s = await p.snap();
+	const ended = await p.tab.lease.run(async (sent) => {
+		await p.tab.lease.take();
+		return act(p.tab, { op: "act", page: "t1", snapshot: s.id, act: "click", target: "e4" }, sent, async () => ({ doc: "x", lines: [], targets: new Map() }));
+	});
+	assert.equal(ended.kind, "refused");
+	assert.equal(p.state.input.length, 0);
+});
+
+test("taken over in the middle of the input: nothing more reaches the page, and a button or key that went down comes up", async () => {
+	// a click: taken while the button is down
+	const p = page();
+	p.state.onInput = (type) => type === "mousePressed" && (p.control.taken = true);
+	await p.run({ act: "click", target: "e4" });
+	assert.deepEqual(p.state.input.map(([, e]) => e.type), ["mouseMoved", "mousePressed", "mouseReleased"]);
+	// typing: taken while the field takes the focus, before the text goes in
+	const q = page();
+	q.state.onInput = (type) => type === "select" && (q.control.taken = true);
+	await assert.rejects(q.run({ act: "type", target: "e5", text: MAIL }), Taken);
+	assert.equal(q.state.input.length, 0, "no text after the takeover");
+	// a key: taken while it is down
+	const r = page();
+	r.state.onInput = (type) => type === "keyDown" && (r.control.taken = true);
+	await r.run({ act: "press", key: "Enter", target: "e5" });
+	assert.deepEqual(r.state.input.map(([, e]) => e.type), ["keyDown", "keyUp"]);
+	// given back meanwhile: the lease changed, and `sent` says so the same way
+	const t = page();
+	t.state.onInput = (type) => type === "mouseMoved" && (t.control.taken = true);
+	await assert.rejects(t.run({ act: "click", target: "e4" }), Taken);
+	assert.deepEqual(t.state.input.map(([, e]) => e.type), ["mouseMoved"]);
+});
+
+test("`type` on what is not typed into: NOT_ACTIONABLE, with what to use instead", async () => {
+	const kinds = [[11, "checkbox", /is a checkbox: use `click`/], [12, "radio", /is a radio: use `click`/], [13, "file", /is a file field, and file choosers are refused/], [14, "range", /is a slider: use `press` with ArrowLeft or ArrowRight/], [15, "color", /is a color field, which cannot be typed into/]];
+	const p = page([...kinds.map(([id, type]) => [id, { role: "textbox", name: `f${id}`, tag: "INPUT", type }]), [16, { role: "textbox", name: "Code", tag: "INPUT", type: "text", ro: true }]]);
+	for (const [id, , why] of kinds) {
+		const { text, error } = await p.run({ act: "type", target: `e${id}`, text: "x" });
+		assert.equal(error, "refused");
+		assert.match(text, new RegExp(`^NOT_ACTIONABLE: e${id} ${why.source}`));
+	}
+	assert.match((await p.run({ act: "type", target: "e16", text: "x" })).text, /^NOT_ACTIONABLE: e16 is read-only/);
+	assert.equal(p.state.input.length, 0);
+	assert.equal(p.sends(), 0);
+});
+
+test("after typing, a field that does not hold what was typed is said so; a secret one without what it holds", async () => {
+	const p = page();
+	p.state.keep = (_id, v) => v.slice(0, 7);
+	const cut = await p.run({ act: "type", target: "e5", text: MAIL });
+	assert.match(cut.text, /It holds "ana@exa", not what was typed\./);
+	const secret = await p.run({ act: "type", target: "e6", text: "hunter2-secret" });
+	assert.match(secret.text, /It does not hold what was typed: it holds 7 characters\./);
+	assert.ok(!secret.text.includes("hunter2"), secret.text);
+	p.state.keep = (_id, v) => v;
+	assert.ok(!/It holds|does not hold/.test((await p.run({ act: "type", target: "e5", text: MAIL })).text), "what it holds is what was typed");
+});
+
+test("a native list takes an option by its text, a date field its value, a rich text field is typed into", async () => {
+	const options = [["Small", "s"], ["Large", "l"], ["Sold out", "x", true]];
+	const p = page([[20, { role: "combobox", name: "Size", tag: "SELECT", options }], [21, { role: "textbox", name: "Day", tag: "INPUT", type: "date" }], [22, { role: "textbox", name: "Notes", tag: "DIV", editable: true }]]);
+	const chosen = await p.run({ act: "type", target: "e20", text: "Large" });
+	assert.equal(chosen.error, undefined, chosen.text);
+	assert.match(chosen.text, /^Set e20\./);
+	assert.deepEqual(p.state.set.at(-1), [20, "Large"]);
+	const none = await p.run({ act: "type", target: "e20", text: "Huge" });
+	assert.match(none.text, /^NOT_ACTIONABLE: e20 has no option "Huge"\. Its options: "Small", "Large"\./);
+	const sets = p.state.set.length;
+	const off = await p.run({ act: "type", target: "e20", text: "Sold out" });
+	assert.match(off.text, /^NOT_ACTIONABLE: e20's option "Sold out" is disabled\. Nothing was done\.$/);
+	assert.equal(p.state.set.length, sets, "a disabled option is not set");
+	const day = await p.run({ act: "type", target: "e21", text: "2026-12-31" });
+	assert.match(day.text, /^Set e21\./);
+	assert.deepEqual(p.state.set.at(-1), [21, "2026-12-31"]);
+	p.state.keep = (id, v) => (id === 21 && !/^\d{4}-\d\d-\d\d$/.test(v) ? "" : v);
+	assert.match((await p.run({ act: "type", target: "e21", text: "31/12/2026" })).text, /It holds "", not what was typed/);
+	const notes = await p.run({ act: "type", target: "e22", text: "Ring twice" });
+	assert.match(notes.text, /^Typed into e22\./);
+	assert.deepEqual(p.state.input.at(-1), ["Input.insertText", { text: "Ring twice" }]);
+	// a checkbox is clicked, as a person does
+	const q = page([[23, { role: "checkbox", name: "Agree", tag: "INPUT", type: "checkbox" }]]);
+	assert.match((await q.run({ act: "click", target: "e23" })).text, /^Clicked e23\./);
+});
+
+test("the editing keys work as the browser's own commands; another chord says the browser did nothing with it", async () => {
+	assert.deepEqual(keyOf("Meta+a"), { key: "a", code: 65, modifiers: 4, command: "selectAll" });
+	assert.deepEqual(keyOf("Control+a"), { key: "a", code: 65, modifiers: 2, command: "selectAll" });
+	assert.deepEqual(["Meta+z", "Meta+Shift+z", "Control+y"].map((k) => keyOf(k).command), ["undo", "redo", "redo"]);
+	const p = page();
+	const all = await p.run({ act: "press", key: "Meta+a", target: "e5" });
+	assert.deepEqual(p.state.input[0][1].commands, ["selectAll"]);
+	assert.ok(!/does nothing/.test(all.text), all.text);
+	const other = await p.run({ act: "press", key: "Control+k", target: "e5" });
+	assert.match(other.text, /The browser itself does nothing with Control\+k: only the page's own handlers heard it\./);
+});
+
+test("the clipboard is the person's: a key that copies, cuts or pastes is refused before anything is sent", async () => {
+	for (const key of ["Meta+v", "Meta+c", "Meta+x", "Control+v", "Ctrl+c", "Cmd+X", "Shift+Meta+v", "Shift+Insert", "Shift+Delete", "Control+Insert"]) {
+		const p = page();
+		const { text, error } = await p.run({ act: "press", key, target: "e5" });
+		assert.equal(error, "refused", key);
+		assert.match(text, /^NOT_ACTIONABLE: .* uses the clipboard, and the clipboard is the person's: use `type` to put text in a field\. Nothing was done\.$/, key);
+		assert.deepEqual(p.state.input, [], `${key}: nothing sent`);
+	}
+	for (const key of ["v", "Shift+v", "Alt+v", "Delete", "Meta+a", "Meta+z"]) assert.equal((await page().run({ act: "press", key, target: "e5" })).error, undefined, key);
+});
+
+test("after the action the page is at an address that is not the conversation's: no outline of it, no snapshot", async () => {
+	for (const act of [{ act: "click", target: "e7" }, { act: "press", key: "Enter", target: "e5" }, { act: "back" }]) {
+		const p = page();
+		p.state.entries.unshift("http://127.0.0.1:5000/start");
+		const s = await p.snap();
+		p.control.read = async () => "t1 is at http://127.0.0.1:6000, which is no longer this conversation's: another program listens there now. Open the page again when its server runs.";
+		const { text, error } = await p.run({ ...act, snapshot: s.id });
+		assert.equal(error, undefined, text);
+		assert.match(text, /no longer this conversation's.*Its outline was not read\.$/s, act.act);
+		assert.ok(!/\[e\d+\]|Snapshot s/.test(text), text);
+	}
+});
+
+test("back from the first page is refused: the blank page before it is not one to go back to", async () => {
+	const p = page();
+	p.state.entries.unshift("about:blank");
+	assert.match((await p.run({ act: "back" })).text, /^NOT_ACTIONABLE: There is no page before this one/);
+	assert.equal(p.state.back, 0);
+});
+
+test("a snapshot reads every entry's kind in one call to the page, however many entries it has", async () => {
+	const p = page(Array.from({ length: 400 }, (_, i) => [100 + i, { role: "button", name: `b${i}`, tag: "BUTTON" }]));
+	p.state.calls.length = 0;
+	const s = await p.snap();
+	assert.equal(s.targets.get(250).kind, "BUTTON");
+	assert.equal(s.targets.get(6).kind, "INPUT password");
+	assert.deepEqual(p.state.calls, ["DOM.getDocument", "DOM.disable"]);
+});
+

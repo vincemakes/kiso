@@ -61,7 +61,8 @@ const host = new HostProcess({
 	failed: (why) => void hostFailed(why),
 	pickFolder,
 	tools: (message, reply) => {
-		if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full).then(reply);
+		if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
+		else if (message.type === "cancel") pages?.cancel(message.id);
 		else if (message.type === "commands") pages?.commands(message.work, message.commands, message.full);
 		else pages?.end(message.work);
 	},

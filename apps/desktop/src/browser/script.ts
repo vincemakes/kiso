@@ -1,6 +1,7 @@
 import type { WebContents } from "electron";
+import type { AxNode } from "./outline.js";
 import { thrown } from "./record.js";
-import { secretField } from "./redact.js";
+import { cleaner, secretField, type Clean } from "./redact.js";
 
 /**
  * What is run inside a model's page, through its debugger: Kiso's own questions, in a world of their own where nothing the page changed
@@ -71,4 +72,44 @@ export async function evaluate(page: WebContents, expression: string): Promise<E
 	} finally {
 		if (!page.isDestroyed()) void page.debugger.sendCommand("Runtime.releaseObjectGroup", { objectGroup: "eval" }).catch(() => undefined);
 	}
+}
+
+/** The document now: the main frame and its loader. */
+export async function docOf(page: WebContents): Promise<string> {
+	const { frame } = (await inTime(page.debugger.sendCommand("Page.getFrameTree")) as { frameTree: { frame: { id: string; loaderId: string } } }).frameTree;
+	return `${frame.id} ${frame.loaderId}`;
+}
+
+/** a page that is given no time to draw after it scrolled or changed its width is seen half done */
+const SETTLE_MS = 300;
+/** the model's view of a page: as high as always */
+const HEIGHT = 800;
+
+/** Its width, kept until another is given, and how far down it stands. */
+export async function frame(page: WebContents, size: { width: number }, view: { readonly width?: number; readonly scroll: number }): Promise<{ readonly top: number; readonly height: number }> {
+	size.width = view.width ?? size.width;
+	await inTime(page.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width: size.width, height: HEIGHT, deviceScaleFactor: 1, mobile: false }));
+	// in a world of its own: what the page made of `scrollTo` is not asked
+	const run = await apart(page);
+	await run(`scrollTo({ top: ${view.scroll}, behavior: "instant" })`);
+	await pause(SETTLE_MS);
+	return run(`({ top: Math.round(scrollY), height: Math.max(document.documentElement?.scrollHeight ?? 0, innerHeight) })`);
+}
+
+/** The picture and the outline of one document, and which document; `moved` when it was not one. */
+export async function seen(page: WebContents, wanted: boolean): Promise<{ readonly nodes: readonly AxNode[]; readonly picture?: Uint8Array; readonly moved: boolean; readonly doc: string }> {
+	const ask = <T>(method: string, params?: object): Promise<T> => inTime(page.debugger.sendCommand(method, params) as Promise<T>);
+	const before = await docOf(page);
+	const shot = wanted ? await ask<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 70 }) : undefined;
+	const { nodes } = await ask<{ nodes: AxNode[] }>("Accessibility.getFullAXTree");
+	const doc = await docOf(page);
+	return { nodes, ...(shot !== undefined ? { picture: Buffer.from(shot.data, "base64") } : {}), moved: doc !== before, doc };
+}
+
+const KEPT_SECRETS = 200;
+/** What takes a page's secrets out of its words, with what its fields hold now. */
+export async function cleanOf({ page, record }: { readonly page: WebContents; readonly record: { readonly secrets: Set<string> } }): Promise<Clean> {
+	for (const value of await secretsOf(page)) record.secrets.add(value);
+	for (const value of record.secrets) if (record.secrets.size > KEPT_SECRETS) record.secrets.delete(value);
+	return cleaner(record.secrets);
 }

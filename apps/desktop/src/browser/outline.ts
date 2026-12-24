@@ -16,6 +16,13 @@ export interface AxNode {
 	readonly properties?: readonly { readonly name: string; readonly value: Value }[];
 	readonly parentId?: string;
 	readonly childIds?: readonly string[];
+	readonly backendDOMNodeId?: number;
+}
+
+/** An entry that can be acted on, as the outline named it: `e` and the debugger's node id. Kept with the snapshot (acts.ts). */
+export interface Target {
+	readonly role: string;
+	readonly name: string;
 }
 
 export const MAX_ENTRIES = 400;
@@ -29,8 +36,10 @@ const FIELDS = new Set(["textbox", "searchbox", "spinbutton"]);
 /** and these hold what a person typed or chose */
 const HOLDERS = new Set([...FIELDS, "combobox"]);
 const PAGE = new Set(["RootWebArea", "WebArea"]);
+/** what is only read, never a target */
+const SEEN = new Set(["heading", "image", "img", "Iframe", "dialog", "alertdialog", "progressbar", "meter", "Video", "Audio"]);
 
-const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : kept(String(value.value)).replace(/\s+/g, " ").trim());
+export const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : kept(String(value.value)).replace(/\s+/g, " ").trim());
 const cut = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s);
 
 /** In words: "checked", "disabled", "expanded". What is not said does not hold, but for a box or a disclosure, which say both. */
@@ -48,9 +57,10 @@ function states(node: AxNode): string[] {
 
 /** The lines, at most MAX_ENTRIES, and how many were left out. `clean` takes the secrets out, before anything is cut; `secret`: whether a
  *  field's value is one, whatever it looks like. */
-export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name: string, value: string) => boolean): { readonly lines: readonly string[]; readonly left: number } {
+export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name: string, value: string) => boolean): { readonly lines: readonly string[]; readonly left: number; readonly targets: ReadonlyMap<number, Target> } {
 	const byId = new Map(nodes.map((n) => [n.nodeId, n]));
 	const out: string[] = [];
+	const targets = new Map<number, Target>();
 	/** the last line when it is text, and the block it stands in: the pieces of one line are joined */
 	let open: { block: string; said: string } | undefined;
 	const flush = (): void => {
@@ -58,7 +68,7 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		open = undefined;
 	};
 	// a stack, not a call for each level: a page may be nested deeper than calls may
-	const stack = nodes.filter((n) => n.parentId === undefined || !byId.has(n.parentId)).map((node) => ({ node, block: node.nodeId, named: false })).reverse();
+	const stack = nodes.filter((n) => n.parentId === undefined || !byId.has(n.parentId)).map((node) => ({ node, block: node.nodeId, named: false, framed: false })).reverse();
 	const seen = new Set<string>();
 	for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
 		const { node } = at;
@@ -67,6 +77,8 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		const role = text(node.role);
 		const name = text(node.name);
 		let { block, named } = at;
+		// what is in a frame is read, never acted on: Kiso acts in the page's own document only
+		const framed = at.framed || role === "Iframe" || (role === "RootWebArea" && byId.has(node.parentId ?? ""));
 		if (node.ignored !== true) {
 			if (role === "StaticText") {
 				if (!named && name !== "") {
@@ -85,7 +97,9 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 				const value = text(node.value);
 				const shown = value !== "" && HOLDERS.has(role) && secret(name, value) ? HIDDEN : `"${cut(clean(value))}"`;
 				const is = states(node);
-				out.push(`${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
+				const ref = node.backendDOMNodeId !== undefined && !SEEN.has(role) && !framed && out.length < MAX_ENTRIES ? node.backendDOMNodeId : undefined;
+				if (ref !== undefined) targets.set(ref, { role, name });
+				out.push(`${ref === undefined ? "" : `[e${ref}] `}${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
 				if (FIELDS.has(role)) continue;
 				named = name !== "" && role !== "dialog" && role !== "alertdialog";
 			}
@@ -93,9 +107,9 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		}
 		for (const id of [...(node.childIds ?? [])].reverse()) {
 			const child = byId.get(id);
-			if (child !== undefined) stack.push({ node: child, block, named });
+			if (child !== undefined) stack.push({ node: child, block, named, framed });
 		}
 	}
 	flush();
-	return { lines: out.slice(0, MAX_ENTRIES), left: Math.max(0, out.length - MAX_ENTRIES) };
+	return { lines: out.slice(0, MAX_ENTRIES), left: Math.max(0, out.length - MAX_ENTRIES), targets };
 }
