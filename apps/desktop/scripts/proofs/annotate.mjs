@@ -81,7 +81,7 @@ async function comment(q, words) {
 	await waitUntil(() => app.eval(`${front("[data-field=outline]")} !== null`), 3_000);
 	const o = await app.eval(`${front("[data-field=outline]")}?.getBoundingClientRect().toJSON() ?? null`);
 	await onLayer("click", x, y);
-	await waitUntil(() => app.eval(`${front("[data-field=comment]")} !== null`), 3_000);
+	if (!(await waitUntil(() => app.eval(`${front("[data-field=comment]")} !== null`), 3_000))) return { fits: false, o, r, why: "no box for the words" };
 	await setField(front("[data-field=comment]"), words);
 	const before = (await pins()).length;
 	await app.eval(`${front("[data-act=comment-save]")}.click()`);
@@ -177,7 +177,10 @@ await sleep(600);
 	check(await waitUntil(async () => (await inTab("scrollY")) > 300, 3_000), `a wheel over the layer scrolls the page (${await inTab("scrollY")})`);
 	await sleep(600);
 	check((await pins()).every((p) => Number(p.split(",")[1]) < h.y + 40), `the pins went up with the page (${(await pins()).join(" ")})`);
-	await comment(`document.getElementById("far")`, "Far one.");
+	// on down to the far paragraph, wheel by wheel
+	for (let i = 0; i < 10 && (await rectOf(`document.getElementById("far")`)).top > h.height - 80; i++) (await onLayer("wheel", h.x + 200, h.y + 200, { deltaY: 600 }), await sleep(250));
+	const far = await comment(`document.getElementById("far")`, "Far one.");
+	check(far.fits, `scrolled down, a comment far below (${JSON.stringify(far)})`);
 }
 
 // what goes: the person sees it before it does
