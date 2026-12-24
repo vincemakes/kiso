@@ -124,10 +124,11 @@ export class Terminals {
 		if (term === undefined) return;
 		const zoom = this.#page.webContents.getZoomFactor();
 		const { width, height } = this.#window.getContentBounds();
-		const x = Math.max(0, Math.round(rect.x * zoom));
-		const y = Math.max(0, Math.round(rect.y * zoom));
+		// inside the hole, never over the card's ring around it: in at the start, in at the end
+		const x = Math.max(0, Math.ceil(rect.x * zoom - 0.01));
+		const y = Math.max(0, Math.ceil(rect.y * zoom - 0.01));
 		term.view.setBorderRadius(Math.round(12 * zoom));
-		term.placed = { x, y, width: Math.max(0, Math.min(width - x, Math.round(rect.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(rect.height * zoom))) };
+		term.placed = { x, y, width: Math.max(0, Math.min(width, Math.floor((rect.x + rect.width) * zoom + 0.01)) - x), height: Math.max(0, Math.min(height, Math.floor((rect.y + rect.height) * zoom + 0.01)) - y) };
 		this.#place(term);
 	}
 

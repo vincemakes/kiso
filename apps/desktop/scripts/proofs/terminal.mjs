@@ -4,6 +4,7 @@
 // Desktop job, on this build and on the packed app).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checker, fromMenu, scratch, says, sleep, start, waitUntil } from "./lib.mjs";
 
@@ -68,6 +69,15 @@ const was = await panel();
 await app.eval(`(document.documentElement.dataset.theme = ${JSON.stringify(was === "#ffffff" ? "dark" : "light")}, 0)`);
 check(await waitUntil(async () => (await panel()) !== was && (await ground()) === (await panel())), `Kiso's own theme reaches it (${await ground()} / ${await panel()})`);
 await app.eval(`(delete document.documentElement.dataset.theme, 0)`);
+await sleep(400);
+// the card's thin edge shows around the view, as around Files: read from the window server, one device pixel outside the view
+{
+	const file = join(tmpdir(), `kiso-edge-${process.pid}.png`);
+	const W = "electron.BaseWindow.getAllWindows()[0]";
+	execFileSync("screencapture", ["-x", "-o", `-l${(await app.main(`${W}.getMediaSourceId()`)).split(":")[1]}`, file]);
+	const edge = await inTerm(`(() => { const b = ${W}.contentView.children.find((v) => v.webContents?.id === w.id).getBounds(), i = electron.nativeImage.createFromPath(${JSON.stringify(file)}), s = i.getSize().width / ${W}.getContentBounds().width, px = i.toBitmap(), wd = i.getSize().width; const at = (x, y) => { const o = (y * wd + x) * 4; return px[o] + px[o + 1] + px[o + 2]; }; const mid = Math.round((b.y + b.height / 2) * s), cx = Math.round((b.x + b.width / 2) * s), left = Math.round(b.x * s), bottom = Math.round((b.y + b.height) * s); return { left: at(left - 1, mid) - at(left - Math.round(4 * s), mid), bottom: at(cx, bottom) - at(cx, bottom + Math.round(4 * s)) }; })()`);
+	check(Math.abs(edge.left) >= 6 && Math.abs(edge.bottom) >= 6, `the card's edge shows around the terminal, at its left and below it (${JSON.stringify(edge)})`);
+}
 await snap("prompt");
 // the sixteen colours and a listing, for the pictures
 await run(`mkdir -p /tmp/kiso-shot-$$ && cd /tmp/kiso-shot-$$ && mkdir -p src docs && touch README.md run.sh && chmod +x run.sh && ln -sf README.md link && clear && for i in 0 1 2 3 4 5 6 7; do printf "\\033[3%dm colour %d \\033[9%dm bright %d\\033[0m\\n" $i $i $i $i; done; ls -lG; cd - >/dev/null`);
