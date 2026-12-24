@@ -21,10 +21,10 @@ type ToolResultEvent = Extract<Event, { type: "tool_result" }>;
 
 const KINDS: Readonly<Record<string, ArtifactRef["kind"]>> = {
 	".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".webp": "image", ".svg": "image",
-	".html": "page", ".htm": "page", ".md": "doc", ".pdf": "doc", ".csv": "doc",
-	".mp4": "media", ".webm": "media", ".mov": "media", ".mp3": "media", ".wav": "media",
+	".html": "page", ".htm": "page", ".md": "doc", ".pdf": "doc", ".csv": "doc", ".tsv": "doc", ".docx": "doc", ".rtf": "doc", ".odt": "doc", ".xlsx": "doc", ".ods": "doc", ".pptx": "doc", ".odp": "doc",
+	".mp4": "media", ".webm": "media", ".mov": "media", ".m4v": "media", ".mp3": "media", ".wav": "media", ".m4a": "media", ".ogg": "media", ".flac": "media",
 };
-const NAMED = /[\w@+./-]+\.(?:png|jpe?g|gif|webp|svg|html?|md|pdf|csv|mp4|webm|mov|mp3|wav)\b/gi;
+const NAMED = /[\w@+./-]+\.(?:png|jpe?g|gif|webp|svg|html?|md|pdf|[ct]sv|docx|rtf|odt|xlsx|ods|pptx|odp|mp4|webm|mov|m4v|mp3|wav|m4a|ogg|flac)\b/gi;
 /** a file's clock and the log's may differ by the file system's granularity */
 const SLACK_MS = 50;
 const KEPT: Readonly<Record<string, string>> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
@@ -44,8 +44,8 @@ export interface CallInfo {
 /** `root`: the folder's real path; `dir`: the sessions directory, where a picture made outside the folder is kept. */
 export function artifactsOf(event: ToolResultEvent, workId: string, call: CallInfo | null, root: string, dir: string): ArtifactRef[] {
 	const out: ArtifactRef[] = [];
-	const ref = (n: number | string, kind: ArtifactRef["kind"], uri: string, mediaType?: string, name?: string): void => {
-		out.push({ id: `${event.callId}:${n}`, workId, callId: event.callId, kind, uri, ...(mediaType !== undefined ? { mediaType } : {}), ...(name !== undefined ? { name } : {}) });
+	const ref = (n: number | string, kind: ArtifactRef["kind"], uri: string, mediaType?: string, name?: string, born?: boolean): void => {
+		out.push({ id: `${event.callId}:${n}`, workId, callId: event.callId, kind, uri, ...(mediaType !== undefined ? { mediaType } : {}), ...(name !== undefined ? { name } : {}), ...(born === true ? { born: true as const } : {}) });
 	};
 	if (Array.isArray(event.content)) {
 		const blocks = event.content.filter((b) => b.type === "image").length;
@@ -82,7 +82,8 @@ export function artifactsOf(event: ToolResultEvent, workId: string, call: CallIn
 		ref(full, "image", `log:${event.seq}/k${kept}`, KEPT[ext], basename(full));
 		kept += 1;
 	};
-	const file = (raw: string, since: number | null): void => {
+	// born: a write's "created" tag (or its "absent"); for a command, a birth time in the step, which a tool that saves by replacing the file also gives
+	const file = (raw: string, since: number | null, created = false): void => {
 		const rel = relative(root, isAbsolute(raw) ? raw : resolve(root, raw));
 		const kind = artifactKind(rel);
 		if (rel.startsWith("..") && isAbsolute(raw) && since !== null) return outside(raw, since);
@@ -91,13 +92,13 @@ export function artifactsOf(event: ToolResultEvent, workId: string, call: CallIn
 		if (!existsSync(resolve(root, rel))) return;
 		try {
 			const stat = statSync(resolveInside(root, rel));
-			if (stat.isFile() && (since === null || stat.mtimeMs >= since - SLACK_MS)) ref(rel, kind, `file:${rel}`);
+			if (stat.isFile() && (since === null || stat.mtimeMs >= since - SLACK_MS)) ref(rel, kind, `file:${rel}`, undefined, undefined, created || (since !== null && stat.birthtimeMs >= since - SLACK_MS));
 		} catch {
 			// gone, outside, protected: not shown
 		}
 	};
 	const path = call.input["path"];
-	if ((call.name === "write_file" || call.name === "edit_file") && typeof path === "string") file(path, null);
+	if ((call.name === "write_file" || call.name === "edit_file") && typeof path === "string") file(path, null, call.name === "write_file" && ((event.tags ?? []).includes("created") || call.input["expectedRevision"] === "absent"));
 	if (call.name === "shell" && call.startedAt !== null) {
 		const text = `${String(call.input["command"] ?? "")}\n${typeof event.content === "string" ? event.content.slice(0, 16_384) : ""}`;
 		for (const m of text.matchAll(NAMED)) file(m[0], call.startedAt);

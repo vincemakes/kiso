@@ -38,7 +38,7 @@ check(await waitUntil(async () => (saw = await rail()) === want, 10_000), `the O
 await app.click("[data-act=workbench]"); await waitUntil(async () => (await app.count("[data-open=changes]")) === 1);
 const tile = (what) => q(`document.querySelector('[data-open=${what}]')?.textContent ?? ''`);
 check((saw = await tile("changes")).endsWith(want), `the start page's Changes too (${saw})`);
-check(/1 command/.test((saw = await tile("term"))), `the start page's Terminal counts the run's command, not "Nothing run yet" (${saw})`);
+check(/1 command/.test((saw = await q(`document.querySelector('[data-open=term]')?.getAttribute("aria-label") ?? ''`))), `the start page's Terminal counts the run's command, not "Nothing run yet", in its name (${saw})`);
 await app.click("[data-open=changes]"); await waitUntil(async () => (await app.count("[data-change='index.html']")) === 1);
 const head = (p) => q(`document.querySelector('[data-change="${p}"] .h')?.textContent ?? ''`);
 const last = (p) => q(`[...document.querySelectorAll('[data-change="${p}"] .a')].at(-1)?.textContent ?? ''`);

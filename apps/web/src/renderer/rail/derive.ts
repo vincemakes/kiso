@@ -1,4 +1,4 @@
-import type { Footer, State } from "../state/model.js";
+import type { Footer, State, Step } from "../state/model.js";
 import { artifactsOf, focusOf } from "../stream/Artifacts.js";
 import { changesOf } from "../state/panels.js";
 import type { ArtifactRef } from "../../shared/frames.js";
@@ -25,19 +25,25 @@ export interface RailOutput {
 	readonly at: number | null;
 }
 
-/** Every run's artifacts, newest first, deduplicated by what they open (the rail's Outputs: the whole Work, not the latest run). */
+/** Whether an artifact is a thing made for a person: a picture a tool returned (not one it read), or a file a call brought into being.
+ *  A file the Work only changed is in Changes alone; its code, styles and settings are no artifact at all (main/artifacts.ts). */
+const made = (a: ArtifactRef, step: Step): boolean => (a.uri.startsWith("log:") ? step.name !== "read_file" : a.born === true);
+
+/**
+ * What the Work made, newest first, deduplicated by what they open: the rail's Outputs, the Start page's and the Outputs tab, one
+ * rule for all three. A file the Work created and then edited is still one it made; at its latest step.
+ */
 export function outputsOf(state: State): RailOutput[] {
+	const steps = [...state.turns].reverse().flatMap((turn) => [...turn.items].reverse().filter((i): i is Step => i.kind === "step"));
+	const ours = new Set(steps.flatMap((s) => artifactsOf(s).filter((a) => made(a, s)).map(focusOf)));
 	const seen = new Set<string>();
 	const out: RailOutput[] = [];
-	for (const turn of [...state.turns].reverse())
-		for (const item of [...turn.items].reverse()) {
-			if (item.kind !== "step") continue;
-			for (const a of artifactsOf(item)) {
-				const focus = focusOf(a);
-				if (seen.has(focus)) continue;
-				seen.add(focus);
-				out.push({ a, focus, at: item.endedAt ?? item.startedAt });
-			}
+	for (const step of steps)
+		for (const a of artifactsOf(step)) {
+			const focus = focusOf(a);
+			if (seen.has(focus) || !ours.has(focus)) continue;
+			seen.add(focus);
+			out.push({ a, focus, at: step.endedAt ?? step.startedAt });
 		}
 	return out;
 }
