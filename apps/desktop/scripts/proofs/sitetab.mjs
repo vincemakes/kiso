@@ -149,9 +149,11 @@ check(await waitUntil(async () => /^(person ){2}kiso person$/.test(await stack()
 
 // a page the model made: its own partition, held to its server, none of the person's cookies
 await type("url", `${S}/set`);
-await waitUntil(async () => (await topUrl()) === `${S}/set`);
+check(await waitUntil(async () => (await topUrl()) === `${S}/set`, 10_000), `the person's tab goes to the site's page that signs them in (${await topUrl()})`);
 await openFile(app, "made.html");
 check(await waitUntil(async () => (await stack()).endsWith("output"), 15_000), `an HTML output opens in a view, in neither the person's partition nor kiso's (${await stack()})`);
+// its view is there before its page is: the address once it has one
+await waitUntil(async () => (await topUrl()) !== "", 10_000);
 const made = await topUrl();
 check(/^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(made) && !made.startsWith(S) && !made.startsWith(app.origin), `on its preview server (${made})`);
 await inTop(`location.href = "${S}/one"; window.open("${S}/two"); 0`);

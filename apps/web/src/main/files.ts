@@ -35,8 +35,10 @@ export class Refusal extends Error {
 }
 
 const inside = (root: string, real: string): boolean => real === root || real.startsWith(root + sep);
-// the disk may ignore case, so .GIT is .git
-const folded = (name: string, dir: boolean): boolean => dir && ["node_modules", ".git"].includes(name.toLowerCase());
+/** A folder no door opens: node_modules and .git (the disk may ignore case, so .GIT is .git). The person's own doors (the Files tab,
+ *  its file and its pages, the chips) open other dot folders, such as .github; the model's (its browser, its outputs) open none of them,
+ *  as a dot folder can hold credentials. */
+const folded = (name: string, dir: boolean, person = false): boolean => dir && (person ? ["node_modules", ".git"].includes(name.toLowerCase()) : name.toLowerCase() === "node_modules" || name.startsWith("."));
 /** the parts of a real path below the folder's real root, so a link that leads into a folded folder is caught */
 const below = (root: string, real: string): readonly string[] => {
 	let base = root;
@@ -62,13 +64,13 @@ export function isProtected(real: string): boolean {
 }
 
 /** The real path of `rel` inside `root` (a real path), or a Refusal. */
-export function resolveInside(root: string, rel: string): string {
+export function resolveInside(root: string, rel: string, person = false): string {
 	if (rel.includes("\0") || isAbsolute(rel)) throw new Refusal(400, "the path must be relative to the folder");
 	const target = resolve(root, rel);
 	if (!inside(root, target)) throw new Refusal(403, "outside the folder");
 	// a folder the listing does not open is not read through either
 	const parts = rel.split("/").filter((p) => p !== "" && p !== ".");
-	if (parts.slice(0, -1).some((p) => folded(p, true))) throw new Refusal(403, "not listed");
+	if (parts.slice(0, -1).some((p) => folded(p, true, person))) throw new Refusal(403, "not listed");
 	if (secret(target)) throw new Refusal(403, SECRET);
 	let real: string;
 	try {
@@ -77,17 +79,17 @@ export function resolveInside(root: string, rel: string): string {
 		throw new Refusal(404, "no such file");
 	}
 	if (!inside(root, real)) throw new Refusal(403, "outside the folder");
-	if (below(root, real).slice(0, -1).some((p) => folded(p, true))) throw new Refusal(403, "not listed");
+	if (below(root, real).slice(0, -1).some((p) => folded(p, true, person))) throw new Refusal(403, "not listed");
 	if (isProtected(real)) throw new Refusal(403, "protected");
 	if (secret(real)) throw new Refusal(403, SECRET);
 	return real;
 }
 
 export function listDir(root: string, rel: string): TreeReply {
-	const dir = resolveInside(root, rel);
+	const dir = resolveInside(root, rel, true);
 	if (!statSync(dir).isDirectory()) throw new Refusal(400, "not a folder");
 	const last = rel.split("/").filter((p) => p !== "" && p !== ".").at(-1);
-	if ((last !== undefined && folded(last, true)) || folded(below(root, dir).at(-1) ?? "", true)) throw new Refusal(403, "not listed");
+	if ((last !== undefined && folded(last, true, true)) || folded(below(root, dir).at(-1) ?? "", true, true)) throw new Refusal(403, "not listed");
 	const entries: TreeEntry[] = [];
 	let more = 0;
 	const names = readdirSync(dir, { withFileTypes: true }).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
@@ -111,7 +113,7 @@ export function listDir(root: string, rel: string): TreeReply {
 		}
 		const stat = statSync(real);
 		const isDir = stat.isDirectory();
-		entries.push({ name: ent.name, kind: link && !isDir ? "link" : isDir ? "dir" : "file", size: isDir ? 0 : stat.size, ...(folded(ent.name, isDir) || below(root, real).some((p) => folded(p, true)) ? { folded: true as const } : {}) });
+		entries.push({ name: ent.name, kind: link && !isDir ? "link" : isDir ? "dir" : "file", size: isDir ? 0 : stat.size, ...(folded(ent.name, isDir, true) || below(root, real).some((p) => folded(p, true, true)) ? { folded: true as const } : {}) });
 	}
 	return { root, path: rel, entries, more };
 }
@@ -128,7 +130,7 @@ function readHead(path: string, length: number): Buffer {
 }
 
 export function readPreview(root: string, rel: string): FileReply {
-	const file = resolveInside(root, rel);
+	const file = resolveInside(root, rel, true);
 	const stat = statSync(file);
 	if (!stat.isFile()) throw new Refusal(400, "not a file");
 	const mime = IMAGES[extname(file).toLowerCase()];
@@ -145,7 +147,7 @@ export function existing(root: string, paths: unknown): string[] {
 	if (!Array.isArray(paths) || paths.length > 64) throw new Refusal(400, "at most 64 paths");
 	return paths.filter((p): p is string => typeof p === "string" && p.length <= 512).filter((rel) => {
 		try {
-			return statSync(resolveInside(root, rel)).isFile();
+			return statSync(resolveInside(root, rel, true)).isFile();
 		} catch {
 			return false;
 		}

@@ -1,6 +1,6 @@
 // The read-only doors to a Work's folder: what a page can read, and what no request can make it read. A temporary folder with
 // a link out, a link in, a binary, a big file, an image, dependencies and a dot folder; the kiso home sits inside the folder.
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, scratch, checker } from "./lib.mjs";
 
@@ -62,5 +62,9 @@ check((await refused("nope.txt", 404)) && (await get("/desk/fs/file?path=src")).
 check((await get("/desk/fs/file?path=README.md", { method: "POST", body: "{}" })).status === 405 && (await get("/desk/fs/tree", { method: "PUT" })).status === 405, "the doors take GET only");
 const bare = (p, h = {}) => fetch(`${host.origin}${p}`, { headers: h }).then((r) => r.status);
 check((await bare("/desk/fs/file?path=README.md")) === 401 && (await bare("/desk/fs/file?path=README.md", { authorization: `Bearer ${host.token}`, origin: "https://evil.example" })) === 403 && (await get("/desk/fs/tree?key=nope")).status === 404, "no token is 401, a foreign origin 403, an unknown folder key 404");
+// the model's doors (its browser, its outputs) open no dot folder: only the person's own doors open .github
+const { resolveInside } = await import("../../dist/main/files.js");
+const real = (rel, person) => { try { return resolveInside(realpathSync(ws), rel, person) !== ""; } catch { return false; } };
+check(real(".github/ci.yml", true) && !real(".github/ci.yml", false) && !real(".git/config", true), "a dot folder's file is read by the person's doors only, and .git by none");
 host.child.kill("SIGTERM");
 verdict();
