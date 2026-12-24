@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { basename } from "node:path";
 import { spawn, type IPty } from "node-pty";
+import { procs, survivors, type Proc } from "./ends.js";
 
 /**
  * One shell in a pty: the only file that has node-pty. A program that prints without end is paused while its page has more than
@@ -12,11 +13,7 @@ const END_MS = 2_000;
 
 const after = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const run = (cmd: string, args: readonly string[]): Promise<string> => new Promise((resolve) => execFile(cmd, args, { timeout: 2_000 }, (_error, out) => resolve(String(out ?? ""))));
-/** what is still on the tty, by process and group; a job is in a group of its own */
-async function onTty(tty: string): Promise<{ readonly pid: number; readonly pgid: number }[]> {
-	const rows = (await run("/bin/ps", ["-t", tty.replace(/^\/dev\//, ""), "-o", "pid=,pgid="])).trim().split("\n");
-	return rows.map((r) => r.trim().split(/\s+/).map(Number)).filter(([pid, pgid]) => pid! > 0 && pgid! > 0).map(([pid, pgid]) => ({ pid: pid!, pgid: pgid! }));
-}
+const ps = async (...which: string[]): Promise<Proc[]> => procs(await run("/bin/ps", [...which, "-o", "pid=,pgid=,lstart="]));
 const signal = (pid: number, name: NodeJS.Signals): void => {
 	try {
 		process.kill(pid, name);
@@ -34,10 +31,11 @@ export class Pty {
 	#ended = false;
 	readonly #exited: Promise<void>;
 
-	constructor(cwd: string, env: Record<string, string>, send: (data: string) => void, exited: () => void) {
+	/** started at the page's first size, so nothing it prints is sent before the page listens */
+	constructor(cwd: string, env: Record<string, string>, cols: number, rows: number, send: (data: string) => void, exited: () => void) {
 		const shell = env["SHELL"] ?? "/bin/zsh";
 		this.#shell = basename(shell);
-		this.#pty = spawn(shell, ["-l"], { name: "xterm-256color", cwd, env, cols: 80, rows: 24 });
+		this.#pty = spawn(shell, ["-l"], { name: "xterm-256color", cwd, env, cols, rows });
 		this.#tty = (this.#pty as unknown as { ptsName?: string }).ptsName ?? "";
 		this.#pty.onData((data) => {
 			this.#inFlight += data.length;
@@ -73,25 +71,25 @@ export class Pty {
 	}
 
 	/**
-	 * The end (ADR-0068, 3.3): a hang-up to the shell, which passes it to its jobs, and to every group still on the tty. After 2 s, what is
-	 * still on the tty and writes to it is killed. What the person started with nohup writes elsewhere and is theirs; what setsid started
-	 * has left the tty. Nothing else is touched.
+	 * The end (ADR-0068, 3.3). A shell that has ended by itself is not signalled at all: its tty may be another terminal's by now.
+	 * Otherwise what is on the tty is listed while the shell lives; the shell and every group of that list get a hang-up (the shell passes
+	 * it to its jobs); after 2 s, of that list, what is still the same process and still writes to the tty is killed. What the person
+	 * started with nohup writes elsewhere and is theirs; what setsid started has left the tty.
 	 */
 	async end(): Promise<void> {
-		const tty = this.#tty;
-		const before = tty === "" ? [] : await onTty(tty);
+		if (this.#ended || this.#tty === "") return;
+		const before = await ps("-t", this.#tty.replace(/^\/dev\//, ""));
+		if (this.#ended) return;
 		signal(this.#pty.pid, "SIGHUP");
 		for (const pgid of new Set(before.map((p) => p.pgid))) signal(-pgid, "SIGHUP");
 		const start = Date.now();
 		await Promise.race([this.#exited, after(END_MS)]);
-		let left = tty === "" ? [] : await onTty(tty);
-		if (left.length > 0 && Date.now() - start < END_MS) await after(END_MS - (Date.now() - start)), (left = await onTty(tty));
-		const pids = left.map((p) => p.pid);
-		if (pids.length > 0) {
-			const out = await run("/usr/sbin/lsof", ["-a", "-d", "1", "-Fpn", "-p", pids.join(",")]);
-			const theirs = new Set([...out.matchAll(/^p(\d+)\nf1\nn(.*)$/gm)].filter(([, , name]) => name !== tty).map(([, pid]) => Number(pid)));
-			for (const pid of pids) if (!theirs.has(pid)) signal(pid, "SIGKILL");
-		}
-		if (!this.#ended) signal(this.#pty.pid, "SIGKILL");
+		const same = async (): Promise<number[]> => (before.length === 0 ? [] : survivors(before, await ps("-p", before.map((p) => p.pid).join(","))));
+		let left = await same();
+		if (left.length > 0 && Date.now() - start < END_MS) await after(END_MS - (Date.now() - start)), (left = await same());
+		if (left.length === 0) return;
+		const out = await run("/usr/sbin/lsof", ["-a", "-d", "1", "-Fpn", "-p", left.join(",")]);
+		const theirs = new Set([...out.matchAll(/^p(\d+)\nf1\nn(.*)$/gm)].filter(([, , name]) => name !== this.#tty).map(([, pid]) => Number(pid)));
+		for (const pid of left) if (!theirs.has(pid)) signal(pid, "SIGKILL");
 	}
 }

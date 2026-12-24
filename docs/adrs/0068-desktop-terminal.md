@@ -55,15 +55,17 @@ What PR B does:
 - **Reload of kiso's page:** main keeps the ptys. The page, once loaded, calls `terminal:list` and gets that window's living terminals (id, title, busy). It gives each a tab again, in order. A terminal not claimed within 10 s ends; the 10 s start when the reloaded page has finished loading (`did-finish-load`). A page that never loads again claims nothing, and its shells end with the window.
 - **Crash of kiso's page** (`render-process-gone`): the ptys are kept while the page is reloaded (it is reloaded automatically, as today). The same 10 s rule then applies. If the window closes instead, they end.
 - **Crash of the terminal view:** that view's pty ends, and its tab says the terminal ended, with Open again.
-- **End means:** the pty is hung up (its master closed, so the shell gets SIGHUP and, as a login shell does, passes it to its jobs). A job under job control is in a process group of its own, so a signal to the shell's group would miss it; the hang-up reaches it through the shell. After 2 s, what is still in that terminal's session is ended with SIGKILL: the processes whose controlling terminal is that pty's tty (`ps -t <tty>`), and only those. A process the person started with `nohup`, `setsid` or `disown` and a daemon have left the session, or ignore the hang-up on purpose, and are theirs: they live on. The same happens on tab close (after the native question when something runs) and on quit.
+- **The shell starts when its page is ready:** the pty is spawned at the page's first `resize`, so it starts at the right size and nothing it prints (the first prompt, a login message) is sent before the page listens.
+- **End means:** while our shell still lives, the processes on its tty are listed by pid and start time (`ps -t <tty> -o pid=,pgid=,lstart=`). The shell and every process group of that list get SIGHUP; a job under job control is in a group of its own, and the shell passes the hang-up to its jobs too. After 2 s, a process of that list that is still the same process (same pid, same start time) and still writes to the tty is ended with SIGKILL, and nothing else. macOS gives a free tty's name to the next terminal at once, so a pid first seen after the list was taken, or a pid now naming a process started later, is never signalled. **A shell that has ended by itself is not signalled at all:** its tty may already be another app's. A process the person started with `nohup`, `setsid` or `disown` and a daemon have left the session, or ignore the hang-up on purpose, and are theirs: they live on. The same happens on tab close (after the native question when something runs) and on quit.
 - **Closing the window** hides it, as today: runs go on, and so do the terminals, which are there again when it is shown.
 - **Quitting asks when something runs**, once for all terminals: a native dialog "2 terminals are running: npm run build, vim. Quit anyway?" naming the foreground program of each busy one (node-pty's `process`) and how many. An idle shell (its foreground program is the shell itself) never asks. A system shutdown, restart or log-out (`powerMonitor` `shutdown`) is never held up: it ends the terminals as above without asking.
 - **No shell lives on unseen:** every pty is in exactly one window's list. A pty whose window is gone, or whose page did not claim it, is ended. `pty.ts` keeps the count, and the window proof reads it. What a shell's person detached on purpose (above) is not the terminal's, and is not counted.
+- **Tabs and shells stay matched:** a terminal is asked of main once per tab. When main answers after the tab has gone (closed, or another conversation in front), the shell is found with no tab and closed. A terminal that ended while another conversation was in front loses its tab when that conversation comes back. **Deleting a conversation** ends its terminals, each asking first when something runs in it.
 - **Proved by:** the window proof opens two terminals, reloads kiso's page, and finds both tabs again with the same shells (a variable set before the reload is still there). It then crashes the page (`forcefullyCrashRenderer`) and finds both again. It starts `sleep 300` in the foreground and `sleep 301 &` as a job, quits (answering the question), and finds nothing of either terminal's session left (`ps -t` of each tty is empty), while a `nohup sleep 302 &` started there lives on (and is ended by the proof itself).
 
 ### 3.4 How many
 
-**Eight terminals per window.** At eight, the menu's Terminal entry is shown off, with "Eight terminals are open in this window." Main refuses a ninth `terminal:open` whatever the page sends. Scrollback is 5,000 lines per terminal.
+**Several per conversation, eight per window.** The menu's Terminal (and "+" then Terminal) always opens a new one; the tabs are named Terminal, Terminal 2, …, each followed by what runs in it. ⌘J goes to the terminal last in front, and opens one when the conversation has none. At eight, the menu's Terminal entry is shown off, with "Eight terminals are open in this window." Main refuses a ninth `terminal:open` whatever the page sends. Scrollback is 5,000 lines per terminal.
 
 ### 3.4a A program that prints without end
 
@@ -75,7 +77,7 @@ Main counts the bytes it has sent to a terminal's page and not yet heard drawn: 
 While the terminal has the focus, every key without ⌘ goes to the shell: Esc, Tab, the arrows, Ctrl with any key, Fn keys, Page Up and Down.
 - **Option types what the keyboard layout types** (`macOptionIsMeta: false`), as Terminal.app does by default: on many layouts Option is how one types characters (é, @, [ ] on some European layouts), and an input method uses it too. A person who wants Option as Meta sets it in their shell (`bindkey -e` with Esc-prefixed keys works today) — a setting for it is not in PR B.
 - **The ⌘ keys Kiso keeps**: ⇧⌘D (Changes), ⇧⌘B (Browser), ⇧⌘F (Files), ⌘J (Terminal), ⌘W, and the app menu's own (⌘Q, ⌘H, ⌘, , ⌘+ ⌘− ⌘0).
-- **⌘J** opens a terminal or comes to the open one; pressed in a terminal, it goes back to the composer.
+- **⌘J** goes to the terminal last in front, or opens one; pressed in a terminal, it goes back to the composer.
 - **⌘W** in a terminal closes that terminal's tab (asking when something runs), never the window.
 - **⌘C** copies the selection (nothing happens without one; Ctrl-C is the interrupt). **⌘V** pastes, through 3.2. **⌘A** selects the whole buffer. **⌘K** clears the screen and the scrollback, as in Terminal.app.
 - Any other ⌘ key goes to the app's menu as it would elsewhere, and none reaches the shell.
@@ -90,11 +92,18 @@ xterm keeps a hidden text field at the cursor and takes the input method's compo
 ### 3.5 Links
 
 - **http and https only.** Anything else (file:, javascript:, custom schemes, ssh:) is not made a link, and is refused by main if asked.
-- **Plain links** (the web-links addon: the text is the address) open in the app's Browser tab on a press with ⌘, as terminals do.
-- **OSC 8 links** (`ESC]8;;URL ESC\ text`, through xterm's `linkHandler`): when the text differs from the address, the terminal page shows the full address first ("Open https://… ?", Open and Cancel). It opens only on Open. When the text is the address, it opens like a plain link.
+- **Both kinds need ⌘:** a plain press on a link selects text, as anywhere in the terminal. With ⌘ held, hovering a link shows the hand and the full address at the foot of the terminal.
+- **Plain links** (the web-links addon: the text is the address) open in the app's Browser tab on a press with ⌘.
+- **OSC 8 links** (`ESC]8;;URL ESC\ text`, through xterm's `linkHandler`) open on a press with ⌘ too: when the text differs from the address, the terminal page shows the full address first ("Open https://… ?", Open and Cancel). It opens only on Open. When the text is the address, it opens like a plain link.
 - **Main checks again** what the page sends (`new URL`, protocol http: or https:, no credentials in the address), and opens it in the Browser tab: the person's partition, never kiso's own host (the existing refusal).
 - **OSC 52** (a program setting the clipboard) is not enabled.
-- **Proved by:** the window proof prints a plain link, an OSC 8 link with other text, and a `file:` link. Only the first opens directly; the second asks first with the full address; the third is not a link.
+- **Proved by:** the window proof prints an OSC 8 link with other text and a plain link. A plain press on either opens nothing; ⌘ on the OSC 8 link asks first with the full address; ⌘ on the plain one opens it in a Browser tab.
+
+### 3.5a Colours
+
+- **The panel's own colours:** kiso's page reads its tokens where the terminal stands (the panel's ground, `--ink`, `--mute`, `--line`, flattened over the ground) in one place (`themeTerms` in `siteview.ts`) and sends them to main, which sends them to every terminal and to each new one once its page has loaded. They are sent again when Kiso's own light or dark choice changes (`data-theme`) and when the system's does.
+- **Sixteen colours made for each ground**, one set for light and one for dark: xterm's own are made for black, and yellow and white cannot be read on white. `minimumContrastRatio` is 4.5, so any colour a program asks for is lightened or darkened until it reads.
+- **Proved by:** the window proof compares the terminal's ground with the panel's, turns Kiso's theme the other way in Settings' own attribute, and compares them again.
 
 ### 3.6 The environment, by name
 
@@ -133,6 +142,6 @@ desktop src about +620 for the flood control, the quit question, the keys and th
 
 ## 5. Not in PR B
 
-- Split panes, a terminal per conversation that outlives the window, restoring a terminal after the app quits, OSC 52, and a terminal in the web app.
+- Split panes, a terminal that outlives the window, restoring a terminal after the app quits, OSC 52, and a terminal in the web app.
 - A shell as the person's other user, or with another shell than `$SHELL`.
 - The model reading or typing into the terminal.

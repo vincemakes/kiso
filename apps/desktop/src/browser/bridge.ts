@@ -49,6 +49,8 @@ export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContent
 				return terms.open(call.cwd, call.work);
 			case "terms":
 				return terms.list();
+			case "theme":
+				return terms.theme({ dark: call.dark, ground: call.ground, ink: call.ink, mute: call.mute, line: call.line }), {};
 			case "open":
 				return tabs.openPerson(call.url);
 			case "output":

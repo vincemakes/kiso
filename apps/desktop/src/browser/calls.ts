@@ -26,7 +26,9 @@ export type Call =
 	| { readonly op: "picture"; readonly tab: string }
 	/** a terminal (ADR-0068): a new one in `cwd` for the conversation `work`; the living ones, after a reload; it goes, asking when something runs */
 	| { readonly op: "term"; readonly cwd: string; readonly work: string }
-	| { readonly op: "terms" };
+	| { readonly op: "terms" }
+	/** the panel's colours, from kiso's tokens, for the terminals */
+	| { readonly op: "theme"; readonly dark: boolean; readonly ground: string; readonly ink: string; readonly mute: string; readonly line: string };
 
 export type Go = "back" | "forward" | "reload" | "stop";
 const GO: ReadonlySet<string> = new Set(["back", "forward", "reload", "stop"]);
@@ -68,6 +70,7 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	picture: ["op", "tab"],
 	term: ["op", "cwd", "work"],
 	terms: ["op"],
+	theme: ["op", "dark", "ground", "ink", "mute", "line"],
 };
 
 /** what kiso's page may do with a model's page: show it where its tab is, take it or give it back, and comment on it (once taken: annotate.ts) */
@@ -90,6 +93,7 @@ export function parseCall(payload: unknown): Call | null {
 	if (op === "output" && (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(payload["url"] as string) || typeof payload["key"] !== "string" || payload["key"].length > 256)) return null;
 	if (op === "go" && (typeof payload["to"] !== "string" || !GO.has(payload["to"]))) return null;
 	if (op === "lift" && typeof payload["on"] !== "boolean") return null;
+	if (op === "theme" && !(typeof payload["dark"] === "boolean" && ["ground", "ink", "mute", "line"].every((k) => typeof payload[k] === "string" && /^#[0-9a-f]{6}$/i.test(payload[k] as string)))) return null;
 	if (op === "term" && !(typeof payload["cwd"] === "string" && payload["cwd"].startsWith("/") && payload["cwd"].length <= 4_096 && typeof payload["work"] === "string" && payload["work"].length <= 512)) return null;
 	if ((op === "point" || op === "wheel") && !(side(payload["x"], -MAX_SIDE) && side(payload["y"], -MAX_SIDE) && (op === "point" ? typeof payload["keep"] === "boolean" : side(payload["dx"], -MAX_SIDE) && side(payload["dy"], -MAX_SIDE)))) return null;
 	if (op === "pins" && !(Array.isArray(payload["ids"]) && payload["ids"].length <= 50 && payload["ids"].every((id) => typeof id === "string" && /^c\d{1,9}$/.test(id)))) return null;

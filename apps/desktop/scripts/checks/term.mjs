@@ -50,3 +50,14 @@ test("kiso's page may place a terminal and close it, and nothing else of it", ()
 	assert.equal(admit({ ...from, sender: {} }, { op: "terms" }, owners).ok, false);
 	assert.equal(admit(from, { op: "close", tab: "t0000000000000000" }, owners).ok, false);
 });
+
+test("the end signals only what was listed while the shell lived, and is still the same process", async () => {
+	const { procs, survivors } = await import("../../dist/terminal/ends.js");
+	const before = procs("  101   101 Thu Dec 24 18:00:01 2026\n  102   102 Thu Dec 24 18:00:05 2026\n  103   102 Thu Dec 24 18:00:05 2026\n");
+	assert.deepEqual(before.map((p) => [p.pid, p.pgid]), [[101, 101], [102, 102], [103, 102]]);
+	// 101 is gone, 102 is the same, 103's pid now names a process another terminal started later, and 104 was never listed
+	const now = procs("  102   102 Thu Dec 24 18:00:05 2026\n  103   900 Thu Dec 24 18:00:09 2026\n  104   900 Thu Dec 24 18:00:09 2026\n");
+	assert.deepEqual(survivors(before, now), [102]);
+	assert.deepEqual(survivors([], now), []);
+	assert.deepEqual(procs("garbage\n\n"), []);
+});

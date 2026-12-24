@@ -8,7 +8,7 @@ import { pasted, question } from "./paste.js";
  */
 declare global {
 	interface Window {
-		readonly kisoTerm: { readonly send: (message: unknown) => void; readonly listen: (listener: (data: string) => void) => void };
+		readonly kisoTerm: { readonly send: (message: unknown) => void; readonly listen: (listener: (data: string) => void) => void; readonly theme: (listener: (theme: Theme) => void) => void };
 	}
 }
 type Lib<T> = Promise<T>;
@@ -19,8 +19,22 @@ const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
 ]);
 
 const send = (message: unknown): void => window.kisoTerm.send(message);
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const theme = (): ITheme => (dark.matches ? { background: "#232427", foreground: "#e6e7e9", cursor: "#e6e7e9", selectionBackground: "#4a5a78" } : { background: "#ffffff", foreground: "#1f2328", cursor: "#1f2328", selectionBackground: "#c8d7f5" });
+type Theme = { readonly dark: boolean; readonly ground: string; readonly ink: string; readonly mute: string; readonly line: string };
+/** the 16 colours, for a light ground and for a dark one; xterm's own are made for black. Below 4.5:1 xterm lightens or darkens them. */
+const NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
+const PALETTE = {
+	light: ["#24292f", "#c4302b", "#1a7f37", "#8a6100", "#0a59c4", "#8e3fb5", "#0b7285", "#6e7781", "#57606a", "#d1242f", "#1f883d", "#9a6700", "#218bff", "#a475f9", "#1098ad", "#8c959f"],
+	dark: ["#6e7681", "#ff7b72", "#56d364", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#c9d1d9", "#8b949e", "#ffa198", "#7ee787", "#f2cc60", "#a5d6ff", "#e2c5ff", "#7ff0f7", "#f0f6fc"],
+};
+function themed({ dark, ground, ink, mute, line }: Theme): ITheme {
+	const colours = PALETTE[dark ? "dark" : "light"];
+	const named = Object.fromEntries(NAMES.flatMap((name, i) => [[name, colours[i]], [`bright${name[0]!.toUpperCase()}${name.slice(1)}`, colours[i + 8]]]));
+	for (const [k, v] of Object.entries({ "--ground": ground, "--ink": ink, "--mute": mute, "--line": line, "--act": ink, "--act-ink": ground })) document.documentElement.style.setProperty(k, v);
+	return { ...named, background: ground, foreground: ink, cursor: ink, cursorAccent: ground, selectionBackground: line, scrollbarSliderBackground: line };
+}
+/** until Kiso's page says its own: the system's light or dark */
+const system = matchMedia("(prefers-color-scheme: dark)").matches;
+const first: Theme = system ? { dark: true, ground: "#212226", ink: "#e6e7e9", mute: "#9a9da3", line: "#3a3c41" } : { dark: false, ground: "#ffffff", ink: "#1f2328", mute: "#6b7076", line: "#d9dbe0" };
 
 /** The question beside the terminal, answered with its keys or Enter and Esc; the focus goes back to the terminal. */
 function ask(text: string, yes: string): Promise<boolean> {
@@ -46,13 +60,18 @@ function osc8(url: string, range: IBufferRange): void {
 	else void ask(`Open ${url} ?`, "Open").then((yes) => yes && send({ op: "link", url }));
 }
 
-const term: Xterm = new Terminal({ scrollback: 5_000, fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, cursorBlink: true, macOptionIsMeta: false, theme: theme(), linkHandler: { activate: (_e, url, range) => osc8(url, range) } });
+/** A link opens on a press with ⌘ only, of either kind; with ⌘ held, hovering one shows the hand and its address. */
+const tip = document.getElementById("tip")!;
+const hover = { hover: (e: MouseEvent, url: string): void => void ((tip.textContent = url), (tip.hidden = !e.metaKey)), leave: (): void => void (tip.hidden = true) };
+const held = (e: KeyboardEvent | MouseEvent): void => void (document.body.classList.toggle("cmd", e.metaKey), e.metaKey || (tip.hidden = true));
+for (const on of ["keydown", "keyup", "mousemove"] as const) addEventListener(on, held, true);
+const term: Xterm = new Terminal({ scrollback: 5_000, fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: 13, cursorBlink: true, macOptionIsMeta: false, minimumContrastRatio: 4.5, theme: themed(first), linkHandler: { activate: (e, url, range) => void (e.metaKey && osc8(url, range)), ...hover } });
 const fit = new FitAddon();
 term.loadAddon(fit);
 // a plain link opens in the Browser tab on a press with ⌘, as terminals do
-term.loadAddon(new WebLinksAddon((event, url) => event.metaKey && send({ op: "link", url })));
+term.loadAddon(new WebLinksAddon((event, url) => event.metaKey && send({ op: "link", url }), hover));
 term.open(document.getElementById("t")!);
-dark.addEventListener("change", () => (term.options.theme = theme()));
+window.kisoTerm.theme((theme) => (term.options.theme = themed(theme)));
 
 term.onData((data) => send({ op: "write", data }));
 term.onBinary((data) => send({ op: "write", data }));

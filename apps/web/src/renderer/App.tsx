@@ -5,7 +5,7 @@ import { Rail } from "./rail/Rail.js";
 import { keyed, OpenContext } from "./panels/context.js";
 import { Bench } from "./panels/Bench.js";
 import { Edge } from "./panels/Edge.js";
-import { Workbench } from "./panels/Workbench.js";
+import { closeTermsOf, Workbench } from "./panels/Workbench.js";
 import { dropSides, hidden, opened as openedTab, railKey, railShut, sideOf, toggled, widened, withSide, type Side, type Sides, type What } from "./state/sides.js";
 import { isLive } from "./state/live.js";
 import { RootContext } from "./stream/root.js";
@@ -313,7 +313,7 @@ export function App(): ReactNode {
 				onOpen={openWork}
 				onAct={(row, act) => {
 					const gone = act === "delete-tree" ? subtree(rows, row) : act === "delete" ? [row] : []; gone.forEach((w) => markGone(w, true));
-					return actOnWork(keyOf(row), row.id, act).then(() => (gone.forEach((w) => workCache.drop(slotOf(keyOf(w), w.id))), setSides((m) => dropSides(m, gone.map((w) => slotOf(keyOf(w), w.id)))), gone.some((w) => w.id === target.sessionId) && setTarget({ key: null, sessionId: newWorkId() }), reread(row.key)), (e: Error) => (gone.forEach((w) => markGone(w, false)), Promise.reject(e)));
+					return actOnWork(keyOf(row), row.id, act).then(() => (gone.forEach((w) => workCache.drop(slotOf(keyOf(w), w.id))), (gone.forEach((w) => closeTermsOf(slotOf(keyOf(w), w.id))), setSides((m) => dropSides(m, gone.map((w) => slotOf(keyOf(w), w.id))))), gone.some((w) => w.id === target.sessionId) && setTarget({ key: null, sessionId: newWorkId() }), reread(row.key)), (e: Error) => (gone.forEach((w) => markGone(w, false)), Promise.reject(e)));
 				}}
 				onRename={(row, name) => renameRow(keyOf(row), row.id, name)}
 				onLinkPr={(row, pr) => linkPr(keyOf(row), row.id, pr).then(() => reread(row.key))}

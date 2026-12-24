@@ -18,6 +18,9 @@ export const TERM_LIMIT = 8;
 const CLAIM_MS = 10_000;
 export const TERM_CHANNEL = "kiso:term";
 export const TERM_OUT = "kiso:term-out";
+export const TERM_THEME = "kiso:term-theme";
+/** the panel's own colours, as kiso's page reads them from its tokens: the terminal is drawn in them */
+export type Theme = { readonly dark: boolean; readonly ground: string; readonly ink: string; readonly mute: string; readonly line: string };
 const PARTITION = "kiso-terminal";
 const SCHEME = "kiso-term";
 const here = import.meta.dirname;
@@ -38,7 +41,9 @@ export const termScheme = (): void => protocol.registerSchemesAsPrivileged([{ sc
 interface Term {
 	readonly id: string;
 	readonly work: string;
-	readonly pty: Pty;
+	/** started at the page's first size (pty.ts) */
+	pty: Pty | null;
+	readonly start: (cols: number, rows: number) => Pty;
 	readonly view: WebContentsView;
 	placed: Rect;
 	behind: boolean;
@@ -65,6 +70,7 @@ export class Terminals {
 	readonly #emit: (event: TabEvent) => void;
 	readonly #env: () => Promise<Env>;
 	#lifted = false;
+	#theme: Theme | null = null;
 	#claim: NodeJS.Timeout | undefined;
 	#watch: NodeJS.Timeout | undefined;
 
@@ -99,8 +105,10 @@ export class Terminals {
 		const id = `t${randomBytes(8).toString("hex")}`;
 		const view = new WebContentsView({ webPreferences: { preload: join(here, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, partition: PARTITION } });
 		const page = view.webContents;
-		const pty = new Pty(folder, termEnv(await this.#env(), folder, app.getVersion()), (data) => void (!page.isDestroyed() && page.send(TERM_OUT, data)), () => void this.close(id, false, "ended"));
-		this.#terms.set(id, { id, work, pty, view, placed: { x: 0, y: 0, width: 0, height: 0 }, behind: true, running: "", claimed: true });
+		const env = termEnv(await this.#env(), folder, app.getVersion());
+		const start = (cols: number, rows: number): Pty => new Pty(folder, env, cols, rows, (data) => void (!page.isDestroyed() && page.send(TERM_OUT, data)), () => void this.close(id, false, "ended"));
+		this.#terms.set(id, { id, work, pty: null, start, view, placed: { x: 0, y: 0, width: 0, height: 0 }, behind: true, running: "", claimed: true });
+		page.on("did-finish-load", () => this.#theme !== null && page.send(TERM_THEME, this.#theme));
 		page.on("render-process-gone", () => void this.close(id, false, "crashed"));
 		page.on("will-navigate", (event) => event.preventDefault());
 		page.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -157,14 +165,14 @@ export class Terminals {
 	async close(id: string, ask = true, reason = "closed"): Promise<{ closed: boolean }> {
 		const term = this.#terms.get(id);
 		if (term === undefined) return { closed: true };
-		const running = term.pty.running;
+		const running = term.pty?.running ?? null;
 		if (ask && running !== null) {
 			const { response } = await dialog.showMessageBox(this.#window, { message: `${running} is running in this terminal`, detail: "Closing the terminal ends it.", buttons: ["Keep It", "Close"], defaultId: 0, cancelId: 0 });
 			if (response === 0) return { closed: false };
 		}
 		if (!this.#terms.delete(id)) return { closed: true };
 		this.#gone(term);
-		void term.pty.end();
+		void term.pty?.end();
 		this.#emit({ type: "closed", tab: id, reason });
 		return { closed: true };
 	}
@@ -176,14 +184,14 @@ export class Terminals {
 	}
 
 	/** What runs in each terminal, for the question before quitting: an idle shell is not named. */
-	running = (): readonly string[] => [...this.#terms.values()].flatMap((t) => t.pty.running ?? []);
+	running = (): readonly string[] => [...this.#terms.values()].flatMap((t) => t.pty?.running ?? []);
 
 	/** Every terminal ends: the app quits, or the computer goes down. */
 	async endAll(): Promise<void> {
 		const all = [...this.#terms.values()];
 		this.#terms.clear();
 		all.forEach((t) => this.#gone(t));
-		await Promise.all(all.map((t) => t.pty.end()));
+		await Promise.all(all.map((t) => t.pty?.end()));
 	}
 
 	/** kiso's page loads again: its tabs are gone, and the shells wait to be claimed. */
@@ -203,12 +211,18 @@ export class Terminals {
 		return { terms: [...this.#terms.values()].map((t) => ((t.claimed = true), { tab: t.id, work: t.work, running: t.running })) };
 	}
 
+	/** Kiso's light or dark, in the panel's colours: every terminal now, and each new one when its page has loaded. */
+	theme(theme: Theme): void {
+		this.#theme = theme;
+		for (const term of this.#terms.values()) if (!term.view.webContents.isDestroyed()) term.view.webContents.send(TERM_THEME, theme);
+	}
+
 	/** the terminal that has the focus, for ⌘W */
 	focused = (): string | undefined => [...this.#terms.values()].find((t) => t.view.webContents.isFocused())?.id;
 
 	#watching(): void {
 		for (const term of this.#terms.values()) {
-			const running = term.pty.running ?? "";
+			const running = term.pty?.running ?? "";
 			if (running !== term.running) (term.running = running), this.#emit({ type: "term", tab: term.id, running });
 		}
 	}
@@ -218,9 +232,9 @@ export class Terminals {
 		const term = typeof id === "string" ? this.#terms.get(id) : undefined;
 		if (term === undefined || sender !== term.view.webContents || frame !== sender.mainFrame || typeof message !== "object" || message === null) return;
 		const m = message as Record<string, unknown>;
-		if (m["op"] === "write" && typeof m["data"] === "string" && m["data"].length <= 1 << 20) term.pty.write(m["data"]);
-		else if (m["op"] === "resize" && whole(m["cols"], 2_000) && whole(m["rows"], 1_000) && m["cols"] > 0 && m["rows"] > 0) term.pty.resize(m["cols"], m["rows"]);
-		else if (m["op"] === "drawn" && whole(m["bytes"], 1 << 30)) term.pty.drawn(m["bytes"]);
+		if (m["op"] === "write" && typeof m["data"] === "string" && m["data"].length <= 1 << 20) term.pty?.write(m["data"]);
+		else if (m["op"] === "resize" && whole(m["cols"], 2_000) && whole(m["rows"], 1_000) && m["cols"] > 0 && m["rows"] > 0) term.pty === null ? (term.pty = term.start(m["cols"], m["rows"])) : term.pty.resize(m["cols"], m["rows"]);
+		else if (m["op"] === "drawn" && whole(m["bytes"], 1 << 30)) term.pty?.drawn(m["bytes"]);
 		else if (m["op"] === "link") {
 			const url = linkOf(m["url"]);
 			if (url !== null) this.#emit({ type: "term-link", tab: term.id, url });

@@ -10,4 +10,9 @@ electron.contextBridge.exposeInMainWorld("kisoTerm", {
 		electron.ipcRenderer.removeAllListeners("kiso:term-out");
 		electron.ipcRenderer.on("kiso:term-out", (_event, data: string) => listener(data));
 	},
+	/** the panel's colours, from Kiso's page (view.ts) */
+	theme: (listener: (theme: unknown) => void): void => {
+		electron.ipcRenderer.removeAllListeners("kiso:term-theme");
+		electron.ipcRenderer.on("kiso:term-theme", (_event, theme: unknown) => listener(theme));
+	},
 });

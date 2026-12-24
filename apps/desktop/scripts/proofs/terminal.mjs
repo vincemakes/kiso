@@ -3,12 +3,29 @@
 // before quitting, and what is left after: nothing of the terminal's own. Opens a window: run it on a machine nobody is using (CI's
 // Desktop job, on this build and on the packed app).
 import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { checker, fromMenu, scratch, says, sleep, start, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("terminal");
 const DECOY = "npm_decoy_auth_0123456789abcdef";
 const app = await start({ home: scratch("terminal"), workspace: scratch("terminal-work"), script: [says("Seen.")], env: { "npm_config_//registry.npmjs.org/:_authToken": DECOY } });
 
+/** With KISO_DESKTOP_SHOTS, the window light and dark into that folder: each view as it paints itself, laid over the window's ground */
+const SHOTS = process.env.KISO_DESKTOP_SHOTS;
+async function snap(name) {
+	if (SHOTS === undefined) return;
+	mkdirSync(SHOTS, { recursive: true });
+	for (const theme of ["light", "dark"]) {
+		await app.main(`(electron.nativeTheme.themeSource = "${theme}", 0)`);
+		await sleep(900);
+		const { size, parts } = await app.main(`(async () => { const w = electron.BaseWindow.getAllWindows()[0], [cw] = w.getContentSize(); const parts = []; for (const v of w.contentView.children) { const b = v.getBounds(); if (b.width > 0 && b.x < cw && v.getVisible?.() !== false) parts.push({ b, d: (await v.webContents.capturePage()).toDataURL() }); } return { size: w.getContentSize(), parts }; })()`);
+		const png = await app.eval(`(async () => { const c = Object.assign(document.createElement("canvas"), { width: ${size[0]} * 2, height: ${size[1]} * 2 }); const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = ${theme === "dark" ? '"#202024"' : '"#eceef3"'}; g.fillRect(0, 0, ${size[0]}, ${size[1]}); for (const p of ${JSON.stringify(parts)}) { const i = new Image(); i.src = p.d; await i.decode(); g.drawImage(i, p.b.x, p.b.y, p.b.width, p.b.height); } return c.toDataURL("image/png").split(",")[1]; })()`);
+		writeFileSync(join(SHOTS, `terminal-${name}-${theme}.png`), Buffer.from(png, "base64"));
+	}
+	await app.main(`(electron.nativeTheme.themeSource = "system", 0)`);
+	await sleep(400);
+}
 const TERMS = `electron.webContents.getAllWebContents().filter((w) => w.getURL().startsWith("kiso-term://app/"))`;
 const inTerm = (expr) => app.main(`(async () => { const w = ${TERMS}.at(-1); return w === undefined ? null : (${expr}); })()`);
 const screen = async () => (await inTerm(`w.executeJavaScript("document.querySelector('.xterm-rows')?.innerText ?? ''")`)) ?? "";
@@ -30,6 +47,22 @@ const prefs = await inTerm(`w.getLastWebPreferences()`);
 check(prefs.sandbox && prefs.contextIsolation && !prefs.nodeIntegration && /terminal\/preload\.cjs$/.test(prefs.preload ?? ""), "its view is sandboxed and isolated, with the terminal's own preload");
 check((await inTerm(`w.executeJavaScript("[typeof window.kisoTerm, typeof window.kisoBrowser, typeof require].join()")`)) === "object,undefined,undefined", "its page has its own door and nothing else");
 check((await inTerm(`w.executeJavaScript("fetch('https://example.com/').then(() => 'reached', () => 'refused')")`)) === "refused", "and no network");
+
+// drawn in the panel's own colours, and in Kiso's own light or dark, not only the system's
+const hex = (rgb) => `#${(rgb.match(/\d+/g) ?? []).slice(0, 3).map((c) => Number(c).toString(16).padStart(2, "0")).join("")}`;
+const panel = async () => hex(await app.eval(`getComputedStyle(document.querySelector("[data-panel-body=term]")).backgroundColor`));
+const ground = () => inTerm(`w.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()")`);
+check(await waitUntil(async () => (await ground()) === (await panel())), `the terminal's ground is the panel's (${await ground()} / ${await panel()})`);
+const was = await panel();
+await app.eval(`(document.documentElement.dataset.theme = ${JSON.stringify(was === "#ffffff" ? "dark" : "light")}, 0)`);
+check(await waitUntil(async () => (await panel()) !== was && (await ground()) === (await panel())), `Kiso's own theme reaches it (${await ground()} / ${await panel()})`);
+await app.eval(`(delete document.documentElement.dataset.theme, 0)`);
+await snap("prompt");
+// the sixteen colours and a listing, for the pictures
+await run(`mkdir -p /tmp/kiso-shot-$$ && cd /tmp/kiso-shot-$$ && mkdir -p src docs && touch README.md run.sh && chmod +x run.sh && ln -sf README.md link && clear && for i in 0 1 2 3 4 5 6 7; do printf "\\033[3%dm colour %d \\033[9%dm bright %d\\033[0m\\n" $i $i $i $i; done; ls -lG; cd - >/dev/null`);
+await shows(/bright 7/);
+await sleep(300);
+await snap("colours");
 
 await run("echo M$((40+2))K; tty");
 check(await shows(/M42K/), "what is typed runs in the shell");
@@ -63,7 +96,7 @@ await run("cat -v");
 await sleep(400);
 await app.main(`(electron.clipboard.writeText("echo P1\\u001b[31m\\u0003\\necho P2\\n"), 0)`);
 await inTerm(`(w.paste(), 0)`);
-check(await waitUntil(async () => /Paste 2 lines\? Each runs as a command\. 2 control characters were taken out\./.test((await asked()) ?? "")), "a paste of two lines into a program that did not ask for the bracket asks first, saying what was taken out");
+check(await waitUntil(async () => /Paste 2 lines\? Each runs as a command\. 2 control characters were taken out\./.test((await asked()) ?? "")) && (await snap("paste"), true), "a paste of two lines into a program that did not ask for the bracket asks first, saying what was taken out");
 await answer(false);
 await sleep(400);
 check(!/P1/.test(await screen()), "Cancel writes nothing");
@@ -106,6 +139,29 @@ await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
 await run("echo KEEP=$KEEP");
 check((await shows(/KEEP=k123/)) && (await app.main(`${TERMS}.length`)) === 1, "with the same shell");
 
+// links open on a press with ⌘ only; an OSC 8 link whose words are not its address asks first
+const cell = (words) => inTerm(`w.executeJavaScript(${JSON.stringify(`(() => { for (const row of document.querySelectorAll(".xterm-rows > div")) { const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const i = n.textContent.indexOf(${JSON.stringify(words)}); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; } } } return null; })()`)})`);
+const press = async (at, modifiers = []) => {
+	for (const type of ["mouseMove", "mouseMove", "mouseDown", "mouseUp"]) await inTerm(`(w.sendInputEvent({ type: ${JSON.stringify(type)}, x: ${at.x}, y: ${at.y}, button: "left", clickCount: 1, modifiers: ${JSON.stringify(modifiers)} }), 0)`), await sleep(120);
+};
+const pages = () => app.count(".ptab[data-what=page]");
+await key("K", ["meta"]);
+await run(`printf '\\033]8;;https://example.com/a\\033\\\\docs\\033]8;;\\033\\\\  https://example.com/b\\n'`);
+await shows(/docs\s+https:\/\/example\.com\/b/);
+const [docs, plain] = [await cell("docs"), await cell("example.com/b")];
+await press(plain);
+await press(docs);
+await sleep(500);
+check(docs !== null && plain !== null && (await pages()) === 0 && (await asked()) === null, "a plain press on either link opens nothing");
+await press(docs, ["meta"]);
+check(await waitUntil(async () => /Open https:\/\/example\.com\/a \?/.test((await asked()) ?? "")), "⌘ on an OSC 8 link whose words differ asks first, with the whole address");
+await answer(false);
+await press(plain, ["meta"]);
+check(await waitUntil(async () => (await pages()) === 1, 5_000), "⌘ on a plain address opens it in a Browser tab");
+await app.eval(`document.querySelector(".ptab[data-what=page] [data-act=tab-close]")?.click()`);
+await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
+await sleep(400);
+
 // the host knows nothing of it: a remote client of the host, as the phone is, sees no terminal
 const known = await app.eval(`(async () => { const id = window.__kiso.state.snapshot?.sessionId; return id ? await fetch("/v1/sessions/" + id + "/state").then((r) => r.text()) : ""; })()`);
 check(known !== "" && !known.includes("k123") && !known.includes("kiso-term"), "the host's state of the conversation holds nothing of the terminal");
@@ -124,10 +180,21 @@ check(await waitUntil(async () => (await app.count(".ptab[data-what=term]")) ===
 check(await app.visible(), "and not the window");
 check(await waitUntil(() => tty !== "" && onTty(tty) === "", 5_000), `nothing of that terminal's session is left (${tty})`);
 
-// quitting asks once, naming what runs; a nohup is the person's and lives on
+// two terminals, Terminal and Terminal 2; quitting asks once, naming what runs (an idle shell is not named); a nohup lives on
+const names = () => app.eval(`[...document.querySelectorAll(".ptab[data-what=term]")].map((t) => t.textContent.trim()).join("|")`);
 await fromMenu(app, "term");
 await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 1, 15_000);
+await fromMenu(app, "term");
+check(await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 2 && /^Terminal\|Terminal 2$/.test(await names()), 15_000), `the menu opens a second terminal: ${await names()}`);
+await snap("two");
 await shows(/\S/, 15_000);
+await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
+await sleep(600);
+await app.eval(`document.querySelector("[data-kind=composer] textarea")?.focus()`);
+await app.eval(`dispatchEvent(new KeyboardEvent("keydown", { key: "j", metaKey: true, bubbles: true }))`);
+await sleep(400);
+check((await app.eval(`document.querySelector(".ptab.on")?.textContent.trim()`)) === "Terminal", "⌘J goes to the terminal last in front");
+await inTerm(`0`);
 await run("tty; sleep 301 & nohup sleep 302 >/dev/null 2>&1 & echo NOHUP $!; sleep 300");
 await shows(/NOHUP \d+/);
 const tty2 = /\/dev\/ttys\d+/.exec(await screen())?.[0] ?? "";

@@ -2,11 +2,11 @@
 // open and no tabs (a phone's rail starts closed); tabs, the one in front, the width and the rail's choice belong to one Work; the same
 // file or address is one tab, a start page in front turns into what is opened, closing keeps the tabs, and a deleted Work goes.
 import { checker } from "./lib.mjs";
-import { changed, closedTab, drawn, dropSides, hidden, holdsFrame, opened, railKey, railShut, sideOf, toggled, widened, withSide } from "../../dist/renderer/state/sides.js";
+import { alongside, changed, closedTab, drawn, dropSides, fronted, hidden, holdsFrame, opened, railKey, railShut, sideOf, toggled, widened, withSide } from "../../dist/renderer/state/sides.js";
 import { slotOf } from "../../dist/renderer/state/workcache.js";
 
 const { check, verdict } = checker("sides");
-const A = slotOf(null, "a"), B = slotOf(null, "b"), C = slotOf("other", "a");
+const A = slotOf(null, "a"), B = slotOf(null, "b"), C = slotOf("other", "a"), D = slotOf(null, "d"), E = slotOf(null, "e");
 let m = new Map();
 const at = (slot) => sideOf(m, slot, false);
 const go = (slot, f) => (m = withSide(m, slot, false, f));
@@ -32,6 +32,21 @@ check(kinds(A) === "term,files,file" && front(A).path === "/elsewhere/c.ts", "a 
 go(A, opened({ kind: "tasks", task: "task-1" }));
 go(A, opened({ kind: "page", url: "http://localhost:1/" }));
 check(kinds(A) === "term,files,file,tasks,page" && at(A).tabs[3].what.task === "task-1", "one tab for the background tasks, which takes the task asked for; a tab for each address");
+// terminals: "+" opens a new one each time, Terminal and Terminal 2; ⌘J (n 0) goes to the one last in front, and opens one in a Work with none
+go(D, opened({ kind: "term", id: null }));
+const n = (slot) => at(slot).tabs.filter((x) => x.what.kind === "term").map((x) => x.what.n).join();
+go(D, opened({ kind: "term", id: null }));
+check(n(D) === "1,2" && front(D).kind === "term" && front(D).n === 2, "a second terminal from the menu: Terminal 2, in front");
+go(D, opened({ kind: "page", url: "http://localhost:1/" }));
+go(D, fronted(at(D).tabs[0].id));
+go(D, opened({ kind: "page", url: "http://localhost:1/" }));
+go(D, opened({ kind: "term", id: null, n: 0 }));
+check(n(D) === "1,2" && front(D).n === 1, "⌘J goes to the terminal last in front, and opens no other");
+go(D, closedTab(at(D).tabs.find((x) => x.what.n === 2).id));
+go(E, opened({ kind: "term", id: null, n: 0 }));
+check(n(E) === "1", "⌘J in a Work with no terminal opens one");
+go(E, alongside({ kind: "term", id: "t0000000000000001" }));
+check(n(E) === "1,2", "a terminal given back after a reload is one tab, numbered after the others");
 go(A, widened);
 go(B, opened({ kind: "files", path: null, mode: null, open: ["src"] }));
 check(at(A).width === "full" && at(B).width === "half" && kinds(B) === "files", "B's own tabs; A's full width is A's");
