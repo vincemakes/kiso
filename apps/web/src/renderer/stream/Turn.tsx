@@ -5,16 +5,16 @@ import { split, type Ask, type Turn as TurnModel } from "../state/model.js";
 import { Answer, CopyButton } from "./Answer.js";
 import { MeAttachments } from "./Attachments.js";
 import { Approval } from "./Approval.js";
-import { ForkContext, RunContext, WorkContext } from "./links.js";
+import { ForkContext, OursContext, RunContext, WorkContext } from "./links.js";
+import { madeIn } from "../rail/derive.js";
 import { useNow } from "./useNow.js";
 import { Process } from "./Process.js";
-import { artifactsOf, focusOf, nameOf, Picture } from "./Artifacts.js";
+import { focusOf, nameOf, Picture } from "./Artifacts.js";
 import { artifactIcon, Check, Copy, Fork, I, Warn } from "./Icons.js";
 import { spanOf, type Held } from "../state/wait.js";
 import { useOpenArtifact } from "./Lightbox.js";
 import { useResized } from "./useResized.js";
 import { FailCard } from "./ModelCards.js";
-import type { ArtifactRef } from "../../shared/frames.js";
 
 interface Props {
 	readonly turn: TurnModel;
@@ -68,12 +68,10 @@ function ReplyActs({ turn, text }: { readonly turn: TurnModel; readonly text: st
 	);
 }
 
-/** What the run made, once each and in the order made, after its answer: the same items its steps show, opened the one way. */
+/** What the run made, by the Outputs' rule, once each and in the order reached, after its answer; opened the one way. */
 function Made({ turn }: { readonly turn: TurnModel }): ReactNode {
 	const open = useOpenArtifact();
-	const seen = new Set<string>();
-	const made: ArtifactRef[] = [];
-	for (const item of turn.items) if (item.kind === "step") for (const a of artifactsOf(item)) if (!seen.has(focusOf(a))) (seen.add(focusOf(a)), made.push(a));
+	const made = madeIn(turn, useContext(OursContext));
 	if (made.length === 0) return null;
 	return (
 		<div className="made" data-kind="made">

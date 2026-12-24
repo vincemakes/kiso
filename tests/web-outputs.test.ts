@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { artifactsOf } from "../apps/web/src/main/artifacts.js";
-import { outputsOf } from "../apps/web/src/renderer/rail/derive.js";
+import { madeIn, oursOf, outputsOf } from "../apps/web/src/renderer/rail/derive.js";
 import type { State, Step } from "../apps/web/src/renderer/state/model.js";
 import type { ArtifactRef } from "../apps/web/src/shared/frames.js";
 
@@ -28,6 +28,22 @@ describe("outputsOf", () => {
 	it("keeps a file the conversation created and later edited, at its latest step", () => {
 		const state = stateOf([step("write_file", [art("c1", "file:page.html", true)], 1)], [step("edit_file", [art("c2", "file:page.html")], 9)]);
 		expect(outputsOf(state).map((o) => [o.focus, o.at])).toEqual([["page.html", 9]]);
+	});
+});
+
+describe("an answer's chips", () => {
+	const chips = (state: State): string[][] => state.turns.map((turn) => madeIn(turn, oursOf(state.turns)).map((a) => a.uri));
+	it("list what the turn made by the Outputs rule, not what it only edited or read", () => {
+		const state = stateOf([step("write_file", [art("c1", "file:report.md", true)], 1), step("edit_file", [art("c2", "file:README.md")], 2), step("read_file", [art("c3", "log:3/0")], 3), step("screenshot", [art("c4", "log:4/0")], 4)]);
+		expect(chips(state)).toEqual([["file:report.md", "log:4/0"]]);
+	});
+	it("show a file made in one turn and edited in a later one under both, and leave a turn with none empty", () => {
+		const state = stateOf([step("write_file", [art("c1", "file:page.html", true)], 1)], [step("edit_file", [art("c2", "file:notes.md")], 2)], [step("edit_file", [art("c3", "file:page.html")], 3)]);
+		expect(chips(state)).toEqual([["file:page.html"], [], ["file:page.html"]]);
+	});
+	it("show no file from an old conversation that never said what it created, and still its pictures", () => {
+		const state = stateOf([step("write_file", [art("c1", "file:old.md")], 1), step("shell", [art("c2", "log:2/0")], 2)]);
+		expect(chips(state)).toEqual([["log:2/0"]]);
 	});
 });
 
