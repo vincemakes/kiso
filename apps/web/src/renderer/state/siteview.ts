@@ -24,7 +24,7 @@ declare global {
 type Go = "back" | "forward" | "reload" | "stop";
 type TabEvent = { type: "navigated"; tab: string; url: string; canBack: boolean; canForward: boolean } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string } | TermEvent;
 /** of a terminal: what runs in front of its shell, a link in it to open, or that it ended */
-export type TermEvent = { type: "term"; tab: string; running: string } | { type: "term-link"; tab: string; url: string } | { type: "closed"; tab: string };
+export type TermEvent = { type: "term"; tab: string; running: string } | { type: "term-link"; tab: string; url: string } | { type: "closed"; tab: string; reason?: string };
 
 export const hasSiteView = (): boolean => window.kisoBrowser !== undefined;
 
@@ -147,6 +147,8 @@ function hear(bridge: Bridge): void {
 		const e = event as TabEvent;
 		listeners.get(e.tab)?.(e);
 		if (e.type === "closed" && living.delete(e.tab)) told();
+		const was = e.type === "term" ? living.get(e.tab) : undefined;
+		if (was !== undefined && e.type === "term") living.set(e.tab, { ...was, running: e.running });
 		heard(e);
 	});
 	// the terminals main kept while this page loaded again: claimed now, each given a tab again by its conversation
@@ -189,7 +191,7 @@ export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): 
  * The desktop app's terminals (ADR-0068): main opens, ends and draws them; this page places each one's view where its tab's hole is
  * (`useModelView`), hears what runs in it, and never types into it or reads it.
  */
-type Living = { readonly tab: string; readonly work: string; readonly running: string; restored?: boolean };
+type Living = { readonly tab: string; readonly work: string; readonly running: string; restored?: boolean; /** the tab that asked */ readonly at?: number };
 const living = new Map<string, Living>();
 /** a terminal asked of main for a tab (`<work>#<tab>`) and not yet answered: no second one is asked for it */
 const asking = new Set<string>();
@@ -201,19 +203,24 @@ export const useLiving = (): number => useSyncExternalStore((f) => (watchers.add
 export const livingTerms = (work: string): readonly Living[] => [...living.values()].filter((x) => x.work === work);
 export const isLiving = (tab: string): boolean => living.has(tab);
 export const askingIn = (work: string): boolean => [...asking].some((k) => k.startsWith(`${work}#`));
-/** A terminal for the tab `at` of a conversation, once: answered after the tab has gone, its shell is found with no tab, and closed. */
-export async function openTerm(cwd: string, work: string, at: number): Promise<{ readonly tab: string } | { readonly error: string } | null> {
+/**
+ * A terminal for the tab `at` of a conversation, once. `given` hands its id to that tab (the side of the conversation that asked, not
+ * the one in front) before anything looks for shells no tab names; answered after the tab has gone, its shell is found with no tab, and
+ * closed. A shell that could not start is answered with the reason.
+ */
+export async function openTerm(cwd: string, work: string, at: number, given: (tab: string) => void, failed: (why: string) => void): Promise<void> {
 	const key = `${work}#${at}`;
-	if (asking.has(key)) return null;
+	if (asking.has(key)) return;
 	asking.add(key);
 	const answer = ((await window.kisoBrowser?.call({ op: "term", cwd, work }).catch(() => undefined)) ?? { error: "" }) as { tab?: string; error?: string };
+	if (answer.tab !== undefined) living.set(answer.tab, { tab: answer.tab, work, running: "", at }), given(answer.tab);
+	else failed(answer.error ?? "");
 	asking.delete(key);
-	if (answer.tab !== undefined) living.set(answer.tab, { tab: answer.tab, work, running: "" });
 	told();
-	return answer.tab === undefined ? { error: answer.error ?? "" } : { tab: answer.tab };
 }
-/** A deleted conversation's terminals end, each asking when something runs in it. */
-export const closeTermsOf = (work: string): void => livingTerms(work).forEach((x) => void closeTerm(x.tab));
+/** what runs in a conversation's terminals, for the delete's question; after its yes they end with no other question */
+export const runningIn = (work: string): readonly string[] => livingTerms(work).flatMap((x) => (x.running === "" ? [] : [x.running]));
+export const endTermsOf = (work: string): void => livingTerms(work).forEach((x) => void window.kisoBrowser?.call({ op: "end", tab: x.tab }));
 /** The panel's colours, read from kiso's tokens where the terminal stands, for every terminal: sent when they change. */
 let theme = "";
 const solid = (colour: string, under: readonly number[] = [255, 255, 255]): string => {

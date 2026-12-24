@@ -8,9 +8,9 @@ import { isRunning } from "../state/taskname.js";
 import { useKisoPages } from "../state/kisopages.js";
 import { askingIn, closeTerm, hasSiteView, hearTerm, isLiving, livingTerms, useLiving } from "../state/siteview.js";
 /** a deleted conversation's terminals end with it (App) */
-export { closeTermsOf } from "../state/siteview.js";
+export { endTermsOf, runningIn } from "../state/siteview.js";
 import { slotOf } from "../state/workcache.js";
-import { alongside, changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
+import { alongside, changed, closedTab, unstarted, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
 import { nameOf, titleIn } from "../stream/Artifacts.js";
 import { I } from "../stream/Icons.js";
 import { FileIcon } from "../stream/links.js";
@@ -97,14 +97,15 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 	useEffect(() => {
 		if (!hasSiteView()) return;
 		for (const x of livingTerms(work))
-			if (terms.some(([, id]) => id === x.tab)) continue;
+			// named by a tab, or its tab is still being handed the id (rendered before the side has it)
+			if (terms.some(([, id]) => id === x.tab) || tabs.some((y) => y.id === x.at && y.what.kind === "term" && y.what.id === null && y.what.failed === undefined)) continue;
 			else if (x.restored === true) (delete x.restored, onSide(alongside({ kind: "term", id: x.tab })));
 			else if (!askingIn(work)) void closeTerm(x.tab);
 		for (const [at, id] of terms) if (!isLiving(id)) onSide(closedTab(at));
 	}, [work, alive, terms.join()]);
 	useEffect(() => {
 		const off = terms.map(([at, id]) =>
-			hearTerm(id, (e) => (e.type === "closed" ? onSide(closedTab(at)) : e.type === "term" ? setRunning((r) => ({ ...r, [`term:${id}`]: e.running })) : onSide(opened({ kind: "page", url: e.url })))),
+			hearTerm(id, (e) => (e.type === "closed" ? onSide(e.reason?.startsWith("failed: ") ? unstarted(at, e.reason.slice(8)) : closedTab(at)) : e.type === "term" ? setRunning((r) => ({ ...r, [`term:${id}`]: e.running })) : onSide(opened({ kind: "page", url: e.url })))),
 		);
 		return () => off.forEach((f) => f());
 	}, [terms.map(([, id]) => id).join()]);
@@ -172,7 +173,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 			case "changes":
 				return <Changes state={state} root={root} wkey={wkey} git={git} what={what} onWhat={set} onRead={onGit} onDialog={onDialog} />;
 			case "term":
-				return <Term id={what.id} at={x.id} cwd={root} work={work} onId={(id) => set({ ...what, id })} />;
+				return <Term id={what.id} failed={what.failed} at={x.id} cwd={root} work={work} onId={(id) => set({ ...what, id })} />;
 			case "tasks":
 				return <Tasks state={state} wkey={wkey} sessionId={sessionId} chosen={what.task} onStop={onStopTask} />;
 			case "files":

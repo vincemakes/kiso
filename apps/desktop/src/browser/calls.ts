@@ -17,6 +17,8 @@ export type Call =
 	| { readonly op: "navigate"; readonly tab: string; readonly url: string }
 	| { readonly op: "bounds"; readonly tab: string; readonly rect: Rect }
 	| { readonly op: "close" | "front" | "back" | "outside"; readonly tab: string }
+	/** a terminal of a deleted conversation: its delete asked already, so it ends with no question */
+	| { readonly op: "end"; readonly tab: string }
 	/** the person takes a model's page, or gives it back (live.ts) */
 	| { readonly op: "take" | "give"; readonly tab: string }
 	/** the person's comments on a page (annotate.ts): the element at a point of the hole, kept once picked; where those are now; a wheel; a picture */
@@ -60,6 +62,7 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	navigate: ["op", "tab", "url"],
 	bounds: ["op", "tab", "rect"],
 	close: ["op", "tab"],
+	end: ["op", "tab"],
 	front: ["op", "tab"],
 	back: ["op", "tab"],
 	take: ["op", "tab"],
@@ -76,7 +79,7 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 /** what kiso's page may do with a model's page: show it where its tab is, take it or give it back, and comment on it (once taken: annotate.ts) */
 const MODEL_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "take", "give", "point", "pins", "wheel", "picture"]);
 /** and with a terminal: show it where its tab is, and close it */
-const TERM_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "close"]);
+const TERM_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "close", "end"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const exactly = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));

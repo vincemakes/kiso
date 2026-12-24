@@ -28,6 +28,8 @@ interface Props {
 	readonly onSettings: () => void;
 	/** a row's menu: each refusal comes back in words */
 	readonly onAct: (row: WorkRow, act: WorkAct) => Promise<void>;
+	/** what runs in a Work's terminals (the desktop app): the delete's question names it, and they end with it */
+	readonly terms?: (row: WorkRow) => readonly string[];
 	readonly onRename: (row: WorkRow, name: string) => Promise<void>;
 	readonly onFork: (row: WorkRow) => void;
 	/** link the row's Work to a pull request (a URL or a number), or unlink it (null) */
@@ -80,7 +82,7 @@ const dotOf = (row: WorkRow): ReactNode => {
 };
 
 /** The history: pinned first, then Recents; a row's ⋯ menu; the Archived line; Settings at the foot. */
-export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSettings, onAct, onRename, onFork, onLinkPr, prOf, phone }: Props): ReactNode {
+export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSettings, onAct, terms, onRename, onFork, onLinkPr, prOf, phone }: Props): ReactNode {
 	const [menu, setMenu] = useState<{ readonly row: WorkRow; readonly at: DOMRect } | null>(null);
 	const [renaming, setRenaming] = useState<WorkRow | null>(null);
 	const renamingNow = useRef<WorkRow | null>(null);
@@ -88,6 +90,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	const [draft, setDraft] = useState("");
 	const [deleting, setDeleting] = useState<WorkRow | null>(null);
 	const nestedN = deleting === null ? 0 : subtree(works, deleting).length - 1;
+	const busyTerms = deleting === null || terms === undefined ? [] : subtree(works, deleting).flatMap(terms);
 	const [linking, setLinking] = useState<WorkRow | null>(null);
 	const [prDraft, setPrDraft] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -342,6 +345,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 					onConfirm={() => (setDeleting(null), setError(null), void onAct(deleting, "delete").catch((e: Error) => setError(e.message)))}
 				>
 					<p className="dlg-p" data-kind="delete-what">{nestedN > 0 ? fmt(nestedN === 1 ? t.deleteTreeWhatOne : t.deleteTreeWhat, { title: deleting.title === "" ? t.untitled : deleting.title, n: nestedN }) : fmt(t.deleteWhat, { runs: deleting.runs === 1 ? t.oneRun : fmt(t.nRuns, { n: deleting.runs }) })}</p>
+					{busyTerms.length > 0 ? <p className="dlg-p" data-kind="delete-terms">{fmt(t.side.deleteTerms, { names: busyTerms.join(", ") })}</p> : null}
 				</Dialog>
 			) : null}
 			{/* the foot of the sidebar: Settings, one row (the Functions fold that held only it is gone, owner 2026-11-04) */}

@@ -38,7 +38,7 @@ export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContent
 		if (!admitted.ok) return { error: admitted.reason };
 		const call = admitted.call;
 		if ("tab" in call && terms.owner(call.tab) !== undefined) {
-			if (call.op === "close") return terms.close(call.tab);
+			if (call.op === "close" || call.op === "end") return terms.close(call.tab, call.op === "close");
 			if (call.op === "bounds") terms.bounds(call.tab, call.rect);
 			else if (call.op === "front") terms.front(call.tab);
 			else terms.back(call.tab);
@@ -72,6 +72,7 @@ export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContent
 			case "back":
 				return tabs.back(call.tab), {};
 			case "close":
+			case "end":
 				return tabs.close(call.tab), {};
 			case "take":
 			case "give":

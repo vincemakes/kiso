@@ -344,7 +344,6 @@ export const en = {
 	closeTab: "Close this tab",
 	openInBrowser: "Open in your browser",
 	noLog: "No output yet.",
-	termFailed: "The terminal could not start.",
 	logCut: "Only the end of the log is shown.",
 	notListed: "not listed",
 	items: "{n} items",

@@ -2,7 +2,7 @@
 // open and no tabs (a phone's rail starts closed); tabs, the one in front, the width and the rail's choice belong to one Work; the same
 // file or address is one tab, a start page in front turns into what is opened, closing keeps the tabs, and a deleted Work goes.
 import { checker } from "./lib.mjs";
-import { alongside, changed, closedTab, drawn, dropSides, fronted, hidden, holdsFrame, opened, railKey, railShut, sideOf, toggled, widened, withSide } from "../../dist/renderer/state/sides.js";
+import { alongside, changed, closedTab, unstarted, drawn, dropSides, fronted, hidden, holdsFrame, opened, railKey, railShut, sideOf, toggled, widened, withSide } from "../../dist/renderer/state/sides.js";
 import { slotOf } from "../../dist/renderer/state/workcache.js";
 
 const { check, verdict } = checker("sides");
@@ -47,6 +47,8 @@ go(E, opened({ kind: "term", id: null, n: 0 }));
 check(n(E) === "1", "⌘J in a Work with no terminal opens one");
 go(E, alongside({ kind: "term", id: "t0000000000000001" }));
 check(n(E) === "1,2", "a terminal given back after a reload is one tab, numbered after the others");
+go(E, unstarted(at(E).tabs[0].id, "there is no shell at /x"));
+check(at(E).tabs[0].what.id === null && at(E).tabs[0].what.failed === "there is no shell at /x" && n(E) === "1,2", "a shell that could not start keeps its tab, which says why");
 go(A, widened);
 go(B, opened({ kind: "files", path: null, mode: null, open: ["src"] }));
 check(at(A).width === "full" && at(B).width === "half" && kinds(B) === "files", "B's own tabs; A's full width is A's");

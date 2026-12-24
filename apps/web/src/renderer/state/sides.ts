@@ -17,7 +17,7 @@ export type What =
 	| { readonly kind: "changes"; readonly scope?: Scope; readonly path?: string; readonly tree?: false }
 	/** a terminal of the desktop app (ADR-0068): `id` its view's, from main, null until main has opened it; `n` its number in the
 	 *  conversation (Terminal, Terminal 2); asked for with `n` 0: the one last used, or a new one when there is none */
-	| { readonly kind: "term"; readonly id: string | null; readonly n?: number }
+	| { readonly kind: "term"; readonly id: string | null; readonly n?: number; /** why its shell could not start */ readonly failed?: string }
 	/** the background tasks; `task`: the one asked for, opened and in view */
 	| { readonly kind: "tasks"; readonly task: string | null }
 	/** the folder's tree and one file of it beside it: `path` the file (null: none yet), `mode` its view, `open` the folders opened,
@@ -108,6 +108,8 @@ export const opened = (asked: What) => (s: Side): Side => {
 export const alongside = (what: What) => (s: Side): Side => (s.tabs.some((x) => same(x.what, what)) ? s : { ...s, front: s.front ?? nextId(s.tabs), tabs: [...s.tabs, { id: nextId(s.tabs), what: what.kind === "term" ? { ...what, n: termN(s) } : what }] });
 /** A tab's own choice: its mode, folder, task or address. */
 export const changed = (id: number, what: What) => (s: Side): Side => ({ ...s, tabs: s.tabs.map((x) => (x.id === id ? { ...x, what } : x)) });
+/** a terminal whose shell could not start: its tab stays, saying why */
+export const unstarted = (at: number, why: string) => (s: Side): Side => ({ ...s, tabs: s.tabs.map((x) => (x.id === at && x.what.kind === "term" ? { ...x, what: { ...x.what, id: null, failed: why } } : x)) });
 export const fronted = (id: number) => (s: Side): Side => ({ ...s, front: id, ...(isTerm(s.tabs.find((x) => x.id === id)) ? { term: id } : {}) });
 /** The tab to the right comes to the front, else the one to the left; with the last tab gone the Workbench closes. */
 export const closedTab = (id: number) => (s: Side): Side => {

@@ -212,4 +212,44 @@ try {
 	process.kill(nohup, "SIGKILL");
 } catch {}
 check(lives, "what the person started with nohup lives on");
+
+// a conversation with a busy terminal, deleted: its own question names what runs, and after its yes the terminal ends unasked
+{
+	const app = await start({ home: scratch("terminal-delete"), workspace: scratch("terminal-delete-work"), script: [says("Seen.")] });
+	await app.send("hello");
+	await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 30_000);
+	await app.eval(`document.querySelector("[data-act=workbench]").click()`);
+	await fromMenu(app, "term");
+	await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 1, 15_000);
+	const one = (expr) => app.main(`(async () => { const w = ${TERMS}[0]; return w === undefined ? null : (${expr}); })()`);
+	await sleep(1_500);
+	await one(`(w.focus(), w.insertText("sleep 400"), w.sendInputEvent({ type: "keyDown", keyCode: "Return" }), w.sendInputEvent({ type: "keyUp", keyCode: "Return" }), 0)`);
+	await sleep(2_000);
+	await app.answer(0);
+	const id = await app.eval(`window.__kiso.state.snapshot?.sessionId`);
+	await app.eval(`document.querySelector('[data-act=work-menu][data-for="${id}"]').click()`);
+	await waitUntil(async () => (await app.count("[data-kind=work-menu]")) === 1);
+	await app.eval(`document.querySelector('[data-menu-act=delete]').click()`);
+	const words = () => app.eval(`document.querySelector("[data-kind=delete-terms]")?.textContent ?? ""`);
+	check(await waitUntil(async () => /What runs in its terminals ends with it: sleep\./.test(await words()), 5_000), `the delete's question names what runs in its terminal (${await words()})`);
+	await app.eval(`document.querySelector("[data-act=delete-confirm]").click()`);
+	check(await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 0, 8_000), "after its yes the terminal has ended");
+	check((await app.main(`(globalThis.asked ?? []).length`)) === 0, "with no second question");
+	await app.quit(true);
+	await app.exited;
+}
+
+// a shell that cannot start: no error in main, and its tab says why
+{
+	const app = await start({ home: scratch("terminal-noshell"), workspace: scratch("terminal-noshell-work"), script: [says("Seen.")], env: { SHELL: "/nonexistent" } });
+	await app.send("hello");
+	await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 30_000);
+	await app.eval(`document.querySelector("[data-act=workbench]").click()`);
+	await fromMenu(app, "term");
+	const says_ = () => app.eval(`document.querySelector("[data-panel-body=term] .empty")?.textContent ?? ""`);
+	check(await waitUntil(async () => /The terminal could not start\. there is no shell at \/nonexistent/.test(await says_()), 15_000), `SHELL=/nonexistent: the tab says the terminal could not start, and why (${await says_()})`);
+	check((await app.main(`${TERMS}.length`)) === 0 && !/Uncaught|UnhandledPromiseRejection|Error: there is no shell/.test(app.said()), "and main holds no terminal and raised no error");
+	await app.quit(true);
+	await app.exited;
+}
 verdict();

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { basename } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { basename, isAbsolute } from "node:path";
 import { spawn, type IPty } from "node-pty";
 import { procs, survivors, type Proc } from "./ends.js";
 
@@ -12,6 +13,13 @@ export const RESUME_AT = 128 * 1024;
 const END_MS = 2_000;
 
 const after = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const canRun = (file: string): boolean => {
+	try {
+		return accessSync(file, constants.X_OK), statSync(file).isFile();
+	} catch {
+		return false;
+	}
+};
 const run = (cmd: string, args: readonly string[]): Promise<string> => new Promise((resolve) => execFile(cmd, args, { timeout: 2_000 }, (_error, out) => resolve(String(out ?? ""))));
 const ps = async (...which: string[]): Promise<Proc[]> => procs(await run("/bin/ps", [...which, "-o", "pid=,pgid=,lstart="]));
 const signal = (pid: number, name: NodeJS.Signals): void => {
@@ -34,6 +42,8 @@ export class Pty {
 	/** started at the page's first size, so nothing it prints is sent before the page listens */
 	constructor(cwd: string, env: Record<string, string>, cols: number, rows: number, send: (data: string) => void, exited: () => void) {
 		const shell = env["SHELL"] ?? "/bin/zsh";
+		// node-pty starts a missing shell and has it end at once: say why instead (view.ts shows it in the tab)
+		if (!isAbsolute(shell) || !canRun(shell)) throw new Error(`there is no shell at ${shell}`);
 		this.#shell = basename(shell);
 		this.#pty = spawn(shell, ["-l"], { name: "xterm-256color", cwd, env, cols, rows });
 		this.#tty = (this.#pty as unknown as { ptsName?: string }).ptsName ?? "";

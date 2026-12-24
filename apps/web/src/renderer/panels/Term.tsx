@@ -7,12 +7,12 @@ import { focusTerm, hasSiteView, openTerm, themeTerms, useModelView } from "../s
  * panel's own colours. Opened in the conversation's folder, once for its tab; ⌘J brings the focus to it. Without the app's views there
  * is none (the web app has no Terminal).
  */
-export function Term({ id, at, cwd, work, onId }: { readonly id: string | null; readonly at: number; readonly cwd: string | null; readonly work: string; readonly onId: (id: string) => void }): ReactNode {
+export function Term({ id, failed: why, at, cwd, work, onId }: { readonly id: string | null; readonly failed?: string | undefined; readonly at: number; readonly cwd: string | null; readonly work: string; readonly onId: (id: string) => void }): ReactNode {
 	const hole = useRef<HTMLDivElement>(null);
-	const [failed, setFailed] = useState<string | null>(null);
+	const [failed, setFailed] = useState<string | null>(why ?? null);
 	useEffect(() => {
-		if (id !== null || cwd === null || !hasSiteView()) return;
-		void openTerm(cwd, work, at).then((r) => r !== null && ("tab" in r ? onId(r.tab) : setFailed(r.error)));
+		if (id !== null || why !== undefined || cwd === null || !hasSiteView()) return;
+		void openTerm(cwd, work, at, onId, setFailed);
 	}, [id, cwd]);
 	useModelView(id ?? "", hole);
 	// Kiso's own light or dark, and the system's, reach the terminal
@@ -35,7 +35,7 @@ export function Term({ id, at, cwd, work, onId }: { readonly id: string | null; 
 	}, [id]);
 	return (
 		<div data-panel-body="term" ref={hole}>
-			{failed !== null ? <div className="empty">{failed || t.termFailed}</div> : null}
+			{(why ?? failed) !== null ? <div className="empty">{[t.side.termFailed, why ?? failed].filter(Boolean).join(" ")}</div> : null}
 		</div>
 	);
 }

@@ -161,6 +161,15 @@ export class Terminals {
 		if (!on) for (const term of this.#terms.values()) if (!term.behind) this.#window.contentView.addChildView(term.view);
 	}
 
+	/** A shell that cannot start (no such $SHELL, no pty left, the helper not executable) closes its terminal, and its tab says why. */
+	#start(term: Term, cols: number, rows: number): void {
+		try {
+			term.pty = term.start(cols, rows);
+		} catch (error) {
+			void this.close(term.id, false, `failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300));
+		}
+	}
+
 	/** The tab goes: asked first when something runs in it. `reason` is said to kiso's page, which drops its tab. */
 	async close(id: string, ask = true, reason = "closed"): Promise<{ closed: boolean }> {
 		const term = this.#terms.get(id);
@@ -233,7 +242,7 @@ export class Terminals {
 		if (term === undefined || sender !== term.view.webContents || frame !== sender.mainFrame || typeof message !== "object" || message === null) return;
 		const m = message as Record<string, unknown>;
 		if (m["op"] === "write" && typeof m["data"] === "string" && m["data"].length <= 1 << 20) term.pty?.write(m["data"]);
-		else if (m["op"] === "resize" && whole(m["cols"], 2_000) && whole(m["rows"], 1_000) && m["cols"] > 0 && m["rows"] > 0) term.pty === null ? (term.pty = term.start(m["cols"], m["rows"])) : term.pty.resize(m["cols"], m["rows"]);
+		else if (m["op"] === "resize" && whole(m["cols"], 2_000) && whole(m["rows"], 1_000) && m["cols"] > 0 && m["rows"] > 0) term.pty === null ? this.#start(term, m["cols"], m["rows"]) : term.pty.resize(m["cols"], m["rows"]);
 		else if (m["op"] === "drawn" && whole(m["bytes"], 1 << 30)) term.pty?.drawn(m["bytes"]);
 		else if (m["op"] === "link") {
 			const url = linkOf(m["url"]);
