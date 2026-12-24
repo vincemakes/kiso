@@ -6,7 +6,11 @@ import type { State } from "../state/model.js";
 import { discoverUrls, writesOf, type GitStep } from "../state/panels.js";
 import { isRunning } from "../state/taskname.js";
 import { useKisoPages } from "../state/kisopages.js";
-import { alongside, changed, closedTab, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
+import { askingIn, closeTerm, hasSiteView, hearTerm, isLiving, livingTerms, useLiving } from "../state/siteview.js";
+/** a deleted conversation's terminals end with it (App) */
+export { endTermsOf, runningIn } from "../state/siteview.js";
+import { slotOf } from "../state/workcache.js";
+import { alongside, changed, closedTab, unstarted, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
 import { nameOf, titleIn } from "../stream/Artifacts.js";
 import { I } from "../stream/Icons.js";
 import { FileIcon } from "../stream/links.js";
@@ -55,7 +59,7 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
 		case "changes":
 			return [t.panelDiff, <I.code key="i" />];
 		case "term":
-			return [t.panelTerm, <I.term key="i" />];
+			return [`${(what.n ?? 1) > 1 ? `${t.panelTerm} ${what.n}` : t.panelTerm}${titles[`term:${what.id}`] ? ` · ${titles[`term:${what.id}`]}` : ""}`, <I.term key="i" />];
 		case "tasks":
 			return [t.railTasks, <I.refresh key="i" />];
 		case "files":
@@ -83,6 +87,28 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 		for (const p of kiso) onSide(alongside({ kind: "kiso", tab: p.tab }));
 		for (const x of tabs) if (x.what.kind === "kiso" && !kiso.some((p) => p.tab === (x.what as { tab: string }).tab)) onSide(closedTab(x.id));
 	}, [mine]);
+	// the conversation's terminals: what runs in each names its tab; one that ended loses its tab; a link in one opens in the Browser tab
+	const work = slotOf(wkey, sessionId);
+	const [running, setRunning] = useState<Readonly<Record<string, string>>>({});
+	const terms = tabs.flatMap((x) => (x.what.kind === "term" && x.what.id !== null ? [[x.id, x.what.id] as const] : []));
+	// what main has and the tabs say are held together: a shell main kept over a reload gets its tab again; one whose tab went before
+	// main answered is closed; a tab whose shell ended while another conversation was in front goes
+	const alive = useLiving();
+	useEffect(() => {
+		if (!hasSiteView()) return;
+		for (const x of livingTerms(work))
+			// named by a tab, or its tab is still being handed the id (rendered before the side has it)
+			if (terms.some(([, id]) => id === x.tab) || tabs.some((y) => y.id === x.at && y.what.kind === "term" && y.what.id === null && y.what.failed === undefined)) continue;
+			else if (x.restored === true) (delete x.restored, onSide(alongside({ kind: "term", id: x.tab })));
+			else if (!askingIn(work)) void closeTerm(x.tab);
+		for (const [at, id] of terms) if (!isLiving(id)) onSide(closedTab(at));
+	}, [work, alive, terms.join()]);
+	useEffect(() => {
+		const off = terms.map(([at, id]) =>
+			hearTerm(id, (e) => (e.type === "closed" ? onSide(e.reason?.startsWith("failed: ") ? unstarted(at, e.reason.slice(8)) : closedTab(at)) : e.type === "term" ? setRunning((r) => ({ ...r, [`term:${id}`]: e.running })) : onSide(opened({ kind: "page", url: e.url })))),
+		);
+		return () => off.forEach((f) => f());
+	}, [terms.map(([, id]) => id).join()]);
 	const [root, setRoot] = useState<string | null>(null);
 	const [inFolder, setInFolder] = useState<number | null>(null);
 	// the folder's real path, to match the paths the run wrote against the tree
@@ -91,7 +117,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 	}, [wkey]);
 	// a page of the folder is named by its <title>, read from its text
 	const [read, setTitles] = useState<Readonly<Record<string, string>>>({});
-	const titles = { ...read, ...Object.fromEntries(kiso.map((p) => [`kiso:${p.tab}`, p.title || p.url.replace(/^https?:\/\//, "")])) };
+	const titles = { ...read, ...running, ...Object.fromEntries(kiso.map((p) => [`kiso:${p.tab}`, p.title || p.url.replace(/^https?:\/\//, "")])) };
 	const pages = tabs.flatMap((x) => (x.what.kind === "file" && /\.html?$/i.test(x.what.path) ? [x.what.path] : []));
 	const written = pages.map((p) => `${p}:${writesOf(state, root, p)}`).join();
 	useEffect(() => {
@@ -147,7 +173,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 			case "changes":
 				return <Changes state={state} root={root} wkey={wkey} git={git} what={what} onWhat={set} onRead={onGit} onDialog={onDialog} />;
 			case "term":
-				return <Term state={state} />;
+				return <Term id={what.id} failed={what.failed} at={x.id} cwd={root} work={work} onId={(id) => set({ ...what, id })} />;
 			case "tasks":
 				return <Tasks state={state} wkey={wkey} sessionId={sessionId} chosen={what.task} onStop={onStopTask} />;
 			case "files":
@@ -170,7 +196,7 @@ export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGi
 							<span key={x.id} className={`ptab${x.id === front ? " on" : ""}`} role="tab" tabIndex={x.id === front ? 0 : -1} aria-selected={x.id === front} data-tab={x.id} data-what={x.what.kind} title={x.what.kind === "file" && !x.what.path.startsWith("log:") ? x.what.path : label} onClick={() => onSide(fronted(x.id))} onKeyDown={(e) => key(e, x.id)}>
 								{icon}
 								<span>{label}</span>
-								<button className="ptab-x" aria-label={t.closeTab} title={t.closeTab} data-act="tab-close" onClick={(e) => (e.stopPropagation(), onSide(closedTab(x.id)))}>
+								<button className="ptab-x" aria-label={t.closeTab} title={t.closeTab} data-act="tab-close" onClick={(e) => (e.stopPropagation(), x.what.kind === "term" && x.what.id !== null ? void closeTerm(x.what.id).then((closed) => closed && onSide(closedTab(x.id))) : onSide(closedTab(x.id)))}>
 									<I.close />
 								</button>
 							</span>

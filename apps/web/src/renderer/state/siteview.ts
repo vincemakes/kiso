@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { heard } from "./kisopages.js";
 
 /**
@@ -22,7 +22,9 @@ declare global {
 }
 
 type Go = "back" | "forward" | "reload" | "stop";
-type TabEvent = { type: "navigated"; tab: string; url: string; canBack: boolean; canForward: boolean } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string };
+type TabEvent = { type: "navigated"; tab: string; url: string; canBack: boolean; canForward: boolean } | { type: "loading"; tab: string; loading: boolean } | { type: "failed"; tab: string; reason: string } | { type: "closed"; tab: string } | TermEvent;
+/** of a terminal: what runs in front of its shell, a link in it to open, or that it ended */
+export type TermEvent = { type: "term"; tab: string; running: string } | { type: "term-link"; tab: string; url: string } | { type: "closed"; tab: string; reason?: string };
 
 export const hasSiteView = (): boolean => window.kisoBrowser !== undefined;
 
@@ -144,8 +146,13 @@ function hear(bridge: Bridge): void {
 	bridge.listen((event) => {
 		const e = event as TabEvent;
 		listeners.get(e.tab)?.(e);
+		if (e.type === "closed" && living.delete(e.tab)) told();
+		const was = e.type === "term" ? living.get(e.tab) : undefined;
+		if (was !== undefined && e.type === "term") living.set(e.tab, { ...was, running: e.running });
 		heard(e);
 	});
+	// the terminals main kept while this page loaded again: claimed now, each given a tab again by its conversation
+	void bridge.call({ op: "terms" }).then((answer) => ((answer as { terms?: Living[] }).terms?.forEach((x) => living.set(x.tab, { ...x, restored: true })), told()), () => undefined);
 	// what stood before this page listened: a page of the model's opened while no Workbench was drawn, or before kiso's page loaded again
 	void bridge.call({ op: "models" }).catch(() => undefined);
 }
@@ -171,7 +178,7 @@ export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): 
 	useEffect(() => {
 		const el = hole.current;
 		const bridge = window.kisoBrowser;
-		if (bridge === undefined || el === null) return;
+		if (bridge === undefined || el === null || tab === "") return;
 		watch(bridge);
 		const mine: Hole = { el, tab, last: null, front: null };
 		holes.add(mine);
@@ -180,6 +187,67 @@ export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): 
 		return () => (holes.delete(mine), resized.unobserve(el), void bridge.call({ op: "back", tab }), wake());
 	}, [tab]);
 }
+/**
+ * The desktop app's terminals (ADR-0068): main opens, ends and draws them; this page places each one's view where its tab's hole is
+ * (`useModelView`), hears what runs in it, and never types into it or reads it.
+ */
+type Living = { readonly tab: string; readonly work: string; readonly running: string; restored?: boolean; /** the tab that asked */ readonly at?: number };
+const living = new Map<string, Living>();
+/** a terminal asked of main for a tab (`<work>#<tab>`) and not yet answered: no second one is asked for it */
+const asking = new Set<string>();
+let version = 0;
+const watchers = new Set<() => void>();
+const told = (): void => void ((version += 1), watchers.forEach((f) => f()));
+/** what main has open, for a conversation; re-read when it changes */
+export const useLiving = (): number => useSyncExternalStore((f) => (watchers.add(f), () => void watchers.delete(f)), () => version);
+export const livingTerms = (work: string): readonly Living[] => [...living.values()].filter((x) => x.work === work);
+export const isLiving = (tab: string): boolean => living.has(tab);
+export const askingIn = (work: string): boolean => [...asking].some((k) => k.startsWith(`${work}#`));
+/**
+ * A terminal for the tab `at` of a conversation, once. `given` hands its id to that tab (the side of the conversation that asked, not
+ * the one in front) before anything looks for shells no tab names; answered after the tab has gone, its shell is found with no tab, and
+ * closed. A shell that could not start is answered with the reason.
+ */
+export async function openTerm(cwd: string, work: string, at: number, given: (tab: string) => void, failed: (why: string) => void): Promise<void> {
+	const key = `${work}#${at}`;
+	if (asking.has(key)) return;
+	asking.add(key);
+	const answer = ((await window.kisoBrowser?.call({ op: "term", cwd, work }).catch(() => undefined)) ?? { error: "" }) as { tab?: string; error?: string };
+	if (answer.tab !== undefined) living.set(answer.tab, { tab: answer.tab, work, running: "", at }), given(answer.tab);
+	else failed(answer.error ?? "");
+	asking.delete(key);
+	told();
+}
+/** what runs in a conversation's terminals, for the delete's question; after its yes they end with no other question */
+export const runningIn = (work: string): readonly string[] => livingTerms(work).flatMap((x) => (x.running === "" ? [] : [x.running]));
+export const endTermsOf = (work: string): void => livingTerms(work).forEach((x) => void window.kisoBrowser?.call({ op: "end", tab: x.tab }));
+/** The panel's colours, read from kiso's tokens where the terminal stands, for every terminal: sent when they change. */
+let theme = "";
+const solid = (colour: string, under: readonly number[] = [255, 255, 255]): string => {
+	const [r = 0, g = 0, b = 0, a = 1] = (colour.match(/[\d.]+/g) ?? []).map(Number);
+	return `#${[r, g, b].map((c, i) => Math.round(c * a + under[i]! * (1 - a)).toString(16).padStart(2, "0")).join("")}`;
+};
+export function themeTerms(el: HTMLElement): void {
+	const bg = getComputedStyle(el).backgroundColor;
+	const under = (bg.match(/[\d.]+/g) ?? []).map(Number);
+	const of = (token: string): string => {
+		const probe = el.appendChild(document.createElement("i"));
+		probe.style.color = `var(${token})`;
+		const colour = getComputedStyle(probe).color;
+		probe.remove();
+		return solid(colour, under);
+	};
+	const ground = solid(bg);
+	const dark = under.slice(0, 3).reduce((a, c) => a + c, 0) < 384;
+	const next = JSON.stringify({ op: "theme", dark, ground, ink: of("--ink"), mute: of("--mute"), line: of("--line") });
+	if (next !== theme) void window.kisoBrowser?.call(JSON.parse((theme = next)));
+}
+/** false: something runs in it, and the person kept it */
+export const closeTerm = async (tab: string): Promise<boolean> => ((await window.kisoBrowser?.call({ op: "close", tab })) as { closed?: boolean } | undefined)?.closed !== false;
+export const hearTerm = (tab: string, listener: (e: TermEvent) => void): (() => void) => (listeners.set(tab, listener as (e: TabEvent) => void), () => void listeners.delete(tab));
+/** in front, with the focus */
+export const focusTerm = (tab: string): void => void window.kisoBrowser?.call({ op: "front", tab });
+
 /** The person takes the model's page, or gives it back. */
 export const handOver = (tab: string, give: boolean): void => void window.kisoBrowser?.call({ op: give ? "give" : "take", tab });
 

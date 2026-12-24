@@ -1,5 +1,5 @@
 // The Workbench in a browser tab: the header's key and the start page, Changes (the run's diff), Files (the tree, the changed mark, folded
-// folders; a file opens in its own tab), the Terminal (a background task's log), a local page (a dev server's address found in the log,
+// folders; a file opens in its own tab), no Terminal in a browser, a local page (a dev server's address found in the log,
 // loaded in a sandboxed frame, a refused address; each page tab keeps its frame), "Show the model", two pages of one folder, the half and
 // full widths, and no diff or terminal tiles in the stream (thumbnails are for what a step made).
 import { createServer } from "node:http";
@@ -67,7 +67,7 @@ const openFile = async (name) => {
 };
 await app.click("[data-act=workbench]");
 const entries = () => q("[...document.querySelectorAll('[data-panel-body=start] .go [data-open]')].map((e) => e.dataset.open).join()");
-check(await waitUntil(async () => (await entries()) === "changes,files,term,tasks") && (await tabs()) === "start", "the header's key opens a start page with its entries: the running task has one of its own");
+check(await waitUntil(async () => (await entries()) === "changes,files,tasks") && (await tabs()) === "start", "the header's key opens a start page with its entries: the running task has one of its own");
 check((await app.count("[data-panel-body=start] [data-open=outputs]")) === 0, "nothing is listed as made: the run only edited a file");
 check((await app.count(".go kbd")) === 0, "in a browser the entries show no keys: they are the browser's own");
 check(await app.evaluate(`document.querySelector("[data-field=start]").placeholder === "Open a file or a local address" && document.querySelector("[data-open=page]") === null`), "a browser's field opens files and local addresses, and there is no Browser tile");
@@ -96,8 +96,7 @@ await q(`document.querySelector('[data-entry="README.md"]').click()`);
 check((await tabs()) === "changes,files", "the same file again: no second tab");
 await menu("tasks");
 check(await waitUntil(async () => (await q(`document.querySelector('[data-panel-body=tasks] [data-status=running] [data-log=task]')?.textContent ?? ''`)).includes(devUrl), 15_000), "the menu's Background tasks: the running task on top, its log open");
-await menu("term");
-check(await waitUntil(async () => (await app.count("[data-panel-body=term]")) === 1) && (await tabs()) === "changes,files,tasks,term", "the Terminal has a tab of its own: the run's commands");
+check((await app.count("[data-open=term]")) === 0 && (await tabs()) === "changes,files,tasks", "in a browser there is no Terminal: the run's commands are in the conversation (the desktop app has a real one)");
 // the start page is what an empty right side shows: every tab closed, the Workbench opened again
 while ((await app.count(".ptabs .ptab")) > 0) await app.click(".ptab.on [data-act=tab-close]");
 await app.click("[data-act=workbench]");
@@ -111,7 +110,7 @@ check((await app.count(".pnote.warn")) === 1 && (await q(`document.querySelector
 await type("url", `localhost:${await q("location.port")}`);
 check((await app.count(".pnote.warn")) === 1 && (await q(`document.querySelector('[data-frame]').dataset.frame`)) === devUrl, "this app's own address is refused too");
 await app.shot("workbench-page");
-await menu("term");
+await menu("tasks");
 await app.click(".ptab.on [data-act=tab-close]");
 check(await waitUntil(async () => (await app.count("[data-frame]")) === 1 && (await tabs()) === "page"), "a tab closes; the other stays, its frame kept");
 // "Show the model": into the box, nothing sent
@@ -181,11 +180,11 @@ await menu("tasks");
 await app.click(".ptab[data-what=files]");
 check(await waitUntil(() => q("(() => { const t = document.querySelector('.ptabs .ptab.on'), a = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect(); const all = [...t.parentElement.children].map((e) => { const r = e.getBoundingClientRect(), cut = Math.max(s.left - r.left, r.right - s.right), key = getComputedStyle(e.querySelector('.ptab-x')).visibility === 'visible'; return { cut, key }; }); return t.parentElement.scrollWidth > s.width && a.left >= s.left - 1 && a.right <= s.right + 1 && all.some((x) => x.cut > 2) && all.every((x) => (x.cut > 2 ? !x.key : x.cut > 0 || x.key)); })()")), "a strip that scrolls shows the whole tab in front; a tab cut at the edge has no close key to press");
 writeFileSync(join(workspace, "note.txt"), "second words\n");
-await menu("term");
+await menu("tasks");
 await app.click(".ptab[data-what=files]");
 check(await waitUntil(async () => (await body()).includes("second words")), "changed on disk: the tab shows the new content when it comes back");
 rmSync(join(workspace, "note.txt"));
-await menu("term");
+await menu("tasks");
 await app.click(".ptab[data-what=files]");
 check(await waitUntil(async () => (await body()).includes("not available") && !(await body()).includes("second words")), "deleted: the tab stays and says the file is not available");
 const open = await app.count(".ptabs .ptab");

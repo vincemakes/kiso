@@ -7,6 +7,7 @@ import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
 import { setMenus } from "./menu.js";
 import { hostEnv } from "./shell-env.js";
+import { Terminals, termScheme } from "./terminal/view.js";
 import { createWindow, type AppWindow } from "./window.js";
 
 /**
@@ -19,6 +20,7 @@ app.enableSandbox();
 // the cookie store's key: without this macOS may ask for the person's keychain password. Cookies are not encrypted on disk by default either way
 app.commandLine.appendSwitch("use-mock-keychain");
 app.setName("Kiso");
+termScheme();
 
 let shown: AppWindow | undefined;
 let origin: string | undefined;
@@ -34,6 +36,10 @@ let pageCrashes: number[] = [];
 /** The model's pages, with KISO_DESKTOP_BROWSER=1; without it no conversation has the tool and nothing here answers one. */
 const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] === "1";
 let pages: ModelPages | undefined;
+let terms: Terminals | undefined;
+/** the login shell's environment, read once: the host's, and each terminal's before its own changes */
+let loginEnv: ReturnType<typeof hostEnv> | undefined;
+const shellEnv = (): ReturnType<typeof hostEnv> => (loginEnv ??= hostEnv());
 
 /** A question, as a sheet on the window when it can be seen. The first button is the default. */
 async function ask(options: MessageBoxOptions): Promise<number> {
@@ -117,22 +123,26 @@ async function leave(): Promise<void> {
 	if (!unasked) {
 		quit = "asking";
 		const running = await host.running();
-		const stay = running > 0 && (await askToQuit(running)) === 0;
+		const shells = terms?.running() ?? [];
+		const stay = (running > 0 || shells.length > 0) && (await askToQuit(running, shells)) === 0;
 		if (quit !== "asking") return;
 		if (stay) return void (quit = "no");
 	}
 	quit = "stopping";
 	shown?.window.hide();
 	pages?.stop();
-	await host.stop();
+	await Promise.all([host.stop(), terms?.endAll()]);
 	quit = "done";
 	app.quit();
 }
 
-function askToQuit(running: number): Promise<number> {
+/** One question for all of it: the runs, and what runs in the terminals, by name (ADR-0068, 3.3). An idle shell is not named. */
+function askToQuit(running: number, shells: readonly string[]): Promise<number> {
 	shown?.show();
-	const message = running === 1 ? "A run is still going" : `${running} runs are still going`;
-	const detail = `Quitting stops ${running === 1 ? "it" : "them"}. You can carry on in the conversation later. Background tasks keep going.`;
+	const runs = running === 0 ? "" : running === 1 ? "A run is still going" : `${running} runs are still going`;
+	const inTerms = shells.length === 0 ? "" : `${shells.length === 1 ? "A terminal is" : `${shells.length} terminals are`} running ${shells.join(", ")}`;
+	const message = runs === "" ? inTerms : inTerms === "" ? runs : `${runs}, and ${inTerms.charAt(0).toLowerCase()}${inTerms.slice(1)}`;
+	const detail = `Quitting stops ${running + shells.length === 1 ? "it" : "them"}.${running > 0 ? " You can carry on in the conversation later. Background tasks keep going." : ""}`;
 	return ask({ message, detail, buttons: ["Keep Working", "Quit"] });
 }
 
@@ -148,6 +158,12 @@ async function main(): Promise<void> {
 		settings: () => press("settings"),
 		sidebar: () => press("sidebar"),
 		openFolder,
+		// ⌘W in a terminal closes its tab, never the window
+		close: () => {
+			const term = terms?.focused();
+			if (term === undefined) window.close();
+			else void terms?.close(term);
+		},
 		reload: () => void openPage(),
 		zoom,
 	});
@@ -155,11 +171,15 @@ async function main(): Promise<void> {
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
 	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
-	openBridge(tabs, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0");
+	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
+	terms = new Terminals(window, view, tell(page), shellEnv);
+	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0");
 	// a page loaded again no longer knows its tabs
-	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && tabs.closeAll(["person", "output"], "the page loaded again"));
+	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && (tabs.closeAll(["person", "output"], "the page loaded again"), terms?.detach()));
+	page.on("did-finish-load", () => terms?.loaded());
 	page.on("render-process-gone", (_event, { reason }) => {
 		tabs.closeAll(["person", "output"], "the page closed");
+		terms?.detach();
 		if (reason === "clean-exit" || quit !== "no") return;
 		pageCrashes = [...pageCrashes.filter((at) => Date.now() - at < 60_000), Date.now()];
 		if (pageCrashes.length < 4) return void openPage();
@@ -178,7 +198,7 @@ async function main(): Promise<void> {
 	for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => ((unasked = true), app.quit()));
 	powerMonitor.on("shutdown", () => (unasked = true));
 
-	await host.start(await hostEnv());
+	await host.start(await shellEnv());
 }
 
 // the sites' views have guards of their own (browser/tabs.ts); every other page is kiso's

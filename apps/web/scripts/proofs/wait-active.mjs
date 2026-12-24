@@ -35,7 +35,8 @@ check(await waitUntil(async () => /^Still waiting · request active · \d+s$/.te
 await waitUntil(async () => secs(await line()) >= 4, 5_000);
 const other = await app.chrome.open(`${app.host().origin}/#session=a1`);
 await waitUntil(async () => (await line(other)) !== "", 5_000);
-const [here, there] = [secs(await line()), secs(await line(other))];
+// both read at once: on a slow machine two reads one after the other are seconds apart
+const [here, there] = (await Promise.all([line(), line(other)])).map(secs);
 check(there >= 4 && Math.abs(here - there) <= 1, `a tab opened mid-wait shows the wait's own time, not a new one (${here}s and ${there}s)`);
 await other.close();
 await app.front();

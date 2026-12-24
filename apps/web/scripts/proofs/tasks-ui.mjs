@@ -1,5 +1,5 @@
 // Finding #10 and #11 (the web half): many tasks never crowd the tab strip, a lost task is not running, a refused stop says why.
-// Four finished tasks (one failed), two running, one whose runner is killed (lost track); the Terminal panel, the rail and the hover card.
+// Four finished tasks (one failed), two running, one whose runner is killed (lost track); the Background tasks tab, the rail and the hover card.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { clientFor, scratch, launchApp, waitUntil, sleep, checker } from "./lib.mjs";

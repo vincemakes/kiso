@@ -48,11 +48,19 @@ jobs:
       # the settings two hosts share, the login shell, and the app itself in a window
       - run: npm run proofs
         working-directory: apps/desktop
+        env:
+          KISO_DESKTOP_SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-pictures
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
 
       # the app a person builds, and the same proofs on it
       - run: npm run app
         working-directory: apps/desktop
-      - run: node scripts/proofs/app.mjs && node scripts/proofs/files.mjs && node scripts/proofs/ends.mjs && node scripts/proofs/switch.mjs
+      - run: node scripts/proofs/app.mjs && node scripts/proofs/files.mjs && node scripts/proofs/ends.mjs && node scripts/proofs/switch.mjs && node scripts/proofs/terminal.mjs
         working-directory: apps/desktop
         env:
           KISO_DESKTOP_APP: ${{ github.workspace }}/apps/desktop/release/mac-arm64/Kiso.app

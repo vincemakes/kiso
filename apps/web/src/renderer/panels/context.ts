@@ -14,6 +14,6 @@ export const KEYS: Readonly<Partial<Record<What["kind"], string>>> = { changes: 
 export function keyed(e: KeyboardEvent): What | null {
 	if (!inApp() || !e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return null;
 	const k = e.key.toLowerCase();
-	if (!e.shiftKey) return k === "j" ? { kind: "term" } : null;
+	if (!e.shiftKey) return k === "j" && window.kisoBrowser !== undefined ? { kind: "term", id: null, n: 0 } : null;
 	return k === "d" ? { kind: "changes" } : k === "f" ? FILES : k === "b" && window.kisoBrowser !== undefined ? { kind: "page", url: "" } : null;
 }

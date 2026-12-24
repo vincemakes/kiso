@@ -70,7 +70,7 @@ async function open(env) {
 {
 	const { app, views, type, tiles, hint, doors, hears } = await open({ KISO_DESKTOP_VIEW: "0" });
 	check((await doors()) === "undefined,function" && !(await hears()), "KISO_DESKTOP_VIEW=0: the page has no door, and main hears no call");
-	check((await tiles()) === "changes,files,term" && (await hint()) === "Open a file or a local address", "no Browser tile, and the field takes a local address");
+	check((await tiles()) === "changes,files" && (await hint()) === "Open a file or a local address", `no Browser tile and no Terminal (it is drawn in a view), and the field takes a local address (${await tiles()})`);
 	await type("start", "https://example.com");
 	check((await waitUntil(async () => (await app.count(`[data-panel-body=start] .pnote.warn`)) === 1, 5_000)) && (await app.count("[data-panel-body=web]")) === 0, "a site elsewhere is refused");
 	await type("start", `${S}/one`);
