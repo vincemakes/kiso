@@ -5,6 +5,7 @@ import { discoverUrls, previewUrl } from "../state/panels.js";
 import { hasSiteView, siteUrl, useSiteView, type SiteView as View } from "../state/siteview.js";
 import { isRunning } from "../state/taskname.js";
 import { I } from "../stream/Icons.js";
+import { useAnnotate } from "./Annotate.js";
 
 /** The page is open on this computer: previews and local frames work nowhere else. */
 export const here = (): boolean => /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
@@ -39,9 +40,12 @@ function Frame(props: Props): ReactNode {
 function SiteView(props: Props): ReactNode {
 	const hole = useRef<HTMLDivElement>(null);
 	const view = useSiteView(props.url, hole, undefined, props.anew);
+	const notes = useAnnotate(props.url === "" ? null : view.tab, null);
 	return (
-		<Bar {...props} running={props.running || view.loading} at={view.at} check={siteUrl} refused={t.siteRefused} failed={view.failed} reload={() => view.go("reload")} view={view}>
-			<div ref={hole} className="siteview" data-siteview={view.at} />
+		<Bar {...props} running={props.running || view.loading} at={view.at} check={siteUrl} refused={t.siteRefused} failed={view.failed} reload={() => view.go("reload")} view={view} annotate={notes.button}>
+			<div ref={hole} className="siteview" data-siteview={view.at}>
+				{notes.layer}
+			</div>
 		</Bar>
 	);
 }
@@ -50,7 +54,7 @@ function SiteView(props: Props): ReactNode {
  * The bar both have: reload, the address (`check` says what it may open), open outside, show the model; then the page itself. A real
  * view (`view`) has back and forward too, its reload stops a page still loading, and main opens it outside at the address it knows.
  */
-function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, failed, reload, view, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly children: ReactNode }): ReactNode {
+function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, failed, reload, view, annotate, children }: Props & { readonly at: string; readonly check: (input: string) => string | null; readonly refused: string; readonly note?: string; readonly failed?: string | null; readonly reload: () => void; readonly view?: View; readonly annotate?: ReactNode; readonly children: ReactNode }): ReactNode {
 	const [input, setInput] = useState(at);
 	const [bad, setBad] = useState(false);
 	useEffect(() => setInput(at), [at]);
@@ -88,6 +92,7 @@ function Bar({ url, anew, at, running, onNav, onShow, check, refused, note, fail
 					{running ? <i className="dot" /> : null}
 					<input value={input} placeholder={view === undefined ? undefined : t.address} aria-label={t.address} title={note} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} data-field="url" />
 				</span>
+				{annotate}
 				{view === undefined ? (
 					<a href={at} target="_blank" rel="noreferrer" title={t.openInBrowser} aria-label={t.openInBrowser} data-act="open-external">
 						<I.external />

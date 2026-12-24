@@ -1,5 +1,8 @@
+import { annotate } from "./annotate.js";
+
 /** The strings of the card that shows what the model's browser saw, and of the person's tab it opens. */
 export const pages = {
+	annotate,
 	pageOpen: "Open",
 	pageOpenTip: "Open this page in your own tab",
 	pageWide: "{n} wide",

@@ -18,7 +18,12 @@ export type Call =
 	| { readonly op: "bounds"; readonly tab: string; readonly rect: Rect }
 	| { readonly op: "close" | "front" | "back" | "outside"; readonly tab: string }
 	/** the person takes a model's page, or gives it back (live.ts) */
-	| { readonly op: "take" | "give"; readonly tab: string };
+	| { readonly op: "take" | "give"; readonly tab: string }
+	/** the person's comments on a page (annotate.ts): the element at a point of the hole, kept once picked; where those are now; a wheel; a picture */
+	| { readonly op: "point"; readonly tab: string; readonly x: number; readonly y: number; readonly keep: boolean }
+	| { readonly op: "pins"; readonly tab: string; readonly ids: readonly string[] }
+	| { readonly op: "wheel"; readonly tab: string; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
+	| { readonly op: "picture"; readonly tab: string };
 
 export type Go = "back" | "forward" | "reload" | "stop";
 const GO: ReadonlySet<string> = new Set(["back", "forward", "reload", "stop"]);
@@ -51,10 +56,14 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	back: ["op", "tab"],
 	take: ["op", "tab"],
 	give: ["op", "tab"],
+	point: ["op", "tab", "x", "y", "keep"],
+	pins: ["op", "tab", "ids"],
+	wheel: ["op", "tab", "x", "y", "dx", "dy"],
+	picture: ["op", "tab"],
 };
 
-/** what kiso's page may do with a model's page: show it where its tab is, and take it or give it back */
-const MODEL_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "take", "give"]);
+/** what kiso's page may do with a model's page: show it where its tab is, take it or give it back, and comment on it (once taken: annotate.ts) */
+const MODEL_OPS: ReadonlySet<string> = new Set(["bounds", "front", "back", "take", "give", "point", "pins", "wheel", "picture"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 const exactly = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
@@ -71,6 +80,8 @@ export function parseCall(payload: unknown): Call | null {
 	if (op === "output" && (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(payload["url"] as string) || typeof payload["key"] !== "string" || payload["key"].length > 256)) return null;
 	if (op === "go" && (typeof payload["to"] !== "string" || !GO.has(payload["to"]))) return null;
 	if (op === "lift" && typeof payload["on"] !== "boolean") return null;
+	if ((op === "point" || op === "wheel") && !(side(payload["x"], -MAX_SIDE) && side(payload["y"], -MAX_SIDE) && (op === "point" ? typeof payload["keep"] === "boolean" : side(payload["dx"], -MAX_SIDE) && side(payload["dy"], -MAX_SIDE)))) return null;
+	if (op === "pins" && !(Array.isArray(payload["ids"]) && payload["ids"].length <= 50 && payload["ids"].every((id) => typeof id === "string" && /^c\d{1,9}$/.test(id)))) return null;
 	if (op === "bounds") {
 		const r = payload["rect"];
 		if (!isRecord(r) || !exactly(r, ["x", "y", "width", "height"]) || !side(r["x"], -MAX_SIDE) || !side(r["y"], -MAX_SIDE) || !side(r["width"], 0) || !side(r["height"], 0)) return null;

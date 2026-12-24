@@ -1,4 +1,5 @@
 import { ipcMain, type WebContents } from "electron";
+import { annotate } from "./annotate.js";
 import { admit, type TabEvent } from "./calls.js";
 import type { BrowserTabs } from "./tabs.js";
 
@@ -60,6 +61,8 @@ export function openBridge(tabs: BrowserTabs, page: WebContents, origin: () => s
 			case "take":
 			case "give":
 				return tabs.take(call.tab, call.op === "give"), {};
+			default:
+				return annotate(tabs.get(call.tab), page.getZoomFactor(), call);
 		}
 	});
 }

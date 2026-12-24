@@ -26,7 +26,7 @@ export async function apart(page: WebContents): Promise<<T>(expression: string) 
 }
 
 /** every field that holds something, in the page, its frames and its open shadow roots: [type, autocomplete, its names, value] */
-const READ_FIELDS = `(() => {
+export const READ_FIELDS = `(() => {
 	const out = [];
 	const read = (root) => {
 		for (const e of root.querySelectorAll("*")) {
@@ -41,10 +41,10 @@ const READ_FIELDS = `(() => {
 })()`;
 
 /** The values of its password, one-time-code and card fields, and of those named like a secret. */
-export async function secretsOf(page: WebContents): Promise<string[]> {
-	const fields = await (await apart(page))<[string, string, string, string][]>(READ_FIELDS);
-	return fields.filter(([type, filled, names]) => type === "password" || /password|one-time-code|\bcc-/i.test(filled) || secretField(names)).map(([, , , value]) => value).filter((value) => value.length <= MAX_READ);
-}
+export const secretsOf = async (page: WebContents): Promise<string[]> => secretsIn(await (await apart(page))<[string, string, string, string][]>(READ_FIELDS));
+/** The same, of the fields READ_FIELDS read. */
+export const secretsIn = (fields: readonly (readonly [string, string, string, string])[]): string[] =>
+	fields.filter(([type, filled, names]) => type === "password" || /password|one-time-code|\bcc-/i.test(filled) || secretField(names)).map(([, , , value]) => value).filter((value) => value.length <= MAX_READ);
 
 /** The value of a script of the model's as JSON; or what came instead, in words, and whether it may still run. */
 export type Evaluated = { readonly json: string } | { readonly said: string } | { readonly error: string };

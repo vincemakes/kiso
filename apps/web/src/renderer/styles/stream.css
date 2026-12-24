@@ -362,3 +362,16 @@ em.minus { font-style: normal; color: var(--red); }
 .needs { display: flex; width: fit-content; align-items: center; gap: 7px; margin: 8px 0; padding: 4px 10px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12.5px; }
 .needs .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
 [data-act=rewind] svg { transform: scaleX(-1); } /* ↺, not reload */
+/* the comments on a page that wait for the line (panels/Annotate.tsx), and what goes with them */
+.att.comments { height: 28px; padding: 0 28px 0 0; overflow: visible; border: 0; border-radius: 9px; background: var(--blue-soft); color: var(--blue); font-size: 12.5px; }
+.att.comments .att-open { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 9px; max-width: 320px; color: inherit; }
+.att.comments .att-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att.comments .att-x { top: 5px; right: 5px; }
+.cpreview { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 30; width: min(440px, 80vw); max-height: 60vh; overflow: auto; padding: 12px; border-radius: 12px; background: var(--raise); box-shadow: var(--float); color: var(--ink); font-size: 13px; }
+.cpreview > b { display: block; margin-bottom: 8px; font-weight: 600; }
+.cp-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
+.cp-row > span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-row > button { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--mute); }
+.cp-row > button:hover { background: var(--track); }
+.cpreview pre { margin: 10px 0; padding: 10px; border-radius: 8px; background: var(--sunk); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11.5px; }
+.cpreview img { display: block; width: 100%; margin-top: 8px; border-radius: 8px; box-shadow: var(--card); }

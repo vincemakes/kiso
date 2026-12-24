@@ -129,3 +129,25 @@ test("G1: an output stays on its page, and the model's tabs stay the model's", (
 	for (const payload of [{ op: "go", tab: MODEL, to: "back" }, { op: "outside", tab: MODEL }]) refused(ok, payload, /not the person's tab/);
 	refused({ ...ok, frameOrigin: "http://127.0.0.1:4378" }, { op: "lift", on: true }, /origin/);
 });
+
+test("the comments' calls: on the person's tab and a model's page, in shape, and nothing else", () => {
+	for (const tab of [PERSON, MODEL]) {
+		assert.equal(call(ok, { op: "point", tab, x: 10, y: -4.5, keep: false }).ok, true);
+		assert.equal(call(ok, { op: "pins", tab, ids: ["c1", "c22"] }).ok, true);
+		assert.equal(call(ok, { op: "wheel", tab, x: 1, y: 2, dx: 0, dy: -120 }).ok, true);
+		assert.equal(call(ok, { op: "picture", tab }).ok, true);
+	}
+	for (const bad of [
+		{ op: "point", tab: PERSON, x: 1, y: 2 },
+		{ op: "point", tab: PERSON, x: "1", y: 2, keep: true },
+		{ op: "point", tab: PERSON, x: Number.NaN, y: 2, keep: true },
+		{ op: "point", tab: PERSON, x: 1, y: 2, keep: "yes" },
+		{ op: "pins", tab: PERSON, ids: "c1" },
+		{ op: "pins", tab: PERSON, ids: ["c1", "kept.els"] },
+		{ op: "pins", tab: PERSON, ids: Array.from({ length: 51 }, (_, i) => `c${i}`) },
+		{ op: "wheel", tab: PERSON, x: 1, y: 2, dx: 1e9, dy: 0 },
+		{ op: "picture", tab: PERSON, format: "png" },
+	])
+		assert.equal(parseCall(bad), null, JSON.stringify(bad).slice(0, 80));
+	refused(ok, { op: "picture", tab: "t0000000000000000" }, /no such tab/);
+});

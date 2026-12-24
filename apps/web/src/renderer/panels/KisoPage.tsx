@@ -2,6 +2,7 @@ import { useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 
 import { fmt, t } from "../i18n/index.js";
 import { useKisoPage } from "../state/kisopages.js";
 import { handOver, useModelView } from "../state/siteview.js";
+import { useAnnotate } from "./Annotate.js";
 
 /** what a page of the model's is as high as, in its own pixels (the desktop app's MODEL_SIZE) */
 const HIGH = 800;
@@ -22,6 +23,7 @@ export function KisoPage({ tab, onStop }: { readonly tab: string; readonly onSto
 	const kiso = page === undefined || page.holder === "agent";
 	const width = page?.width ?? 1280;
 	const at = page?.pointer ?? null;
+	const notes = useAnnotate(tab, page?.holder === "human" ? null : t.annotate.using);
 	const take = (e: SyntheticEvent): void => (e.preventDefault(), e.stopPropagation(), handOver(tab, false));
 	return (
 		<div className="browser site kisopage" data-panel-body="kiso" data-holder={page?.holder ?? "agent"}>
@@ -30,9 +32,11 @@ export function KisoPage({ tab, onStop }: { readonly tab: string; readonly onSto
 					<i className="dot" />
 					<input value={page?.url ?? ""} readOnly aria-label={t.address} data-field="url" />
 				</span>
+				{notes.button}
 			</div>
 			<div className="kp-stage">
 				<div ref={hole} className="kp-hole" style={{ "--w": width } as React.CSSProperties}>
+					{notes.layer}
 					{kiso ? (
 						<div className="kp-veil" data-overlay="veil" data-veil tabIndex={0} aria-label={t.kiso.using} onPointerDown={take} onKeyDown={(e) => takes(e) && take(e)}>
 							{at !== null ? (

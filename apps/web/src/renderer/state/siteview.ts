@@ -184,6 +184,8 @@ export function useModelView(tab: string, hole: RefObject<HTMLElement | null>): 
 export const handOver = (tab: string, give: boolean): void => void window.kisoBrowser?.call({ op: give ? "give" : "take", tab });
 
 export interface SiteView {
+	/** its tab, once main has opened it */
+	readonly tab: string | null;
 	readonly at: string;
 	readonly loading: boolean;
 	readonly failed: string | null;
@@ -205,6 +207,7 @@ export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, ou
 	const [loading, setLoading] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 	const [history, setHistory] = useState({ canBack: false, canForward: false });
+	const [id, setId] = useState<string | null>(null);
 
 	useEffect(() => {
 		const el = hole.current;
@@ -216,12 +219,12 @@ export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, ou
 			const id = (answer as { tab?: string }).tab;
 			if (id === undefined) return setFailed((answer as { error?: string }).error ?? "");
 			if (gone) return void bridge.call({ op: "close", tab: id });
-			tab.current = id;
+			setId((tab.current = id));
 			listeners.set(id, (e) => {
 				if (e.type === "navigated") (setAt(e.url), setHistory({ canBack: e.canBack, canForward: e.canForward }));
 				else if (e.type === "loading") (setLoading(e.loading), e.loading && setFailed(null));
 				else if (e.type === "failed") setFailed(e.reason);
-				else if (e.type === "closed") tab.current = null;
+				else if (e.type === "closed") setId((tab.current = null));
 			});
 			holes.add((mine = { el, tab: id, last: null, front: null }));
 			resized.observe(el);
@@ -247,5 +250,5 @@ export function useSiteView(url: string, hole: RefObject<HTMLElement | null>, ou
 
 	const go = (to: Go): void => void (tab.current !== null && bridge?.call({ op: "go", tab: tab.current, to }));
 	const outside = (): void => void (tab.current !== null && bridge?.call({ op: "outside", tab: tab.current }));
-	return { at, loading, failed, ...history, go, outside };
+	return { tab: id, at, loading, failed, ...history, go, outside };
 }

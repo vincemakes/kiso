@@ -32,7 +32,7 @@ const LOAD_MS = 10_000;
 const REFUSED_KEPT = 100;
 
 /** Its place, size, lease and the rest of what a model's tab shows live are Live's (live.ts); `placed` is in the window's pixels. */
-interface Tab extends Live {
+export interface Tab extends Live {
 	readonly owner: Owner;
 	/** the session key of a model's tab or an output's; undefined for the person's */
 	readonly agent: string | undefined;
@@ -102,9 +102,8 @@ export class BrowserTabs {
 		this.#emit = emit;
 	}
 
-	owner(id: string): Owner | undefined {
-		return this.#tabs.get(id)?.owner;
-	}
+	owner = (id: string): Owner | undefined => this.#tabs.get(id)?.owner;
+	get = (id: string): Tab | undefined => this.#tabs.get(id);
 
 	/** A session's model tabs, the oldest first. */
 	modelTabs(key: string): ModelTab[] {
