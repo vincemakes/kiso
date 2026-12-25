@@ -299,6 +299,8 @@ describe("ADR-0058 Amendment 7 — background with readyWhen waits for the ready
 		const r = await pending;
 		expect(r.content).toMatch(/^started background task t1; stopped waiting for "listening" \(moved on by the person\) — not ready yet; you will be notified when it is ready\./);
 		expect(readdirSync(join(base, "s1.tasks"))).toEqual(["t1"]);
+		// the wait may be let go while the runner is still starting (a slow machine): it goes on to run
+		await until(() => manager.get("t1")!.state, (state) => state.kind !== "starting");
 		expect(manager.get("t1")!.state).toEqual({ kind: "running", ready: false });
 		expect(claimsOf(manager, "t1")).toEqual([]);
 		expect(manager.detachable()).toEqual([]);
@@ -319,6 +321,7 @@ describe("ADR-0058 Amendment 7 — background with readyWhen waits for the ready
 		const { manager, shell, stop } = setup();
 		const r = await shell.execute({ command: "sleep 30", background: true, readyWhen: "listening", foregroundMs: 30_000 }, escAfter(150));
 		expect(r.content).toMatch(/^started background task t1; stopped waiting for "listening" \(interrupted\) — not ready yet/);
+		await until(() => manager.get("t1")!.state, (state) => state.kind !== "starting");
 		expect(manager.get("t1")!.state.kind).toBe("running");
 		expect(claimsOf(manager, "t1")).toEqual([]);
 		await stop.execute({ id: "t1" }, ctx({ executionId: "ex-stop" } as Partial<ToolContext>));
