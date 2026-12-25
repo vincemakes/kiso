@@ -178,15 +178,16 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	check(waited.text.includes("SIGNED-IN-WORDS") && !/DURING-PERSON/.test(waited.text), `after the return: the page as it is, and nothing of the person's time: ${waited.text.slice(0, 200)}`);
 
 	// ── a popup and a target=_blank link of an outside page stay outside: the conversation's granted local server sees nothing ──
-	// each call of the tool sets the grants from the conversation's servers, so the grant comes after the open, and the popups after it
+	// the grant as the product makes it: the person allowed the local page, so its port stays granted through every proving
+	for (const t of tabs.modelTabs("w1")) if (t.id !== id) tabs.close(t.id);
+	const own = await open(`${L}/own`, true);
+	check(own.error === undefined && (await waitUntil(() => local.hits.includes("/own"), 5_000)), `a local page of the conversation's reaches it: the grant is live (${own.text.split("\n")[0]}; ${local.hits.join(", ")})`);
 	const popups = await open("https://docs.test/popup", true);
-	tabs.grant("w1", [L]);
 	await tabs.get(idOf(popups)).view.webContents.executeJavaScript(`go(); document.getElementById("blank").click(); 1`, true);
 	await sleep(1_500);
-	check(local.hits.length === 0, `an outside page's window.open and target=_blank to a granted local server reach nothing (${local.hits.join(", ")})`);
-	for (const t of tabs.modelTabs("w1")) if (t.id !== id) tabs.close(t.id);
-	const own = await tabs.openModel("w1", `${L}/own`);
-	check("tab" in own && (await waitUntil(() => local.hits.includes("/own"), 5_000)), `while a local page of the conversation's reaches it: the grant was live (${JSON.stringify(own)}; ${local.hits.join(", ")})`);
+	check(local.hits.every((h) => h === "/own"), `while an outside page's window.open and target=_blank to it reach nothing (${local.hits.join(", ")})`);
+	const ownAgain = await open(`${L}/own?again=1`, false);
+	check(ownAgain.error === undefined && local.hits.includes("/own?again=1"), `and the grant was still live after them (${ownAgain.text.split("\n")[0]})`);
 
 	// ── a sign-in shown after the page was asked, while it is read: caught, and what was read is dropped ──
 	const lateId = idOf(await open("https://docs.test/late", true));
