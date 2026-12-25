@@ -97,7 +97,9 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	window.contentView.addChildView(kiso);
 	await kiso.webContents.loadURL("about:blank");
 	const tabs = new BrowserTabs(window, kiso, () => new Set(), () => undefined, () => undefined);
-	const pages = new ModelPages(tabs, () => new Set(), () => undefined, async () => null);
+	// the system, as it would answer for a person's own dev server: the local server's port is held by a process that is not Kiso's
+	const system = async () => ({ listeners: new Map([[localServer.address().port, new Set([4_000_000])]]), processes: new Map() });
+	const pages = new ModelPages(tabs, () => new Set(), () => undefined, system);
 	const VIEW = { width: 1280, scroll: 0, picture: true };
 	const call = (c, work = "w1") => pages.answer(work, c, [], true);
 	const open = (url, allowed, work) => call({ op: "open", url, file: false, allowed, ...VIEW }, work);
