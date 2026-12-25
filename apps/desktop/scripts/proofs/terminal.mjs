@@ -169,7 +169,8 @@ await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 15_
 await app.eval(`document.querySelector("[data-act=workbench]")?.click()`);
 check(await waitUntil(async () => (await app.count(".ptab[data-what=term]")) === 1, 15_000), `after a reload of kiso's page the conversation's terminal has its tab again (${await app.eval(`JSON.stringify([location.pathname + location.search, document.querySelectorAll("[data-act=workbench]").length, [...document.querySelectorAll(".ptab")].map((t) => t.dataset.what), window.__kiso?.state.snapshot?.sessionId ?? null])`)}, ${JSON.stringify(await app.main(`${TERMS}.map((w) => w.getURL())`))})`);
 await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
-await sleep(800);
+// typed once its page is in front and takes the keys, not after a fixed time: a slow runner lost the whole line (2026-12-25)
+await waitUntil(() => inTerm(`(w.focus(), w.executeJavaScript("document.visibilityState === 'visible' && document.hasFocus() && document.querySelector('.xterm-rows') !== null && document.activeElement?.tagName === 'TEXTAREA'"))`), 10_000);
 await run("echo KEEP=$KEEP");
 check((await shows(/KEEP=k123/)) && (await app.main(`${TERMS}.length`)) === 1, `with the same shell (${await app.main(`${TERMS}.length`)} terminals, ${await tail(3)})`);
 
