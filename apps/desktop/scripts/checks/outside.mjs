@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, lookOnly, marked, siteOf } from "../../dist/browser/outside.js";
-import { dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
+import { decideSite, lookOnly, marked, privateLiteral, signIn, signInFields, siteOf } from "../../dist/browser/outside.js";
+import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 
 test("a site is its exact host, with www. and the bare name as one; this computer's names are no site", () => {
 	assert.equal(siteOf("https://www.Example.com/a?b"), "example.com");
@@ -51,7 +51,7 @@ test("a site's words come between marks it cannot know, and a mark in them is br
 });
 
 test("on an outside page the model only looks: open, look, scroll, back and close", () => {
-	assert.deepEqual(lookOnly({ op: "judge", page: "t1", act: true }), { text: "", ask: false });
+	assert.deepEqual(lookOnly({ op: "judge", page: "t1", act: true }), { text: "outside", ask: false });
 	for (const call of [{ op: "eval", page: "t1", expression: "1" }, ...["click", "type", "press"].map((act) => ({ op: "act", act, page: "t1", snapshot: "s", allowed: true }))]) assert.equal(lookOnly(call)?.error, "refused", JSON.stringify(call));
 	for (const call of [{ op: "look", page: "t1", allowed: false, scroll: 0, picture: false }, { op: "close", page: "t1" }, ...["scroll", "back"].map((act) => ({ op: "act", act, page: "t1", snapshot: "s", allowed: false }))]) assert.equal(lookOnly(call), undefined, JSON.stringify(call));
 });
@@ -111,4 +111,54 @@ test("the proxy refuses a name that resolves to this computer, and its server se
 		proxy.close();
 		local.close();
 	}
+});
+
+test("a sign-in field is found in the document, a frame of its process, an open and a closed shadow root; an address written as a private one is refused before asking", () => {
+	const input = (nodeId, ...attributes) => ({ nodeId, nodeName: "INPUT", attributes });
+	assert.deepEqual(signInFields({ nodeId: 1, nodeName: "#document", children: [input(2, "type", "text"), input(3, "TYPE", "Password")] }), [3]);
+	assert.deepEqual(signInFields({ nodeId: 1, nodeName: "DIV", shadowRoots: [{ nodeId: 4, nodeName: "#document-fragment", children: [input(5, "autocomplete", "username one-time-code")] }] }), [5], "a shadow root, closed or open, as the debugger pierces it");
+	assert.deepEqual(signInFields({ nodeId: 1, nodeName: "IFRAME", contentDocument: { nodeId: 6, nodeName: "#document", children: [input(7, "type", "password")] } }), [7]);
+	assert.deepEqual(signInFields({ nodeId: 1, nodeName: "INPUT", attributes: ["value", "password"] }), [], "a value is not a type");
+	for (const host of ["192.168.1.1", "127.0.0.2", "10.0.0.1", "[::1]", "[fd00::1]", "localhost.", "app.localhost"]) assert.equal(privateLiteral(host), true, host);
+	for (const host of ["example.com", "localtest.me", "93.184.216.34"]) assert.equal(privateLiteral(host), false, host);
+});
+
+test("whether a page shows a sign-in: by the field's box; another process's frame asked in its world; a page that does not answer is read as not known", async () => {
+	const doc = { root: { nodeId: 1, nodeName: "#document", children: [{ nodeId: 2, nodeName: "INPUT", attributes: ["type", "password"] }] } };
+	const page = ({ box = { width: 200, height: 30 }, answers = true, frames = [] } = {}) => {
+		const main = { processId: 1, framesInSubtree: [] };
+		main.framesInSubtree = [main, ...frames.map((said) => ({ processId: 2, executeJavaScript: () => (said === "never" ? new Promise(() => undefined) : Promise.resolve(said)) }))];
+		return { mainFrame: main, debugger: { sendCommand: (method) => (!answers ? new Promise(() => undefined) : method === "DOM.getDocument" ? Promise.resolve(doc) : box === null ? Promise.reject(new Error("no box")) : Promise.resolve({ model: box })) } };
+	};
+	assert.equal(await signIn(page()), "shown");
+	assert.equal(await signIn(page({ box: { width: 0, height: 0 } })), "none", "a field with no size");
+	assert.equal(await signIn(page({ box: null })), "none", "a field that is not drawn");
+	assert.equal(await signIn(page({ box: null, frames: [true] })), "shown", "a frame of another site that shows one");
+	assert.equal(await signIn(page({ box: null, frames: ["never"] })), "silent", "a frame that never answers");
+	assert.equal(await signIn(page({ answers: false })), "silent", "a page whose debugger never answers");
+});
+
+test("the end of the conversation cuts every tunnel the proxy holds, and a server that never answers the connection is given up", async () => {
+	const far = createServer((socket) => socket.on("error", () => undefined));
+	await new Promise((ok) => far.listen(0, "127.0.0.1", ok));
+	const real = dialing.current;
+	dialing.current = { lookup: async () => ["93.184.216.34"], connect: () => connect(far.address().port, "127.0.0.1") };
+	const proxy = new SiteProxy();
+	const port = await proxy.start();
+	let client;
+	try {
+		client = connect(port, "127.0.0.1", () => client.write("CONNECT public.test:443 HTTP/1.1\r\n\r\n"));
+		client.on("error", () => undefined);
+		await new Promise((ok) => client.once("data", ok));
+		const cut = new Promise((ok) => client.once("close", ok));
+		proxy.close();
+		assert.equal(await Promise.race([cut.then(() => "cut"), new Promise((ok) => setTimeout(ok, 2_000, "still open"))]), "cut");
+	} finally {
+		// what a removed rule leaves open must not hold the check open
+		client?.destroy();
+		dialing.current = real;
+		far.close();
+		far.unref();
+	}
+	assert.equal(CONNECT_MS, 10_000);
 });

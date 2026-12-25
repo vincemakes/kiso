@@ -13,6 +13,8 @@ for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], 
 for (const [net, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
 const HEAD_BYTES = 8_192;
 const KEPT = 20;
+/** a server that has not answered the connection by then is given up */
+export const CONNECT_MS = 10_000;
 
 /** An IPv6 address's eight groups, or null. */
 function groups(address: string): number[] | null {
@@ -58,9 +60,17 @@ export class SiteProxy {
 	/** the names refused since they were last taken, newest last */
 	readonly refused: string[] = [];
 	readonly #server: Server;
+	/** every socket it holds, both ends of each tunnel: all of them go at the end */
+	readonly #sockets = new Set<Socket>();
 
 	constructor() {
-		this.#server = createServer((client) => this.#serve(client));
+		this.#server = createServer((client) => this.#serve(this.#held(client)));
+	}
+
+	#held(socket: Socket): Socket {
+		this.#sockets.add(socket);
+		socket.once("close", () => this.#sockets.delete(socket));
+		return socket;
 	}
 
 	/** Listening on a random loopback port, which it answers. */
@@ -71,8 +81,10 @@ export class SiteProxy {
 		});
 	}
 
+	/** No new connection, and every open tunnel is cut. */
 	close(): void {
 		this.#server.close();
+		for (const socket of this.#sockets) socket.destroy();
 	}
 
 	#serve(client: Socket): void {
@@ -97,12 +109,15 @@ export class SiteProxy {
 			this.refused.splice(0, this.refused.length - KEPT);
 			return void client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
 		}
-		const server = dialing.current.connect(addresses[0]!, port);
+		if (client.destroyed) return;
+		const server = this.#held(dialing.current.connect(addresses[0]!, port));
 		let open = false;
+		server.setTimeout(CONNECT_MS, () => !open && server.destroy(new Error("no answer")));
 		server.on("error", () => (open ? client.destroy() : client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n")));
 		client.on("close", () => server.destroy());
 		server.on("connect", () => {
 			open = true;
+			server.setTimeout(0);
 			client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
 			if (rest.length > 0) server.write(rest);
 			client.pipe(server).pipe(client);

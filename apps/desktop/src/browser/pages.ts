@@ -8,7 +8,7 @@ import { act, outlined, remember, type Seen } from "./acts.js";
 import { queued, Taken } from "./lease.js";
 import { Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
 import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
-import { isOutside, lookOnly, marked, proxyRefusals, signInFirst, siteOf } from "./outside.js";
+import { isOutside, lookOnly, privateLiteral, marked, proxyRefusals, signInFirst, siteOf } from "./outside.js";
 import { ALL_MODEL_TABS, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
@@ -205,7 +205,7 @@ export class ModelPages {
 		const url = URL.canParse(address) ? new URL(address) : null;
 		if (url === null || !/^https?:$/.test(url.protocol)) return no(`${address} is not an HTML file of the folder or an http address on this computer.`);
 		const site = siteOf(address);
-		if (site !== null) return url.protocol !== "https:" ? no(`${url.origin} is refused: an outside site is opened over https only.`) : url.username !== "" || url.password !== "" ? no("An address with a user name or a password in it is refused.") : this.#tabs.sites(id).has(site) ? { kind: "own" } : { kind: "ask", why: `${site} was not allowed in this conversation` };
+		if (site !== null) return privateLiteral(url.hostname) ? no(`${url.hostname} is a private address (this computer or the home network), which an outside site never is.`) : url.protocol !== "https:" ? no(`${url.origin} is refused: an outside site is opened over https only.`) : url.username !== "" || url.password !== "" ? no("An address with a user name or a password in it is refused.") : this.#tabs.sites(id).has(site) ? { kind: "own" } : { kind: "ask", why: `${site} was not allowed in this conversation` };
 		if (!NAMES.includes(url.hostname)) return no(`${url.origin} is refused: Kiso's browser opens only this computer's own pages, at localhost, 127.0.0.1 or [::1].`);
 		if (url.username !== "" || url.password !== "") return no("An address with a user name or a password in it is refused.");
 		const port = portOf(url);
@@ -364,14 +364,14 @@ export class ModelPages {
 		const barred = file === undefined ? await this.#barred(id, work, tab, view.allowed) : undefined;
 		if (barred !== undefined) return barred;
 		const done = await loaded(page, file === undefined ? LOAD_MS : SETTLE_MS);
-		const sign = await signInFirst(tab);
-		if (sign !== undefined) return sign;
 		try {
 			const at = await frame(page, tab.size, view, tab.told);
 			let got = await seen(page, view.picture);
 			// the page went elsewhere between the picture and the outline: once more
 			if (got.moved) got = await seen(page, view.picture);
 			const { lines, left, clean, seen: now } = await outlined(tab, got);
+			const late = await signInFirst(tab);
+			if (late !== undefined) return late;
 			const snapshot = remember(tab, now);
 			const others = this.#tabs.modelTabs(id).filter((t) => t.id !== tab.id);
 			const status = this.#tabs.modelTabs(id).find((t) => t.id === tab.id)?.status ?? 0;

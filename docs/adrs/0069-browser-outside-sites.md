@@ -7,7 +7,8 @@
 
 - **Status:** Proposed, 2026-12-25. The owner approved the simplified design on 2026-12-25 (relayed). Merging the PR that adds this
   file accepts it. That PR is PR 1: looking only (`open`, `look`, `scroll`, `back`, `close`). It does not merge before 0.63.0 is tagged.
-- **Layer:** `apps/desktop` (policy, tabs, pages, tool, a proxy) and one card's words in `apps/web`. No kernel change, no new
+- **Layer:** `apps/desktop` (policy, tabs, pages, tool, a proxy), one card's words in `apps/web`, and one line of the Full access tier
+  in `apps/cli/src/mode.ts` (§2). No kernel change, no new
   dependency, no system prompt byte. The tool stays behind `KISO_DESKTOP_BROWSER=1`.
 - **Spike** ($0, on a spare Mac, Electron 45.7.0): a partition's `onBeforeRequest` sees only the URL. The address comes after the server
   has answered, which is too late. A proxy of Kiso's own, set with `session.setProxy`, looks the name up itself and refuses it, and the
@@ -32,10 +33,18 @@ Unchanged: one tool; page content never widens a permission; the shell's reach i
   `mail.example.com`. `http:` is refused. The card reads "Allow Kiso to open docs.example.com?", the address, and "docs.example.com only,
   in this conversation. Kiso asks again before opening any other site."
 - **Every mode asks,** Full access included: once per site and conversation. Plan mode never asks, so no new site opens there.
+  The approval chain ranks an allow over an ask, and the Full access tier allowed every tool, so the browser's ask could never show a
+  card there. The Full access tier now abstains for `browser` alone and leaves the decision to the tool's own policy. That policy
+  allows everything else in Full access as before: the conversation's own pages, a look, a script on a local page.
+- **Refused before anyone is asked:** an address written as a private one (`https://192.168.1.1`, `https://127.0.0.2`, `[fd00::1]`),
+  and `eval`, `click`, `type` and `press` on an outside page, in every mode.
 - **Subresources and frames** of any public host load without a yes, through the proxy, or sites would break. A frame of another site
   runs in a process of its own and its text is not in the outline. The picture shows what a person would see, frames included.
 - **A top-level move to another host,** by a link, a script or a redirect, is refused before its request is sent. The model is told
   the address, and that opening it asks the person.
+- **A new window** (`window.open`, a `target=_blank` link) opens in its opener's partition, under its rules. An outside page's window
+  is never a local page, so it cannot reach the conversation's own servers. A local page's window is never an outside site: the
+  local rule refuses it, and the model opens the site itself, which asks.
 - **Lifetime:** in memory, for one conversation. It ends when the conversation ends or Kiso quits.
 
 ## 3. Private addresses: refused at the connection
@@ -49,7 +58,8 @@ connects to the address it checked, so a second lookup cannot rebind. It refuses
 2002::/16. The model is told "refused: a private address" with the name. WebRTC is held to proxied UDP. QUIC does not use an HTTP
 proxy, so none leaves outside the proxy.
 
-The proxy asks for no credential. It reaches only public addresses, which any program on this computer reaches already.
+A server that has not answered the connection in 10 s is given up. At the end of the conversation the proxy stops listening and cuts
+every tunnel it holds. The proxy asks for no credential. It reaches only public addresses, which any program on this computer reaches already.
 
 **What it misses, plainly:** where a VPN or proxy app answers every name with an address of its own (198.18.0.0/15 on the machines
 tested), Kiso cannot see the real address. Where such an app routes a name to the home network, Kiso's check cannot stop it.
@@ -78,14 +88,22 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
 
 ## 5. Sign-ins, on any host
 
-- **The hand-over.** Before a look of an outside page reads anything, main asks every frame of it whether a password field or an
-  `autocomplete=one-time-code` field is shown (it has a size and is not hidden). If one is, the model gets only "docs.example.com shows
-  a sign-in … the person has the page now", and the page passes to the person with the take-over bar that exists ("You have control",
+- **The hand-over.** Once a look, a scroll or a back has read an outside page, and before any of it reaches the model, main asks
+  whether a password field or an `autocomplete=one-time-code` field is shown. Asking after the read also catches a page that moved to
+  its sign-in, or showed the field, while it was read. The page's own process is asked through the debugger (`DOM.getDocument` with
+  `pierce`, so every shadow root, closed ones too, and the frames of that process), out of the page's reach: a field counts when it has
+  a box with a size. A frame of another process is asked in its own main world, open shadow roots included. If any part does not answer
+  in 2 s, the model is told that the page did not answer and reads nothing: the rule fails closed. If a field is shown, what was read is
+  dropped, the model gets only "docs.example.com shows a sign-in … the person has the page now", and the page passes to the person with the take-over bar that exists ("You have control",
   "Return control"). The model's calls on that page wait, and read nothing, until the person returns control.
 - **The first look after the return** holds the page as it is then, usually signed in. It can show the person's name or e-mail. It
   holds nothing of the person's time: the console, network and refusal records kept while the person had the page are dropped
   unread. If a sign-in field is still shown (a wrong password, a second step), the page goes back to the person. A page that keeps
   such a field for good, such as "change your password", cannot be used by the model. That is the cost.
+- **What it misses:** a field with a box that `visibility: hidden` hides is counted (the page is handed over for nothing); a sign-in
+  drawn without an input element (a canvas, a picture of a keypad) is not seen; in a frame of another process the page owns the world
+  asked, so it can hide its own field there, which only keeps its sign-in from being handed over, never more. A frame that throws
+  while it navigates counts as having none.
 - **Where sign-ins live:** in the conversation's `kiso-site-<session>` partition, in memory. They last while the conversation's outside
   tabs come and go, and end when the conversation ends or Kiso quits. The person's own page tabs (`kiso-person`, in memory, as today)
   and the model's outside tabs **do not share a sign-in**. Signing in in one does not sign in the other, and one conversation's
@@ -105,10 +123,24 @@ since the ask has no one to answer it, and the kernel denies it.
 
 ## 8. Proved
 
-`scripts/checks/outside.mjs` (no window): the host key, the partition's request rule, the marks, the proxy with every refused range
-and a name that resolves to this computer, and a refused name that the server never saw. `scripts/proofs/outside.mjs` (window: CI or
-a spare machine) runs attack pages served as public sites through the real proxy: orders in the text, in a hidden element and in a
-picture's label all come inside the marks; a redirect to another host; a name that resolves to this computer, literal and through a
-redirect; a preconnect, a WebSocket and a service worker's fetch, each refused at the proxy with the server seeing nothing; a frame of
-another site not in the outline; a sign-in field that hands the page over, and a return that reads nothing of the person's time. Each
-was red first against the code without its rule.
+- `scripts/checks/outside.mjs` (no window) covers:
+  - the host key, the partition's rule for each request, the marks, and looking only;
+  - every private range, and the proxy over real sockets: a name that resolves to this computer, refused while its server sees
+    nothing, and the end of a conversation cutting an open tunnel;
+  - sign-in fields in closed shadow roots, and a page or a frame that does not answer, read as not known;
+  - private literals.
+- `scripts/checks/tool.mjs` runs the whole approval chain, mode tiers included, over main's own judge:
+  - Full access and a new site give a card; the same site again gives none;
+  - a call without a yes, and plan mode, open nothing;
+  - a private literal and a script on an outside page are refused with no card.
+- `scripts/proofs/outside.mjs` (window, in CI) runs attack pages served as public sites through the real partition and proxy:
+  - orders in the text, a hidden element, a picture's label, the title and the console all come inside the marks;
+  - a frame of another site is not in the outline;
+  - a preconnect, a WebSocket, a literal loopback fetch and a service worker's fetch reach nothing on this computer;
+  - a redirect to another host is refused;
+  - a name that resolves to this computer, a redirect to it and a literal 127.0.0.2 are refused even after a yes;
+  - an outside page's `window.open` and `target=_blank` link reach nothing of the conversation's granted local server;
+  - a sign-in field hands the page over, including one shown while the page was read, and the return reads nothing of the person's
+    time.
+
+Each check was red first against the built code without its rule. The window proof was not run red.

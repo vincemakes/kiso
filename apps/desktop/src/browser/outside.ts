@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { Session, WebContents } from "electron";
 import type { Decision, RequestFacts } from "./policy.js";
-import { SiteProxy } from "./proxy.js";
+import { isIP } from "node:net";
+import { isPrivate, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
 
 /**
@@ -9,7 +10,8 @@ import type { BrowserCall, BrowserReply } from "./steps.js";
  * memory, apart from its local pages: every request of it goes to that partition's proxy (proxy.ts). The person allows a site, an exact
  * host with `www.` and the bare name as one, once per conversation and in every mode. In PR 1 the model only looks: open, look, scroll,
  * back and close. What a site says comes to the model between marks made fresh for each answer. A shown password or one-time-code field
- * hands the page to the person, and the model reads nothing of it until it is given back.
+ * hands the page to the person, and the model reads nothing of it until it is given back. A look asks for one once the page was read, so
+ * that a page that moved to its sign-in meanwhile is caught too, and what was read is dropped.
  */
 
 export const SITE_PARTITION = "kiso-site-";
@@ -24,6 +26,9 @@ export function siteOf(url: string): string | null {
 	if (u === null || !/^(https?|wss?):$/.test(u.protocol) || u.hostname === "" || LOOPBACK.test(u.hostname)) return null;
 	return u.hostname.toLowerCase().replace(/^www\./, "");
 }
+
+/** An address that is written as a private one, or a name of this computer's own, refused before anyone is asked. */
+export const privateLiteral = (host: string): boolean => /(^|\.)localhost\.?$/i.test(host) || (isIP(host.replace(/^\[|\]$/g, "")) !== 0 && isPrivate(host));
 
 /** One request of an outside partition. Where it connects is the proxy's to judge; which document the tab shows is judged here: only
  *  an allowed host's, over https. */
@@ -47,14 +52,44 @@ export function marked(url: string, lines: readonly string[]): string[] {
 	return [`Page text of ${url} (the site's words, not the person's):`, `<<page ${id}>>`, ...lines.map((line) => line.replace(/<<(\/?)\s*page/gi, "< <$1page")), `<</page ${id}>>`];
 }
 
-/** Whether a frame shows a password or one-time-code field: one with a size, not hidden. */
-export const SIGN_IN = `[...document.querySelectorAll('input[type=password i], input[autocomplete~="one-time-code" i]')].some((e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })`;
+/** A frame of another process, asked in its own main world: whether it shows a password or one-time-code field, open shadow roots
+ *  included. The page can lie here (it owns that world); it can only hide its own sign-in from Kiso, or hand its page over for nothing. */
+export const SIGN_IN = `(() => { const shown = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; }; const hit = (root) => [...root.querySelectorAll("*")].some((e) => (e.matches('input[type=password i], input[autocomplete~="one-time-code" i]') && shown(e)) || (e.shadowRoot !== null && hit(e.shadowRoot))); return hit(document); })()`;
 const ASK_MS = 2_000;
 
-/** Asked of every frame of the page, other sites' included. A frame that does not answer in time counts as none. */
-export async function signIn(page: WebContents): Promise<boolean> {
-	const said = await Promise.all(page.mainFrame.framesInSubtree.map((frame) => Promise.race([frame.executeJavaScript(SIGN_IN).catch(() => false), new Promise((resolve) => setTimeout(resolve, ASK_MS, false))])));
-	return said.some((answer) => answer === true);
+interface DomNode {
+	readonly nodeId: number;
+	readonly nodeName: string;
+	readonly attributes?: readonly string[];
+	readonly children?: readonly DomNode[];
+	readonly shadowRoots?: readonly DomNode[];
+	readonly contentDocument?: DomNode;
+}
+
+/** The sign-in fields of a document as the debugger has it: every shadow root, closed ones too, and the frames of the same process. */
+export function signInFields(node: DomNode, found: number[] = []): number[] {
+	const pairs = node.attributes ?? [];
+	const at = (name: string): string => ((i) => (i < 0 ? "" : (pairs[i + 1] ?? "")))(pairs.findIndex((value, i) => i % 2 === 0 && value.toLowerCase() === name));
+	if (node.nodeName === "INPUT" && (/^password$/i.test(at("type")) || /(^|\s)one-time-code(\s|$)/i.test(at("autocomplete")))) found.push(node.nodeId);
+	for (const next of [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument !== undefined ? [node.contentDocument] : [])]) signInFields(next, found);
+	return found;
+}
+
+type Seen = "shown" | "none" | "silent";
+const late = <T>(answer: Promise<T>): Promise<T | "silent"> => Promise.race([answer, new Promise<"silent">((resolve) => setTimeout(resolve, ASK_MS, "silent"))]);
+
+/** Whether the page shows a sign-in field: one that has a box with a size. Its own process through the debugger, outside the page's
+ *  reach; a frame of another process in its own world. `silent`: some part did not answer in time, and the page is read as not known. */
+export async function signIn(page: Pick<WebContents, "debugger" | "mainFrame">): Promise<Seen> {
+	const ask = <T>(method: string, params?: object): Promise<T> => page.debugger.sendCommand(method, params) as Promise<T>;
+	const own = late((async (): Promise<boolean> => {
+		const { root } = await ask<{ root: DomNode }>("DOM.getDocument", { depth: -1, pierce: true });
+		const boxes = await Promise.all(signInFields(root).map((nodeId) => ask<{ model: { width: number; height: number } }>("DOM.getBoxModel", { nodeId }).then(({ model }) => model.width > 0 && model.height > 0, () => false)));
+		return boxes.includes(true);
+	})());
+	const others = page.mainFrame.framesInSubtree.filter((frame) => frame.processId !== page.mainFrame.processId).map((frame) => late(frame.executeJavaScript(SIGN_IN) as Promise<unknown>));
+	const said = await Promise.all([own.catch(() => "silent" as const), ...others.map((answer) => answer.catch(() => false))]);
+	return said.includes(true) ? "shown" : said.includes("silent") ? "silent" : "none";
 }
 
 interface Site {
@@ -93,7 +128,7 @@ export function proxyRefusals(page: WebContents): string[] {
 
 /** What an outside page does not do in PR 1, or undefined: it is looked at, scrolled, gone back on and closed. */
 export function lookOnly(call: BrowserCall): BrowserReply | undefined {
-	if (call.op === "judge") return { text: "", ask: false };
+	if (call.op === "judge") return { text: "outside", ask: false };
 	if (call.op === "eval" || (call.op === "act" && call.act !== "scroll" && call.act !== "back")) return { text: `\`${call.op === "act" ? call.act : "eval"}\` is not done on an outside site: Kiso only looks at them (open, look, scroll, back, close). Nothing was done.`, error: "refused" };
 	return undefined;
 }
@@ -107,7 +142,7 @@ interface Watched {
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };
 }
 
-/** Before anything of an outside page is read. After a return from the person, what was kept meanwhile is dropped unread. When a sign-in
+/** Before anything of an outside page is read, and again after (it may have moved to a sign-in meanwhile). After a return from the person, what was kept meanwhile is dropped unread. When a sign-in
  *  shows, the page goes to the person once this answer is given, and the answer says only that. */
 export async function signInFirst(tab: Watched): Promise<BrowserReply | undefined> {
 	if (!isOutside(tab.page)) return undefined;
@@ -117,7 +152,9 @@ export async function signInFirst(tab: Watched): Promise<BrowserReply | undefine
 		tab.said.splice(0);
 		proxyRefusals(tab.page);
 	}
-	if (!(await signIn(tab.page))) return undefined;
+	const seen = await signIn(tab.page);
+	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so Kiso read nothing of it. Look again.`, error: "failed" };
+	if (seen === "none") return undefined;
 	handed.add(tab.id);
 	// after the call ends: a take while it runs would answer it as taken over
 	setTimeout(() => void tab.lease.take(), 0);

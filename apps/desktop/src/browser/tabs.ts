@@ -231,13 +231,13 @@ export class BrowserTabs {
 
 	/**
 	 * A model's tab in its session's partition, at an address the policy allows; at most MODEL_TAB_LIMIT of them. A new window it asks
-	 * for is another such tab, under the same rules. The debugger is attached here, so that a file chooser or a message of the page's is
+	 * for is another such tab, in the same partition and under its rules (`site`): an outside page's never local, a local page's never outside. The debugger is attached here, so that a file chooser or a message of the page's is
 	 * refused rather than shown. It answers when the page has loaded, or as it is after LOAD_MS; `failed` says why nothing came. The page is in
 	 * use from its first moment, and it is the caller who ends that (`use.calls`).
 	 */
-	async openModel(key: string, url: string, width: number = MODEL_SIZE.width): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
+	async openModel(key: string, url: string, width: number = MODEL_SIZE.width, site = siteOf(url) !== null): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
 		const work = key;
-		const agent = this.#agent((key = safeKey(key)), siteOf(url) !== null);
+		const agent = this.#agent((key = safeKey(key)), site);
 		const entry = this.#decide(agent, { url, resourceType: "mainFrame" });
 		if (!entry.allow) return { error: entry.reason };
 		if (agent.site) await siteSession(agent.session);
@@ -249,10 +249,10 @@ export class BrowserTabs {
 		const page = tab.view.webContents;
 		// a page's own peer connections pass no request to judge: none leaves over UDP
 		page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
-		const check = (event: { preventDefault: () => void; url: string }): void => void (!this.#decide(agent, { url: event.url, resourceType: "mainFrame" }).allow && event.preventDefault());
+		const check = (event: { preventDefault: () => void; url: string; isMainFrame: boolean }): void => void (!this.#decide(agent, { url: event.url, resourceType: event.isMainFrame ? "mainFrame" : "subFrame" }).allow && (event.preventDefault(), tab.refused.length < REFUSED_KEPT && tab.refused.push({ url: keptAddress(event.url), at: Date.now() })));
 		page.on("will-frame-navigate", check);
 		page.on("will-redirect", check);
-		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));
+		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next, undefined, agent.site).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));
 		try {
 			// the debugger's page domain answers only once there is a document
 			await page.loadURL("about:blank");
