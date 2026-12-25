@@ -69,12 +69,17 @@ async function aimed(id) {
 		const page = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")).webContents;
 		return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())')) };
 	})()`);
-	// it glides to where it acted: read once it stands still (0.25 s, longer on a slow machine)
-	await app.eval(`Promise.all(document.querySelector(".kp-pointer").getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => true)`);
-	const { hole, tip } = await app.eval(`(() => { const r = (q) => document.querySelector(q).getBoundingClientRect().toJSON(); return { hole: r(".kp-hole"), tip: r(".kp-pointer") }; })()`);
-	const k = hole.width / W;
-	const field = { left: hole.left + r.left * k, top: hole.top + r.top * k, right: hole.left + r.right * k, bottom: hole.top + r.bottom * k };
-	return { on: tip.left >= field.left && tip.left <= field.right && tip.top >= field.top && tip.top <= field.bottom, tip: [Math.round(tip.left), Math.round(tip.top)], field: [field.left, field.top, field.right, field.bottom].map(Math.round) };
+	// the answer can come before kiso's page has moved the pointer, which then glides there: on two of main's runs (2026-12-25) it still stood
+	// on the field before. It has 5 s; `sent` is where the page was told to put it
+	const read = async () => {
+		const { hole, tip, sent } = await app.eval(`(() => { const r = (q) => document.querySelector(q).getBoundingClientRect().toJSON(); return { hole: r(".kp-hole"), tip: r(".kp-pointer"), sent: document.querySelector(".kp-pointer").style.left }; })()`);
+		const k = hole.width / W;
+		const field = { left: hole.left + r.left * k, top: hole.top + r.top * k, right: hole.left + r.right * k, bottom: hole.top + r.bottom * k };
+		return { on: tip.left >= field.left && tip.left <= field.right && tip.top >= field.top && tip.top <= field.bottom, tip: [Math.round(tip.left), Math.round(tip.top)], field: [field.left, field.top, field.right, field.bottom].map(Math.round), sent };
+	};
+	const since = Date.now();
+	await waitUntil(async () => (await read()).on, 5_000, 50);
+	return { ...(await read()), ms: Date.now() - since };
 }
 const person = (id, text) => app.main(`(async () => {
 	const v = electron.BaseWindow.getAllWindows().find((w) => w.isVisible())?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html"));
