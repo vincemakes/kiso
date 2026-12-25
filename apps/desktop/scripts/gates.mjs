@@ -1,4 +1,4 @@
-// The app's own gates. Size: src is 3,400 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068). Doors: src imports Electron, Node, its own files, the web app's host and
+// The app's own gates. Size: src is 4,700 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068; 4,700 from 2026-12-25, owner-approved 2026-12-25, relayed by the leader: the model's browser on outside sites, ADR-0069, over its PRs). Doors: src imports Electron, Node, its own files, the web app's host and
 // the repository's own list of what a token looks like, nothing else; node-pty only in src/terminal/pty.ts and xterm only in src/terminal/page.ts. One file listens for a message from kiso's page (src/browser/bridge.ts) and one for a terminal's page (src/terminal/view.ts); the preload gives kiso's page two things and the terminal's preload gives its page one; the host's process never reaches a terminal; nothing published to npm, and no CI job but the app's own, brings Electron in.
 // Names, paths and dependencies are checked by the web app's gates, run here (package.json).
 import { execFileSync } from "node:child_process";
@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BUDGET = 4100;
+const BUDGET = 4700;
 const FILE_CAP = 400;
 const OWN = ["@vincemakes/kiso-web/dist/main/env.js", "@vincemakes/kiso-secrets"];
 const root = fileURLToPath(new URL("../../..", import.meta.url));

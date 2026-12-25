@@ -19,7 +19,8 @@ test("a token by its shape, wherever it stands and however many", () => {
 
 test("an address loses what stands under a secret's name, and keeps the rest", () => {
 	assert.equal(clean("GET http://localhost:3000/a?page=2&token=abc&sort=up 404"), `GET http://localhost:3000/a?page=2&token=${HIDDEN}&sort=up 404`);
-	assert.equal(clean("/cb?code=xyz&state=1#access_token=q&x=1"), `/cb?code=${HIDDEN}&state=1#${"access_token"}=${HIDDEN}&x=1`);
+	assert.equal(clean("/cb?code=xyz&state=1#access_token=q&x=1"), `/cb?code=${HIDDEN}&state=${HIDDEN}#${"access_token"}=${HIDDEN}&x=1`, "a sign-in's callback: `state` and `id_token` too (ADR-0069)");
+	assert.equal(clean("/cb#id_token=q&state=s&page=2"), `/cb#id_token=${HIDDEN}&state=${HIDDEN}&page=2`);
 	assert.equal(clean("/a?user%5Bapi_key%5D=1&sessionId=3&page=2"), `/a?user%5Bapi_key%5D=${HIDDEN}&sessionId=${HIDDEN}&page=2`);
 	assert.equal(clean(`/a?${"apiKey"}=abc12345&page=2`), `/a?${HIDDEN}`, "the shapes' own rule takes the rest of the word with it: more, not less");
 	assert.equal(clean("http://me:pw@localhost/"), `http://${HIDDEN}@localhost/`);

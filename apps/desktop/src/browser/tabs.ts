@@ -1,16 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
 import { BaseWindow, session as sessions, shell, WebContentsView, type Event, type Rectangle, type Session, type WebContents } from "electron";
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
-import { checkEntry, decidePersonRequest, decideRequest, type PolicyContext } from "./policy.js";
+import { decidePersonRequest, decideRequest, type Decision, type RequestFacts } from "./policy.js";
 import { Lease } from "./lease.js";
 import { liven, place, type Live } from "./live.js";
 import { PageRecord } from "./record.js";
 import { kept, keptAddress } from "./redact.js";
+import { after, loaded } from "./script.js";
+import { decideSite, endSite, isOutside, siteOf, siteSession, SITE_PARTITION } from "./outside.js";
 
 /**
  * The sites' views in the window (plan-desktop-browser-2026-12-20, sections 4.2 and 4.3). Two kinds of partition, both in memory:
  * `kiso-person` for the person's page tab, which may open any site, and `kiso-agent-<session>` for the model's tabs, where every request
- * goes through policy.ts. A page the model made (an output, on its preview server) has a third, `kiso-output-<session>`: it reaches what
+ * goes through policy.ts; its outside sites have `kiso-site-<session>` (outside.ts), which keeps its sign-ins until the session ends. A page the model made (an output, on its preview server) has a third, `kiso-output-<session>`: it reaches what
  * its sandboxed frame did, but never the person's sign-ins. A tab never moves between them. Site views get no preload. Tab ids are made
  * here and nowhere else. While one of kiso's menus or dialogs stands over a tab, kiso's page is lifted over every view (`lift`), and put
  * back under the tabs in front when it closes (the 12-16 spike: no flash, and the site goes on painting).
@@ -55,9 +57,11 @@ export interface RefusedRequest {
 /** What a model's tab is, for browser/pages.ts. */
 export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use" | "lease" | "point" | "told"> & { readonly page: WebContents };
 
+/** `site`: an outside partition (outside.ts), whose grants are hosts */
 interface Agent {
 	readonly session: Session;
 	readonly grants: Set<string>;
+	readonly site: boolean;
 }
 
 export type Refusal = { readonly error: string };
@@ -130,23 +134,31 @@ export class BrowserTabs {
 	}
 
 	/** The model's partition for a kiso session, made once; its storage is cleared when its last tab closes. */
-	#agent(key: string): Agent {
-		const known = this.#agents.get(key);
+	#agent(key: string, site = false): Agent {
+		const known = this.#agents.get(site ? `${SITE_PARTITION}${key}` : key);
 		if (known !== undefined) return known;
-		const session = sessions.fromPartition(`kiso-agent-${key}`);
+		const session = sessions.fromPartition(site ? `${SITE_PARTITION}${key}` : `kiso-agent-${key}`);
 		closeDoors(session);
-		const agent: Agent = { session, grants: new Set() };
-		const context = (): PolicyContext => ({ grants: agent.grants, kisoPorts: this.#kisoPorts() });
+		const agent: Agent = { session, grants: new Set(), site };
 		// no filter: every request of the partition, each redirect hop asking again
 		session.webRequest.onBeforeRequest((details, answer) => {
-			const decision = decideRequest(details, context());
+			const decision = this.#decide(agent, details);
 			const tab = [...this.#tabs.values()].find((t) => t.owner === "model" && t.view.webContents.id === details.webContentsId);
 			if (details.resourceType === "mainFrame" && decision.allow) tab?.refused.splice(0);
 			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: keptAddress(details.url), at: Date.now() });
 			answer({ cancel: !decision.allow });
 		});
-		this.#agents.set(key, agent);
+		this.#agents.set(site ? `${SITE_PARTITION}${key}` : key, agent);
 		return agent;
+	}
+
+	#decide = (agent: Agent, request: RequestFacts): Decision => (agent.site ? decideSite(request, agent.grants) : decideRequest(request, { grants: agent.grants, kisoPorts: this.#kisoPorts() }));
+
+	/** A host the person allowed for a session's outside tabs (outside.ts); and the end of all of them, with their sign-ins. */
+	sites = (key: string): Set<string> => this.#agent(safeKey(key), true).grants;
+	endSites(key: string): void {
+		const agent = this.#agents.get(`${SITE_PARTITION}${safeKey(key)}`);
+		if (agent !== undefined) (this.#agents.delete(`${SITE_PARTITION}${safeKey(key)}`), endSite(agent.session));
 	}
 
 	/** The exact origins the model's tabs of a session may load from now on, and no other (policy.ts `originKey`). The source of grants is
@@ -225,9 +237,10 @@ export class BrowserTabs {
 	 */
 	async openModel(key: string, url: string, width: number = MODEL_SIZE.width): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
 		const work = key;
-		const agent = this.#agent((key = safeKey(key)));
-		const entry = checkEntry(url, { grants: agent.grants, kisoPorts: this.#kisoPorts() });
+		const agent = this.#agent((key = safeKey(key)), siteOf(url) !== null);
+		const entry = this.#decide(agent, { url, resourceType: "mainFrame" });
 		if (!entry.allow) return { error: entry.reason };
+		if (agent.site) await siteSession(agent.session);
 		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return { error: `at most ${MODEL_TAB_LIMIT} tabs` };
 		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return { error: `at most ${ALL_MODEL_TABS} tabs in all` };
 		const tab = this.#add("model", agent.session, key);
@@ -236,7 +249,7 @@ export class BrowserTabs {
 		const page = tab.view.webContents;
 		// a page's own peer connections pass no request to judge: none leaves over UDP
 		page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
-		const check = (event: { preventDefault: () => void; url: string }): void => void (!checkEntry(event.url, { grants: agent.grants, kisoPorts: this.#kisoPorts() }).allow && event.preventDefault());
+		const check = (event: { preventDefault: () => void; url: string }): void => void (!this.#decide(agent, { url: event.url, resourceType: "mainFrame" }).allow && event.preventDefault());
 		page.on("will-frame-navigate", check);
 		page.on("will-redirect", check);
 		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));
@@ -278,7 +291,7 @@ export class BrowserTabs {
 
 	navigate(id: string, url: string): void {
 		const tab = this.#tabs.get(id);
-		if (tab !== undefined && (tab.owner === "person" ? http(url) : checkEntry(url, { grants: this.#agent(tab.agent ?? "").grants, kisoPorts: this.#kisoPorts() }).allow)) void tab.view.webContents.loadURL(url).catch(() => undefined);
+		if (tab !== undefined && (tab.owner === "person" ? http(url) : this.#decide(this.#agent(tab.agent ?? "", isOutside(tab.view.webContents)), { url, resourceType: "mainFrame" }).allow)) void tab.view.webContents.loadURL(url).catch(() => undefined);
 	}
 
 	/** Where the tab stands, in kiso's page's own pixels: its zoom is applied here, and the place is kept inside the window. */
@@ -362,15 +375,13 @@ export class BrowserTabs {
 		this.#tabs.delete(id);
 		tab.lease.end(reason === "closed" ? "the page was closed" : `the page ${reason === "no debugger" ? "lost its debugger, and with it what was typed in it and where it stood" : reason === "crashed" ? "crashed, and with it what was typed in it and where it stood" : "was closed"}`);
 		const page = tab.view.webContents;
+		const store = page.session;
 		(tab.owner === "model" && tab.behind ? this.#unseen! : this.#window).contentView.removeChildView(tab.view);
 		if (!page.isDestroyed()) {
 			if (page.debugger.isAttached()) page.debugger.detach();
 			page.close();
 		}
-		if (tab.agent !== undefined && ![...this.#tabs.values()].some((t) => t.agent === tab.agent && t.owner === tab.owner)) {
-			const session = tab.owner === "output" ? this.#output(tab.agent) : this.#agent(tab.agent).session;
-			void session.clearStorageData().then(() => session.clearCache(), () => undefined);
-		}
+		if (tab.agent !== undefined && !isOutside({ session: store }) && ![...this.#tabs.values()].some((t) => t.view.webContents.session === store)) void store.clearStorageData().then(() => store.clearCache(), () => undefined);
 		if (tab.owner === "model") this.#heard({ type: "closed", tab: id, reason });
 		this.#emit({ type: "closed", tab: id, reason });
 	}
@@ -387,14 +398,3 @@ export class BrowserTabs {
 /** A partition's name from a kiso session id: the id itself when it is short and plain, else a hash of all of it, after a mark that no
  *  plain id has. So two ids never share a store. */
 export const safeKey = (key: string): string => (/^[A-Za-z0-9_-]{1,64}$/.test(key) ? key : `~${createHash("sha256").update(key).digest("hex")}`);
-
-const after = (ms: number): Promise<undefined> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
-
-/** Whether the page has stopped loading, waited for this long at most. */
-export async function loaded(page: WebContents, ms: number): Promise<boolean> {
-	for (const end = Date.now() + ms; !page.isDestroyed(); await after(50)) {
-		if (!page.isLoading()) return true;
-		if (Date.now() >= end) return false;
-	}
-	return false;
-}

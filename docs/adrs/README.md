@@ -230,6 +230,11 @@ not another recalibration)
   then what is left of its own session; asks once before quitting when
   something runs; a flood pauses the pty. The web app has no Terminal —
   PROPOSED, 2026-12-24
+- 0069 — The model's browser on outside sites: the person allows an exact
+  host once per conversation, in every mode; Kiso's own proxy refuses this
+  computer and the home network at the connection; a site's words come
+  between fresh marks; a shown sign-in field hands the page to the person;
+  sign-ins live in memory. PR 1 only looks — PROPOSED, 2026-12-25
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

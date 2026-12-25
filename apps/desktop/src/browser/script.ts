@@ -16,6 +16,16 @@ const MAX_READ = 1_000_000;
 
 export class Busy extends Error {}
 export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+export const after = (ms: number): Promise<undefined> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+/** Whether the page has stopped loading, waited for this long at most. */
+export async function loaded(page: WebContents, ms: number): Promise<boolean> {
+	for (const end = Date.now() + ms; !page.isDestroyed(); await after(50)) {
+		if (!page.isLoading()) return true;
+		if (Date.now() >= end) return false;
+	}
+	return false;
+}
 export const inTime = <T>(answer: Promise<T>, ms: number = ANSWER_MS): Promise<T> => Promise.race([answer, pause(ms).then(() => Promise.reject(new Busy()))]);
 
 /** Kiso's own world in the page as it is now. Through the debugger, since Electron's own way waits until the page has loaded. */

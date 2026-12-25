@@ -20,7 +20,7 @@ function made(t) {
 	const port = server.address().port;
 	const system = (there) => there === null ? null : { processes: new Map([[HOST, { pid: HOST, ppid: 1, started: "Mon" }]]), listeners: new Map(there ? [[port, new Set([HOST])]] : [[1, new Set([1])]]) };
 	const state = { granted: [], opened: 0 };
-	const tabs = { modelTabs: () => [], grant: (_work, origins) => (state.granted = origins), openModel: async () => (state.opened++, { error: "a stand-in" }) };
+	const tabs = { modelTabs: () => [], sites: () => new Set(), endSites: () => undefined, grant: (_work, origins) => (state.granted = origins), openModel: async () => (state.opened++, { error: "a stand-in" }) };
 	const pages = new ModelPages(tabs, () => new Set(), () => HOST, () => new Promise((ok) => asked.push((there) => ok(system(there)))));
 	t.after(() => pages.stop());
 	const origin = `http://127.0.0.1:${port}`;
@@ -98,7 +98,7 @@ test("a page that could not be opened says why, though closing it ends its lease
 		const lease = new Lease();
 		const tab = { id: "t1", owner: "model", lease, refused: [], use: { calls: 1, at: 0 }, page: { getURL: () => `${origin}/a.html` } };
 		let open = true;
-		const tabs = { modelTabs: () => (open ? [tab] : []), grant: () => undefined, openModel: async () => ({ tab: "t1", failed }), close: () => ((open = false), lease.end("the page was closed")) };
+		const tabs = { modelTabs: () => (open ? [tab] : []), sites: () => new Set(), endSites: () => undefined, grant: () => undefined, openModel: async () => ({ tab: "t1", failed }), close: () => ((open = false), lease.end("the page was closed")) };
 		const mine = new ModelPages(tabs, () => new Set(), () => HOST, () => new Promise((ok) => asked.push(ok)));
 		t.after(() => mine.stop());
 		const reply = mine.answer("w", { op: "open", url: `${origin}/a.html`, allowed: true, scroll: 0, picture: false }, [], true);

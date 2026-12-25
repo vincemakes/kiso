@@ -47,6 +47,7 @@ export const en = {
 	askRun: "Allow running this command?",
 	askOther: "Allow {name}?",
 	askOpen: "Allow Kiso to open {target}?",
+	askSiteOnly: "{host} only, in this conversation. Kiso asks again before opening any other site.",
 	askUse: "Allow Kiso to use {page}?",
 	askLook: "Allow Kiso to look at {page}?",
 	askScript: "Allow Kiso to run a script in {page}?",
