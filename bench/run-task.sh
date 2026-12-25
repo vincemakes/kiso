@@ -152,7 +152,7 @@ else
 fi
 
 case "$TASK" in
-	T3) VERIFY=fail; (cd "$WORK/repo" && node tests/user.test.js >/dev/null 2>&1 && node src/cli.js >/dev/null 2>&1) && VERIFY=pass ;;
+	T3) VERIFY=$(sh "$B/t3-verify.sh" "$WORK/repo") ;;
 	L1) VERIFY=$(sh "$B/l1-verify.sh" "$WORK/repo") ;;
 	L2) VERIFY=$(sh "$B/l2-verify.sh" "$WORK/repo" "$WORK" 2>/dev/null) ;;
 	F1|F1b|S2|F1j) VERIFY=$(node "$B/f1-verify.mjs" "$WORK") ;;
