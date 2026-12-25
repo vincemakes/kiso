@@ -81,6 +81,12 @@ const dotOf = (row: WorkRow): ReactNode => {
 	return state === "running" ? <span ref={breathe} className="dot run" title={t.runningNow} /> : state === "waiting" ? <span className="dot amber" title={t.waitingForYou} /> : state === "unread" ? <span className="dot blue" title={t.unreadNow} data-dot="unread" /> : null;
 };
 
+/** What the sidebar's key says while the sidebar is shut: a conversation in it needs the person, or finished unread. */
+export const newsOf = (rows: readonly WorkRow[]): ReactNode => {
+	const top = rows.filter((w) => w.archived !== true).sort((a, b) => RANK[stateOf(b)] - RANK[stateOf(a)]).find((w) => stateOf(w) !== "running");
+	return top === undefined ? null : dotOf(top);
+};
+
 /** The history: pinned first, then Recents; a row's ⋯ menu; the Archived line; Settings at the foot. */
 export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSettings, onAct, terms, onRename, onFork, onLinkPr, prOf, phone }: Props): ReactNode {
 	const [menu, setMenu] = useState<{ readonly row: WorkRow; readonly at: DOMRect } | null>(null);

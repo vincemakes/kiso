@@ -123,7 +123,8 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 			// the pull requests a Work opened or was linked to, with the state `gh` last gave (asked in the background, never here)
 			if (space === null) return json(404, {});
 			const session = url.searchParams.get("session") ?? "";
-			if (!SAFE_ID.test(session) || !space.store.ids().includes(session)) return json(404, {});
+			if (!SAFE_ID.test(session)) return json(404, {});
+			if (!space.store.ids().includes(session)) return json(200, { prs: [], asking: false }); // a new Work has no log before its first request: none, not an error in the page's console
 			const prs = workPrs(space, session, ctx.settings.marksOf(session).pr, ctx.settings.prLinksOf(session)).slice(0, url.searchParams.has("all") ? PRS_ALL : PRS_SHOWN), rows: PrRow[] = prs.map((pr) => {
 				const info = ctx.prStates.infoOf(pr.url);
 				return { number: pr.number, url: pr.url, repo: /github\.com\/([\w.-]+\/[\w.-]+)\//.exec(pr.url)?.[1] ?? "", kind: kindOf(info), ...info };

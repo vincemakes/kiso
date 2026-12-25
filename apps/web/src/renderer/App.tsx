@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Sidebar, subtree } from "./sidebar/Sidebar.js";
+import { newsOf, Sidebar, subtree } from "./sidebar/Sidebar.js";
 import { I, Overview, Sidebar as SidebarIcon } from "./stream/Icons.js";
 import { Rail } from "./rail/Rail.js";
 import { keyed, OpenContext } from "./panels/context.js";
@@ -100,13 +100,13 @@ export function App(): ReactNode {
 		},
 		[],
 	);
-	// the history is read while the sidebar is open, and while some folder is still being read
+	// the history is read while the sidebar is open and, as its key says what is new in it, while it is shut, but less often; a phone shut has no such key
 	useEffect(() => {
-		if (signedIn !== true || (!open && history !== null && !history.scanning)) return;
-		const timer = setInterval(() => refresh(), POLL_MS);
+		if (signedIn !== true || (phone && !open && history?.scanning === false)) return;
+		const timer = setInterval(() => refresh(), open || history?.scanning !== false ? POLL_MS : 3 * POLL_MS);
 		if (history === null || open) refresh();
 		return () => clearInterval(timer);
-	}, [open, history === null || history.scanning, refresh, signedIn]);
+	}, [open, phone, history === null || history.scanning, refresh, signedIn]);
 	// a Work that is not in the history yet (its first request just went out) is read fresh once it has an answer
 	const version = useSyncExternalStore(session?.subscribe ?? NO_SUBSCRIPTION, session?.version ?? NO_VERSION);
 	const shown = history?.works.some((w) => w.id === target.sessionId) ?? false;
@@ -303,7 +303,7 @@ export function App(): ReactNode {
 		<div className="win" onClick={(e) => { if (narrow && e.target === e.currentTarget) (setOpen(false), setSide(railShut)); }} data-side={open ? "1" : "0"} data-rail={railOpen ? "1" : "0"} data-panel={railOn && side.open ? side.width : "closed"}>
 			{browsing !== null ? <Folders add={browsing.add} onChoose={browsing.done} onClose={() => browsing.done(null)} /> : null}
 			<button className="sidetoggle" onClick={() => (phone ? up() : (narrow && !open && setSide(railShut), narrow || sideSave(!open), setOpen(!open)))} aria-label={phone ? t.back : open ? t.closeSidebar : t.openSidebar} data-act="sidebar">
-				{phone ? <I.back /> : <SidebarIcon />}
+				{phone ? <I.back /> : <><SidebarIcon />{open ? null : newsOf(rows.filter((w) => w !== row))}</>}
 			</button>
 			<Edge which="side" />
 			<Sidebar

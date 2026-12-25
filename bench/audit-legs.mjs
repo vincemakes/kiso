@@ -25,6 +25,12 @@
  *                  durable profile)
  *   cache_collapse one leg of a pair under 0.70 cache hit while the other is
  *                  at 0.90 or more (run-paired.sh's rule, re-read)
+ *   provider_error a run of the leg's main session ended in an error the
+ *                  provider answers for: retryable (a 5xx, a 429, a cut
+ *                  connection), after the arm's own retries (finding
+ *                  B-0620-2: such a leg read `complete`). An error that is
+ *                  not retryable, a 400 say, may be the arm's own doing: it
+ *                  is no void, and the leg's verify judges it
  *   machine_sleep  `pmset -g log` has a Sleep, Wake or DarkWake inside the
  *                  leg's window (start = the earlier of meta.createdAt and
  *                  end − wall; end = wall_seconds' mtime; ±5 s)
@@ -72,6 +78,26 @@ export function toolHashes(work) {
 		}
 	}
 	return [...hashes];
+}
+
+/** The provider's errors that ended a run of the leg's main session: ["api_5xx 502", ...]. */
+export function providerErrors(work) {
+	const dir = join(work, "kiso-home", "sessions");
+	if (!existsSync(dir)) return [];
+	const out = [];
+	for (const f of readdirSync(dir).filter((x) => x.endsWith(".jsonl") && !x.startsWith("sub-"))) {
+		for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
+			if (!line.includes('"terminal"')) continue;
+			try {
+				const { event } = JSON.parse(line);
+				const error = event?.type === "terminal" && event.outcome?.kind === "error" ? event.outcome.error : undefined;
+				if (error?.retryable === true) out.push(`${error.code ?? "error"}${error.status === undefined ? "" : ` ${error.status}`}`);
+			} catch {
+				// a torn last line
+			}
+		}
+	}
+	return out;
 }
 
 /** Sleep-class events in pmset's log text: [{ ts, kind }]. */
@@ -139,6 +165,8 @@ export function audit(root, task, { rc, ctl, pmsetText, toolTables = "differ" } 
 		if (want !== undefined && saw !== want) r.causes.push(`version: the leg records ${saw}, wanted exactly ${want}`);
 		const h = hashOf.get(r.run);
 		if (h !== null && (h.length !== 1 || h[0] !== armHash[r.arm])) r.causes.push(`tool_hash: the leg carried ${h.map((x) => x.slice(0, 8)).join("|") || "none"}, its arm ${armHash[r.arm]?.slice(0, 8)}`);
+		const failed = providerErrors(r.work);
+		if (failed.length > 0) r.causes.push(`provider_error: ${failed.join(", ")}`);
 		const w = legWindow(r.work);
 		const slept = w === null ? [] : events.filter((e) => e.ts >= w.start && e.ts <= w.end);
 		if (slept.length > 0) r.causes.push(`machine_sleep: ${slept.map((e) => `${e.kind} at ${new Date(e.ts).toISOString()}`).join(", ")}`);

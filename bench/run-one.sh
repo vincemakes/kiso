@@ -87,7 +87,7 @@ echo "$((END-START))" > "$WORK/wall_seconds"
 VERIFY="n/a"
 case "$TASK" in
   T2) { node tests/clamp.test.js >/dev/null 2>&1 && VERIFY=pass; } || VERIFY=fail ;;
-  T3) { node tests/user.test.js >/dev/null 2>&1 && node src/cli.js >/dev/null 2>&1 && VERIFY=pass; } || VERIFY=fail ;;
+  T3) VERIFY=$(sh "$B/t3-verify.sh" "$WORK/repo") ;;
   T4) VERIFY=$("$B/t4-verify.sh" "$WORK/repo") ;;
 esac
 echo "$VERIFY" > "$WORK/verify"

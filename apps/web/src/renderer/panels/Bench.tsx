@@ -30,9 +30,11 @@ export function Bench({ open, wide, sidebar, children }: { readonly open: boolea
 		return () => void (on = false);
 	}, [at]);
 	return (
-		<div ref={box} className="bench" data-open={open || undefined} data-full={full} data-moving={at.moving ?? undefined} inert={!open}>
+		<>
 			<Edge which="bench" />
-			{open || at.moving !== null ? last.current : null}
-		</div>
+			<div ref={box} className="bench" data-open={open || undefined} data-full={full} data-moving={at.moving ?? undefined} inert={!open}>
+				{open || at.moving !== null ? last.current : null}
+			</div>
+		</>
 	);
 }

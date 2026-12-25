@@ -34,7 +34,21 @@ const inTerm = (expr) => app.main(`(async () => { const win = electron.BaseWindo
 const screen = async () => (await inTerm(`w.executeJavaScript("document.querySelector('.xterm-rows')?.innerText ?? ''")`)) ?? "";
 const typed = (text) => inTerm(`(w.focus(), w.insertText(${JSON.stringify(text)}), 0)`);
 const key = (keyCode, modifiers = []) => inTerm(`(w.focus(), w.sendInputEvent({ type: "keyDown", keyCode: ${JSON.stringify(keyCode)}, modifiers: ${JSON.stringify(modifiers)} }), w.sendInputEvent({ type: "keyUp", keyCode: ${JSON.stringify(keyCode)}, modifiers: ${JSON.stringify(modifiers)} }), 0)`);
-const run = async (command) => (await typed(command), await key("Return"));
+/**
+ * A command, typed as a person does: Return only when it stands on the screen. A page that has just come to the front takes no text for a
+ * moment, and on a slow runner the whole line was lost (2026-12-24 and 25). Its lines wrap, so it is looked for without spaces.
+ */
+const run = async (command) => {
+	const flat = (text) => text.replace(/\s+/g, ""), sought = flat(command).slice(0, 24), count = async () => flat(await screen()).split(sought).length;
+	const before = await count();
+	for (let i = 0; i < 4; i++) {
+		await typed(command);
+		if (await waitUntil(async () => (await count()) > before, 2_500)) break;
+		console.log(`OBSERVED ${JSON.stringify(sought)} typed and not taken, once more`);
+		await key("U", ["control"]);
+	}
+	await key("Return");
+};
 const shows = (re, ms = 8_000) => waitUntil(async () => re.test(await screen()), ms);
 const asked = () => inTerm(`w.executeJavaScript("(() => { const q = document.getElementById('q'); return q.hidden ? null : q.querySelector('p').textContent; })()")`);
 const answer = (yes) => inTerm(`w.executeJavaScript("document.querySelector('#q [data-answer=${yes ? "yes" : "no"}]').click(), 0")`);
@@ -169,9 +183,8 @@ await waitUntil(async () => (await app.count("[data-act=workbench]")) === 1, 15_
 await app.eval(`document.querySelector("[data-act=workbench]")?.click()`);
 check(await waitUntil(async () => (await app.count(".ptab[data-what=term]")) === 1, 15_000), `after a reload of kiso's page the conversation's terminal has its tab again (${await app.eval(`JSON.stringify([location.pathname + location.search, document.querySelectorAll("[data-act=workbench]").length, [...document.querySelectorAll(".ptab")].map((t) => t.dataset.what), window.__kiso?.state.snapshot?.sessionId ?? null])`)}, ${JSON.stringify(await app.main(`${TERMS}.map((w) => w.getURL())`))})`);
 await app.eval(`document.querySelector(".ptab[data-what=term]")?.click()`);
-await sleep(800);
 await run("echo KEEP=$KEEP");
-check((await shows(/KEEP=k123/)) && (await app.main(`${TERMS}.length`)) === 1, `with the same shell (${await app.main(`${TERMS}.length`)} terminals, ${await tail(3)})`);
+check((await shows(/KEEP=k123/)) && (await app.main(`${TERMS}.length`)) === 1, `with the same shell (${await app.main(`${TERMS}.length`)} terminals, ${await tail(9)})`);
 
 // links open on a press with ⌘ only; an OSC 8 link whose words are not its address asks first
 const cell = (words) => inTerm(`w.executeJavaScript(${JSON.stringify(`(() => { for (const row of [...document.querySelectorAll(".xterm-rows > div")].reverse()) { const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) { const i = n.textContent.indexOf(${JSON.stringify(words)}); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; } } } return null; })()`)})`);
@@ -264,8 +277,16 @@ check(lives, "what the person started with nohup lives on");
 	await fromMenu(app, "term");
 	await waitUntil(async () => (await app.main(`${TERMS}.length`)) === 1, 15_000);
 	const one = (expr) => app.main(`(async () => { const w = ${TERMS}[0]; return w === undefined ? null : (${expr}); })()`);
-	await sleep(1_500);
-	await one(`(w.focus(), w.insertText("sleep 400"), w.sendInputEvent({ type: "keyDown", keyCode: "Return" }), w.sendInputEvent({ type: "keyUp", keyCode: "Return" }), 0)`);
+	const text = async () => (await one(`w.executeJavaScript("document.querySelector('.xterm-rows')?.innerText ?? ''")`)) ?? "";
+	const press = (code, held = "") => one(`(w.focus(), w.sendInputEvent({ type: "keyDown", keyCode: "${code}", modifiers: [${held}] }), w.sendInputEvent({ type: "keyUp", keyCode: "${code}", modifiers: [${held}] }), 0)`);
+	await waitUntil(async () => /\S/.test(await text()), 15_000);
+	// Return only when the command stands on the screen, as in `run`
+	for (let i = 0; i < 4; i++) {
+		await one(`(w.focus(), w.insertText("sleep 400"), 0)`);
+		if (await waitUntil(async () => /sleep\s+400/.test(await text()), 2_500)) break;
+		await press("U", '"control"');
+	}
+	await press("Return");
 	await sleep(2_000);
 	await app.answer(0);
 	const id = await app.eval(`window.__kiso.state.snapshot?.sessionId`);
