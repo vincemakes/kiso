@@ -78,7 +78,7 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		"/sw.js": { type: "text/javascript", body: `self.addEventListener("install", () => self.skipWaiting()); self.addEventListener("activate", (e) => e.waitUntil(clients.claim())); self.addEventListener("fetch", (e) => { if (e.request.url.endsWith("/through-worker")) e.respondWith(fetch("https://sw.rebind.test:${H}/worker").catch(() => new Response("refused"))); });` },
 		"/pic.svg": { type: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>` },
 		"/away": redirect("https://other.test/"),
-		"/popup": { body: `<title>Popups</title><a id="blank" target="_blank" href="${L}/blank?x=1">a link</a><script>window.open("${L}/popup?x=1")</script>` },
+		"/popup": { body: `<title>Popups</title><a id="blank" target="_blank" href="${L}/blank?x=1">a link</a><script>window.go = () => window.open("${L}/popup?x=1")</script>` },
 		"/late": { body: `<title>Late</title><p>LATE-WORDS</p><script>addEventListener("resize", () => document.body.insertAdjacentHTML("beforeend", '<input type="password">'))</script>` },
 		"/home": redirect(`https://rebind.test:${H}/redirected`),
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
@@ -178,9 +178,10 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	check(waited.text.includes("SIGNED-IN-WORDS") && !/DURING-PERSON/.test(waited.text), `after the return: the page as it is, and nothing of the person's time: ${waited.text.slice(0, 200)}`);
 
 	// ── a popup and a target=_blank link of an outside page stay outside: the conversation's granted local server sees nothing ──
-	tabs.grant("w1", [L]);
+	// each call of the tool sets the grants from the conversation's servers, so the grant comes after the open, and the popups after it
 	const popups = await open("https://docs.test/popup", true);
-	await tabs.get(idOf(popups)).view.webContents.executeJavaScript(`document.getElementById("blank").click(); 1`, true);
+	tabs.grant("w1", [L]);
+	await tabs.get(idOf(popups)).view.webContents.executeJavaScript(`go(); document.getElementById("blank").click(); 1`, true);
 	await sleep(1_500);
 	check(local.hits.length === 0, `an outside page's window.open and target=_blank to a granted local server reach nothing (${local.hits.join(", ")})`);
 	for (const t of tabs.modelTabs("w1")) if (t.id !== id) tabs.close(t.id);
