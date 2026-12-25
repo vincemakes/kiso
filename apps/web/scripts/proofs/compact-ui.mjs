@@ -67,7 +67,8 @@ await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoi
 await waitUntil(() => q(`document.querySelector(".win").dataset.rail === "0"`), 5_000); // a window that becomes a phone closes what floated: only then is the sheet opened
 await app.click("[data-act=workbench]");
 await waitUntil(() => q(`document.querySelector(".win").dataset.rail === "1"`), 5_000);
-await waitUntil(async () => (await app.count("[data-act=compact-at]")) === 1, 5_000);
+// drawn, not only there: on a slow machine the panel had no box yet when its button was read and pressed
+await waitUntil(() => q(`(document.querySelector("[data-act=compact-at]")?.getBoundingClientRect().height ?? 0) > 0`), 5_000);
 const pill = await q(`getComputedStyle(document.querySelector("[data-act=compact-at]"), "::after").height`);
 await app.click("[data-act=compact-at]");
 await app.click("[data-compact=custom]");
