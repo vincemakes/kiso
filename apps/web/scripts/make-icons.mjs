@@ -36,7 +36,7 @@ const large = (ground, view) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox
 <filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="#161a26" flood-opacity=".2"/></filter>
 <filter id="o" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" flood-color="#161a26" flood-opacity=".2"/></filter></defs>
 <path d="${ground}" fill="url(#t)" filter="url(#o)"/>
-<path transform="${scaled(0.69)}" d="${MARK}" fill-rule="evenodd" fill="url(#f)" filter="url(#s)"/></svg>`;
+<path transform="${scaled(0.62)}" d="${MARK}" fill-rule="evenodd" fill="url(#f)" filter="url(#s)"/></svg>`;
 
 const chrome = await startChrome();
 const tab = await chrome.open(`data:text/html,${encodeURIComponent("<!doctype html><script>window.__kiso=1</script>")}`);

@@ -87,9 +87,17 @@ await fetch(`${writer.origin}/desk/settings`, { method: "POST", headers: { autho
 await clientFor(writer).session("row2").run("ask me there");
 check(await waitUntil(async () => (await row("row2")).startsWith("dot amber"), 10_000), `a run that waits for an answer there waits here too (${await row("row2")})`);
 check((await model("row2")).includes("open elsewhere (the terminal)"), "and to a model it is still open elsewhere");
+// with the sidebar shut its key says it: amber while one waits, blue once it only finished; open, the rows say it (owner, 2026-12-25)
+const keyDot = () => app.evaluate(`document.querySelector(".sidetoggle > .dot")?.className ?? "none"`);
+const openDot = await keyDot();
+await app.click("[data-act=sidebar]");
+check(openDot === "none" && (await waitUntil(async () => (await keyDot()) === "dot amber", 3_000)), `the sidebar shut, its key says one waits for the person (open: ${openDot}, shut: ${await keyDot()})`);
+await app.shot("42-6-key-dot");
 const there = clientFor(writer).session("row2");
 await there.approve((await there.state()).pendingApprovals[0].decisionId, true);
 check(await waitUntil(async () => (await row("row2")).startsWith("dot blue"), 10_000), `answered there and done, it says finished (${await row("row2")})`);
+check(await waitUntil(async () => (await keyDot()) === "dot blue", 3_000), `and the key says it is only finished now (${await keyDot()})`);
+await app.click("[data-act=sidebar]");
 await clientFor(writer).session("row3").run("leave a command");
 await waitUntil(async () => !(await clientFor(writer).session("row3").state()).running);
 check(await waitUntil(async () => (await row("row3")).startsWith("dot blue") && readFileSync(join(project, "row3.lock"), "utf8") !== "", 8_000) && (await sleep(3_500), (await row("row3")).startsWith("dot blue")), `held there with no run open, it is not said to be running (${await row("row3")})`);

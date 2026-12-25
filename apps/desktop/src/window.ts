@@ -31,8 +31,8 @@ function contextMenu(view: WebContentsView): void {
 }
 
 /** The page's top row is 60 points high and its keys stand in its middle; so do the traffic lights, at any zoom of the page. What comes
- *  after them is the sidebar's key, whose icon starts at 100 (apps/web/src/renderer/styles/app.css), and they are 60 wide. */
-const lightsAt = (zoom: number): { x: number; y: number } => ({ x: Math.round(Math.max(8, Math.min(20, 96 * zoom - 76))), y: Math.round(30 * zoom - 7) });
+ *  after them is the sidebar's key, whose icon starts at 92 (apps/web/src/renderer/styles/app.css), and they are 60 wide. */
+const lightsAt = (zoom: number): { x: number; y: number } => ({ x: Math.round(Math.max(6, Math.min(20, 86 * zoom - 66))), y: Math.round(30 * zoom - 7) });
 
 /** Whether the lights are in the page's top row: the page makes room for them (apps/web/src/renderer/styles/app.css). */
 function sayLights(window: BaseWindow, view: WebContentsView): void {

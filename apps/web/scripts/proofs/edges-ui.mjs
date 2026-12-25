@@ -44,6 +44,9 @@ for (const edge of ["side", "bench"]) {
 	await mouse("mouseReleased", x, 250).then(() => sleep(300));
 	check(over && held && shape === "col-resize", `${edge}: no line under the pointer (${over}) or while held (${held}); the pointer says it (${shape})`);
 }
+// the pointer turns over the whole gap between the two cards, and just inside each of them (owner, 2026-12-25): not only over the right one
+const across = await q(`(() => { const l = document.querySelector(".work > .chat").getBoundingClientRect().right, r = document.querySelector(".bench").getBoundingClientRect().left; return [l - 6, l - 2, (l + r) / 2, r + 2, r + 6].map((x) => document.elementFromPoint(x, 300)?.closest("[data-edge=bench]") != null).join(); })()`);
+check(across === "false,true,true,true,false", `the Workbench's edge is the gap and 3 px of the card on each side (${across})`);
 const a = await drag("side", 60);
 check((await w(".side")) === 308 && a.label === "308" && a.moving === "0s", `dragging the sidebar's edge 60 px: 308 wide, said while held, nothing eased behind the pointer (${a.label}, ${a.moving})`);
 const b = await drag("side", 400);
