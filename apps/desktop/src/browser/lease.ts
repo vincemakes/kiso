@@ -17,6 +17,9 @@ export type Ended<T> = { readonly kind: "done"; readonly value: T; readonly take
 /** what a takeover waits for a call that was already sent */
 export const SENT_WAIT_MS = 2_000;
 
+/** the id of every lease when its tab is made */
+export const FIRST_LEASE = 1;
+
 export class Taken extends Error {}
 const STOPPED = "it was stopped before it was sent";
 const TAKEN = "the person took over before it was sent";
@@ -33,7 +36,7 @@ const after = (ms: number): Promise<"late"> => new Promise((resolve) => setTimeo
 
 export class Lease {
 	#holder: Holder = "agent";
-	#id = 1;
+	#id = FIRST_LEASE;
 	#tail: Promise<unknown> = Promise.resolve();
 	readonly #waiting = new Set<Job>();
 	#running: Job | undefined;

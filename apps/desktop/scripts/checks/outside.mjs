@@ -238,3 +238,21 @@ test("whoever took the page, what was kept while the person had it is dropped at
 		endSite(session);
 	}
 });
+
+test("a tab the model never read: the person's time before its first read is dropped too", async () => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["example.com"]));
+	const lease = { id: 1, take: async () => undefined };
+	const kept = [];
+	const tab = { id: "t3", page: { session, getURL: () => "https://example.com/", debugger: { sendCommand: async () => ({ root: { nodeId: 1, nodeName: "#document" } }) }, mainFrame: { processId: 1, framesInSubtree: [] } }, lease, refused: [], said: [], record: { take: () => kept.splice(0) } };
+	try {
+		// a popup's tab, or an open cut off before its read: the person takes it and gives it back first
+		lease.id = 3;
+		kept.push("DURING-PERSON console line");
+		tab.said.push("DURING-PERSON dialog");
+		assert.equal(await signInFirst(tab), undefined);
+		assert.deepEqual([kept, tab.said], [[], []]);
+	} finally {
+		endSite(session);
+	}
+});

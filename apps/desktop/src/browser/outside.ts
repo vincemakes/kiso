@@ -4,6 +4,7 @@ import type { Decision, RequestFacts } from "./policy.js";
 import { isIP } from "node:net";
 import { isPrivate, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
+import { FIRST_LEASE } from "./lease.js";
 
 /**
  * The model's outside sites (ADR-0069). Each conversation's outside tabs live in a partition of their own, `kiso-site-<session>`, in
@@ -101,7 +102,8 @@ interface Site {
 	readonly ready: Promise<void>;
 }
 const sites = new Map<Session, Site>();
-/** the lease of each outside tab as the model last read it: one that changed since was the person's meanwhile, whoever started it */
+/** the lease of each outside tab as the model last read it, and as it was made until then (FIRST_LEASE): one that changed since was
+ *  the person's meanwhile, whoever started it, even before the model's first read */
 const readUnder = new WeakMap<object, number>();
 
 export const isOutside = (page: { readonly session: Session }): boolean => sites.has(page.session);
@@ -174,9 +176,9 @@ export function elsewhere(tab: Watched): BrowserReply | undefined {
  *  shows, the page goes to the person once this answer is given, and the answer says only that. */
 export async function signInFirst(tab: Watched): Promise<BrowserReply | undefined> {
 	if (!isOutside(tab.page)) return undefined;
-	const before = readUnder.get(tab.lease);
+	const before = readUnder.get(tab.lease) ?? FIRST_LEASE;
 	readUnder.set(tab.lease, tab.lease.id);
-	if (before !== undefined && before !== tab.lease.id) drop(tab);
+	if (before !== tab.lease.id) drop(tab);
 	const away = elsewhere(tab);
 	if (away !== undefined) return away;
 	const seen = await signIn(tab.page);

@@ -103,7 +103,8 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
 - **The first look after the return** holds the page as it is then, usually signed in. It can show the person's name or e-mail. It
   holds nothing of the person's time: the console, network, dialog and refusal records kept while the person had the page are dropped
   unread. That holds after every return, whoever started it: a hand-over for a sign-in, or the person's own Take over. Each tab
-  remembers the lease it was last read under, and any change since drops what was kept. If a sign-in field is still shown (a wrong password, a second step), the page goes back to the person. A page that keeps
+  remembers the lease it was last read under (until its first read, the lease it was made with), and any change since drops what
+  was kept: a popup's tab, or an open the person cut off, has nothing of their time read either. If a sign-in field is still shown (a wrong password, a second step), the page goes back to the person. A page that keeps
   such a field for good, such as "change your password", cannot be used by the model. That is the cost.
 - **Returned on a site not allowed.** Before any read of an outside tab (`look`, `scroll`, `back`) and again after it, main judges
   the host the page stands on at that moment. A move the person started that lands after the return is caught, because the host is
