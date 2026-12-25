@@ -152,7 +152,7 @@ export class BrowserTabs {
 		return agent;
 	}
 
-	#decide = (agent: Agent, request: RequestFacts, tab?: Tab): Decision => (agent.site ? decideSite(request, agent.grants, tab !== undefined && tab.lease.holder !== "agent") : decideRequest(request, { grants: agent.grants, kisoPorts: this.#kisoPorts() }));
+	#decide = (agent: Agent, request: RequestFacts, tab?: Tab): Decision => (agent.site ? decideSite(request, agent.grants, tab?.lease.holder === "human") : decideRequest(request, { grants: agent.grants, kisoPorts: this.#kisoPorts() }));
 
 	/** A host the person allowed for a session's outside tabs (outside.ts); and the end of all of them, with their sign-ins. */
 	sites = (key: string): Set<string> => this.#agent(safeKey(key), true).grants;

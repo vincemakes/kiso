@@ -180,7 +180,7 @@ test("a tab the person took to a site not allowed: the model gets its host and n
 	await siteSession(session, allowed);
 	let url = "https://accounts.example.org/signin?user=ana&next=%2Forders#frag";
 	const kept = { taken: 0 };
-	const tab = { id: "t1", page: { session, getURL: () => url, debugger: { sendCommand: async () => ({ root: { nodeId: 1, nodeName: "#document" } }) }, mainFrame: { processId: 1, framesInSubtree: [] } }, lease: { take: async () => undefined }, refused: [{ url: "https://x/" }], said: ["a message"], record: { take: () => (kept.taken++, ["console words"]) } };
+	const tab = { id: "t1", page: { session, getURL: () => url, debugger: { sendCommand: async () => ({ root: { nodeId: 1, nodeName: "#document" } }) }, mainFrame: { processId: 1, framesInSubtree: [] } }, lease: { id: 1, take: async () => undefined }, refused: [{ url: "https://x/" }], said: ["a message"], record: { take: () => (kept.taken++, ["console words"]) } };
 	try {
 		const away = elsewhere(tab);
 		assert.equal(away.error, "refused");
@@ -198,6 +198,42 @@ test("a tab the person took to a site not allowed: the model gets its host and n
 		assert.match(elsewhere(tab).text, /evil\.example\.net/);
 		// a local page is not judged here
 		assert.equal(elsewhere({ ...tab, page: { session: {}, getURL: () => "http://127.0.0.1:5173/" } }), undefined);
+	} finally {
+		endSite(session);
+	}
+});
+
+test("whoever took the page, what was kept while the person had it is dropped at the model's next read; a local tab is left as it is", async () => {
+	const allowed = new Set(["example.com"]);
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, allowed);
+	const url = "https://example.com/orders";
+	const lease = { id: 1, take: async () => undefined };
+	const kept = [];
+	const make = (page) => ({ id: "t2", page, lease, refused: [], said: [], record: { take: () => kept.splice(0) } });
+	const tab = make({ session, getURL: () => url, debugger: { sendCommand: async () => ({ root: { nodeId: 1, nodeName: "#document" } }) }, mainFrame: { processId: 1, framesInSubtree: [] } });
+	try {
+		assert.equal(await signInFirst(tab), undefined, "the model reads it");
+		kept.push("before the person: the model's own");
+		assert.equal(await signInFirst(tab), undefined);
+		assert.deepEqual(kept, ["before the person: the model's own"], "nothing is dropped while the lease did not change");
+		// the person presses Take over, with no sign-in on the page; their time leaves console lines, a dialog and a refusal of another host's
+		lease.id = 2;
+		kept.splice(0, 1, "DURING-PERSON console line");
+		tab.said.push("DURING-PERSON dialog");
+		tab.refused.push({ url: "https://accounts.example.org/x", at: 0 });
+		lease.id = 3;
+		assert.equal(await signInFirst(tab), undefined, "back on the allowed host: the page is read");
+		assert.deepEqual([kept, tab.said, tab.refused], [[], [], []], "and nothing of the person's time is in it");
+		kept.push("after: the model's own");
+		assert.equal(await signInFirst(tab), undefined);
+		assert.deepEqual(kept, ["after: the model's own"], "what comes after the return is the model's again");
+		// a local tab: not judged here
+		const local = make({ session: {}, getURL: () => "http://127.0.0.1:5173/" });
+		lease.id = 9;
+		kept.splice(0, 1, "local");
+		assert.equal(await signInFirst(local), undefined);
+		assert.deepEqual(kept, ["local"]);
 	} finally {
 		endSite(session);
 	}

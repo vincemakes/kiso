@@ -213,6 +213,16 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	check(listed.text.includes(`- ${away2} other.test (not allowed in this conversation)`) && !/signin\?user/.test(listed.text), "another page's list shows only its host");
 	check((await call({ op: "judge", url: "https://other.test/" })).ask === true, "and opening that host asks");
 
+	// ── the person presses Take over themself, with no sign-in on the page: nothing of their time is read after the return ──
+	await look(id);
+	tabs.take(id, false);
+	check(await waitUntil(() => tabs.get(id)?.lease.holder === "human", 3_000), "the person takes a page with no sign-in");
+	await tabs.get(id).view.webContents.executeJavaScript(`console.error("PERSON-TIME-CONSOLE"); fetch("https://pt.rebind.test:${H}/person").catch(() => {}); 1`);
+	await sleep(1_000);
+	tabs.take(id, true);
+	const afterTake = await look(id);
+	check(afterTake.error === undefined && !/PERSON-TIME|pt\.rebind\.test/.test(afterTake.text), `after it is given back on the allowed host, the look holds nothing of the person's time: ${afterTake.text.slice(0, 160)}`);
+
 	// ── a sign-in in one conversation is not another's ──
 	const w2 = await open("https://docs.test/", true, "w2");
 	const w1Session = tabs.get(id)?.view.webContents.session;

@@ -42,7 +42,7 @@ Unchanged: one tool; page content never widens a permission; the shell's reach i
   runs in a process of its own and its text is not in the outline. The picture shows what a person would see, frames included.
 - **A top-level move to another host,** by a link, a script or a redirect, is refused before its request is sent. The model is told
   the address, and that opening it asks the person.
-- **While the person holds a tab** (owner, 2026-12-25: "allow"), its page may move to any public https site, so that a sign-in on
+- **While the person holds a tab** (the lease is theirs, not on its way to them or ended; owner, 2026-12-25: "allow"), its page may move to any public https site, so that a sign-in on
   another site ("sign in with ...") can be finished. http, private literals and names that resolve to private addresses stay refused,
   by this rule and the proxy as before. It is that tab alone: the conversation's other outside tabs keep the rule above. It adds no
   allowed host.
@@ -101,8 +101,9 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
   dropped, the model gets only "docs.example.com shows a sign-in … the person has the page now", and the page passes to the person with the take-over bar that exists ("You have control",
   "Return control"). The model's calls on that page wait, and read nothing, until the person returns control.
 - **The first look after the return** holds the page as it is then, usually signed in. It can show the person's name or e-mail. It
-  holds nothing of the person's time: the console, network and refusal records kept while the person had the page are dropped
-  unread. If a sign-in field is still shown (a wrong password, a second step), the page goes back to the person. A page that keeps
+  holds nothing of the person's time: the console, network, dialog and refusal records kept while the person had the page are dropped
+  unread. That holds after every return, whoever started it: a hand-over for a sign-in, or the person's own Take over. Each tab
+  remembers the lease it was last read under, and any change since drops what was kept. If a sign-in field is still shown (a wrong password, a second step), the page goes back to the person. A page that keeps
   such a field for good, such as "change your password", cannot be used by the model. That is the cost.
 - **Returned on a site not allowed.** Before any read of an outside tab (`look`, `scroll`, `back`) and again after it, main judges
   the host the page stands on at that moment. A move the person started that lands after the return is caught, because the host is

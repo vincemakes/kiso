@@ -101,8 +101,8 @@ interface Site {
 	readonly ready: Promise<void>;
 }
 const sites = new Map<Session, Site>();
-/** the tabs the person was handed for a sign-in, until the model's first call after the return */
-const handed = new Set<string>();
+/** the lease of each outside tab as the model last read it: one that changed since was the person's meanwhile, whoever started it */
+const readUnder = new WeakMap<object, number>();
 
 export const isOutside = (page: { readonly session: Session }): boolean => sites.has(page.session);
 
@@ -140,7 +140,7 @@ export function lookOnly(call: BrowserCall): BrowserReply | undefined {
 interface Watched {
 	readonly id: string;
 	readonly page: WebContents;
-	readonly lease: { take(): Promise<void> };
+	readonly lease: { take(): Promise<void>; readonly id: number };
 	readonly refused: unknown[];
 	readonly said: string[];
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };
@@ -174,13 +174,14 @@ export function elsewhere(tab: Watched): BrowserReply | undefined {
  *  shows, the page goes to the person once this answer is given, and the answer says only that. */
 export async function signInFirst(tab: Watched): Promise<BrowserReply | undefined> {
 	if (!isOutside(tab.page)) return undefined;
-	if (handed.delete(tab.id)) drop(tab);
+	const before = readUnder.get(tab.lease);
+	readUnder.set(tab.lease, tab.lease.id);
+	if (before !== undefined && before !== tab.lease.id) drop(tab);
 	const away = elsewhere(tab);
 	if (away !== undefined) return away;
 	const seen = await signIn(tab.page);
 	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so Kiso read nothing of it. Look again.`, error: "failed" };
 	if (seen === "none") return undefined;
-	handed.add(tab.id);
 	// after the call ends: a take while it runs would answer it as taken over
 	setTimeout(() => void tab.lease.take(), 0);
 	const host = siteOf(tab.page.getURL()) ?? "The page";
