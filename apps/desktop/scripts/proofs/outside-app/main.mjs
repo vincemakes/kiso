@@ -162,6 +162,12 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	check(/shows a sign-in/.test(login.text) && !login.text.includes("LOGIN-PAGE-WORDS") && !login.text.includes("Outline"), `a sign-in: the model reads only that it shows one: ${login.text.slice(0, 160)}`);
 	const tab = () => tabs.get(loginId);
 	check(await waitUntil(() => tab()?.lease.holder === "human", 3_000), "and the person has the page");
+	// while the person holds it: the model's other tab keeps today's rule, and a private address stays refused for the held one
+	await tabs.get(id).view.webContents.executeJavaScript(`location.href = "https://other.test/model-move"; 1`);
+	await tab().view.webContents.executeJavaScript(`location.href = "https://rebind.test:${H}/held-private"; 1`);
+	await sleep(1_500);
+	check(!other.hits.includes("/model-move"), "a page the model holds still cannot move to a site not allowed, while another tab of the conversation is held");
+	check(home.hits.length === 0, `a held page cannot move to a name that resolves to this computer (${home.hits.join(", ")})`);
 	let waited;
 	const later = look(loginId).then((r) => (waited = r));
 	await sleep(1_000);
@@ -186,6 +192,24 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	const lateId = idOf(await open("https://docs.test/late", true));
 	const lateLook = await call({ op: "look", page: lateId, allowed: false, width: 390, scroll: 0, picture: true });
 	check(/shows a sign-in/.test(lateLook.text) && !lateLook.text.includes("LATE-WORDS"), `a field shown as the page was read hands it over, and nothing read reaches the model: ${lateLook.text.slice(0, 120)}`);
+
+	// ── a sign-in on another site: the person takes the held page there; returned there, the model learns the host and nothing else ──
+	const away2 = idOf(await open("https://docs.test/login", true));
+	check(await waitUntil(() => tabs.get(away2)?.lease.holder === "human", 3_000), "a second sign-in is handed over");
+	await tabs.get(away2).view.webContents.executeJavaScript(`location.href = "https://other.test/signin?user=ana"; 1`);
+	check(await waitUntil(() => other.hits.some((h) => h.startsWith("/signin")), 5_000), "while the person holds it, the page goes to another public site");
+	await sleep(500);
+	const backThere = look(away2);
+	tabs.take(away2, true);
+	const there = await backThere;
+	check(there.error === "refused" && /is now at other\.test, which was not allowed/.test(there.text) && !/signin|ana|<<page/.test(there.text), `returned on a site not allowed: the host only: ${there.text}`);
+	const scrolledThere = await call({ op: "act", act: "scroll", page: away2, snapshot: "s", by: 100, allowed: false });
+	check(/is now at other\.test/.test(scrolledThere.text) && !/signin|ana/.test(scrolledThere.text), `a scroll there says the same: ${scrolledThere.text.slice(0, 100)}`);
+	const backAct = await call({ op: "act", act: "back", page: away2, snapshot: "s", allowed: false });
+	check(/is now at other\.test/.test(backAct.text) && !/signin|ana/.test(backAct.text), `and so does going back: ${backAct.text.slice(0, 100)}`);
+	const listed = await look(id);
+	check(listed.text.includes(`- ${away2} other.test (not allowed in this conversation)`) && !/signin\?user/.test(listed.text), "another page's list shows only its host");
+	check((await call({ op: "judge", url: "https://other.test/" })).ask === true, "and opening that host asks");
 
 	// ── a sign-in in one conversation is not another's ──
 	const w2 = await open("https://docs.test/", true, "w2");

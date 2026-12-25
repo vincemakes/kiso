@@ -42,6 +42,10 @@ Unchanged: one tool; page content never widens a permission; the shell's reach i
   runs in a process of its own and its text is not in the outline. The picture shows what a person would see, frames included.
 - **A top-level move to another host,** by a link, a script or a redirect, is refused before its request is sent. The model is told
   the address, and that opening it asks the person.
+- **While the person holds a tab** (owner, 2026-12-25: "allow"), its page may move to any public https site, so that a sign-in on
+  another site ("sign in with ...") can be finished. http, private literals and names that resolve to private addresses stay refused,
+  by this rule and the proxy as before. It is that tab alone: the conversation's other outside tabs keep the rule above. It adds no
+  allowed host.
 - **A new window** (`window.open`, a `target=_blank` link) opens in its opener's partition, under its rules. An outside page's window
   is never a local page, so it cannot reach the conversation's own servers. A local page's window is never an outside site: the
   local rule refuses it, and the model opens the site itself, which asks.
@@ -100,6 +104,17 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
   holds nothing of the person's time: the console, network and refusal records kept while the person had the page are dropped
   unread. If a sign-in field is still shown (a wrong password, a second step), the page goes back to the person. A page that keeps
   such a field for good, such as "change your password", cannot be used by the model. That is the cost.
+- **Returned on a site not allowed.** Before any read of an outside tab (`look`, `scroll`, `back`) and again after it, main judges
+  the host the page stands on at that moment. A move the person started that lands after the return is caught, because the host is
+  judged at the time of reading. On a host this conversation was not allowed, the model gets only "Page t… is now at
+  accounts.example.org, which was not allowed in this conversation, so Kiso read nothing of it". It gets no title, path, query,
+  outline, picture, console or refusal lines, and what was kept meanwhile is dropped unread. Other answers that name the tab ("Also
+  open in this conversation", the list of open pages, a page that does not answer) show only "accounts.example.org (not allowed in
+  this conversation)". The model's `open` of that host asks on the usual card.
+- **Sign-in popups.** A popup opens as a model tab in the same partition, under the rule for a tab the model holds, so a popup to a
+  site not allowed is refused, and `window.open` gives the page `null`. Even on an allowed host the popup is a tab of its own with
+  no `window.opener`, so a flow that reports back to its opener cannot finish. Sites that fall back to a redirect when the popup is
+  blocked work through the rule above.
 - **What it misses:** a field with a box that `visibility: hidden` hides is counted (the page is handed over for nothing); a sign-in
   drawn without an input element (a canvas, a picture of a keypad) is not seen; in a frame of another process the page owns the world
   asked, so it can hide its own field there, which only keeps its sign-in from being handed over, never more. A frame that throws

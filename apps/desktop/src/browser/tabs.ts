@@ -57,7 +57,7 @@ export interface RefusedRequest {
 /** What a model's tab is, for browser/pages.ts. */
 export type ModelTab = Pick<Tab, "id" | "refused" | "said" | "status" | "size" | "record" | "use" | "lease" | "point" | "told"> & { readonly page: WebContents };
 
-/** `site`: an outside partition (outside.ts), whose grants are hosts */
+/** `site`: an outside partition (outside.ts), whose grants are hosts; a tab of it that the person holds may go to any public https site */
 interface Agent {
 	readonly session: Session;
 	readonly grants: Set<string>;
@@ -142,8 +142,8 @@ export class BrowserTabs {
 		const agent: Agent = { session, grants: new Set(), site };
 		// no filter: every request of the partition, each redirect hop asking again
 		session.webRequest.onBeforeRequest((details, answer) => {
-			const decision = this.#decide(agent, details);
 			const tab = [...this.#tabs.values()].find((t) => t.owner === "model" && t.view.webContents.id === details.webContentsId);
+			const decision = this.#decide(agent, details, tab);
 			if (details.resourceType === "mainFrame" && decision.allow) tab?.refused.splice(0);
 			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: keptAddress(details.url), at: Date.now() });
 			answer({ cancel: !decision.allow });
@@ -152,7 +152,7 @@ export class BrowserTabs {
 		return agent;
 	}
 
-	#decide = (agent: Agent, request: RequestFacts): Decision => (agent.site ? decideSite(request, agent.grants) : decideRequest(request, { grants: agent.grants, kisoPorts: this.#kisoPorts() }));
+	#decide = (agent: Agent, request: RequestFacts, tab?: Tab): Decision => (agent.site ? decideSite(request, agent.grants, tab !== undefined && tab.lease.holder !== "agent") : decideRequest(request, { grants: agent.grants, kisoPorts: this.#kisoPorts() }));
 
 	/** A host the person allowed for a session's outside tabs (outside.ts); and the end of all of them, with their sign-ins. */
 	sites = (key: string): Set<string> => this.#agent(safeKey(key), true).grants;
@@ -240,7 +240,7 @@ export class BrowserTabs {
 		const agent = this.#agent((key = safeKey(key)), site);
 		const entry = this.#decide(agent, { url, resourceType: "mainFrame" });
 		if (!entry.allow) return { error: entry.reason };
-		if (agent.site) await siteSession(agent.session);
+		if (agent.site) await siteSession(agent.session, agent.grants);
 		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return { error: `at most ${MODEL_TAB_LIMIT} tabs` };
 		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return { error: `at most ${ALL_MODEL_TABS} tabs in all` };
 		const tab = this.#add("model", agent.session, key);
@@ -249,7 +249,7 @@ export class BrowserTabs {
 		const page = tab.view.webContents;
 		// a page's own peer connections pass no request to judge: none leaves over UDP
 		page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
-		const check = (event: { preventDefault: () => void; url: string; isMainFrame: boolean }): void => void (!this.#decide(agent, { url: event.url, resourceType: event.isMainFrame ? "mainFrame" : "subFrame" }).allow && (event.preventDefault(), tab.refused.length < REFUSED_KEPT && tab.refused.push({ url: keptAddress(event.url), at: Date.now() })));
+		const check = (event: { preventDefault: () => void; url: string; isMainFrame: boolean }): void => void (!this.#decide(agent, { url: event.url, resourceType: event.isMainFrame ? "mainFrame" : "subFrame" }, tab).allow && (event.preventDefault(), tab.refused.length < REFUSED_KEPT && tab.refused.push({ url: keptAddress(event.url), at: Date.now() })));
 		page.on("will-frame-navigate", check);
 		page.on("will-redirect", check);
 		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next, undefined, agent.site).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));

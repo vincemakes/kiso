@@ -31,8 +31,8 @@ export function siteOf(url: string): string | null {
 export const privateLiteral = (host: string): boolean => /(^|\.)localhost\.?$/i.test(host) || (isIP(host.replace(/^\[|\]$/g, "")) !== 0 && isPrivate(host));
 
 /** One request of an outside partition. Where it connects is the proxy's to judge; which document the tab shows is judged here: only
- *  an allowed host's, over https. */
-export function decideSite({ url, resourceType }: RequestFacts, allowed: ReadonlySet<string>): Decision {
+ *  an allowed host's, over https, unless the person holds the tab (`held`), whose page may then go to any public https site. */
+export function decideSite({ url, resourceType }: RequestFacts, allowed: ReadonlySet<string>, held = false): Decision {
 	const u = URL.parse(url);
 	const document = resourceType === "mainFrame" || resourceType === "subFrame";
 	if (u === null) return no("not an address");
@@ -43,6 +43,8 @@ export function decideSite({ url, resourceType }: RequestFacts, allowed: Readonl
 	if (u.username !== "" || u.password !== "") return no("an address with a user name or password is refused");
 	if (resourceType !== "mainFrame") return yes;
 	const host = siteOf(url);
+	// while the person holds the page (a sign-in on another site): any public host, and the proxy still refuses private addresses
+	if (held && host !== null && !privateLiteral(u.hostname)) return yes;
 	return host !== null && allowed.has(host) ? yes : no(`${host ?? u.hostname} was not allowed in this conversation`);
 }
 
@@ -94,6 +96,8 @@ export async function signIn(page: Pick<WebContents, "debugger" | "mainFrame">):
 
 interface Site {
 	readonly proxy: SiteProxy;
+	/** the hosts the person allowed this conversation (tabs.ts) */
+	readonly allowed: ReadonlySet<string>;
 	readonly ready: Promise<void>;
 }
 const sites = new Map<Session, Site>();
@@ -103,12 +107,12 @@ const handed = new Set<string>();
 export const isOutside = (page: { readonly session: Session }): boolean => sites.has(page.session);
 
 /** The partition's proxy, set before its first request; made once per partition. */
-export function siteSession(session: Session): Promise<void> {
+export function siteSession(session: Session, allowed: ReadonlySet<string>): Promise<void> {
 	let site = sites.get(session);
 	if (site === undefined) {
 		const proxy = new SiteProxy();
 		const ready = proxy.start().then((port) => session.setProxy({ proxyRules: `http://127.0.0.1:${port}`, proxyBypassRules: "<-loopback>" }));
-		sites.set(session, (site = { proxy, ready }));
+		sites.set(session, (site = { proxy, allowed, ready }));
 	}
 	return site.ready;
 }
@@ -142,16 +146,37 @@ interface Watched {
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };
 }
 
-/** Before anything of an outside page is read, and again after (it may have moved to a sign-in meanwhile). After a return from the person, what was kept meanwhile is dropped unread. When a sign-in
+/** Where an outside tab stands, for the model: its address on an allowed host, only the host on any other (the person took it there). */
+export const shownAt = (page: { readonly session: Session; getURL(): string }, clean: (text: string) => string): string =>
+	!isOutside(page) || allowedHere(page) ? clean(page.getURL()) : `${siteOf(page.getURL()) ?? "an address"} (not allowed in this conversation)`;
+
+const allowedHere = (page: { readonly session: Session; getURL(): string }): boolean => sites.get(page.session)?.allowed.has(siteOf(page.getURL()) ?? "") === true;
+
+/** What was kept of a page while it was not the model's to read: dropped unread. */
+function drop(tab: Watched): void {
+	tab.record.take(tab.page.getURL(), (text) => text);
+	tab.refused.splice(0);
+	tab.said.splice(0);
+	proxyRefusals(tab.page);
+}
+
+/** The answer when an outside tab stands on a host this conversation was not allowed (the person took it there): its host and nothing
+ *  else. Judged when the page is read, so a move that lands after the return is caught too. */
+export function elsewhere(tab: Watched): BrowserReply | undefined {
+	const url = tab.page.getURL();
+	const host = siteOf(url);
+	if (!isOutside(tab.page) || /^about:/.test(url) || allowedHere(tab.page)) return undefined;
+	drop(tab);
+	return { text: `Page ${tab.id} is now at ${host ?? "an address that is no site"}, which was not allowed in this conversation, so Kiso read nothing of it. To see it, open ${host ?? "it"}: that asks the person.`, error: "refused" };
+}
+
+/** Before anything of an outside page is read, and again after (it may have moved to a sign-in, or another site, meanwhile). After a return from the person, what was kept meanwhile is dropped unread. When a sign-in
  *  shows, the page goes to the person once this answer is given, and the answer says only that. */
 export async function signInFirst(tab: Watched): Promise<BrowserReply | undefined> {
 	if (!isOutside(tab.page)) return undefined;
-	if (handed.delete(tab.id)) {
-		tab.record.take(tab.page.getURL(), (text) => text);
-		tab.refused.splice(0);
-		tab.said.splice(0);
-		proxyRefusals(tab.page);
-	}
+	if (handed.delete(tab.id)) drop(tab);
+	const away = elsewhere(tab);
+	if (away !== undefined) return away;
 	const seen = await signIn(tab.page);
 	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so Kiso read nothing of it. Look again.`, error: "failed" };
 	if (seen === "none") return undefined;

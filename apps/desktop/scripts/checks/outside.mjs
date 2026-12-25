@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, lookOnly, marked, privateLiteral, signIn, signInFields, siteOf } from "../../dist/browser/outside.js";
+import { decideSite, elsewhere, endSite, lookOnly, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 
 test("a site is its exact host, with www. and the bare name as one; this computer's names are no site", () => {
@@ -161,4 +161,44 @@ test("the end of the conversation cuts every tunnel the proxy holds, and a serve
 		far.unref();
 	}
 	assert.equal(CONNECT_MS, 10_000);
+});
+
+test("while the person holds the tab, its page may go to any public https site; never http or a private literal; and only while held", () => {
+	const allowed = new Set(["example.com"]);
+	const is = (url, held, allow, type = "mainFrame") => assert.equal(decideSite({ url, resourceType: type }, allowed, held).allow, allow, `${url} held=${held}`);
+	is("https://accounts.example.org/signin?next=1", true, true);
+	is("https://accounts.example.org/signin?next=1", false, false);
+	is("http://accounts.example.org/", true, false);
+	for (const url of ["https://192.168.1.1/", "https://127.0.0.2/", "https://[::1]/", "https://app.localhost/"]) is(url, true, false);
+	is("data:text/html,x", true, false);
+	is("https://example.com/", false, true);
+});
+
+test("a tab the person took to a site not allowed: the model gets its host and nothing else, on every way to it, judged when it is read", async () => {
+	const allowed = new Set(["example.com"]);
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, allowed);
+	let url = "https://accounts.example.org/signin?user=ana&next=%2Forders#frag";
+	const kept = { taken: 0 };
+	const tab = { id: "t1", page: { session, getURL: () => url, debugger: { sendCommand: async () => ({ root: { nodeId: 1, nodeName: "#document" } }) }, mainFrame: { processId: 1, framesInSubtree: [] } }, lease: { take: async () => undefined }, refused: [{ url: "https://x/" }], said: ["a message"], record: { take: () => (kept.taken++, ["console words"]) } };
+	try {
+		const away = elsewhere(tab);
+		assert.equal(away.error, "refused");
+		assert.match(away.text, /^Page t1 is now at accounts\.example\.org, which was not allowed/);
+		for (const leak of ["signin", "ana", "orders", "frag", "console", "message"]) assert.equal(away.text.includes(leak), false, leak);
+		assert.deepEqual([tab.refused.length, tab.said.length, kept.taken], [0, 0, 1], "what was kept meanwhile is dropped unread");
+		assert.match((await signInFirst(tab)).text, /^Page t1 is now at accounts\.example\.org/, "the check after a read says the same");
+		assert.equal(shownAt(tab.page, (t) => t), "accounts.example.org (not allowed in this conversation)", "in another page's list");
+		// the person's move lands after the return: judged when read, so the next read is the host only too
+		url = "https://www.example.com/orders?id=7";
+		assert.equal(elsewhere(tab), undefined);
+		assert.equal(await signInFirst(tab), undefined);
+		assert.equal(shownAt(tab.page, (t) => t), "https://www.example.com/orders?id=7");
+		url = "https://evil.example.net/";
+		assert.match(elsewhere(tab).text, /evil\.example\.net/);
+		// a local page is not judged here
+		assert.equal(elsewhere({ ...tab, page: { session: {}, getURL: () => "http://127.0.0.1:5173/" } }), undefined);
+	} finally {
+		endSite(session);
+	}
 });

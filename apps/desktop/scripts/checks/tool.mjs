@@ -296,7 +296,7 @@ test("an outside site through the whole chain and main's own judge: asked in Ful
 	const opened = [];
 	// an outside tab of this conversation's, in a partition that has its proxy (outside.ts)
 	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
-	await siteSession(session);
+	await siteSession(session, sites);
 	const outsideTab = { id: "t1", page: { session, getURL: () => "https://docs.example.com/" } };
 	const tabs = { sites: () => sites, endSites: () => undefined, grant: () => undefined, close: () => undefined, modelTabs: () => [outsideTab], openModel: async (_key, url) => (opened.push(url), { error: "a stand-in" }) };
 	const pages = new ModelPages(tabs, () => new Set(), () => undefined, async () => null);
