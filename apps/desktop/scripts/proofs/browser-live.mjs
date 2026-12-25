@@ -69,6 +69,8 @@ async function aimed(id) {
 		const page = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")).webContents;
 		return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())')) };
 	})()`);
+	// it glides to where it acted: read once it stands still (0.25 s, longer on a slow machine)
+	await app.eval(`Promise.all(document.querySelector(".kp-pointer").getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => true)`);
 	const { hole, tip } = await app.eval(`(() => { const r = (q) => document.querySelector(q).getBoundingClientRect().toJSON(); return { hole: r(".kp-hole"), tip: r(".kp-pointer") }; })()`);
 	const k = hole.width / W;
 	const field = { left: hole.left + r.left * k, top: hole.top + r.top * k, right: hole.left + r.right * k, bottom: hole.top + r.bottom * k };
