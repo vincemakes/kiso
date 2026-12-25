@@ -104,6 +104,8 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
   drawn without an input element (a canvas, a picture of a keypad) is not seen; in a frame of another process the page owns the world
   asked, so it can hide its own field there, which only keeps its sign-in from being handed over, never more. A frame that throws
   while it navigates counts as having none.
+- **What it costs:** the debugger reads the whole document tree within the same 2 s, so a very heavy page could answer "look
+  again" every time and never be readable. To be watched in the first trial on real sites.
 - **Where sign-ins live:** in the conversation's `kiso-site-<session>` partition, in memory. They last while the conversation's outside
   tabs come and go, and end when the conversation ends or Kiso quits. The person's own page tabs (`kiso-person`, in memory, as today)
   and the model's outside tabs **do not share a sign-in**. Signing in in one does not sign in the other, and one conversation's
