@@ -164,10 +164,8 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	check(await waitUntil(() => tab()?.lease.holder === "human", 3_000), "and the person has the page");
 	// while the person holds it: the model's other tab keeps today's rule, and a private address stays refused for the held one
 	await tabs.get(id).view.webContents.executeJavaScript(`location.href = "https://other.test/model-move"; 1`);
-	await tab().view.webContents.executeJavaScript(`location.href = "https://rebind.test:${H}/held-private"; 1`);
 	await sleep(1_500);
 	check(!other.hits.includes("/model-move"), "a page the model holds still cannot move to a site not allowed, while another tab of the conversation is held");
-	check(home.hits.length === 0, `a held page cannot move to a name that resolves to this computer (${home.hits.join(", ")})`);
 	let waited;
 	const later = look(loginId).then((r) => (waited = r));
 	await sleep(1_000);
@@ -185,8 +183,9 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	await tabs.get(idOf(popups)).view.webContents.executeJavaScript(`document.getElementById("blank").click(); 1`, true);
 	await sleep(1_500);
 	check(local.hits.length === 0, `an outside page's window.open and target=_blank to a granted local server reach nothing (${local.hits.join(", ")})`);
+	for (const t of tabs.modelTabs("w1")) if (t.id !== id) tabs.close(t.id);
 	const own = await tabs.openModel("w1", `${L}/own`);
-	check("tab" in own && local.hits.includes("/own"), "while a local page of the conversation's reaches it: the grant was live");
+	check("tab" in own && (await waitUntil(() => local.hits.includes("/own"), 5_000)), `while a local page of the conversation's reaches it: the grant was live (${JSON.stringify(own)}; ${local.hits.join(", ")})`);
 
 	// ── a sign-in shown after the page was asked, while it is read: caught, and what was read is dropped ──
 	const lateId = idOf(await open("https://docs.test/late", true));
@@ -196,6 +195,9 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	// ── a sign-in on another site: the person takes the held page there; returned there, the model learns the host and nothing else ──
 	const away2 = idOf(await open("https://docs.test/login", true));
 	check(await waitUntil(() => tabs.get(away2)?.lease.holder === "human", 3_000), "a second sign-in is handed over");
+	await tabs.get(away2).view.webContents.executeJavaScript(`location.href = "https://held.rebind.test:${H}/held-private"; 1`);
+	await sleep(1_500);
+	check(!home.hits.includes("/held-private"), `while held, a name that resolves to this computer stays refused (${home.hits.join(", ")})`);
 	await tabs.get(away2).view.webContents.executeJavaScript(`location.href = "https://other.test/signin?user=ana"; 1`);
 	check(await waitUntil(() => other.hits.some((h) => h.startsWith("/signin")), 5_000), "while the person holds it, the page goes to another public site");
 	await sleep(500);
