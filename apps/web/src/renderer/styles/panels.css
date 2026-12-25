@@ -22,10 +22,11 @@
    focus, which has no pointer, draws one */
 .edge { display: none; }
 @media (min-width: 864px) and (not (pointer: coarse)) {
-	.win[data-side="1"] > .edge-side, .bench[data-open]:not([data-full]) > .edge { display: block; position: absolute; top: 0; bottom: 0; z-index: 60; width: 8px; cursor: col-resize; touch-action: none; outline: 0; }
+	.win[data-side="1"] > .edge-side, .edge-bench:where(:has(+ .bench[data-open]:not([data-full]))) { display: block; position: absolute; top: 0; bottom: 0; z-index: 60; width: 8px; cursor: col-resize; touch-action: none; outline: 0; }
 	.edge-side { left: calc(var(--sw) - 4px); }
-	.bench > .edge { left: 0; }
-	.edge:focus-visible::after { content: ""; position: absolute; inset: 0 3px; border-radius: 1px; background: var(--faint); }
+	/* the whole gap between the two cards, and 3 px of each: it stands before the panel, which clips, and takes no room */
+	.edge-bench { position: relative; flex: none; width: calc(var(--gap) + 6px); margin: 0 -3px 0 calc(-3px - var(--gap)); }
+	.edge:focus-visible::after { content: ""; position: absolute; inset: 0 calc(50% - 1px); border-radius: 1px; background: var(--faint); }
 	.edge-tip { position: absolute; top: 46%; left: 10px; padding: 2px 7px; border-radius: 6px; background: var(--ink); color: var(--raise); font-size: 11.5px; font-weight: 500; white-space: nowrap; pointer-events: none; }
 	:root[data-drag] { --move: 0s; cursor: col-resize; user-select: none; }
 }

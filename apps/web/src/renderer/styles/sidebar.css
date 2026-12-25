@@ -20,6 +20,7 @@
 :is(.sidetoggle, .railtoggle, .morebtn, .sbtn) > svg { width: 17px; height: 17px; }
 .sidetoggle { position: absolute; left: 16px; top: calc((var(--top) - 30px) / 2); z-index: 70; transition: left var(--move); }
 .win[data-side="1"] .sidetoggle { left: calc(var(--sw) - 40px); }
+.sidetoggle > .dot { position: absolute; top: 5px; right: 4px; } /* with the sidebar shut: what a row in it would say */
 /* the brand row, at the top of the sidebar and shut with it: the toggle's height, mark and word on the left */
 .brand { position: absolute; top: calc((var(--top) - 34px) / 2); left: 20px; height: 34px; z-index: 70; display: flex; align-items: center; gap: 10px; color: var(--ink); pointer-events: none; }
 .brand .mark { flex: none; }
