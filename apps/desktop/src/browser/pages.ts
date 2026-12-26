@@ -7,7 +7,7 @@ import { cleaner, cleanJson, cutTo, lined, withNote, type Clean } from "./redact
 import { act, outlined, remember, type Seen } from "./acts.js";
 import { beforeAct, outsideCall } from "./stakes.js";
 import { queued, Taken } from "./lease.js";
-import { Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
+import { ANSWER_MS, Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
 import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
 import { elsewhere, isOutside, privateLiteral, marked, proxyRefusals, shownAt, signInFirst, siteOf } from "./outside.js";
 import { ALL_MODEL_TABS, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
@@ -116,7 +116,8 @@ export class ModelPages {
 				return { text: "", ask: tab !== undefined && (unused !== undefined || (await this.#left(id, work, tab))) };
 			}
 			if (tab === undefined) return refuse(`There is no page ${call.page} in this conversation now: it ${work.gone.get(call.page) ?? "was closed, or Kiso was started again since"}. Open it again.`);
-			if (call.op === "close") return (this.#tabs.close(tab.id), { text: `Closed ${tab.id}.` });
+			// a page the person holds is theirs: a sign-in half done is not thrown away (they close it, Stop and the conversation's end still do)
+			if (call.op === "close") return tab.lease.holder !== "agent" ? refuse(`${tab.id} is the person's now: it can be closed once they return control. Nothing was closed.`) : (this.#tabs.close(tab.id), { text: `Closed ${tab.id}.` });
 			tab.use.calls++;
 			return await queued(tab.id, tab.lease, (sent) => (call.op === "look" ? this.#look(id, work, tab, call) : call.op === "eval" ? this.#eval(id, work, tab, call.expression, sent) : this.#act(id, work, tab, call, sent)), stop, call.op === "look" ? "look" : undefined).finally(() => done(tab));
 		} catch (error) {
@@ -258,11 +259,12 @@ export class ModelPages {
 		return read.finally(() => done(tab));
 	}
 
-	/** Under the limit over all conversations: the page of another one that was used longest ago is closed, and never one in use. */
+	/** Under the limit over all conversations: the page of another one that was used longest ago is closed, and never one in use: one
+	 *  the model's call runs in, or one the person holds. */
 	#room(id: string): boolean {
 		const all = [...this.#works].flatMap(([of, work]) => this.#tabs.modelTabs(of).map((tab) => ({ of, work, tab })));
 		if (all.length < ALL_MODEL_TABS) return true;
-		const [least] = all.filter(({ of, tab }) => of !== id && tab.use.calls === 0).sort((a, b) => a.tab.use.at - b.tab.use.at);
+		const [least] = all.filter(({ of, tab }) => of !== id && tab.use.calls === 0 && tab.lease.holder === "agent").sort((a, b) => a.tab.use.at - b.tab.use.at);
 		if (least === undefined) return false;
 		this.#tabs.close(least.tab.id, "room");
 		least.work.untold.add(least.tab.id);
@@ -300,7 +302,7 @@ export class ModelPages {
 	#silent(work: Work, tab: ModelTab, error: unknown): BrowserReply {
 		if (this.#tabs.owner(tab.id) === undefined) return refuse(`${tab.id} ${work.gone.get(tab.id) ?? "was closed"} while it was looked at. Open it again.`, "failed");
 		if (!(error instanceof Busy)) throw error;
-		return refuse(`Page ${tab.id}: ${shownAt(tab.page, cleaner(tab.record.secrets))} is open but does not answer: a script of it may run without end. It stays open; close it, or look again.`, "failed");
+		return refuse(`Page ${tab.id}: ${shownAt(tab.page, cleaner(tab.record.secrets))} is open but did not answer in ${ANSWER_MS / 1_000} seconds: it may be very large, or busy. It stays open; close it, or look again.`, "failed");
 	}
 
 	/** A script of the model's in the page. It was asked about as a shell command is (tool.ts), and is run once. */

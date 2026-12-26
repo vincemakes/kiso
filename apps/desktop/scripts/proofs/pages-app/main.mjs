@@ -295,7 +295,7 @@ async function proof() {
 	await sleep(2_000);
 	const t2 = Date.now();
 	const stuck = await look("one", idOf(busy), [mine.pid]);
-	check(stuck.error !== undefined && /does not answer/.test(stuck.text) && Date.now() - t2 < 12_000, `a script without end is said, and not waited for (${Date.now() - t2} ms)`);
+	check(stuck.error !== undefined && /did not answer in 4 seconds: it may be very large, or busy\./.test(stuck.text) && Date.now() - t2 < 12_000, `a script without end is said, and not waited for (${Date.now() - t2} ms)`);
 	check((await close("one", idOf(busy))).error === undefined, "and its page can be closed");
 	const asks = await open("one", mine.url("/asks"), [mine.pid]);
 	const asked = `${asks.text}\n${(await look("one", idOf(asks), [mine.pid])).text}`;

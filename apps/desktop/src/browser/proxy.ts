@@ -47,6 +47,10 @@ export function isPrivate(address: string): boolean {
 	return PRIVATE.check(address.replace(/^\[|\]$/g, ""), "ipv6");
 }
 
+/** A name of this computer or the home network by its form, whatever a resolver answers (a fake-IP one answers 198.18.x.x for all):
+ *  localhost and its subdomains, and mDNS's `.local`. */
+export const localName = (name: string): boolean => /(^|\.)(localhost|local)\.?$/i.test(name);
+
 /** How a name is looked up and an address reached: the system's, unless a proof puts its own. */
 export interface Dial {
 	readonly lookup: (name: string) => Promise<readonly string[]>;
@@ -103,7 +107,7 @@ export class SiteProxy {
 	}
 
 	async #tunnel(client: Socket, name: string, port: number, rest: Buffer): Promise<void> {
-		const addresses = isIP(name) !== 0 ? [name] : await dialing.current.lookup(name).catch(() => []);
+		const addresses = localName(name) ? [] : isIP(name) !== 0 ? [name] : await dialing.current.lookup(name).catch(() => []);
 		if (addresses.length === 0 || addresses.some(isPrivate)) {
 			this.refused.push(name);
 			this.refused.splice(0, this.refused.length - KEPT);

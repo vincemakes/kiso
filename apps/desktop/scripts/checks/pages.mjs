@@ -109,3 +109,44 @@ test("a page that could not be opened says why, though closing it ends its lease
 		assert.equal(open, false, "and it is closed");
 	}
 });
+
+/** Stand-in tabs: conversation "a" holds `held` and pages in use; `closed` is what was closed, and why. */
+function heldTabs(t, holder, inUse) {
+	const closed = [];
+	const page = { session: {}, getURL: () => "http://127.0.0.1:1/", isDestroyed: () => false, getTitle: () => "" };
+	const held = { id: "t-held", page, lease: { holder }, use: { calls: 0, at: 0 } };
+	const busy = Array.from({ length: inUse }, (_, i) => ({ id: `t${i}`, page, lease: { holder: "agent" }, use: { calls: 1, at: 10 + i } }));
+	const tabs = { modelTabs: (of) => (of === "a" ? [held, ...busy] : []), sites: () => new Set(), endSites: () => undefined, grant: () => undefined, close: (id, why) => closed.push([id, why ?? "closed"]), owner: () => "a", openModel: async () => ({ error: "a stand-in" }) };
+	const port = server.address().port;
+	const pages = new ModelPages(tabs, () => new Set(), () => HOST, async () => ({ processes: new Map([[HOST, { pid: HOST, ppid: 1, started: "Mon" }]]), listeners: new Map([[port, new Set([HOST])]]) }));
+	t.after(() => pages.stop());
+	return { pages, closed, origin: `http://127.0.0.1:${port}` };
+}
+
+test("a page the person holds is not closed by the model, and is closed once it is the model's again", async (t) => {
+	for (const holder of ["human", "transferring"]) {
+		const { pages, closed } = heldTabs(t, holder, 0);
+		const reply = await pages.answer("a", { op: "close", page: "t-held" }, [], false);
+		assert.equal(reply.error, "refused", holder);
+		assert.match(reply.text, /^t-held is the person's now: it can be closed once they return control\. Nothing was closed\.$/, holder);
+		assert.deepEqual(closed, [], holder);
+	}
+	const { pages, closed } = heldTabs(t, "agent", 0);
+	assert.equal((await pages.answer("a", { op: "close", page: "t-held" }, [], false)).text, "Closed t-held.");
+	assert.deepEqual(closed, [["t-held", "closed"]]);
+});
+
+test("making room for another conversation's page never closes one the person holds: it counts as in use", async (t) => {
+	for (const holder of ["human", "transferring"]) {
+		const { pages, closed, origin } = heldTabs(t, holder, 11);
+		await pages.answer("a", { op: "judge", url: "http://127.0.0.1:1/" }, [], false);
+		const reply = await pages.answer("b", { op: "open", url: `${origin}/a.html`, file: true, allowed: false, scroll: 0, picture: false }, [], false);
+		assert.deepEqual(closed, [], holder);
+		assert.match(reply.text, /12 pages are open over all conversations, and every one that could make room is in use now/, holder);
+	}
+	// the same page, the model's: it is the one closed
+	const { pages, closed, origin } = heldTabs(t, "agent", 11);
+	await pages.answer("a", { op: "judge", url: "http://127.0.0.1:1/" }, [], false);
+	await pages.answer("b", { op: "open", url: `${origin}/a.html`, file: true, allowed: false, scroll: 0, picture: false }, [], false);
+	assert.deepEqual(closed, [["t-held", "room"]]);
+});

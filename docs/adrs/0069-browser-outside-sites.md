@@ -38,7 +38,8 @@ Unchanged: one tool; page content never widens a permission; the shell's reach i
   card there. The Full access tier now abstains for `browser` alone and leaves the decision to the tool's own policy. That policy
   allows everything else in Full access as before: the conversation's own pages, a look, a script on a local page.
 - **Refused before anyone is asked:** an address written as a private one (`https://192.168.1.1`, `https://127.0.0.2`, `[fd00::1]`),
-  and `eval` on an outside page, in every mode.
+  a name of this computer or the home network by its form (`localhost` and its subdomains, mDNS's `.local`), and `eval` on an
+  outside page, in every mode.
 - **Subresources and frames** of any public host load without a yes, through the proxy, or sites would break. A frame of another site
   runs in a process of its own and its text is not in the outline. The picture shows what a person would see, frames included.
 - **A top-level move to another host,** by a link, a script or a redirect, is refused before its request is sent. The model is told
@@ -66,8 +67,14 @@ proxy, so none leaves outside the proxy.
 A server that has not answered the connection in 10 s is given up. At the end of the conversation the proxy stops listening and cuts
 every tunnel it holds. The proxy asks for no credential. It reaches only public addresses, which any program on this computer reaches already.
 
-**What it misses, plainly:** where a VPN or proxy app answers every name with an address of its own (198.18.0.0/15 on the machines
-tested), Kiso cannot see the real address. Where such an app routes a name to the home network, Kiso's check cannot stop it.
+**What it misses, plainly:** where a VPN or proxy app answers every name with an address of its own (a fake-IP resolver;
+198.18.0.0/15 on the machines tested), Kiso cannot see the real address. A public name that points at this
+computer or the home network is then kept out by that app's own proxy, or not at all; on a test Mac, on 2026-12-25, a public name for
+127.0.0.1 passed Kiso's check and reached nothing, kept out by the app. What Kiso judges without the resolver still holds there:
+private literals, `localhost` names and `.local` names are refused by the proxy before any lookup (`scripts/checks/outside.mjs`), and
+Kiso's own host answers 403 to a Host it does not know (`apps/web/scripts/proofs/guard.mjs`). 198.18.0.0/15 is not on the list: it
+would refuse every site on such a machine. Nor does Kiso ask a resolver of its own: that would send the person's host names to a third
+party.
 
 ## 4. The site's words, marked
 
@@ -100,7 +107,10 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
   a box with a size. A frame of another process is asked in its own main world, open shadow roots included. If any part does not answer
   in 2 s, the model is told that the page did not answer and reads nothing: the rule fails closed. If a field is shown, what was read is
   dropped, the model gets only "docs.example.com shows a sign-in … the person has the page now", and the page passes to the person with the take-over bar that exists ("You have control",
-  "Return control"). The model's calls on that page wait, and read nothing, until the person returns control.
+  "Return control"). The model's calls on that page wait, and read nothing, until the person returns control. The model cannot
+  close a page the person holds: its `close` is refused at once ("it can be closed once they return control"), so a sign-in half
+  done is never thrown away. The person's own close, Stop and the conversation's end still close it, and making room for another
+  conversation's page never picks it.
 - **The first look after the return** holds the page as it is then, usually signed in. It can show the person's name or e-mail. It
   holds nothing of the person's time: the console, network, dialog and refusal records kept while the person had the page are dropped
   unread. That holds after every return, whoever started it: a hand-over for a sign-in, or the person's own Take over. Each tab
@@ -122,8 +132,11 @@ PR 2, which acts on outside sites, adds "A step that cannot be taken back is ask
   drawn without an input element (a canvas, a picture of a keypad) is not seen; in a frame of another process the page owns the world
   asked, so it can hide its own field there, which only keeps its sign-in from being handed over, never more. A frame that throws
   while it navigates counts as having none.
-- **What it costs:** the debugger reads the whole document tree within the same 2 s, so a very heavy page could answer "look
-  again" every time and never be readable. To be watched in the first trial on real sites.
+- **What it costs:** the debugger reads the whole document tree within the same 2 s. Measured on a test Mac (2026-12-25): 0 to 1 ms on
+  example.com, about 0.1 s on a Wikipedia article (18,000 nodes) and a news front page (6,800 nodes and four frames of other
+  processes). On html.spec.whatwg.org (679,000 nodes) the read took 2.9 to 12.4 s, and the outline's own 4 s limit was reached
+  first: such a page cannot be read by the model, local or outside. The answer says what is known, that the page did not answer in 4
+  seconds and may be very large or busy. That is a recorded limit; the limits are not raised here.
 - **Where sign-ins live:** in the conversation's `kiso-site-<session>` partition, in memory. They last while the conversation's outside
   tabs come and go, and end when the conversation ends or Kiso quits. The person's own page tabs (`kiso-person`, in memory, as today)
   and the model's outside tabs **do not share a sign-in**. Signing in in one does not sign in the other, and one conversation's
@@ -148,7 +161,9 @@ since the ask has no one to answer it, and the kernel denies it.
   - every private range, and the proxy over real sockets: a name that resolves to this computer, refused while its server sees
     nothing, and the end of a conversation cutting an open tunnel;
   - sign-in fields in closed shadow roots, and a page or a frame that does not answer, read as not known;
-  - private literals.
+  - private literals, and under a fake-IP resolver the names and addresses Kiso still judges (section 3).
+- `scripts/checks/pages.mjs`: the model's close of a page the person holds (or is being given) is refused and closes nothing, and
+  making room never closes a held page.
 - `scripts/checks/tool.mjs` runs the whole approval chain, mode tiers included, over main's own judge:
   - Full access and a new site give a card; the same site again gives none;
   - a call without a yes, and plan mode, open nothing;
