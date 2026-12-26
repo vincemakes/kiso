@@ -9,7 +9,7 @@ The app has a version of its own, from 0.1.0 (`package.json` here). It carries o
 built from, which have the version all of kiso's npm packages share; an npm upgrade does not change it. About Kiso shows both. A
 release of the agent (`vX.Y.Z`) does not touch the app's number; a release of the app is tagged `desktop-vX.Y.Z`.
 
-Not released. Apple silicon only, signed ad hoc, so it is for the machine it was built on.
+Tagged as `desktop-v0.1.0`, with no binary attached. Apple silicon only, signed ad hoc, so it is for the machine it was built on.
 
 ## Build the app
 

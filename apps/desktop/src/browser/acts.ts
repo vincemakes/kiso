@@ -1,10 +1,10 @@
 import type { WebContents } from "electron";
 import { outlineOf, text, type AxNode, type Target } from "./outline.js";
 import { lined, secretField } from "./redact.js";
-import { apart, cleanOf, docOf, inTime, pause } from "./script.js";
+import { apart, cleanOf, docOf, inTime, loaded, pause } from "./script.js";
 import type { Clean } from "./redact.js";
 import type { Act, BrowserCall, BrowserReply } from "./steps.js";
-import { loaded, type ModelTab } from "./tabs.js";
+import type { ModelTab } from "./tabs.js";
 
 /**
  * The model acts in its own page as a person would: a click, typing, a key, the wheel, back (plan-desktop-browser-2026-12-20, sections 5

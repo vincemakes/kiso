@@ -21,6 +21,9 @@ export function describe(ask: Ask, seen: readonly Item[] = []): { title: string;
 	// the page, and what is done in it; never what `type` would put in a field: it may be a password
 	if (ask.name === "browser") {
 		const action = str("action");
+		// an outside site is allowed as its exact host (ADR-0069)
+		const site = action === "open" && /^https?:\/\//i.test(str("target")) ? URL.parse(str("target"))?.hostname.replace(/^www\./i, "") : undefined;
+		if (site !== undefined && !/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(site)) return { title: fmt(t.askOpen, { target: site }), detail: [{ text: str("target"), mark: "" }, { text: fmt(t.askSiteOnly, { host: site }), mark: "" }] };
 		const { host, entry } = seenOf(seen, str("page"), str("target"));
 		const page = host ?? fmt(t.askPage, { page: str("page") });
 		const title = action === "open" ? fmt(t.askOpen, { target: str("target") }) : fmt((t as unknown as Record<string, string>)[ASKS[action] ?? "askLook"]!, { page });

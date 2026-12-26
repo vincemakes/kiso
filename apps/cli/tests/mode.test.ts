@@ -122,6 +122,10 @@ describe("Modes: the verdict matrix", () => {
 			expect(await verdict("full-access", tool)).toEqual({ action: "allow" });
 		}
 	});
+
+	it("full-access leaves the desktop browser to its own policy, so a new outside site is still asked for (ADR-0069)", async () => {
+		expect(await verdict("full-access", "browser")).toEqual({ action: "abstain" });
+	});
 });
 
 describe("Modes: the chain shape", () => {

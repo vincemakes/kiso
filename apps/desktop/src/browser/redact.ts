@@ -51,7 +51,7 @@ const RULES: readonly { readonly find: RegExp; readonly named?: (name: string) =
 	// the whole of a key's block: its first line alone is what the shapes know
 	{ find: /(?<v>-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[^]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$))/dg },
 	{ find: /\b[a-z][a-z0-9+.-]*:\/\/(?<v>[^\s/?#@"'`<>]+)@/dgi },
-	{ find: /[?&#;](?<n>[^=&#;?\s"'`<>]{1,100})=(?<v>[^&#;\s"'`<>]+)/dg, named: (name) => name.toLowerCase() === "code" || secretField(decoded(name)) },
+	{ find: /[?&#;](?<n>[^=&#;?\s"'`<>]{1,100})=(?<v>[^&#;\s"'`<>]+)/dg, named: (name) => /^(code|state|id_token|access_token|refresh_token)$/i.test(name) || secretField(decoded(name)) },
 	{ find: /\b(?:authorization|cookie)(?:\\*["'])?\s*[:=]\s*(?:(?<q>\\*["'])(?<v>[^]*?)(?:(?<!\\)\k<q>|$)|(?<w>[^\r\n]+))/dgi },
 	{ find: /\b(?:bearer|basic)\s+(?<v>[A-Za-z0-9._~+/=-]{8,})/dgi },
 	// `"name": "value"`, also as text within a text; what follows the colon is looked at and not used up, since it can hold more of them

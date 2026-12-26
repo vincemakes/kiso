@@ -20,6 +20,12 @@ suite("the browser tool's words in the conversation", () => {
 		const card = describe({ name: "browser", input: { action: "open", target: "localhost:5173" } } as unknown as Parameters<typeof describe>[0]);
 		expect(card.title).toContain("open localhost:5173");
 	});
+	it("a question to open an outside site names its exact host and that it is that host only (ADR-0069)", () => {
+		const card = describe({ name: "browser", input: { action: "open", target: "https://www.docs.example.com/guide" } } as unknown as Parameters<typeof describe>[0]);
+		expect(card.title).toBe("Allow Kiso to open docs.example.com?");
+		expect(card.detail.map((d) => d.text)).toEqual(["https://www.docs.example.com/guide", "docs.example.com only, in this conversation. Kiso asks again before opening any other site."]);
+		expect(describe({ name: "browser", input: { action: "open", target: "http://127.0.0.1:5173/" } } as unknown as Parameters<typeof describe>[0]).title).toContain("open http://127.0.0.1:5173/");
+	});
 	it("a card names the page by its host and port, and the entry by its role and name, from the answers before; else as today", () => {
 		const step = (input: object, head: string[]) => ({ kind: "step", name: "browser", input, output: { head } });
 		const seen = [

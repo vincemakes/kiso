@@ -255,6 +255,9 @@ function tierVerdict(tier: Mode, call: PolicyCall, workspaceRoot: () => string, 
 			if (READ_TOOLS.has(call.name) || STOP_TOOLS.has(call.name)) return { action: "allow" };
 			return { action: "deny", reason: "plan mode: read-only" };
 		case "full-access":
+			// ADR-0069 (owner, 2026-12-25): a new outside site is asked for in Full access too. The browser tool's own
+			// policy allows everything else there, and an allow here would outrank its ask, so the tier leaves it to the tool.
+			if (call.name === "browser") return { action: "abstain" };
 			return { action: "allow" }; // everything — a REAL allow, never an abstain
 	}
 }

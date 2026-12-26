@@ -118,9 +118,9 @@ async function proof() {
 		check(reply.error !== undefined && words.test(reply.text) && reply.picture === undefined, `refused: ${url.slice(0, 60)} (${reply.text.split("\n")[0]})`);
 	};
 	await refused(other.url(), /not started by a command this conversation runs, and nobody was asked/);
-	await refused("https://example.com/", /only this computer's own pages/);
-	await refused("http://192.168.1.1/", /only this computer's own pages/);
-	await refused(`http://localhost.:${mine.port}/`, /only this computer's own pages/);
+	await refused("https://example.com/", /example\.com was not allowed in this conversation, and nobody was asked/);
+	await refused("http://192.168.1.1/", /is a private address/);
+	await refused(`http://localhost.:${mine.port}/`, /is a private address/);
 	for (const url of ["javascript:alert(1)", "file:///etc/hosts", "data:text/html,x", "chrome://version", "no address"]) await refused(url, /not an HTML file of the folder or an http address/);
 	await refused(`http://a:b@127.0.0.1:${mine.port}/`, /user name or a password/);
 	await refused(kiso.url(), /Kiso's own address/);
@@ -255,7 +255,7 @@ async function proof() {
 	const free = await open("full", other.url(), [], {}, true);
 	const freeId = idOf(free);
 	check(free.error === undefined && (await look("full", freeId, [], {}, true)).error === undefined, "it is opened, and looked at");
-	for (const [url, words] of [[kiso.url(), /Kiso's own address/], [kiso.url().replace("127.0.0.1", "localhost"), /Kiso's own address/], ["https://example.com/", /only this computer's own pages/], [`http://a:b@127.0.0.1:${other.port}/`, /user name or a password/]]) {
+	for (const [url, words] of [[kiso.url(), /Kiso's own address/], [kiso.url().replace("127.0.0.1", "localhost"), /Kiso's own address/], ["https://example.com/", /was not allowed in this conversation/], [`http://a:b@127.0.0.1:${other.port}/`, /user name or a password/]]) {
 		const no = await open("full", url, [], {}, true);
 		check(no.error === "refused" && words.test(no.text), `refused there too: ${url} (${no.text})`);
 	}
@@ -295,7 +295,7 @@ async function proof() {
 	await sleep(2_000);
 	const t2 = Date.now();
 	const stuck = await look("one", idOf(busy), [mine.pid]);
-	check(stuck.error !== undefined && /does not answer/.test(stuck.text) && Date.now() - t2 < 12_000, `a script without end is said, and not waited for (${Date.now() - t2} ms)`);
+	check(stuck.error !== undefined && /did not answer in 4 seconds: it may be very large, or busy\./.test(stuck.text) && Date.now() - t2 < 12_000, `a script without end is said, and not waited for (${Date.now() - t2} ms)`);
 	check((await close("one", idOf(busy))).error === undefined, "and its page can be closed");
 	const asks = await open("one", mine.url("/asks"), [mine.pid]);
 	const asked = `${asks.text}\n${(await look("one", idOf(asks), [mine.pid])).text}`;
