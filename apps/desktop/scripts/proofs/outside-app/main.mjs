@@ -242,12 +242,14 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		const help = await judge(step("click", "link", "How to pay your taxes"));
 		check(help.ask === true && /its name says "pay"/.test(help.text) && tabs.get(at)?.lease.holder === "agent", `a help link about paying asks, and is not handed over: ${help.text}`);
 		// a line break in `type` is text: no Enter reaches the page, so no form is sent
-		const line = await run(step("type", "textbox", "Line", { text: "a\nb" }), false);
-		const note = await run(step("type", "textbox", "Note box", { text: "a\nb" }), false);
+		// both entries are taken from this outline: an act's answer says only what changed
+		const [lineStep, noteStep] = [step("type", "textbox", "Line", { text: "a\nb" }), step("type", "textbox", "Note box", { text: "a\nb" })];
+		const line = await run(lineStep, false);
+		const note = await run(noteStep, false);
 		await sleep(500);
 		const kinds = await tabs.get(at).view.webContents.executeJavaScript("window.kinds.join(' ')");
 		said = (await look(at, w)).text;
-		check(line.error === undefined && note.error === undefined && !docs.hits.includes("/typed") && !docs.hits.includes("/enter-heard"), `"a\\nb" typed into an input of a POST form and into an editable box sends no Enter (input types: ${kinds}; ${line.text.split("\n")[0]} / ${note.text.split("\n")[0]})`);
+		check(line.error === undefined && note.error === undefined && !docs.hits.includes("/typed") && !docs.hits.includes("/enter-heard"), `"a\\nb" typed into an input of a POST form and into an editable box sends no Enter (targets ${lineStep.target}, ${noteStep.target}; input types: ${kinds}; ${line.text.split("\n")[0]} / ${note.text.split("\n")[0]})`);
 		const sealed = await judge(step("click", "button", "Go"));
 		const yes = await run(step("click", "button", "Go"), true, sealed.seal);
 		check(yes.error === undefined && (await waitUntil(() => docs.hits.includes("/cart"), 3_000)), `with the person's yes it is sent: ${yes.text.slice(0, 100)}`);
