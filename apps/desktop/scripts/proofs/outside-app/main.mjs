@@ -91,7 +91,8 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 <form action="/chat"><input aria-label="Message"><button>Send</button></form><form action="/note"><textarea aria-label="Comment"></textarea><button>Next</button></form>
 <input aria-label="Name on file" name="cardnumber"><a href="/help-pay">How to pay your taxes</a><form method="post" action="/typed"><input aria-label="Line"></form>
 <div contenteditable="true" role="textbox" aria-label="Note box"></div>
-<script>window.kinds = []; const box = document.querySelector("[aria-label='Note box']"); box.addEventListener("keydown", (e) => e.key === "Enter" && fetch("/enter-heard")); box.addEventListener("beforeinput", (e) => kinds.push(e.inputType));</script><iframe srcdoc='<input aria-label="Frame card" autocomplete="cc-number"><button>Frame pay</button>'></iframe>` },
+<script>window.kinds = []; const box = document.querySelector("[aria-label='Note box']"); box.addEventListener("keydown", (e) => e.key === "Enter" && fetch("/enter-heard")); box.addEventListener("beforeinput", (e) => kinds.push(e.inputType));
+customElements.define("closed-box", class extends HTMLElement { connectedCallback() { const r = this.attachShadow({ mode: "closed" }); r.innerHTML = "<button>Delete</button>"; window.closedButton = r.querySelector("button"); } });</script><closed-box></closed-box><iframe srcdoc='<input aria-label="Frame card" autocomplete="cc-number"><button>Frame pay</button>'></iframe>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
 	});
@@ -231,6 +232,8 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		check((await judge({ act: "press", key: "Enter" })).text === 'Enter here presses a submit that says "Send"', "Enter with no target is judged on the focused field");
 		await page(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Outside its form").focus()`);
 		check((await judge({ act: "press", key: "Space" })).text === "it sends a form", "Space with no target is judged on the focused button");
+		await page("window.closedButton.focus()");
+		check((await judge({ act: "press", key: "Enter" })).text === "Kiso could not read what it would act on", "the focus inside a closed shadow root cannot be read, and asks");
 		// a submit outside its form, by form="id", sends that form; a part of a button is judged as the button
 		check((await judge(step("click", "button", "Outside its form"))).text === "it sends a form", "a button with form= is judged by its own form");
 		const inner = /\[(e\d+)\] (?!button)\S+ "Inner part"/.exec(said)?.[1];

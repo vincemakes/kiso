@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
 import { decideSite, elsewhere, endSite, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
-import { beforeAct, outsideCall, stakes } from "../../dist/browser/stakes.js";
+import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 
 test("a site is its exact host, with www. and the bare name as one; this computer's names are no site", () => {
@@ -176,6 +176,11 @@ test("keys: Space presses what is not a field, a character in a secret field is 
 	// with no target the focused element is judged (FOCUSED); what has the focus in a frame cannot be read, and asks
 	assert.equal(stakes({ act: "press", key: "Space" }, null, "shop.example").ask, "Kiso could not read what it would act on");
 	assert.equal(stakes({ act: "press", key: "Enter" }, at({ words: "Delete" }), "shop.example").ask, 'its name says "Delete"');
+	// the focus inside a closed shadow root stops at its host, which says nothing: not read, so it asks; a frame the same
+	const focused = (activeElement) => new Function("document", `return ${FOCUSED}`)({ activeElement, body: {}, documentElement: {} });
+	assert.equal(focused({ tagName: "MY-WIDGET", shadowRoot: null }), null);
+	assert.equal(focused({ tagName: "IFRAME", shadowRoot: null }), null);
+	assert.deepEqual(focused(null)?.words, "");
 });
 
 test("a plain link that holds a pay word asks; only one whose whole name is the command is handed over", () => {

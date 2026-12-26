@@ -47,12 +47,13 @@ export const STAKES = `function () {
 	const field = el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
 	return { form: form === null ? null : { method: String(sent("method") ?? "get").toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: named(el), field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search: el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))) };
 }`;
-/** A key with no target goes to what has the focus, through open shadow roots; in a frame it is not read (null). */
-const FOCUSED = `(() => {
+/** A key with no target goes to what has the focus, through open shadow roots; in a frame, or inside a custom element whose shadow
+ *  root is closed (the focus stops at its host), it is not read (null). */
+export const FOCUSED = `(() => {
 	let f = document.activeElement;
 	while (f?.shadowRoot?.activeElement) f = f.shadowRoot.activeElement;
 	if (f === null || f === document.body || f === document.documentElement) return { form: null, submits: false, words: "", field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false };
-	return /^I?FRAME$/.test(f.tagName) ? null : (${STAKES}).call(f);
+	return /^I?FRAME$/.test(f.tagName) || (f.tagName.includes("-") && f.shadowRoot === null) ? null : (${STAKES}).call(f);
 })()`;
 
 /** words of a step that completes a payment, a purchase or a transfer of money, which the model never presses; the Chinese forms as

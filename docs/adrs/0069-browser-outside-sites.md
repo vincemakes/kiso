@@ -191,7 +191,8 @@ the step on its target as the page has it, read in an isolated world of the page
 form's method and address are read as attributes, which a field named `action` cannot hide, and a submit's own `formmethod` and
 `formaction` come before its form's (`stakes.ts`). What is judged is the control that acts: a part of a button or a link is judged as
 it, a part of a label as its control, and a control's form is its own (`form="id"` included). A key with no target is judged on what
-has the focus, through open shadow roots; focus in a frame cannot be read, so it asks. Space, with modifiers or not, on what is not a
+has the focus, through open shadow roots; focus in a frame, or in a custom element's closed shadow root (where it stops at the
+host), cannot be read, so it asks. Space, with modifiers or not, on what is not a
 field is a click, and is judged as one. Asked:
 
 - a click or an Enter that submits a form, when the form's method is not GET or it sends to another host;
