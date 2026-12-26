@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Session, WebContents } from "electron";
 import type { Decision, RequestFacts } from "./policy.js";
 import { isIP } from "node:net";
-import { isPrivate, SiteProxy } from "./proxy.js";
+import { isPrivate, localName, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
 import { FIRST_LEASE } from "./lease.js";
 
@@ -29,7 +29,7 @@ export function siteOf(url: string): string | null {
 }
 
 /** An address that is written as a private one, or a name of this computer's own, refused before anyone is asked. */
-export const privateLiteral = (host: string): boolean => /(^|\.)localhost\.?$/i.test(host) || (isIP(host.replace(/^\[|\]$/g, "")) !== 0 && isPrivate(host));
+export const privateLiteral = (host: string): boolean => localName(host) || (isIP(host.replace(/^\[|\]$/g, "")) !== 0 && isPrivate(host));
 
 /** One request of an outside partition. Where it connects is the proxy's to judge; which document the tab shows is judged here: only
  *  an allowed host's, over https, unless the person holds the tab (`held`), whose page may then go to any public https site. */

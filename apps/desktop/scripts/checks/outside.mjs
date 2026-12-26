@@ -113,6 +113,31 @@ test("the proxy refuses a name that resolves to this computer, and its server se
 	}
 });
 
+test("under a fake-IP resolver, which answers 198.18.x.x for every name, what Kiso can judge by the name or the address is still refused", async () => {
+	const local = await counted();
+	const real = dialing.current;
+	const asked = [];
+	const dialed = [];
+	// every name, this computer's included, comes back as an address of the resolver's own; Kiso cannot see the real one
+	dialing.current = { lookup: async (name) => (asked.push(name), ["198.18.1.70"]), connect: (address, port) => (dialed.push(address), connect(local.port, "127.0.0.1")) };
+	const proxy = new SiteProxy();
+	const port = await proxy.start();
+	try {
+		for (const target of ["localhost:443", "a.localhost:443", "localhost.:443", "printer.local:443", "nas.Local:443", "127.0.0.2:443", "10.0.0.1:443", "[::1]:443", "[fd00::1]:443"]) assert.match(await through(port, `CONNECT ${target} HTTP/1.1\r\nhost: ${target}\r\n\r\n`), /^HTTP\/1\.1 403 /, target);
+		assert.deepEqual([asked, dialed, local.hits], [[], [], []], "none of them was looked up or reached");
+		for (const host of ["localhost", "a.localhost", "printer.local", "127.0.0.2", "[fd00::1]"]) assert.equal(privateLiteral(host), true, host);
+		assert.equal(decideSite({ url: "https://printer.local/", resourceType: "mainFrame" }, new Set(), true).allow, false, "not while the person holds the tab either");
+		// a public name: Kiso sees only the resolver's address, so it is let through, and what keeps it from this computer is the system's proxy
+		assert.match(await through(port, "CONNECT public.test:443 HTTP/1.1\r\nhost: public.test:443\r\n\r\n"), /^HTTP\/1\.1 200 Connection Established/);
+		assert.deepEqual(dialed, ["198.18.1.70"]);
+		// Kiso's own host answers 403 to a Host it does not know: apps/web/scripts/proofs/guard.mjs ("rebinding: Host names another domain")
+	} finally {
+		dialing.current = real;
+		proxy.close();
+		local.close();
+	}
+});
+
 test("a sign-in field is found in the document, a frame of its process, an open and a closed shadow root; an address written as a private one is refused before asking", () => {
 	const input = (nodeId, ...attributes) => ({ nodeId, nodeName: "INPUT", attributes });
 	assert.deepEqual(signInFields({ nodeId: 1, nodeName: "#document", children: [input(2, "type", "text"), input(3, "TYPE", "Password")] }), [3]);

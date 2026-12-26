@@ -9,7 +9,7 @@ import { cleaner, secretField, type Clean } from "./redact.js";
  */
 
 /** one question to the page; one that runs without end answers none */
-const ANSWER_MS = 4_000;
+export const ANSWER_MS = 4_000;
 export const EVAL_MS = 5_000;
 /** a longer value is not read: it is cleaned whole or not at all */
 const MAX_READ = 1_000_000;
