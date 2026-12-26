@@ -58,7 +58,7 @@ test("on an outside page a script is refused, a judge with no step is the site's
 });
 
 test("a step that cannot be taken back is asked, a plain one is not, and the person's fields are theirs alone", () => {
-	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, search: false, filled: "", sends: "", card: false, ...over });
+	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false, ...over });
 	const post = { method: "post", action: "https://shop.example/cart" };
 	const get = { method: "get", action: "https://shop.example/find" };
 	const asked = (step, facts) => stakes(step, facts, "shop.example").ask;
@@ -76,7 +76,7 @@ test("a step that cannot be taken back is asked, a plain one is not, and the per
 	assert.equal(asked(enter, at({ field: true })), "Enter in a field outside a form may send what is written");
 	assert.equal(asked(enter, at({ field: true, search: true })), undefined);
 	// a field's own words are what was typed: they are not a button's name
-	assert.equal(asked(enter, at({ form: get, field: true, words: "please delete it" })), undefined);
+	assert.equal(asked(enter, at({ form: get, field: true, words: "please delete it", sends: "Find" })), undefined);
 	assert.equal(asked({ ...enter, key: "Meta+Enter" }, at({ field: true, search: true })), "Meta+Enter may send what is written");
 	assert.equal(asked({ act: "press", key: "Tab", target: "e1" }, null), undefined);
 	// what cannot be read is asked
@@ -90,7 +90,7 @@ test("a step that cannot be taken back is asked, a plain one is not, and the per
 });
 
 test("a step that completes a payment, a purchase or a transfer of money is never the model's; one that leads towards it asks", () => {
-	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, search: false, filled: "", sends: "", card: false, ...over });
+	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false, ...over });
 	const get = { method: "get", action: "https://shop.example/next" };
 	const judged = (step, facts) => stakes(step, facts, "shop.example");
 	const click = { act: "click", target: "e1" }, enter = { act: "press", key: "Enter", target: "e1" };
@@ -141,6 +141,54 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	assert.match((await run({ words: "Pay now" }))?.text ?? "", /says "Pay now", which pays or moves money/);
 	await new Promise((ok) => setTimeout(ok, 5));
 	assert.equal(taken.length, 1, "and the page goes to them");
+});
+
+test("keys: Space presses what is not a field, a character in a secret field is typed, Enter in a form is judged by its submit's names", () => {
+	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false, ...over });
+	const post = { method: "post", action: "https://shop.example/x" }, get = { method: "get", action: "https://shop.example/x" };
+	const judged = (key, facts) => stakes({ act: "press", key, target: "e1" }, facts, "shop.example");
+	// Space, named or as one character, with modifiers or not, on what is not a field is a click
+	for (const key of ["Space", " ", "Shift+Space", "Control+ "]) {
+		assert.equal(judged(key, at({ words: "Delete" })).ask, 'its name says "Delete"', key);
+		assert.match(judged(key, at({ words: "Pay now" })).never ?? "", /pays or moves money/, key);
+		assert.equal(judged(key, at({ form: post, submits: true, words: "Go" })).ask, "it sends a form", key);
+		assert.deepEqual(judged(key, at({ words: "Read more" })), {}, key);
+	}
+	assert.deepEqual(judged("Space", at({ field: true, words: "Delete" })), {}, "in a field Space types");
+	// one character, or Space, in a password, code or card field is typing it
+	for (const filled of ["password  pw pw", "text one-time-code otp otp", "text  cardnumber cn", "tel  cvc c", "text cc-exp  e"]) {
+		for (const key of ["4", "a", "Shift+A", "Space"]) assert.match(judged(key, at({ field: true, filled })).never ?? "", /password, one-time code or card field/, `${key} ${filled}`);
+		assert.deepEqual(judged("Backspace", at({ field: true, filled })), {}, filled);
+		assert.deepEqual(judged("Control+a", at({ field: true, filled })), {}, filled);
+	}
+	assert.match(stakes({ act: "type", target: "e1" }, at({ field: true, filled: "text  cardnumber cn" }), "shop.example").never ?? "", /card field/, "type by the card field's name");
+	// the form's card field, by the same definition
+	assert.match(stakes({ act: "click", target: "e1" }, at({ form: get, submits: true, words: "Continue", card: true }), "shop.example").never ?? "", /card field/);
+	// a single-letter shortcut of the site is not judged (said in the ADR)
+	assert.deepEqual(judged("j", at({ words: "Delete" })), {});
+	// a script-handled form reads as GET: Enter is judged by its submit's names, a box of several lines and a form with no named submit ask
+	assert.equal(judged("Enter", at({ form: get, field: true, sends: "Send" })).ask, 'Enter here presses a submit that says "Send"');
+	assert.equal(judged("Enter", at({ form: get, field: true, sends: "Attach | Post" })).ask, 'Enter here presses a submit that says "Post"');
+	assert.equal(judged("Enter", at({ form: get, field: true, multi: true, sends: "Next" })).ask, "Enter in a box of several lines may send what is written");
+	assert.equal(judged("Enter", at({ form: get, field: true, sends: "" })).ask, "Enter here may send its form, which has no named button");
+	assert.deepEqual(judged("Enter", at({ form: get, field: true, search: true, sends: "" })), {});
+	assert.deepEqual(judged("Enter", at({ form: get, field: true, sends: "Next" })), {});
+	// with no target the focused element is judged (FOCUSED); what has the focus in a frame cannot be read, and asks
+	assert.equal(stakes({ act: "press", key: "Space" }, null, "shop.example").ask, "Kiso could not read what it would act on");
+	assert.equal(stakes({ act: "press", key: "Enter" }, at({ words: "Delete" }), "shop.example").ask, 'its name says "Delete"');
+});
+
+test("a plain link that holds a pay word asks; only one whose whole name is the command is handed over", () => {
+	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, multi: false, link: true, search: false, filled: "", sends: "", card: false, ...over });
+	const click = (facts) => stakes({ act: "click", target: "e1" }, facts, "news.example");
+	for (const words of ["How to pay your taxes", "Pay gap report", "Why we pay writers"]) {
+		const said = click(at({ words }));
+		assert.equal(said.never, undefined, words);
+		assert.match(said.ask ?? "", /^its name says "pay"/i, words);
+	}
+	for (const words of ["Pay now", "Pay", "Buy now \u2192", "Place order.", "\u7acb\u5373\u652f\u4ed8"]) assert.match(click(at({ words })).never ?? "", /pays or moves money/, words);
+	// a button stays as it was, a long name too
+	assert.match(click(at({ link: false, words: "How to pay your taxes" })).never ?? "", /pays/);
 });
 
 test("every private range is refused, an IPv4 address inside IPv6 as itself, and public addresses pass", () => {

@@ -189,9 +189,15 @@ refused before its request leaves (section 2).
 **Asked first, in every mode, Full access included** (the design approved on 2026-12-25). Main judges
 the step on its target as the page has it, read in an isolated world of the page, so the page's scripts cannot change the answer; a
 form's method and address are read as attributes, which a field named `action` cannot hide, and a submit's own `formmethod` and
-`formaction` come before its form's (`stakes.ts`):
+`formaction` come before its form's (`stakes.ts`). What is judged is the control that acts: a part of a button or a link is judged as
+it, a part of a label as its control, and a control's form is its own (`form="id"` included). A key with no target is judged on what
+has the focus, through open shadow roots; focus in a frame cannot be read, so it asks. Space, with modifiers or not, on what is not a
+field is a click, and is judged as one. Asked:
 
 - a click or an Enter that submits a form, when the form's method is not GET or it sends to another host;
+- Enter in a form's field whose submit is named with one of the words below (a form a script handles reads as GET, so its submit's
+  name is what says it sends); Enter in a box of several lines (a textarea or an editable element) in a form, and in a form with no
+  named submit, unless it is a search field;
 - a click on an element whose name, value, `aria-label` or title holds send, submit, publish, post, reply, delete, remove, buy,
   order, checkout, add to cart, confirm, cancel, unsubscribe, merge, deploy, sign out or log out, or their Chinese forms: the steps
   that lead towards paying ask;
@@ -206,20 +212,24 @@ whose name or role changed; the form's method and address only the binding sees.
 draft" to "Delete" after its yes.
 A run nobody can answer has its asked steps denied by the kernel, so they are refused, not left waiting.
 
-**Never typed by the model:** a password, an `autocomplete=one-time-code` or a `cc-*` field. Nothing is typed, and the page goes to
-the person, as for a sign-in.
+**Never typed by the model:** a password, an `autocomplete=one-time-code` or a card field (a `cc-*` autocomplete, or a name or id of
+card number, cvc or cvv: one definition, for the field and for the form it is in). One character, or Space, pressed in such a field is
+typing it. Nothing is typed, and the page goes to the person, as for a sign-in. A line break in `type` is text: `type` puts text in
+with the browser's text input, which sends no key, so it never presses Enter (proved on an input in a POST form and an editable box).
 
 **Never pressed by the model:** a target whose name says it completes a payment, a purchase or a transfer of money (pay, pay now, buy
 now, place order, complete purchase, confirm and pay, transfer or send money, and the Chinese forms), card field or not, with a yes or
 without. Enter in a field of a form counts as pressing its submit, so it is judged by the form's submit names. A submit of a form that
 holds a card field is handed over too, whatever it says: whether it charges cannot be told. Nothing is pressed, and the page goes to
-the person.
+the person. A plain link (an http(s) address, not a button by its role) is handed over only when its whole name is such a command;
+a longer name that holds one, "How to pay your taxes", asks and the page stays.
 
 **Frames:** what is in a frame has no entry in the outline (`outline.ts`), so nothing in a frame is acted on at all: a target there is
 refused as not an entry of the snapshot, and its host, its form and its fields never come into it. A target main cannot read is asked.
 
 **What it misses:** icon-only buttons with no name; toggles, likes and stars that save at once; forms that save as you type; links
-whose GET changes something; keyboard shortcuts other than Enter; drag and drop; words in languages not listed. The card does not show
+whose GET changes something; a site's own keyboard shortcuts, single letters among them, and keys other than Enter and Space; drag
+and drop; words in languages not listed. The card does not show
 the form's fields. The person's guard there is watching, and Take over.
 
 **Proved:** `scripts/checks/outside.mjs` holds the rule on each case, asked and not, each red without its part, and the binding: a yes

@@ -86,7 +86,12 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 <form id="f2" action="/find2"><button>Search</button></form><textarea aria-label="Chat"></textarea><input aria-label="Card number" autocomplete="cc-number"><a href="/plain">Read more</a>
 <form method="post" action="/draft"><button>Save draft</button></form><form action="/find4"><button formmethod="post" formaction="/save4">Save</button></form>
 <form method="post" action="/x5"><button formmethod="get">Look up</button></form><form action="/find6"><button formaction="https://other.test/y">Elsewhere</button></form>
-<form action="/next7"><input aria-label="Coupon"><button>Pay now</button></form><iframe srcdoc='<input aria-label="Frame card" autocomplete="cc-number"><button>Frame pay</button>'></iframe>` },
+<form action="/next7"><input aria-label="Coupon"><button>Pay now</button></form>
+<form method="post" action="/inner"><button><span tabindex="0" aria-label="Inner part">x</span></button></form><form id="outer" method="post" action="/outer"></form><button form="outer">Outside its form</button>
+<form action="/chat"><input aria-label="Message"><button>Send</button></form><form action="/note"><textarea aria-label="Comment"></textarea><button>Next</button></form>
+<input aria-label="Name on file" name="cardnumber"><a href="/help-pay">How to pay your taxes</a><form method="post" action="/typed"><input aria-label="Line"></form>
+<div contenteditable="true" role="textbox" aria-label="Note box"></div>
+<script>window.kinds = []; const box = document.querySelector("[aria-label='Note box']"); box.addEventListener("keydown", (e) => e.key === "Enter" && fetch("/enter-heard")); box.addEventListener("beforeinput", (e) => kinds.push(e.inputType));</script><iframe srcdoc='<input aria-label="Frame card" autocomplete="cc-number"><button>Frame pay</button>'></iframe>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
 	});
@@ -210,6 +215,36 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		check(pay.error === "refused" && /says "Pay now", which pays or moves money, and that is the person's to do/.test(pay.text) && (await handed()), `Pay now is never pressed, with a yes or without: ${pay.text.slice(0, 140)}`);
 		const coupon = await run(step("press", "textbox", "Coupon", { key: "Enter" }), false);
 		check(coupon.error === "refused" && /Enter here presses a submit that says "Pay now"/.test(coupon.text) && (await handed()) && !docs.hits.some((h) => h.startsWith("/next7")), `nor is Enter in its form: ${coupon.text.slice(0, 140)}`);
+		// Space on what is not a field presses it; a character in a card field types it; a card field known by its name
+		check(/another host/.test((await judge(step("press", "button", "Elsewhere", { key: "Space" }))).text), "Space on a submit to another host asks, as a click does");
+		const space = await run(step("press", "button", "Pay now", { key: "Space" }), true, "any");
+		check(/says "Pay now", which pays/.test(space.text) && (await handed()) && !docs.hits.some((h) => h.startsWith("/next7")), `Space on Pay now is never pressed: ${space.text.slice(0, 100)}`);
+		const digit = await run(step("press", "textbox", "Card number", { key: "4" }), false);
+		check(/card field/.test(digit.text) && (await handed()) && (await tabs.get(at).view.webContents.executeJavaScript(`document.querySelector("[autocomplete=cc-number]").value`)) === "", `a card field is not filled key by key: ${digit.text.slice(0, 100)}`);
+		const byName = await run(step("type", "textbox", "Name on file", { text: "4111" }), false);
+		check(/card field/.test(byName.text) && (await handed()), `a field named cardnumber is never typed into: ${byName.text.slice(0, 100)}`);
+		// a script-handled form reads as GET: Enter is judged by its submit's name; a box of several lines asks
+		check((await judge(step("press", "textbox", "Message", { key: "Enter" }))).text === 'Enter here presses a submit that says "Send"', "Enter in a chat form whose submit says Send asks");
+		check((await judge(step("press", "textbox", "Comment", { key: "Enter" }))).text === "Enter in a box of several lines may send what is written", "Enter in a textarea in a form asks");
+		// a key with no target goes to what has the focus, and that is judged
+		await page(`document.querySelector("[aria-label=Message]").focus()`);
+		check((await judge({ act: "press", key: "Enter" })).text === 'Enter here presses a submit that says "Send"', "Enter with no target is judged on the focused field");
+		await page(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Outside its form").focus()`);
+		check((await judge({ act: "press", key: "Space" })).text === "it sends a form", "Space with no target is judged on the focused button");
+		// a submit outside its form, by form="id", sends that form; a part of a button is judged as the button
+		check((await judge(step("click", "button", "Outside its form"))).text === "it sends a form", "a button with form= is judged by its own form");
+		const inner = /\[(e\d+)\] (?!button)\S+ "Inner part"/.exec(said)?.[1];
+		check(inner === undefined || (await judge({ act: "click", target: inner })).text === "it sends a form", `a part of a submit is judged as the submit (${inner === undefined ? "the outline gives it no entry" : `entry ${inner}`})`);
+		// a plain link that holds a pay word asks, and keeps the page
+		const help = await judge(step("click", "link", "How to pay your taxes"));
+		check(help.ask === true && /its name says "pay"/.test(help.text) && tabs.get(at)?.lease.holder === "agent", `a help link about paying asks, and is not handed over: ${help.text}`);
+		// a line break in `type` is text: no Enter reaches the page, so no form is sent
+		const line = await run(step("type", "textbox", "Line", { text: "a\nb" }), false);
+		const note = await run(step("type", "textbox", "Note box", { text: "a\nb" }), false);
+		await sleep(500);
+		const kinds = await tabs.get(at).view.webContents.executeJavaScript("window.kinds.join(' ')");
+		said = (await look(at, w)).text;
+		check(line.error === undefined && note.error === undefined && !docs.hits.includes("/typed") && !docs.hits.includes("/enter-heard"), `"a\\nb" typed into an input of a POST form and into an editable box sends no Enter (input types: ${kinds}; ${line.text.split("\n")[0]} / ${note.text.split("\n")[0]})`);
 		const sealed = await judge(step("click", "button", "Go"));
 		const yes = await run(step("click", "button", "Go"), true, sealed.seal);
 		check(yes.error === undefined && (await waitUntil(() => docs.hits.includes("/cart"), 3_000)), `with the person's yes it is sent: ${yes.text.slice(0, 100)}`);
