@@ -20,7 +20,7 @@ export type BrowserCall =
 	| ({ readonly op: "look"; readonly page: string; readonly allowed: boolean } & View)
 	| { readonly op: "eval"; readonly page: string; readonly expression: string }
 	/** in the page as a person would, on an entry of a snapshot's outline (browser/acts.ts) */
-	| { readonly op: "act"; readonly page: string; readonly snapshot: string; readonly act: Act; readonly allowed: boolean; readonly target?: string; readonly text?: string; readonly key?: string; readonly by?: number }
+	| { readonly op: "act"; readonly page: string; readonly snapshot: string; readonly act: Act; readonly allowed: boolean; readonly seal?: string; readonly target?: string; readonly text?: string; readonly key?: string; readonly by?: number }
 	| { readonly op: "close"; readonly page: string };
 
 export type Act = "click" | "type" | "press" | "scroll" | "back";
@@ -37,6 +37,8 @@ export interface BrowserReply {
 	readonly text: string;
 	readonly error?: "refused" | "failed";
 	readonly ask?: boolean;
+	/** with `ask` on an outside page: what the person's yes is bound to, handed back with the act (stakes.ts) */
+	readonly seal?: string;
 	readonly picture?: Uint8Array;
 }
 

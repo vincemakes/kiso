@@ -114,7 +114,7 @@ export class BrowserTools {
 			return it;
 		};
 		/** the calls the person was to be asked about; none in Full access, where main says that nobody has to be */
-		const toAsk = new Set<string>();
+		const toAsk = new Map<string, string | undefined>();
 		const full = (): boolean => work.tier() === "full-access";
 		const commands = (): Command[] => [...work.commands().map((pid) => ({ pid })), ...known().left];
 		work.heed((what, pid) => {
@@ -149,6 +149,7 @@ export class BrowserTools {
 		const call = async (input: Input, ctx: ToolContext): Promise<BrowserCall | string> => {
 			const wrong = wrongFields({ ...input });
 			if (wrong !== null) return wrong;
+			const seal = toAsk.get(ctx.callId ?? "");
 			const allowed = toAsk.delete(ctx.callId ?? "");
 			const view: View = { ...(input.width !== undefined ? { width: input.width } : {}), scroll: input.scroll ?? 0, picture: input.picture !== false };
 			if (input.action === "open") {
@@ -164,7 +165,7 @@ export class BrowserTools {
 			if (input.action === "eval") return { op: "eval", page: input.page!, expression: input.expression! };
 			if (ACTS.has(input.action)) {
 				const { page, snapshot, target, text, key, by } = input;
-				return { op: "act", act: input.action as Act, page: page!, snapshot: snapshot!, allowed, ...(target !== undefined ? { target } : {}), ...(text !== undefined ? { text } : {}), ...(key !== undefined ? { key } : {}), ...(by !== undefined ? { by } : {}) };
+				return { op: "act", act: input.action as Act, page: page!, snapshot: snapshot!, allowed, ...(seal !== undefined ? { seal } : {}), ...(target !== undefined ? { target } : {}), ...(text !== undefined ? { text } : {}), ...(key !== undefined ? { key } : {}), ...(by !== undefined ? { by } : {}) };
 			}
 			return input.action === "look" ? { op: "look", page: input.page!, allowed, ...view } : { op: "close", page: input.page! };
 		};
@@ -182,8 +183,9 @@ export class BrowserTools {
 						if (action === "eval" && wrongFields(input) === null) return { action: tier === "full-access" || (tier !== "plan" && (await ask({ op: "judge", page: String(page) })).text === OUTSIDE) ? "allow" : "ask" };
 						const address = action === "open" && typeof target === "string" ? addressOf(target.trim()) : null;
 						const judge: BrowserCall | null = address !== null ? { op: "judge", url: address } : (action === "look" || ACTS.has(String(action))) && typeof page === "string" ? { op: "judge", page, ...(USES.has(String(action)) ? { act: true as const, step: { act: action as Act, ...(snapshot !== undefined ? { snapshot } : {}), ...(target !== undefined ? { target } : {}), ...(key !== undefined ? { key } : {}) } } : {}) } : null;
-						if (judge !== null && tier !== "plan" && wrongFields(input) === null && (await ask(judge)).ask === true) {
-							toAsk.add(ctx.callId ?? "");
+						const said = judge !== null && tier !== "plan" && wrongFields(input) === null ? await ask(judge) : undefined;
+						if (said?.ask === true) {
+							toAsk.set(ctx.callId ?? "", said.seal);
 							return { action: "ask" };
 						}
 						return tier === "manual" ? { action: "abstain" } : { action: "allow" };

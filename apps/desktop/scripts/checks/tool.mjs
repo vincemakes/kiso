@@ -286,6 +286,13 @@ test("a port allowed only to be looked at: click, type and press ask in every mo
 	assert.deepEqual(t.told.find((m) => m.type === "browser").call, { op: "judge", page: "t1", act: true, step: { act: "click", snapshot: ACTS.click.snapshot, target: ACTS.click.target } });
 	await t.run({ action: "click", page: "t1", ...ACTS.click });
 	assert.equal(t.told.at(-1).call.allowed, true);
+	assert.equal("seal" in t.told.at(-1).call, false, "a yes main gave nothing to bind carries none");
+	// on an outside page main binds the yes to what the card showed; the act hands it back, for main to compare as it runs (stakes.ts)
+	const sealed = made("default", { judge: () => ({ text: "it sends a form", ask: true, seal: "S1" }) });
+	assert.equal((await sealed.decide({ action: "click", page: "t1", ...ACTS.click })).action, "ask");
+	await sealed.run({ action: "click", page: "t1", ...ACTS.click });
+	assert.equal(sealed.told.at(-1).call.seal, "S1");
+	assert.equal(sealed.told.at(-1).call.allowed, true);
 	const s = made("default", using("default"));
 	await s.decide({ action: "scroll", page: "t1", ...ACTS.scroll });
 	assert.deepEqual(s.told.find((m) => m.type === "browser").call, { op: "judge", page: "t1" });

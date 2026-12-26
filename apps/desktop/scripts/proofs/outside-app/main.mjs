@@ -83,7 +83,10 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		"/home": redirect(`https://rebind.test:${H}/redirected`),
 		"/act": { body: `<title>Act</title><input type="search" aria-label="Find">
 <form method="post" action="/cart"><input name="method" value="get"><input name="action" value="https://docs.test/elsewhere"><button>Go</button></form>
-<form id="f2" action="/find2"><button>Search</button></form><textarea aria-label="Chat"></textarea><input aria-label="Card number" autocomplete="cc-number"><a href="/plain">Read more</a>` },
+<form id="f2" action="/find2"><button>Search</button></form><textarea aria-label="Chat"></textarea><input aria-label="Card number" autocomplete="cc-number"><a href="/plain">Read more</a>
+<form method="post" action="/draft"><button>Save draft</button></form><form action="/find4"><button formmethod="post" formaction="/save4">Save</button></form>
+<form method="post" action="/x5"><button formmethod="get">Look up</button></form><form action="/find6"><button formaction="https://other.test/y">Elsewhere</button></form>
+<form action="/next7"><input aria-label="Coupon"><button>Pay now</button></form><iframe srcdoc='<input aria-label="Frame card" autocomplete="cc-number"><button>Frame pay</button>'></iframe>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
 	});
@@ -161,7 +164,9 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		const step = (act, role, name, more = {}) => ({ act, target: entry(role, name), ...more });
 		const snapshot = () => [...said.matchAll(/Snapshot (s\d+)/g)].at(-1)?.[1];
 		const judge = (s) => call({ op: "judge", page: at, act: true, step: { ...s, snapshot: snapshot() } }, w);
-		const run = async (s, allowed) => { const r = await call({ op: "act", page: at, snapshot: snapshot(), allowed, ...s }, w); if (r.error === undefined) said = r.text; return r; };
+		const run = async (s, allowed, seal) => { const r = await call({ op: "act", page: at, snapshot: snapshot(), allowed, ...(seal !== undefined ? { seal } : {}), ...s }, w); if (r.error === undefined) said = r.text; return r; };
+		const page = (js) => tabs.get(at).view.webContents.executeJavaScript(`${js}; 1`);
+		const handed = async () => { const was = await waitUntil(() => tabs.get(at)?.lease.holder === "human", 3_000); tabs.get(at).lease.give(); said = (await look(at, w)).text; return was; };
 		check(entry("button", "Go") !== undefined && entry("searchbox", "Find") !== undefined, `the page's outline names what it holds: ${said.slice(0, 200)}`);
 		check((await judge(step("press", "searchbox", "Find", { key: "Enter" }))).ask === false, "Enter in a search field is not asked");
 		const go = await judge(step("click", "button", "Go"));
@@ -175,11 +180,38 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		const changed = await run(step("click", "button", "Search"), false);
 		check(changed.error === "refused" && /it sends a form/.test(changed.text) && !docs.hits.some((h) => h.startsWith("/find2")), `a form changed after its judge is judged again, and not sent: ${changed.text.slice(0, 120)}`);
 		const card = await run(step("type", "textbox", "Card number", { text: "4111111111111111" }), false);
-		check(card.error === "refused" && /the person's to type/.test(card.text) && (await tabs.get(at).view.webContents.executeJavaScript(`document.querySelector("[autocomplete=cc-number]").value`)) === "", `a card field is never typed into: ${card.text.slice(0, 140)}`);
+		check(card.error === "refused" && /card field, and that is the person's to do/.test(card.text) && (await tabs.get(at).view.webContents.executeJavaScript(`document.querySelector("[autocomplete=cc-number]").value`)) === "", `a card field is never typed into: ${card.text.slice(0, 140)}`);
 		check(await waitUntil(() => tabs.get(at)?.lease.holder === "human", 3_000), "and the page goes to the person");
 		tabs.get(at).lease.give();
 		said = (await look(at, w)).text;
-		const yes = await run(step("click", "button", "Go"), true);
+		// a submit's own formmethod and formaction are what its form sends by
+		check((await judge(step("click", "button", "Save"))).text === "it sends a form", "formmethod=post on a GET form's submit is asked");
+		check((await judge(step("click", "button", "Look up"))).ask === false, "formmethod=get on a POST form's submit is not");
+		check(/sends a form to other\.test, another host/.test((await judge(step("click", "button", "Elsewhere"))).text), "formaction to another host is asked");
+		// what is in a frame has no entry, so it is never acted on
+		check(/Frame card|Frame pay/.test(said) ? !/\[e\d+\] (textbox "Frame card"|button "Frame pay")/.test(said) : true, `a frame's card field and button get no id (${(/.*Frame (card|pay).*/.exec(said) ?? ["not in the outline"])[0]})`);
+		// the yes is bound to what the card showed: a button renamed after it is refused by the binding, then by the snapshot
+		const draft = await judge(step("click", "button", "Save draft"));
+		check(draft.ask === true && typeof draft.seal === "string", `a POST form's Save draft is asked: ${draft.text}`);
+		await page(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Save draft").textContent = "Delete"`);
+		const renamed = await run(step("click", "button", "Save draft"), true, draft.seal);
+		check(renamed.error === "refused" && /what the person said yes to has changed since/.test(renamed.text) && !docs.hits.includes("/draft"), `a yes to Save draft does not press it as Delete: ${renamed.text.slice(0, 100)}`);
+		const resealed = await judge(step("click", "button", "Save draft"));
+		const stale = await run(step("click", "button", "Save draft"), true, resealed.seal);
+		check(stale.error === "refused" && /^STALE_SNAPSHOT: .*no longer the button "Save draft"/.test(stale.text) && !docs.hits.includes("/draft"), `and the snapshot's own check refuses the rename too: ${stale.text.slice(0, 120)}`);
+		// a form's address moved to another host after the yes: only the binding sees it
+		const moved = await judge(step("click", "button", "Go"));
+		await page(`document.querySelector("form[action='/cart']").setAttribute("action", "https://other.test/cart")`);
+		const away = await run(step("click", "button", "Go"), true, moved.seal);
+		check(away.error === "refused" && /has changed since/.test(away.text) && !other.hits.includes("/cart"), `a yes to send to docs.test does not send to other.test: ${away.text.slice(0, 100)}`);
+		await page(`document.querySelector("form[action='https://other.test/cart']").setAttribute("action", "/cart")`);
+		// paying is the person's: a button that says so, and Enter in its form, hand the page over and press nothing
+		const pay = await run(step("click", "button", "Pay now"), true, "any");
+		check(pay.error === "refused" && /says "Pay now", which pays or moves money, and that is the person's to do/.test(pay.text) && (await handed()), `Pay now is never pressed, with a yes or without: ${pay.text.slice(0, 140)}`);
+		const coupon = await run(step("press", "textbox", "Coupon", { key: "Enter" }), false);
+		check(coupon.error === "refused" && /Enter here presses a submit that says "Pay now"/.test(coupon.text) && (await handed()) && !docs.hits.some((h) => h.startsWith("/next7")), `nor is Enter in its form: ${coupon.text.slice(0, 140)}`);
+		const sealed = await judge(step("click", "button", "Go"));
+		const yes = await run(step("click", "button", "Go"), true, sealed.seal);
 		check(yes.error === undefined && (await waitUntil(() => docs.hits.includes("/cart"), 3_000)), `with the person's yes it is sent: ${yes.text.slice(0, 100)}`);
 		said = (await call({ op: "open", url: "https://docs.test/act", file: false, allowed: true, ...VIEW }, w)).text;
 		const plain = await (async () => { const at2 = idOf({ text: said }); const r = await call({ op: "act", page: at2, snapshot: snapshot(), allowed: false, ...step("click", "link", "Read more") }, w); return r; })();

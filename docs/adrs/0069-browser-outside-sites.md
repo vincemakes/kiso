@@ -188,25 +188,44 @@ refused before its request leaves (section 2).
 
 **Asked first, in every mode, Full access included** (the design approved on 2026-12-25). Main judges
 the step on its target as the page has it, read in an isolated world of the page, so the page's scripts cannot change the answer; a
-form's method and address are read as attributes, which a field named `action` cannot hide (`stakes.ts`):
+form's method and address are read as attributes, which a field named `action` cannot hide, and a submit's own `formmethod` and
+`formaction` come before its form's (`stakes.ts`):
 
 - a click or an Enter that submits a form, when the form's method is not GET or it sends to another host;
-- a click on an element whose name, value, `aria-label` or title holds send, submit, publish, post, reply, delete, remove, pay, buy,
-  order, checkout, confirm, transfer, cancel, unsubscribe, merge, deploy, sign out or log out, or their Chinese forms;
+- a click on an element whose name, value, `aria-label` or title holds send, submit, publish, post, reply, delete, remove, buy,
+  order, checkout, add to cart, confirm, cancel, unsubscribe, merge, deploy, sign out or log out, or their Chinese forms: the steps
+  that lead towards paying ask;
 - Enter in a field outside any form, unless it is a search field; Enter with any modifier;
 - a target main cannot read in time.
 
-The card names the step, its target as the model's outline gave it, the host, and "This may not be undone." When the step runs it is
-judged again on the page as it is then: if it now needs a yes and none was given (the page changed under the card), nothing is done.
+The card names the step, its target as the model's outline gave it, the host, and "This may not be undone." The yes is bound to what
+was judged for the card: the host, the target, its name, and its form's method and the host it sends to. When the step runs it is
+judged again on the page as it is then; if it now needs a yes and none was given, or any of those differs from what the yes was given
+to, nothing is done. Of these, the snapshot's own check (`acts.ts`) already refuses another document (so another host) and a target
+whose name or role changed; the form's method and address only the binding sees. Both are proved on a button renamed from "Save
+draft" to "Delete" after its yes.
 A run nobody can answer has its asked steps denied by the kernel, so they are refused, not left waiting.
 
 **Never typed by the model:** a password, an `autocomplete=one-time-code` or a `cc-*` field. Nothing is typed, and the page goes to
 the person, as for a sign-in.
 
+**Never pressed by the model:** a target whose name says it completes a payment, a purchase or a transfer of money (pay, pay now, buy
+now, place order, complete purchase, confirm and pay, transfer or send money, and the Chinese forms), card field or not, with a yes or
+without. Enter in a field of a form counts as pressing its submit, so it is judged by the form's submit names. A submit of a form that
+holds a card field is handed over too, whatever it says: whether it charges cannot be told. Nothing is pressed, and the page goes to
+the person.
+
+**Frames:** what is in a frame has no entry in the outline (`outline.ts`), so nothing in a frame is acted on at all: a target there is
+refused as not an entry of the snapshot, and its host, its form and its fields never come into it. A target main cannot read is asked.
+
 **What it misses:** icon-only buttons with no name; toggles, likes and stars that save at once; forms that save as you type; links
 whose GET changes something; keyboard shortcuts other than Enter; drag and drop; words in languages not listed. The card does not show
 the form's fields. The person's guard there is watching, and Take over.
 
-**Proved:** `scripts/checks/outside.mjs` holds the rule on each case, asked and not, each red without its part; `scripts/checks/tool.mjs`
+**Proved:** `scripts/checks/outside.mjs` holds the rule on each case, asked and not, each red without its part, and the binding: a yes
+runs what it was given to and nothing else (a rename to Delete, a PUT, another host, another target), red without it; `scripts/checks/tool.mjs`
 the chain: an act main cannot read asks in Full access as in Default, plan runs none, a scroll is a look;
-`tests/browser-step-words.test.ts` the card's words.
+`tests/browser-step-words.test.ts` the card's words; `scripts/proofs/outside.mjs`, in the Desktop job, the whole on a real page:
+`formmethod` and `formaction` both ways, the rename after a yes refused by the binding and then by the snapshot, a form moved to
+another host after its yes not sent, Pay now and Enter in its form handed over with nothing sent, and a frame's card field and button
+with no id.
