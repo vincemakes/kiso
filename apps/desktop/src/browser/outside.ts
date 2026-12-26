@@ -132,10 +132,11 @@ export function proxyRefusals(page: WebContents): string[] {
 	return [...new Set(refused)].map((name) => `Refused: ${name} is a private address (this computer or the home network), or has none.`);
 }
 
-/** What an outside page does not do in PR 1, or undefined: it is looked at, scrolled, gone back on and closed. */
-export function lookOnly(call: BrowserCall): BrowserReply | undefined {
-	if (call.op === "judge") return { text: "outside", ask: false };
-	if (call.op === "eval" || (call.op === "act" && call.act !== "scroll" && call.act !== "back")) return { text: `\`${call.op === "act" ? call.act : "eval"}\` is not done on an outside site: Kiso only looks at them (open, look, scroll, back, close). Nothing was done.`, error: "refused" };
+/** What main says of a call on an outside page before it reads it: a judge with no step is the site's (OUTSIDE), `eval` is refused;
+ *  undefined for the rest (a step to judge, stakes.ts, and every act). */
+export function onOutside(call: BrowserCall): BrowserReply | undefined {
+	if (call.op === "judge") return "step" in call && call.step !== undefined ? undefined : { text: "outside", ask: false };
+	if (call.op === "eval") return { text: "`eval` is not done on an outside site: a script could read what the person signed in with. Nothing was done.", error: "refused" };
 	return undefined;
 }
 

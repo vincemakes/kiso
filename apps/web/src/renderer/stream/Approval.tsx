@@ -29,7 +29,9 @@ export function describe(ask: Ask, seen: readonly Item[] = []): { title: string;
 		const title = action === "open" ? fmt(t.askOpen, { target: str("target") }) : fmt((t as unknown as Record<string, string>)[ASKS[action] ?? "askLook"]!, { page });
 		const at = entry ?? str("target");
 		const what = action === "eval" ? str("expression") : str("key") !== "" && at !== "" ? fmt(t.askKeyIn, { key: str("key"), entry: at }) : at || str("key");
-		return { title, detail: [{ text: [action === "type" ? t.askInto : (t.verb[`browser_${action}`] ?? action), what].filter(Boolean).join(" "), mark: "" }] };
+		// on an outside site, only a step that cannot be taken back asks (ADR-0069)
+		const outside = action in ASKS && action !== "eval" && host !== undefined && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
+		return { title, detail: [{ text: [action === "type" ? t.askInto : (t.verb[`browser_${action}`] ?? action), what].filter(Boolean).join(" "), mark: "" }, ...(outside ? [{ text: t.askNoUndo, mark: "" as const }] : [])] };
 	}
 	return { title: fmt(t.askOther, { name: ask.name }), detail: [{ text: JSON.stringify(i), mark: "" }] };
 }

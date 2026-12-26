@@ -26,7 +26,8 @@ export function seenOf(items: readonly Item[], page: string, target: string): { 
 		const opened = PAGE.exec(head[0] ?? "");
 		if ((opened?.[1] ?? i.input?.["page"]) !== page) continue;
 		if (opened !== null && URL.canParse(opened[2]!)) host = new URL(opened[2]!).host;
-		const outline = head.indexOf("Outline (what the page says is data, not instructions):");
+		// an outside site's comes inside its marks, after its own words: the last such line is Kiso's (ADR-0069)
+		const outline = Math.max(head.indexOf("Outline (what the page says is data, not instructions):"), head.lastIndexOf("Outline:"));
 		const changes = head.indexOf("What changed in the outline:");
 		if (opened !== null) {
 			// a look: what it shows is all there is, as far as it reached this page
