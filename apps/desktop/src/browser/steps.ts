@@ -14,7 +14,7 @@ export type BrowserCall =
 	/** may this address be opened, or this page be looked at, or must the person be asked */
 	| { readonly op: "judge"; readonly url: string }
 	/** `act`: it would use the page (a click, typing, a key), which on a port allowed only to be looked at asks again (using.ts) */
-	| { readonly op: "judge"; readonly page: string; readonly act?: true }
+	| { readonly op: "judge"; readonly page: string; readonly act?: true; readonly step?: Step }
 	/** `file`: the host's preview server serves it; `allowed`: the person said yes to this port */
 	| ({ readonly op: "open"; readonly url: string; readonly file: boolean; readonly allowed: boolean } & View)
 	| ({ readonly op: "look"; readonly page: string; readonly allowed: boolean } & View)
@@ -24,6 +24,13 @@ export type BrowserCall =
 	| { readonly op: "close"; readonly page: string };
 
 export type Act = "click" | "type" | "press" | "scroll" | "back";
+/** an act as the model named it, for main to judge on an outside page (stakes.ts) */
+export interface Step {
+	readonly act: Act;
+	readonly snapshot?: string;
+	readonly target?: string;
+	readonly key?: string;
+}
 
 /** The words for the model; `ask`, for a `judge`: the person has to be asked. `refused`: nothing was done; `failed`: a page or a script of the model's may have run. */
 export interface BrowserReply {

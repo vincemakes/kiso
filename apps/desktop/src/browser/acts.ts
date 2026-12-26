@@ -196,7 +196,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 }
 
 /** A function of the page's run on a node, in a world of Kiso's own. */
-async function on<T>(page: WebContents, node: number, fn: string, arg?: string): Promise<T | undefined> {
+export async function on<T>(page: WebContents, node: number, fn: string, arg?: string): Promise<T | undefined> {
 	const { frameTree } = await ask<{ frameTree: { frame: { id: string } } }>(page, "Page.getFrameTree");
 	const { executionContextId } = await ask<{ executionContextId: number }>(page, "Page.createIsolatedWorld", { frameId: frameTree.frame.id });
 	const { object } = await ask<{ object: { objectId: string } }>(page, "DOM.resolveNode", { backendNodeId: node, executionContextId }).catch(() => ({ object: { objectId: "" } }));

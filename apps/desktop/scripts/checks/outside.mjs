@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, elsewhere, endSite, lookOnly, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
+import { decideSite, elsewhere, endSite, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
+import { stakes } from "../../dist/browser/stakes.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 
 test("a site is its exact host, with www. and the bare name as one; this computer's names are no site", () => {
@@ -50,10 +51,41 @@ test("a site's words come between marks it cannot know, and a mark in them is br
 	assert.equal(a.slice(2, -1).join("\n").includes("<<"), false);
 });
 
-test("on an outside page the model only looks: open, look, scroll, back and close", () => {
-	assert.deepEqual(lookOnly({ op: "judge", page: "t1", act: true }), { text: "outside", ask: false });
-	for (const call of [{ op: "eval", page: "t1", expression: "1" }, ...["click", "type", "press"].map((act) => ({ op: "act", act, page: "t1", snapshot: "s", allowed: true }))]) assert.equal(lookOnly(call)?.error, "refused", JSON.stringify(call));
-	for (const call of [{ op: "look", page: "t1", allowed: false, scroll: 0, picture: false }, { op: "close", page: "t1" }, ...["scroll", "back"].map((act) => ({ op: "act", act, page: "t1", snapshot: "s", allowed: false }))]) assert.equal(lookOnly(call), undefined, JSON.stringify(call));
+test("on an outside page a script is refused, a judge with no step is the site's, and every act is the rule's (stakes.js)", () => {
+	assert.deepEqual(onOutside({ op: "judge", page: "t1" }), { text: "outside", ask: false });
+	assert.equal(onOutside({ op: "eval", page: "t1", expression: "1" })?.error, "refused");
+	for (const call of [{ op: "look", page: "t1", allowed: false, scroll: 0, picture: false }, { op: "close", page: "t1" }, { op: "judge", page: "t1", act: true, step: { act: "click", target: "e1" } }, ...["click", "type", "press", "scroll", "back"].map((act) => ({ op: "act", act, page: "t1", snapshot: "s", allowed: false }))]) assert.equal(onOutside(call), undefined, JSON.stringify(call));
+});
+
+test("a step that cannot be taken back is asked, a plain one is not, and the person's fields are theirs alone", () => {
+	const at = (over = {}) => ({ form: null, submits: false, words: "", field: false, search: false, filled: "", ...over });
+	const post = { method: "post", action: "https://shop.example/cart" };
+	const get = { method: "get", action: "https://shop.example/find" };
+	const asked = (step, facts) => stakes(step, facts, "shop.example").ask;
+	const click = { act: "click", target: "e1" }, enter = { act: "press", key: "Enter", target: "e1" };
+	assert.equal(asked(click, at({ form: post, submits: true, words: "Go" })), "it sends a form");
+	assert.equal(asked(click, at({ form: get, submits: true, words: "Go" })), undefined);
+	assert.equal(asked(click, at({ form: { method: "get", action: "https://www.other.example/x" }, submits: true, words: "Go" })), "it sends a form to other.example, another host");
+	// a button in a form that does not submit it, and a form's other parts
+	assert.equal(asked(click, at({ form: post, words: "Show more" })), undefined);
+	assert.equal(asked(click, at({ words: "Delete account" })), 'its name says "Delete"');
+	assert.equal(asked(click, at({ words: "\u53d1\u9001" })), 'its name says "\u53d1\u9001"');
+	for (const words of ["Read more", "Posts", "Settings", "Sign in"]) assert.equal(asked(click, at({ words })), undefined, words);
+	assert.equal(asked(enter, at({ form: post, field: true, words: "Delete" })), "it sends a form");
+	assert.equal(asked(enter, at({ form: get, field: true, search: true })), undefined);
+	assert.equal(asked(enter, at({ field: true })), "Enter in a field outside a form may send what is written");
+	assert.equal(asked(enter, at({ field: true, search: true })), undefined);
+	// a field's own words are what was typed: they are not a button's name
+	assert.equal(asked(enter, at({ form: get, field: true, words: "please delete it" })), undefined);
+	assert.equal(asked({ ...enter, key: "Meta+Enter" }, at({ field: true, search: true })), "Meta+Enter may send what is written");
+	assert.equal(asked({ act: "press", key: "Tab", target: "e1" }, null), undefined);
+	// what cannot be read is asked
+	assert.equal(asked(click, null), "Kiso could not read what it would act on");
+	assert.equal(asked({ act: "press", key: "Enter" }, null), "Kiso could not read what it would act on");
+	for (const act of ["scroll", "back"]) assert.deepEqual(stakes({ act }, null, "shop.example"), {});
+	for (const filled of ["password  pw pw", "text one-time-code code c", "text cc-number card c"]) assert.match(stakes({ act: "type", target: "e1" }, at({ field: true, filled }), "shop.example").never ?? "", /the person's to type/, filled);
+	assert.deepEqual(stakes({ act: "type", target: "e1" }, at({ field: true, filled: "search  q q" }), "shop.example"), {});
+	assert.deepEqual(stakes({ act: "type", target: "e1" }, at({ field: true, words: "Send" }), "shop.example"), {});
 });
 
 test("every private range is refused, an IPv4 address inside IPv6 as itself, and public addresses pass", () => {

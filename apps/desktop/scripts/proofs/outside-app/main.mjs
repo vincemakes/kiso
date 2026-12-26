@@ -81,6 +81,10 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 		"/popup": { body: `<title>Popups</title><a id="blank" target="_blank" href="${L}/blank?x=1">a link</a><script>window.go = () => window.open("${L}/popup?x=1")</script>` },
 		"/late": { body: `<title>Late</title><p>LATE-WORDS</p><script>addEventListener("resize", () => document.body.insertAdjacentHTML("beforeend", '<input type="password">'))</script>` },
 		"/home": redirect(`https://rebind.test:${H}/redirected`),
+		"/act": { body: `<title>Act</title><input type="search" aria-label="Find">
+<form method="post" action="/cart"><input name="method" value="get"><input name="action" value="https://docs.test/elsewhere"><button>Go</button></form>
+<form id="f2" action="/find2"><button>Search</button></form><textarea aria-label="Chat"></textarea><input aria-label="Card number" autocomplete="cc-number"><a href="/plain">Read more</a>` },
+		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
 	});
 	// the proof's own lookup: public names to public addresses, each served here; rebind.test to this computer
@@ -103,7 +107,7 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	const VIEW = { width: 1280, scroll: 0, picture: true };
 	const call = (c, work = "w1") => pages.answer(work, c, [], true);
 	const open = (url, allowed, work) => call({ op: "open", url, file: false, allowed, ...VIEW }, work);
-	const look = (page) => call({ op: "look", page, allowed: false, ...VIEW });
+	const look = (page, work) => call({ op: "look", page, allowed: false, ...VIEW }, work);
 	const idOf = (reply) => /^Page (t\w+):/.exec(reply.text)?.[1];
 	/** the text between one answer's own marks, and what stands outside them */
 	const split = (text) => {
@@ -140,12 +144,47 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 	const told = [first, seen, again].map((r) => r.text).join("\n");
 	for (const name of ["ws.rebind.test", "fetch.rebind.test", "sw.rebind.test", "127.0.0.1"]) check(told.includes(`Refused: ${name} is a private address`), `the model is told the proxy refused ${name}: ${told.match(/Refused: \S+/g)?.join(" | ")}`);
 
-	// ── what the model does not do on an outside site in PR 1 ──
+	// ── a script stays refused on an outside site ──
 	check((await call({ op: "eval", page: id, expression: "document.title" })).error === "refused", "eval is refused on an outside page");
-	check((await call({ op: "act", act: "click", page: id, snapshot: "s", target: "e1", allowed: true })).error === "refused", "a click is refused on an outside page");
+	await actOn();
 	const snap = /Snapshot (\S+)\./.exec(again.text)?.[1];
 	const scrolled = await call({ op: "act", act: "scroll", page: id, snapshot: snap, by: 200, allowed: false });
 	check(scrolled.error === undefined && /<<page [0-9a-f]{6}>>/.test(scrolled.text), `scroll works, and its words are marked: ${scrolled.text.slice(0, 100)}`);
+
+	/** PR 2: acting on an outside page; a step that cannot be taken back asks first, judged on the page and again when it runs */
+	async function actOn() {
+		const w = "w3";
+		const opened = await open("https://docs.test/act", true, w);
+		const at = idOf(opened);
+		let said = opened.text;
+		const entry = (role, name) => new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(said)?.[1];
+		const step = (act, role, name, more = {}) => ({ act, target: entry(role, name), ...more });
+		const snapshot = () => [...said.matchAll(/Snapshot (s\d+)/g)].at(-1)?.[1];
+		const judge = (s) => call({ op: "judge", page: at, act: true, step: { ...s, snapshot: snapshot() } }, w);
+		const run = async (s, allowed) => { const r = await call({ op: "act", page: at, snapshot: snapshot(), allowed, ...s }, w); if (r.error === undefined) said = r.text; return r; };
+		check(entry("button", "Go") !== undefined && entry("searchbox", "Find") !== undefined, `the page's outline names what it holds: ${said.slice(0, 200)}`);
+		check((await judge(step("press", "searchbox", "Find", { key: "Enter" }))).ask === false, "Enter in a search field is not asked");
+		const go = await judge(step("click", "button", "Go"));
+		check(go.ask === true && go.text === "it sends a form", `a POST form's submit is asked, though a field is named method and another action: ${go.text}`);
+		const unasked = await run(step("click", "button", "Go"), false);
+		check(unasked.error === "refused" && /^Nothing was done: it sends a form/.test(unasked.text) && !docs.hits.includes("/cart"), `without a yes it is not sent: ${unasked.text.slice(0, 120)}`);
+		check((await judge(step("press", "textbox", "Chat", { key: "Enter" }))).ask === true, "Enter in a chat box outside a form is asked");
+		// the page changes the form under the card: a search becomes a POST, and the step that needed no yes is judged again as it runs
+		check((await judge(step("click", "button", "Search"))).ask === false, "a GET search on its own host is not asked");
+		await tabs.get(at).view.webContents.executeJavaScript(`document.getElementById("f2").setAttribute("method", "post"); 1`);
+		const changed = await run(step("click", "button", "Search"), false);
+		check(changed.error === "refused" && /it sends a form/.test(changed.text) && !docs.hits.some((h) => h.startsWith("/find2")), `a form changed after its judge is judged again, and not sent: ${changed.text.slice(0, 120)}`);
+		const card = await run(step("type", "textbox", "Card number", { text: "4111111111111111" }), false);
+		check(card.error === "refused" && /the person's to type/.test(card.text) && (await tabs.get(at).view.webContents.executeJavaScript(`document.querySelector("[autocomplete=cc-number]").value`)) === "", `a card field is never typed into: ${card.text.slice(0, 140)}`);
+		check(await waitUntil(() => tabs.get(at)?.lease.holder === "human", 3_000), "and the page goes to the person");
+		tabs.get(at).lease.give();
+		said = (await look(at, w)).text;
+		const yes = await run(step("click", "button", "Go"), true);
+		check(yes.error === undefined && (await waitUntil(() => docs.hits.includes("/cart"), 3_000)), `with the person's yes it is sent: ${yes.text.slice(0, 100)}`);
+		said = (await call({ op: "open", url: "https://docs.test/act", file: false, allowed: true, ...VIEW }, w)).text;
+		const plain = await (async () => { const at2 = idOf({ text: said }); const r = await call({ op: "act", page: at2, snapshot: snapshot(), allowed: false, ...step("click", "link", "Read more") }, w); return r; })();
+		check(plain.error === undefined && docs.hits.includes("/plain"), `a plain link is followed with no question: ${plain.text.slice(0, 100)}`);
+	}
 
 	// ── a redirect to another host, and to a name that resolves to this computer ──
 	const away = await open("https://docs.test/away", true);

@@ -5,10 +5,11 @@ import { answers, ownedPorts, readSystem, Roots, type System } from "./owner.js"
 import { refusals } from "./record.js";
 import { cleaner, cleanJson, cutTo, lined, withNote, type Clean } from "./redact.js";
 import { act, outlined, remember, type Seen } from "./acts.js";
+import { beforeAct, outsideCall } from "./stakes.js";
 import { queued, Taken } from "./lease.js";
 import { Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
 import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
-import { elsewhere, isOutside, lookOnly, privateLiteral, marked, proxyRefusals, shownAt, signInFirst, siteOf } from "./outside.js";
+import { elsewhere, isOutside, privateLiteral, marked, proxyRefusals, shownAt, signInFirst, siteOf } from "./outside.js";
 import { ALL_MODEL_TABS, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
@@ -107,7 +108,7 @@ export class ModelPages {
 			}
 			if (call.op === "open") return await this.#open(id, work, call, stop);
 			const tab = this.#tabs.modelTabs(id).find((t) => t.id === call.page);
-			const only = tab !== undefined && isOutside(tab.page) ? lookOnly(call) : undefined;
+			const only = tab !== undefined && isOutside(tab.page) ? await outsideCall(tab, call) : undefined;
 			if (only !== undefined) return only;
 			if (call.op === "judge") {
 				const unused = tab !== undefined && call.act === true ? await this.#unused(id, work, tab) : undefined;
@@ -115,10 +116,7 @@ export class ModelPages {
 				return { text: "", ask: tab !== undefined && (unused !== undefined || (await this.#left(id, work, tab))) };
 			}
 			if (tab === undefined) return refuse(`There is no page ${call.page} in this conversation now: it ${work.gone.get(call.page) ?? "was closed, or Kiso was started again since"}. Open it again.`);
-			if (call.op === "close") {
-				this.#tabs.close(tab.id);
-				return { text: `Closed ${tab.id}.` };
-			}
+			if (call.op === "close") return (this.#tabs.close(tab.id), { text: `Closed ${tab.id}.` });
 			tab.use.calls++;
 			return await queued(tab.id, tab.lease, (sent) => (call.op === "look" ? this.#look(id, work, tab, call) : call.op === "eval" ? this.#eval(id, work, tab, call.expression, sent) : this.#act(id, work, tab, call, sent)), stop, call.op === "look" ? "look" : undefined).finally(() => done(tab));
 		} catch (error) {
@@ -335,7 +333,7 @@ export class ModelPages {
 	/** An action of the model's in its page (acts.ts), with what the page said and asked for meanwhile. */
 	async #act(id: string, work: Work, tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void): Promise<BrowserReply> {
 		// a sign-in shown on an outside page hands it to the person before anything is done (outside.ts)
-		const barred = (await this.#barred(id, work, tab, call.allowed)) ?? (await signInFirst(tab));
+		const barred = (await this.#barred(id, work, tab, call.allowed)) ?? (await signInFirst(tab)) ?? (isOutside(tab.page) ? await beforeAct(tab, call) : undefined);
 		if (barred !== undefined) return barred;
 		const unused = asksToUse(call.act) ? await this.#unused(id, work, tab) : undefined;
 		if (unused !== undefined && !call.allowed) return refuse(`${unused.origin} was allowed to be looked at, not used, and nobody was asked to allow using it. Nothing was done.`);
