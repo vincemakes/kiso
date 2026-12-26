@@ -14,10 +14,15 @@ const line = () => app.text("[data-kind=wait]").then((s) => s ?? "");
 const secs = (s) => { const m = /(?:(\d+)m )?(\d+)s(?: total)?$/.exec(s); return m === null ? -1 : (+(m[1] ?? 0)) * 60 + +m[2]; };
 await app.evaluate(`window.__kiso.send("go")`);
 check(await waitUntil(async () => /^Waiting for model · \d+s$/.test(await line()), 10_000), `the live line says the model is being waited for, and no size: "${await line()}"`);
+// the line's clock is the page's own, ticking every 250 ms: read across a fixed 2.1 s it needed every tick within 0.1 s, and on CI it once
+// stood 1 s behind (2026-12-25, 2026-12-26). It is read until it has counted two seconds, in 5 s at most; the page's own timer gaps are
+// measured meanwhile, to say how late its ticks came
 const a = secs(await line());
-await sleep(2100);
+await app.evaluate(`(() => { let last = Date.now(); window.__gap = 0; window.__gaps = setInterval(() => { const now = Date.now(); __gap = Math.max(__gap, now - last); last = now; }, 250); })()`);
+const counted = await waitUntil(async () => secs(await line()) >= a + 2, 5_000, 100);
 const b = secs(await line());
-check(b >= a + 2, `and its time counts up (${a}s → ${b}s), never a frozen 0.0s`);
+const gap = await app.evaluate(`(clearInterval(window.__gaps), window.__gap)`);
+check(counted, `and its time counts up (${a}s → ${b}s), never a frozen 0.0s (the page's longest timer gap meanwhile: ${gap} ms)`);
 await app.shot("wait-waiting-light");
 check(await waitUntil(async () => /^Retrying · no response · attempt 2 · \d+s total$/.test(await line()), 15_000), `a stalled attempt is retried and the line says why: "${await line()}"`);
 const total = secs(await line());

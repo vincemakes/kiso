@@ -60,15 +60,27 @@ const click = (q) => app.eval(`(() => { const el = document.querySelector(${JSON
 const holder = () => app.eval(`document.querySelector('.kisopage')?.dataset.holder ?? null`);
 /** the model's view, if it stands in the person's window: its bounds there */
 const shown = () => app.main(`(() => { const w = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()); const v = w?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")); return v === undefined ? null : v.getBounds(); })()`);
+/** `body` run in main on the model's view (`v`, its page `page`) in the same call that finds it in the person's window, once it is there:
+ *  it is put there by kiso's page at its next frame (siteview.ts), after a reload of kiso's page only then. `{ value, ms }`, or null after 10 s. */
+async function onView(body) {
+	const since = Date.now();
+	do {
+		const got = await app.main(`(async () => { const v = electron.BaseWindow.getAllWindows().find((w) => w.isVisible())?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")); if (v === undefined) return null; const page = v.webContents; return { value: await (async () => { ${body} })() }; })()`);
+		if (got !== null) return { ...got, ms: Date.now() - since };
+		await sleep(50);
+	} while (Date.now() - since < 10_000);
+	return null;
+}
+const where = () => app.main(`electron.BaseWindow.getAllWindows().map((w) => [w.isVisible(), w.contentView.children.map((v) => v.webContents?.getURL?.() ?? "")])`);
+/** the field `id`'s box in the model's page, and the page's width */
+const FIELD = (id) => `return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())')) };`;
 /** The person's own click on a field of the model's view, at where it is drawn, and their typing: what has the focus then, and the field's value. */
 /** Where Kiso's pointer stands over the model's view, against the field the model acted on there, both in kiso's page's pixels. */
 async function aimed(id) {
 	await waitUntil(() => app.eval(`document.querySelector(".kp-pointer") !== null`), 5_000);
-	if ((await waitUntil(shown, 10_000)) !== true) return { on: false, why: "the model's view is not in the person's window", where: await app.main(`electron.BaseWindow.getAllWindows().map((w) => [w.isVisible(), w.contentView.children.map((v) => v.webContents?.getURL?.() ?? "")])`) };
-	const { W, r } = await app.main(`(async () => {
-		const page = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")).webContents;
-		return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())')) };
-	})()`);
+	const got = await onView(FIELD(id));
+	if (got === null) return { on: false, why: "the model's view is not in the person's window", where: await where() };
+	const { W, r } = got.value;
 	// the answer can come before kiso's page has moved the pointer, which then glides there: on two of main's runs (2026-12-25) it still stood
 	// on the field before. It has 5 s; `sent` is where the page was told to put it
 	const read = async () => {
@@ -81,10 +93,8 @@ async function aimed(id) {
 	await waitUntil(async () => (await read()).on, 5_000, 50);
 	return { ...(await read()), ms: Date.now() - since };
 }
-const person = (id, text) => app.main(`(async () => {
-	const v = electron.BaseWindow.getAllWindows().find((w) => w.isVisible())?.contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html"));
-	if (v === undefined) return ["no view", electron.BaseWindow.getAllWindows().map((w) => [w.isVisible(), w.contentView.children.map((v) => v.webContents?.getURL?.() ?? "")])];
-	const page = v.webContents, drawn = v.getBounds().width / (await page.executeJavaScript("innerWidth"));
+const person = async (id, text) => (await onView(`
+	const drawn = v.getBounds().width / (await page.executeJavaScript("innerWidth"));
 	const r = JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect())'));
 	const x = Math.round((r.x + r.width / 2) * drawn), y = Math.round((r.y + r.height / 2) * drawn);
 	for (const type of ["mouseDown", "mouseUp"]) page.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
@@ -92,7 +102,7 @@ const person = (id, text) => app.main(`(async () => {
 	for (const c of ${JSON.stringify(text)}) page.sendInputEvent({ type: "char", keyCode: c });
 	await new Promise((ok) => setTimeout(ok, 200));
 	return page.executeJavaScript('[document.activeElement?.id ?? "", document.getElementById(${JSON.stringify(id)}).value]');
-})()`);
+`))?.value ?? ["no view", await where()];
 /** The person opens the conversation from the sidebar, once its run has made it, and its Workbench. */
 const bench = async () =>
 	(await waitUntil(() => app.eval(`(document.querySelector('[data-work="live"]')?.click(), document.querySelector('[data-act="workbench"]') !== null)`), 20_000)) &&
@@ -109,10 +119,11 @@ async function reading() {
 async function commented() {
 	await click('.kisopage [data-act="annotate"]');
 	if (!(await waitUntil(() => app.eval(`document.querySelector(".kisopage .annot") !== null`), 3_000))) return "no layer";
-	const { W, r } = await app.main(`(async () => {
-		const page = electron.BaseWindow.getAllWindows().find((w) => w.isVisible()).contentView.children.find((v) => v.webContents?.getURL?.().includes("order.html")).webContents;
-		return { W: await page.executeJavaScript("innerWidth"), r: JSON.parse(await page.executeJavaScript('JSON.stringify(document.getElementById("phone").getBoundingClientRect())')) };
-	})()`);
+	// after kiso's page loaded again the view comes back at its next frame: on main's run of 2026-12-26 (51883948484) it was not back yet here
+	const got = await onView(FIELD("phone"));
+	if (got === null) return `the model's view was not in the person's window within 10 s: ${JSON.stringify(await where())}`;
+	facts.backIn = got.ms;
+	const { W, r } = got.value;
 	const hole = await app.eval(`document.querySelector(".kp-hole").getBoundingClientRect().toJSON()`);
 	const k = hole.width / W;
 	const [x, y] = [hole.left + (r.left + r.width / 2) * k, hole.top + (r.top + r.height / 2) * k];
@@ -170,7 +181,7 @@ steps = [
 	act("type", (o) => ({ target: entry(o, "textbox", "Name"), text: "Small Screen" })),
 	async (said) => {
 		facts.narrow = said;
-		facts.narrowBounds = await shown();
+		facts.narrowBounds = (await onView("return v.getBounds();"))?.value ?? null;
 		facts.narrowAimed = await aimed("name");
 		await click('[data-act="take-over"]');
 		await waitUntil(async () => (await holder()) === "human", 5_000);
@@ -199,12 +210,12 @@ const pictures = [...JSON.stringify(requests.at(-1).messages).matchAll(/data:ima
 check(done && facts.thrown === undefined, `the run ended (${answers.length} answers${facts.thrown === undefined ? "" : `; a step threw: ${facts.thrown}`})`);
 check(facts.bench === true, "the person opened the Workbench on the conversation");
 check(facts.tab === true && facts.read !== undefined && facts.front === facts.read && facts.focus === "TEXTAREA", `the page's tab came in beside: in front stayed ${facts.front} (was ${facts.read}), the focus in ${facts.focus}`);
-check(facts.bounds !== null && facts.bounds.width > 0 && facts.bounds.width < 1280, `in front, the model's own view stands in the person's window, drawn smaller (${JSON.stringify(facts.bounds)})`);
+check(facts.bounds != null && facts.bounds.width > 0 && facts.bounds.width < 1280, `in front, the model's own view stands in the person's window, drawn smaller (${JSON.stringify(facts.bounds)})`);
 const [, name, , phone] = answers;
 check(/^Typed into e\d+\./.test(name) && /textbox "Name" = "Test Customer"/.test(name) && !/It holds/.test(name), `drawn smaller, typing lands in the field it names (${name?.split("\n")[0]})`);
 check(/^Typed into e\d+\./.test(phone) && /textbox "Phone" = "555 0134"/.test(phone), "and the next one too");
 check(pictures.length >= 3 && pictures.slice(0, -1).every(([w, h]) => w === 1280 && h === 800) && JSON.stringify(pictures.at(-1)) === "[390,800]", `the model's picture is as large shown as unseen, and 390 wide when asked (${JSON.stringify(pictures)})`);
-check(facts.aimed.on, `Kiso's pointer stands on the real field it typed into, over the real view at 1280 (${JSON.stringify(facts.aimed)})`);
+check(facts.aimed?.on === true, `Kiso's pointer stands on the real field it typed into, over the real view at 1280 (${JSON.stringify(facts.aimed)})`);
 check(facts.taken === true && facts.veil === 0, `Take over gives the person the page, with nothing of Kiso's over it (${facts.veil} veils)`);
 check(facts.waited === true, "while the person has it, the model's call waits and nothing goes to the model");
 check(/^STALE_SNAPSHOT: The person had control of the page since s\d+/.test(facts.stale ?? ""), `given back, the model's old snapshot is stale (${facts.stale?.split("\n")[0]})`);
@@ -212,10 +223,10 @@ check(/^Clicked e\d+\./.test(facts.submit ?? "") && /TypeError/.test(facts.submi
 check(JSON.stringify(facts.typed) === '["time","10:15"]', `the person's own click and typing, at the drawn size, land in the field they aimed at (${JSON.stringify(facts.typed)})`);
 check(facts.reloaded === true, "kiso's page loaded again while the person had the page: the tab is back, theirs, with Return control, and it works");
 check(facts.annotAgent === "true,Take over to comment", `while Kiso has its page, Annotate is off, and says how to have it (${facts.annotAgent})`);
-check(/^true\|true\|1 comment · /.test(facts.annotated ?? ""), `taken over, a comment outlines the field at its drawn size and pins it (${facts.annotated})`);
+check(/^true\|true\|1 comment · /.test(facts.annotated ?? ""), `taken over, a comment outlines the field at its drawn size and pins it (${facts.annotated}; the view was back in ${facts.backIn} ms)`);
 check(/^0\|true\|1 comment · /.test(facts.annotGiven ?? ""), `given back, Annotate ends and the comment waits in the composer (${facts.annotGiven})`);
 check(/^Typed into e\d+\./.test(facts.narrow ?? "") && /textbox "Name" = "Small Screen"/.test(facts.narrow ?? ""), `at 390 wide the model's typing lands too (${facts.narrow?.split("\n")[0]})`);
-check(facts.narrowBounds !== null && Math.abs(facts.narrowBounds.width / facts.narrowBounds.height - 390 / 800) < 0.02, `and it is drawn whole, at its ratio (${JSON.stringify(facts.narrowBounds)})`);
+check(facts.narrowBounds != null && Math.abs(facts.narrowBounds.width / facts.narrowBounds.height - 390 / 800) < 0.02, `and it is drawn whole, at its ratio (${JSON.stringify(facts.narrowBounds)})`);
 check(facts.narrowAimed?.on === true, `and at 390 (${JSON.stringify(facts.narrowAimed)})`);
 check(JSON.stringify(facts.narrowPerson) === '["phone","555 01349"]', `and so does the person's (${JSON.stringify(facts.narrowPerson)})`);
 check(requests.length === facts.before + 1 || requests.length === facts.before, `Stop while the person had the page ended the waiting call and the run (${requests.length - facts.before} more requests)`);
