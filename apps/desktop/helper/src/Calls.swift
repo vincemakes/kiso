@@ -29,7 +29,8 @@ final class Helper {
 	private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 	private func err(_ code: String, _ extra: [String: Any] = [:]) -> [String: Any] { var o = extra; o["ok"] = false; o["error"] = code; return o }
 
-	func willSleep() { flights.cancel(); locked { asleep = true; pages.removeAll() }; restoreManual() }
+	// the state first, then the flights: an action that arrives between the two finds the state already gone
+	func willSleep() { locked { asleep = true; pages.removeAll() }; flights.cancel(); restoreManual() }
 	func didWake() { locked { asleep = false } }
 	func ended(_ pid: pid_t) { allowed.forget(pid); workers.forget(pid); _ = locked { manual.remove(pid) } }
 
@@ -51,8 +52,8 @@ final class Helper {
 	private func permissionGone() -> [String: Any]? {
 		let now = permissions()
 		for name in ["accessibility", "screenRecording"] where now[name] != true {
-			flights.cancel()
 			locked { gone = name; pages.removeAll() }
+			flights.cancel()
 			return err("PERMISSION_GONE", ["permission": name, "message": "macOS took away Kiso Computer's \(name == "accessibility" ? "Accessibility" : "Screen Recording") permission."])
 		}
 		return nil
@@ -91,8 +92,18 @@ final class Helper {
 		let call = req["call"] as? String ?? "", conversation = req["conversation"] as? String ?? ""
 		switch call {
 		case "stop": flights.cancel(conversation: conversation)
-		case "close": if let p = req["page"] as? Int { flights.cancel(page: p, conversation: conversation) }
-		case "revoke": if let b = req["bundle_id"] as? String { flights.cancel(conversation: conversation, bundleId: b) }
+		// close and revoke take away the page or grant here, in the order of arrival, then cancel: an action that arrives after them
+		// finds nothing to act on, and one that arrived before is cancelled
+		case "close":
+			if let p = req["page"] as? Int {
+				locked { if pages[p]?.conversation == conversation { pages[p] = nil } }
+				flights.cancel(page: p, conversation: conversation)
+			}
+		case "revoke":
+			if let b = req["bundle_id"] as? String {
+				// red: the grant stays until the handler
+				flights.cancel(conversation: conversation, bundleId: b)
+			}
 		case let c where Helper.actions.contains(c):
 			let gate = Gate(), page = req["page"] as? Int ?? -1
 			flights.begin(gate, page: page, conversation: conversation, bundleId: locked { pages[page]?.bundleId } ?? "")
@@ -265,6 +276,7 @@ final class Helper {
 	private let noTarget = "This names no control of the window. Look at it, then name one of its controls from the outline."
 
 	private func act(_ call: String, _ req: [String: Any], _ conversation: String, _ gate: Gate) -> [String: Any] {
+		var unknownApps: [String] = []
 		let target = req["target"] as? Int
 		let point = (req["x"] as? Double).flatMap { x in (req["y"] as? Double).map { (x, $0) } }
 		// every action names a control of the outline (a menu, its path); a point only for a click
@@ -275,9 +287,9 @@ final class Helper {
 		if call == "press" {
 			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
 			if mods.isEmpty ? !keys.contains(key) : !combos.contains((mods + [key]).joined(separator: "+")) { return err("REFUSED", ["why": "shortcut_not_on_list"]) }
-			if let (why, unknown) = keysRefusal(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { $0.processIdentifier }) {
-				return err("REFUSED", ["why": why, "apps_unknown": unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName }])
-			}
+			let keys = keysCheck(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { $0.processIdentifier }, target: page.pid)
+			unknownApps = keys.unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
+			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps]) }
 		}
 		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }
 		guard ["click", "set", "menu"].contains(call), call != "click" || target != nil else {
@@ -315,15 +327,18 @@ final class Helper {
 		for pid in idle { _ = workers.run(pid, within: 0.5) { AXUIElementSetAttributeValue(AX.app(pid), "AXManualAccessibility" as CFString, kCFBooleanFalse) } }
 	}
 
-	/// Why no key may be sent now, and the apps that did not answer. Under macOS's per-app grant a key may reach an app not chosen:
-	/// every running app is asked afresh, at once, with one wait of at most `within`. Any app turned away refuses. So does one that
-	/// does not answer in time: an app left out of the grant answers at once, so an unknown one is likely busy, but it cannot be told
-	/// from one left out, and a key is the one action whose landing the engine cannot hold to an element it chose.
-	func keysRefusal(_ pids: [pid_t], within: Double = 0.5) -> (String, [pid_t])? {
-		let now = allowed.all(pids, within: within)
-		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", []) }
+	/// Whether a key may go while macOS may grant per app. Every app is asked afresh at once, with one wait. A definite no from any
+	/// app refuses (`keys_under_per_app_grant`): a per-app grant is in use. The app the key goes to must itself answer yes in the same
+	/// ask (`keys_unprovable`). Another app still unknown after the wait does not refuse: an app left out of the grant answers no at
+	/// once, so unknown means busy or hung, and the key goes by postToPid to the one process whose element and window were just
+	/// proven focused. The unknown apps are returned, so that main can log them.
+	func keysCheck(_ pids: [pid_t], target: pid_t, within: Double = 0.5) -> (refusal: String?, unknown: [pid_t]) {
+		let now = allowed.all(Array(Set(pids + [target])), within: within)
 		let unknown = now.filter { $0.value == nil }.map { $0.key }.sorted()
-		return unknown.isEmpty ? nil : ("keys_unprovable", unknown)
+		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", unknown) }
+		// red: any app unknown refuses
+		if !unknown.isEmpty || now[target] != .some(true) { return ("keys_unprovable", unknown) }
+		return (nil, unknown)
 	}
 
 	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this

@@ -108,11 +108,13 @@ expect(granted("a") != "no" && granted("b") == "no", "the list of conversation b
 expect(h.handle(["call": "open", "bundle_id": b, "conversation": "b"])["error"] as? String == "NOT_ALLOWED", "conversation b cannot open a page of a's app")
 expect(h.handle(["call": "revoke", "bundle_id": b, "conversation": "b"])["ok"] as? Bool == true && granted("a") != "no", "a revoke in b leaves a's grant")
 expect(h.handle(["call": "open", "bundle_id": b, "conversation": "a"])["error"] as? String == "PERMISSION_GONE", "conversation a gets past the grant to the permissions")
+_ = h.arrive(["call": "revoke", "bundle_id": b, "conversation": "a"])
+expect(granted("a") == "no", "a revoke takes the grant away as it arrives, before its own handling")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.ok(out.trim().split("\n").length === 7 || out.startsWith("ok no app"), out);
+	assert.ok(out.trim().split("\n").length === 8 || out.startsWith("ok no app"), out);
 });
 
 test("main's client reads a line split anywhere, Chinese included, and a 5 MB line in small pieces fast", async () => {
@@ -278,11 +280,14 @@ let slowApp = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allow
 	return pid == 3 ? false : true
 }))
 var t = Date()
-let refusal = slowApp.keysRefusal([1, 2], within: 0.5)
-expect(refusal?.0 == "keys_unprovable" && refusal?.1 == [2] && Date().timeIntervalSince(t) < 0.8, "an app that does not answer in time refuses keys, and is named")
+let hungOther = slowApp.keysCheck([1, 2], target: 1, within: 0.5)
+expect(hungOther.refusal == nil && hungOther.unknown == [2] && Date().timeIntervalSince(t) < 0.8, "another app that does not answer in time does not refuse keys, and is named")
 t = Date()
-expect(slowApp.keysRefusal([1, 3, 4, 5], within: 0.5)?.0 == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 0.3, "an app turned away, never asked before, refuses keys at its first press")
-expect(Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true })).keysRefusal([1, 4, 5]) == nil, "every app allowed: keys may go")
+expect(slowApp.keysCheck([1, 2], target: 2, within: 0.5).refusal == "keys_unprovable", "the app the key goes to, not answering: refused")
+t = Date()
+expect(slowApp.keysCheck([1, 3, 4, 5], target: 1, within: 0.5).refusal == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 0.3, "an app turned away, never asked before, refuses keys at its first press")
+expect(slowApp.keysCheck([1, 2, 3], target: 1, within: 0.5).refusal == "keys_under_per_app_grant", "a no refuses even with another app unknown")
+expect(Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true })).keysCheck([1, 4, 5], target: 4).refusal == nil, "every app allowed: keys may go")
 
 // set refuses what type and press refuse
 expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}", enabled: true), replaceWhole: true) == "password_field", "set refuses a field that shows a run of mask characters")
@@ -302,5 +307,5 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 17, out);
+	assert.equal(out.trim().split("\n").length, 19, out);
 });
