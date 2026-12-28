@@ -43,42 +43,84 @@ enum Scroll {
 			let now = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue ?? -1
 			return abs(now - to) < 0.001 ? ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now] : Act.fail("UNCERTAIN", ["result": "uncertain", "why": "bar_reads_otherwise"])
 		}
-		// 2. by the page: the first element just past the visible edge
-		if let past = firstPast(area, frame, way), AX.actions(past).contains("AXScrollToVisible") {
+		// 2. by the page: an element about one view past the visible edge, scrolled into view, and the page read back
+		if way == .up || way == .down, let aim = target(area, view: frame, way: way, read: { e in
+			let (got, r) = AX.batch(e, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute])
+			guard r == .success else { return nil }
+			let f = AX.point(got[kAXPositionAttribute]).flatMap { p in AX.size(got[kAXSizeAttribute]).map { CGRect(origin: p, size: $0) } }
+			return (f, AX.elements(got[kAXChildrenAttribute]))
+		}), AX.actions(aim).contains("AXScrollToVisible") {
+			let before = position(aim)
 			guard gate.claim() else { return Act.notSent }
-			return Act.sentAnswer(AXUIElementPerformAction(past, "AXScrollToVisible" as CFString), ["effect": "scrolled", "route": "scroll_to_visible"])
+			let r = AXUIElementPerformAction(aim, "AXScrollToVisible" as CFString)
+			if r != .success { return Act.sentAnswer(r, [:]) }
+			return moved(before, position(aim), "scroll_to_visible")
 		}
 		// 3. a wheel event to the app at the area's centre
 		let amount = Int32((vertical ? size.height : size.width) * 0.9)
 		let delta = (way == .down || way == .right) ? -amount : amount
 		guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: vertical ? delta : 0, wheel2: vertical ? 0 : delta, wheel3: 0) else { return Act.fail("NO_ROUTE", ["why": "no_event"]) }
 		wheel.location = CGPoint(x: frame.midX, y: frame.midY)
+		let marker = AX.elements(got[kAXChildrenAttribute]).first, before = marker.flatMap(position)
 		guard gate.claim() else { return Act.notSent }
 		wheel.postToPid(pid)
-		return ["ok": true, "effect": "wheel_sent", "route": "wheel_to_pid", "pixels": Int(amount)]
+		Thread.sleep(forTimeInterval: 0.15)
+		return moved(before, marker.flatMap(position), "wheel_to_pid")
 	}
 
-	/// The first element, in reading order, that lies wholly past the area's visible edge in `way`; at most 400 looked at.
-	private static func firstPast(_ area: AXUIElement, _ frame: CGRect, _ way: Way) -> AXUIElement? {
-		var stack = AX.elements(AX.get(area, kAXChildrenAttribute).0).reversed() as [AXUIElement], looked = 0
-		var last: AXUIElement?   // up or left: the last one past the edge is the nearest
-		while let e = stack.popLast(), looked < 400 {
+	private static func position(_ e: AXUIElement) -> CGPoint? { AX.point(AX.get(e, kAXPositionAttribute).0) }
+
+	/// Whether the page moved, read back: nothing moved is not "scrolled".
+	static func moved(_ before: CGPoint?, _ after: CGPoint?, _ route: String) -> [String: Any] {
+		guard let b = before, let a = after else { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": route, "why": "position_unread"]) }
+		let by = Int((a.y - b.y).rounded()), across = Int((a.x - b.x).rounded())
+		// red: sent is scrolled
+		if by == 0 && across == 0 && false { return Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": route, "message": "The scroll was sent and nothing moved: the area may be at its end."]) }
+		return ["ok": true, "effect": "scrolled", "route": route, "moved": [across, by]]
+	}
+
+	/// The element to scroll into view so that the page moves about one view: wholly past the edge, no taller than half the view,
+	/// and the farthest one still within one view of it. The walk skips what lies outside that band (budget: 3,000 elements read), and
+	/// a long list's children (laid out top to bottom) are searched by halves for where the band begins, so that a long page is searched
+	/// where the view is, not from its top.
+	static func target<T>(_ root: T, view: CGRect, way: Way, budget: Int = 3_000, read: (T) -> (CGRect?, [T])?) -> T? {
+		let band = way == .down ? CGRect(x: view.minX, y: view.maxY, width: view.width, height: view.height)
+			: CGRect(x: view.minX, y: view.minY - view.height, width: view.width, height: view.height)
+		var stack: [T] = [root], looked = 0, best: (T, CGFloat)? = nil
+		while let e = stack.popLast(), looked < budget {
 			looked += 1
-			let (got, r) = AX.batch(e, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute])
-			if r != .success { continue }
-			if let p = AX.point(got[kAXPositionAttribute]), let s = AX.size(got[kAXSizeAttribute]), s.width > 0, s.height > 0 {
-				let past: Bool
-				switch way {
-				case .down: past = p.y >= frame.maxY
-				case .up: past = p.y + s.height <= frame.minY
-				case .right: past = p.x >= frame.maxX
-				case .left: past = p.x + s.width <= frame.minX
+			guard let (frame, kids) = read(e) else { continue }
+			if let f = frame, f.height > 0 {
+				if f.maxY <= band.minY || f.minY >= band.maxY { continue }   // nothing of it in the band
+				// red: down takes the first one past the edge
+				if way == .down && f.minY >= view.maxY { return e }
+				if f.height <= view.height / 2 && f.minY >= band.minY && f.maxY <= band.maxY {
+					// down: the lowest that ends within the band; up: the highest that starts within it
+					let score = way == .down ? f.maxY : -f.minY
+					if best == nil || score > best!.1 { best = (e, score) }
 				}
-				if past && (way == .down || way == .right) { return e }
-				if past { last = e; continue }
 			}
-			stack.append(contentsOf: AX.elements(got[kAXChildrenAttribute]).reversed())
+			stack.append(contentsOf: inBand(kids).reversed())
 		}
-		return last
+		return best?.0
+
+		/// The children that may reach into the band: all of a short list; of a long one, from the first that ends below the band's top
+		/// to the first that starts below its bottom.
+		func inBand(_ kids: [T]) -> ArraySlice<T> {
+			// red: every child, from the top
+			guard kids.count > 64 && false else { return kids[...] }
+			var lo = 0, hi = kids.count
+			while lo < hi {
+				let mid = (lo + hi) / 2
+				looked += 1
+				if let f = read(kids[mid])?.0, f.height > 0, f.maxY <= band.minY { lo = mid + 1 } else { hi = mid }
+			}
+			var end = lo
+			while end < kids.count, end - lo < budget {
+				if let f = read(kids[end])?.0, f.minY >= band.maxY { break }
+				end += 1
+			}
+			return kids[lo..<end]
+		}
 	}
 }

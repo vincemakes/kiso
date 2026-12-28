@@ -102,7 +102,7 @@ const stopped = await k.call({ call: "stop" });
 r = await typing;
 look = await k.call({ call: "look", page: page.page, picture: false });
 const held = (row(look, "Name")?.value ?? "").length;
-check(r.error === "STOPPED" && r.went_in < 2000 && held === r.went_in, `stop during a type of 2,000: ${r.went_in} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
+check(r.error === "STOPPED" && r.confirmed < 2000 && held === r.confirmed, `stop during a type of 2,000: ${r.confirmed} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
 r = await k.call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, text: "secret" });
 check(r.error === "REFUSED" && r.why === "password_field", `type into the password field: refused (${r.why ?? r.error})`);
 // press: focus proven first; then, with the password field focused, Secure Input refuses every key

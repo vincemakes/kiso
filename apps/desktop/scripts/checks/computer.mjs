@@ -327,6 +327,28 @@ expect(Type.within(String(repeating: "a", count: 2000)) > 15, "2,000 characters 
 for k in ["return", "tab", "escape", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "forwarddelete"] where Keys.event(k, []) == nil { expect(false, "no event for \\(k)") }
 expect(Keys.event("return", [])?.0 == 36 && Keys.event("c", ["cmd"])?.1 == .maskCommand && Keys.event("z", ["cmd", "shift"])?.1 == [.maskCommand, .maskShift], "keys and shortcuts as the system's codes and flags")
 expect(Keys.event("q", ["cmd"]) == nil && Keys.event("c", ["ctrl"]) == nil, "a key or a modifier off the list has no event")
+// what is said of a run that stopped: never "nothing went in" after a write that succeeded
+let formatted = Type.partial("", String(repeating: "a", count: 40), String(repeating: "a", count: 40), "field_reads_otherwise")
+expect(formatted["result"] as? String == "uncertain" && formatted["maybe_in"] as? Int == 40 && !((formatted["message"] as? String) ?? "").contains("0 of 40"), "a field that formats the text: the 40 written may be in, not 0 went in")
+let later = Type.partial(String(repeating: "a", count: 64), String(repeating: "b", count: 32), String(repeating: "x", count: 300), "field_reads_otherwise")
+expect(later["confirmed"] as? Int == 64 && later["maybe_in"] as? Int == 32, "after two chunks: 64 confirmed, the next 32 may be in")
+expect(Type.partial(String(repeating: "a", count: 64), nil, String(repeating: "x", count: 300), "stopped")["result"] as? String == "partial", "a stop between chunks: exactly what is confirmed")
+expect(Type.within(String(repeating: "a", count: 50_000)) < 90, "one call's deadline has an upper bound")
+let plainField = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextArea", subrole: "", name: "Notes", value: "", enabled: true), frame: .zero)
+expect(Type.type(plainField, text: String(repeating: "a", count: 10_001), window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "too_long", "one type takes at most 10,000 characters, refused before anything is read")
+// a key not sent after focus was set is known, not uncertain
+expect(Keys.keyNotSent("focus_unproven")["error"] as? String == "KEY_NOT_SENT" && Keys.keyNotSent("focus_unproven")["result"] as? String == "not_sent", "focus set, no key sent: a plain answer")
+// scroll by the page: about one view, in both directions, far down a long page
+struct LongPage { let rows: Int; let at: Int }   // rows of 20 points; row \\(at) at the view's top
+let view = CGRect(x: 0, y: 0, width: 400, height: 500), long = LongPage(rows: 5000, at: 4000)
+func readPage(_ n: Int) -> (CGRect?, [Int])? {
+	if n == 0 { return (CGRect(x: 0, y: CGFloat(-long.at * 20), width: 400, height: CGFloat(long.rows * 20)), Array(1...long.rows)) }
+	return (CGRect(x: 0, y: CGFloat((n - long.at) * 20), width: 400, height: 20), [])
+}
+expect(Scroll.target(0, view: view, way: .down, read: readPage) == 4049, "down: the row about one view below, not the next line")
+expect(Scroll.target(0, view: view, way: .up, read: readPage) == 3975, "up: the row about one view above, not near the top")
+expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: 100), "wheel_to_pid")["error"] as? String == "NO_EFFECT", "nothing moved is not scrolled")
+expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: -380), "scroll_to_visible")["ok"] as? Bool == true, "the page read back where it moved")
 // one step of a scroll bar is one view
 expect(abs(Scroll.next(0, way: .down, visible: 100, total: 500) - 0.25) < 1e-9, "100 of 500 shown: a quarter of the bar a step")
 expect(Scroll.next(0.9, way: .down, visible: 100, total: 500) == 1 && Scroll.next(0.1, way: .up, visible: 100, total: 500) == 0, "never past either end")
@@ -334,5 +356,5 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 11, out);
+	assert.equal(out.trim().split("\n").length, 21, out);
 });

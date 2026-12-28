@@ -30,6 +30,12 @@ enum Keys {
 
 	static func secureInput() -> Bool { IsSecureEventInputEnabled() }
 
+	/// Focus was set on the element, and then no key was sent: known, so a plain answer, never uncertain.
+	static func keyNotSent(_ why: String) -> [String: Any] {
+		// red: uncertain
+		Act.fail("UNCERTAIN", ["why": why, "result": "focus_set_key_not_sent", "focus_set": true, "message": "Kiso Computer moved focus to the control, then sent no key."])
+	}
+
 	/// Focus proven: the element reads focused itself, and its window is the app's focused window.
 	static func focused(_ held: Held, _ window: AXUIElement, pid: pid_t) -> Bool {
 		guard (AX.get(held.element, kAXFocusedAttribute).0 as? Bool) == true else { return false }
@@ -49,11 +55,9 @@ enum Keys {
 			Thread.sleep(forTimeInterval: 0.05)
 		}
 		// proven again just before the key, since focus can move between the two
-		guard focused(held, window, pid: pid), !secureInput() else {
-			return Act.fail(gate.sent ? "UNCERTAIN" : "REFUSED", ["why": "focus_unproven", "result": gate.sent ? "focus_set_key_not_sent" : "not_sent"])
-		}
+		guard focused(held, window, pid: pid), !secureInput() else { return gate.sent ? keyNotSent("focus_unproven") : Act.fail("REFUSED", ["why": "focus_unproven", "result": "not_sent"]) }
 		guard gate.claim(), let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
-			let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return gate.sent ? Act.fail("UNCERTAIN", ["result": "focus_set_key_not_sent"]) : Act.notSent }
+			let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return gate.sent ? keyNotSent("cancelled") : Act.notSent }
 		down.flags = flags
 		up.flags = flags
 		down.postToPid(pid)
