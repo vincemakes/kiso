@@ -41,7 +41,7 @@ final class Workers {
 			self.lock.lock(); box.value = [r]; worker.hung = false; self.lock.unlock()
 			done.signal()
 		}
-		done.wait(); let timedOut = seconds < 0 // red: no deadline yet
+		let timedOut = done.wait(timeout: .now() + seconds) == .timedOut
 		lock.lock(); defer { lock.unlock() }
 		if let r = box.value.first { return .done(r) }
 		if timedOut { worker.hung = true }

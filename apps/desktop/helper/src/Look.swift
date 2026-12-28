@@ -33,7 +33,7 @@ struct Fields: Equatable {
 
 	/// What the model is shown: never a password field's value, nor a run of mask characters.
 	var shown: String {
-		// red: nothing hidden yet
+		if secure || (!value.isEmpty && value.allSatisfy { "•●*".contains($0) }) { return "<hidden>" }
 		return String(value.prefix(500))
 	}
 }
