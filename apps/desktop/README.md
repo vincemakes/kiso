@@ -39,6 +39,10 @@ Another program on the Mac must not be able to run its own code as Kiso and so u
   (`--remote-debugging-port`, `--*-cmd-prefix`, …);
 - runs background tasks with its own Node (`Contents/Helpers/kiso-node`, identifier `work.kiso.desktop.node`), which is not Kiso.
 
+One cost: with `NODE_OPTIONS` off, Electron also ignores `NODE_EXTRA_CA_CERTS`. Behind a company proxy whose certificate authority
+reaches Kiso only through that variable, the packaged app's requests to the model's provider are refused; `kiso web` and the
+development build still read it.
+
 Signed ad hoc, two things stay open, and only a signer with a team closes them: library validation is off (Electron's frameworks have
 no team), so a library that code already inside Kiso loads is not checked; and an edited bundle signed again ad hoc has a valid
 signature, told apart from the real one only by its hash. Either way an edit breaks the signature the build made, which

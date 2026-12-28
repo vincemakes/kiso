@@ -50,10 +50,17 @@ team, and validation admits only the main program's team. So:
   each build.
 - **`KISO_DESKTOP_SIGN_IDENTITY`**, an identity the owner already has: every piece of code is signed from the inside out with it,
   hardened. With a team, `disable-library-validation` is left out, and the requirement is the identifier and the team. A self-signed
-  identity has no team: validation stays off, but the requirement no longer changes with each build.
+  identity has no team: validation stays off, but the requirement no longer changes with each build. A named signer also adds
+  `--timestamp`, which notarization requires; ad hoc signing has none.
 - The build never makes, imports or picks an identity. The path with one is not run in CI.
+- Notarization is not part of this change. It waits until the owner's Apple developer account exists, and then needs only a step
+  after the signing: submit, wait, staple.
 
 ## 3. Background tasks
+
+The packaged app names that Node and the runner's unpacked copy to the host as `KISO_TASK_NODE` and `KISO_TASK_RUNNER`. The task
+hub takes both once and removes them from the host's environment, so the commands the model runs do not inherit them: a `kiso web`
+or a development build started from there would otherwise use this app's Node and runner (`scripts/checks/task-node.mjs`).
 
 The runner (ADR-0058) was the app's Electron as Node. The fuse lives in `Electron Framework`, which main and every helper load, so no
 Electron program of the bundle can keep it. The runner must outlive the app (`proofs/app.mjs` holds that a task goes on after a quit).
@@ -81,3 +88,9 @@ debugger: they run on a copy of the packaged app, the same bytes but for the ins
 373 MB on disk, from 311 (the archive saves about 19 MB, the stripped Node adds 87 MB). Start: loading the host's modules from the
 archive took 57 ms against 67 ms from plain files; the process ran as long. The first start after any signing takes 3 to 5 s, before
 and after.
+
+The NODE_OPTIONS fuse also turns off `NODE_EXTRA_CA_CERTS`. Measured on Electron 45.7.0, run as Node, against a local TLS server whose
+certificate authority was named only there: trusted with the fuse on, refused with it off. A person behind a company proxy whose
+authority reaches Kiso only through that variable loses it in the packaged app: the host's requests to the model's provider would
+be refused. The development build and `kiso web` keep it, and so do the background tasks' commands, which run with the bundled Node.
+Main's own start with the fuse off was not measured, since it opens a window.
