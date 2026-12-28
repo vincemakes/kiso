@@ -64,6 +64,9 @@ func peer(_ fd: Int32) -> (audit_token_t, pid_t)? {
 	return (token, pid)
 }
 
+let writing = NSLock()
+func answer(_ fd: Int32, _ o: [String: Any]) { writing.lock(); writeLine(fd, o); writing.unlock() }
+
 func serve(_ fd: Int32) -> Never {
 	var buffer = Data(), chunk = [UInt8](repeating: 0, count: 65536)
 	while true {
@@ -73,10 +76,13 @@ func serve(_ fd: Int32) -> Never {
 		while let nl = buffer.firstIndex(of: 0x0a) {
 			let line = buffer.subdata(in: buffer.startIndex..<nl)
 			buffer.removeSubrange(buffer.startIndex...nl)
-			guard let req = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { writeLine(fd, ["ok": false, "error": "BAD_REQUEST"]); continue }
-			var out = helper.handle(req)
-			out["id"] = req["id"] ?? NSNull()
-			writeLine(fd, out)
+			guard let req = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { answer(fd, ["ok": false, "error": "BAD_REQUEST"]); continue }
+			// each call is answered as it ends, so that a call on an app that does not answer holds up no other
+			DispatchQueue.global().async {
+				var out = helper.handle(req)
+				out["id"] = req["id"] ?? NSNull()
+				answer(fd, out)
+			}
 		}
 	}
 }

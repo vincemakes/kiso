@@ -1,6 +1,7 @@
 // Kiso Computer's pieces that can be checked without the app (ADR-0071): its source never calls the two functions that could make
 // macOS prompt; asking whether macOS allows an app never waits on one that does not answer; an answer is written whole; grants belong
-// to a conversation; main's client reads lines whole, fast, and with every character; and it finds no helper in a Kiso without one.
+// to a conversation; main's client reads lines whole, fast, and with every character; it finds no helper in a Kiso without one; and
+// the engine's workers, what decides that an element is still the one looked at, and what the model is shown of a password field.
 // Nothing here asks macOS for a permission or opens a window: the helper's files are compiled with a test program of their own.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -138,4 +139,60 @@ test("main's client reads a line split anywhere, Chinese included, and a 5 MB li
 	assert.equal(got.length, 1);
 	assert.equal(got[0].length, 5 * 1024 * 1024);
 	assert.ok(took < 500, `a 5 MB line in 1 KB pieces took ${Math.round(took)} ms`);
+});
+
+const engineProbe = `
+import ApplicationServices
+import Foundation
+var failed = 0
+func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what); if !ok { failed += 1 } }
+
+// a hung app: its call ends late, its next one answers at once, and another app's call goes on
+let w = Workers(maxHung: 2)
+var t = Date()
+if case .late = w.run(1, within: 0.2, { Thread.sleep(forTimeInterval: 1.5); return 1 }) { expect(Date().timeIntervalSince(t) < 0.5, "a call past its deadline ends at the deadline") } else { expect(false, "a call past its deadline ends late") }
+t = Date()
+if case .hung = w.run(1, within: 1, { 2 }) { expect(Date().timeIntervalSince(t) < 0.05, "the hung app's next call answers at once") } else { expect(false, "the hung app's next call answers hung") }
+t = Date()
+if case .done(let v) = w.run(2, within: 1, { 3 }) { expect(v == 3 && Date().timeIntervalSince(t) < 0.1, "another app's call goes on") } else { expect(false, "another app's call goes on") }
+_ = w.run(3, within: 0.1, { Thread.sleep(forTimeInterval: 1.5); return 4 })
+if case .busy = w.run(4, within: 1, { 5 }) { expect(true, "past the most hung apps, a new app is refused") } else { expect(false, "past the most hung apps, a new app is refused") }
+Thread.sleep(forTimeInterval: 1.6)
+if case .done(let v) = w.run(1, within: 1, { 6 }) { expect(v == 6, "once its call returns, the app is answered again") } else { expect(false, "once its call returns, the app is answered again") }
+
+// a sent action is marked before a late answer is read
+let s = Sent()
+expect(!s.yes, "nothing sent yet")
+s.mark()
+expect(s.yes, "sent")
+
+// still the one looked at: role, name, value, enabled; a frame is not among them
+let a = Fields(role: "AXButton", subrole: "", name: "Press", value: "", enabled: true)
+expect(a == Fields(role: "AXButton", subrole: "", name: "Press", value: "", enabled: true), "the same fields are the same element")
+expect(a != Fields(role: "AXButton", subrole: "", name: "Press", value: "", enabled: false), "disabled since: changed")
+expect(a != Fields(role: "AXButton", subrole: "", name: "Pressed", value: "", enabled: true), "renamed since: changed")
+expect(a != Fields(role: "AXCheckBox", subrole: "", name: "Press", value: "", enabled: true), "another role: changed")
+
+// what the model is shown
+expect(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "Password", value: "hunter2", enabled: true).shown == "<hidden>", "a password field's value is hidden")
+expect(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\u{2022}\u{2022}\u{2022}\u{2022}", enabled: true).shown == "<hidden>", "a run of mask characters is hidden")
+expect(Fields(role: "AXTextField", subrole: "", name: "Name", value: "Ada", enabled: true).shown == "Ada", "a plain value is shown")
+expect(Fields([kAXRoleAttribute: "AXTextField", kAXValueAttribute: NSNumber(value: 3), "AXPlaceholderValue": "Count"]).name == "Count" , "a field named by its placeholder")
+exit(failed == 0 ? 0 : 1)
+`;
+
+test("the engine's workers, freshness and what the model is shown, compiled alone", () => {
+	const dir = mkdtempSync(join(tmpdir(), "kiso-engine-"));
+	try {
+		const sources = readdirSync(helper).filter((f) => f.endsWith(".swift") && f !== "main.swift").map((f) => join(helper, f));
+		writeFileSync(join(dir, "main.swift"), engineProbe);
+		execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos15", "-module-cache-path", join(dir, "mc"), ...sources, join(dir, "main.swift"), "-o", join(dir, "probe")], { stdio: ["ignore", "ignore", "pipe"] });
+		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 30_000 });
+		const out = run.stdout ?? "";
+		assert.doesNotMatch(out, /FAIL/, out);
+		assert.equal(run.status, 0, out);
+		assert.equal(out.trim().split("\n").length, 15, out);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

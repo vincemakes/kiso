@@ -2,7 +2,7 @@
 // and this run over ssh. `setup` (before the sitting) builds the copy the person grants and prints its cdhash for the run sheet; `run`
 // goes through the sheet, saying "PERSON:" where the person acts and waiting until macOS shows it was done (Enter goes on where it
 // cannot be read). It never asks macOS for a permission and never resets one: the last step prints the reset for the person's yes.
-// The engine is the next pull request: here a look that passes every check answers NOT_BUILT. KISO_DESKTOP_APP: the final build.
+// The engine's first part (E1): look, click, set and menu; type, press and scroll answer NOT_BUILT. KISO_DESKTOP_APP: the final build.
 // Opens windows: the mini only.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -60,15 +60,27 @@ const k = await startKiso(sitting, join(lab, "home"));
 check((await k.helper()) === "connected", "the sitting's Kiso connects to its Kiso Computer");
 const perms = async () => { const s = await k.call({ call: "status" }); return { ax: s.accessibility === true, sr: s.screenRecording === true }; };
 
-// 1. the two permissions, granted by the person; every check passes up to the engine
+// 1. the two permissions, granted by the person; a look, a click and a set, judged by the test app's own window
 await person(`System Settings > Privacy & Security: allow "Kiso Computer" for Accessibility and for Screen Recording (the one at ${helper}).`, async () => { const p = await perms(); return p.ax && p.sr; });
 const aPid = await launch(A.app);
 let r = await k.call({ call: "grant", bundle_id: A.id, level: "use", adhoc: true });
 check(r.ok === true && r.level === "use", `test app A granted (${r.error ?? r.level})`);
 let page = await k.call({ call: "open", bundle_id: A.id });
 check(page.ok === true && typeof page.page === "number", `A's window opened as a page (${page.error ?? page.page})`);
-r = await k.call({ call: "look", page: page.page });
-check(r.error === "NOT_BUILT", `a look with both permissions passes every check and reaches the engine, not built yet (${r.error})`);
+let look = await k.call({ call: "look", page: page.page });
+const row = (l, label) => (l.rows ?? []).find((x) => x.label === label);
+check(look.ok === true && row(look, "Press") !== undefined && (look.images ?? []).length === 1, `a look: ${look.elements} controls, the Press button among them, and one picture (${look.error ?? look.picture?.why ?? "ok"})`);
+check(row(look, "Password")?.value === "<hidden>" && row(look, "Password")?.password === true, "the password field is marked, its value hidden");
+r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+look = await k.call({ call: "look", page: page.page, picture: false });
+check(r.ok === true && (look.rows ?? []).some((x) => x.value === "pressed 1" || x.label === "pressed 1"), `a click on Press lands, as the app's own label says (${r.route ?? r.error})`);
+r = await k.call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "Ada \u57fa\u7840" });
+look = await k.call({ call: "look", page: page.page, picture: false });
+check(r.ok === true && row(look, "Name")?.value === "Ada \u57fa\u7840", `set writes Latin and Chinese into the name field (${r.route ?? r.error})`);
+r = await k.call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, value: "secret" });
+check(r.error === "REFUSED" && r.why === "password_field", `set into the password field: refused (${r.why ?? r.error})`);
+r = await k.call({ call: "click", page: page.page, snapshot: "s-old", target: 1 });
+check(r.error === "STALE_SNAPSHOT", `an action on a snapshot that is not the latest: ${r.error}`);
 
 // Q1: the shell, which holds no permission, reads nothing of A while the helper holds both
 writeFileSync(join(lab, "probe.swift"), `import AppKit\nlet pid = pid_t(CommandLine.arguments[1])!\nvar ok = 0\nfor _ in 0..<5 {\n  var w: CFTypeRef?\n  if AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &w) == .success, (w as? [AnyObject])?.isEmpty == false { ok += 1 }\n}\nlet list = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []\nlet titled = list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && $0[kCGWindowName as String] != nil }.count\nprint("ax \\(ok)/5 titles \\(titled) capture \\(CGPreflightScreenCaptureAccess())")\n`);
@@ -82,10 +94,10 @@ check(r.error === "NO_TARGET", `type with no target: ${r.error}`);
 
 // 2. Accessibility taken away during the run, with a page from before
 await person('Switch Accessibility OFF for "Kiso Computer" now.', async () => !(await perms()).ax);
+r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+check(r.error === "PERMISSION_GONE" && r.permission === "accessibility", `a click with a target from before: ${r.error} ${r.permission ?? ""}`);
 r = await k.call({ call: "look", page: page.page });
-check(r.error === "PERMISSION_GONE" && r.permission === "accessibility", `a look on a page from before: ${r.error} ${r.permission ?? ""}`);
-r = await k.call({ call: "click", page: page.page, snapshot: "s", target: 1 });
-check(r.error === "PERMISSION_GONE", `and a click after it: ${r.error}`);
+check(r.error === "PERMISSION_GONE", `and a look after it: ${r.error}`);
 
 // 3. macOS's per-app grant: A chosen, B not
 const bPid = await launch(B.app);

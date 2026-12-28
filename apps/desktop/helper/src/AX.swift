@@ -1,0 +1,100 @@
+// What the engine asks of Accessibility (ADR-0071, the engine's §2), public calls only: every element with a messaging timeout, an
+// element's attributes in one round trip, an app's windows whether shown or not, and AX's errors turned into the helper's.
+import AppKit
+import ApplicationServices
+
+/// An AX error as a Swift error.
+struct AXFailure: Error { let code: AXError }
+
+enum AX {
+	/// Each AX message to an app waits at most this long: a hung app answers kAXErrorCannotComplete instead of blocking.
+	static let timeout: Float = 1.0
+
+	static func timed(_ e: AXUIElement) -> AXUIElement { AXUIElementSetMessagingTimeout(e, timeout); return e }
+	static func app(_ pid: pid_t) -> AXUIElement { timed(AXUIElementCreateApplication(pid)) }
+
+	/// What an AX error means to the helper.
+	static func code(_ e: AXError) -> String {
+		switch e {
+		case .apiDisabled: return "AX_PERMISSION"
+		case .invalidUIElement: return "STALE"
+		case .cannotComplete: return "NOT_RESPONDING"
+		case .actionUnsupported, .attributeUnsupported, .notImplemented: return "NO_ROUTE"
+		default: return "CANNOT_READ"
+		}
+	}
+
+	static func get(_ e: AXUIElement, _ name: String) -> (Any?, AXError) {
+		var v: CFTypeRef?
+		let r = AXUIElementCopyAttributeValue(e, name as CFString, &v)
+		return r == .noValue || r == .attributeUnsupported ? (nil, .success) : (v, r)
+	}
+
+	/// Several attributes in one round trip; one the element lacks is left out.
+	static func batch(_ e: AXUIElement, _ names: [String]) -> ([String: Any], AXError) {
+		var values: CFArray?
+		let r = AXUIElementCopyMultipleAttributeValues(e, names as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
+		guard r == .success, let list = values as? [Any] else { return ([:], r == .success ? .failure : r) }
+		var out: [String: Any] = [:]
+		for (n, v) in zip(names, list) {
+			if CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID(), AXValueGetType(v as! AXValue) == .axError { continue }
+			out[n] = v
+		}
+		return (out, .success)
+	}
+
+	static func point(_ v: Any?) -> CGPoint? {
+		guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
+		var p = CGPoint.zero
+		return AXValueGetValue(v as! AXValue, .cgPoint, &p) ? p : nil
+	}
+
+	static func size(_ v: Any?) -> CGSize? {
+		guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
+		var s = CGSize.zero
+		return AXValueGetValue(v as! AXValue, .cgSize, &s) ? s : nil
+	}
+
+	static func elements(_ v: Any?) -> [AXUIElement] {
+		guard let list = v as? [Any] else { return [] }
+		return list.compactMap { CFGetTypeID($0 as CFTypeRef) == AXUIElementGetTypeID() ? timed($0 as! AXUIElement) : nil }
+	}
+
+	static func element(_ v: Any?) -> AXUIElement? { elements(v.map { [$0] }).first }
+
+	static func actions(_ e: AXUIElement) -> [String] {
+		var a: CFArray?
+		return AXUIElementCopyActionNames(e, &a) == .success ? (a as? [String] ?? []) : []
+	}
+
+	static func settable(_ e: AXUIElement, _ name: String) -> Bool {
+		var b: DarwinBoolean = false
+		return AXUIElementIsAttributeSettable(e, name as CFString, &b) == .success && b.boolValue
+	}
+
+	/// The app's window to work on: its focused one, else its main one, else its first; shown or not (an app opened in the background
+	/// may have its window off screen). Its window-server number where exactly one window of the app has its frame and title.
+	static func window(_ pid: pid_t) -> Result<(AXUIElement, Int?)?, AXFailure> {
+		let app = app(pid)
+		let (got, r) = batch(app, [kAXFocusedWindowAttribute, kAXMainWindowAttribute, kAXWindowsAttribute])
+		if r != .success { return .failure(AXFailure(code: r)) }
+		guard let w = element(got[kAXFocusedWindowAttribute]) ?? element(got[kAXMainWindowAttribute]) ?? elements(got[kAXWindowsAttribute]).first else { return .success(nil) }
+		return .success((w, number(of: w, pid: pid)))
+	}
+
+	static func number(of window: AXUIElement, pid: pid_t) -> Int? {
+		let (got, r) = batch(window, [kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute])
+		guard r == .success, let p = point(got[kAXPositionAttribute]), let s = size(got[kAXSizeAttribute]) else { return nil }
+		let title = got[kAXTitleAttribute] as? String ?? ""
+		let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+		let near = { (a: CGFloat, b: CGFloat) in abs(a - b) <= 1 }
+		let same = list.filter { w in
+			guard (w[kCGWindowOwnerPID as String] as? Int32) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
+				let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+			let name = w[kCGWindowName as String] as? String ?? ""
+			return near(b["X"] ?? -1, p.x) && near(b["Y"] ?? -1, p.y) && near(b["Width"] ?? -1, s.width) && near(b["Height"] ?? -1, s.height)
+				&& (name.isEmpty || title.isEmpty || name == title)
+		}
+		return same.count == 1 ? same[0][kCGWindowNumber as String] as? Int : nil
+	}
+}
