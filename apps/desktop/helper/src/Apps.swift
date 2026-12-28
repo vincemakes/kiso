@@ -67,15 +67,4 @@ enum Apps {
 	/// Well-known password managers and wallets, by bundle id: no signal finds them reliably. What this misses is listed in ADR-0071.
 	static let secretKeepers = ["com.1password.", "com.agilebits.", "com.bitwarden.", "com.lastpass.", "org.keepassxc.", "com.dashlane.", "in.sinew.Enpass",
 		"com.keepersecurity.", "me.proton.pass", "com.nordpass.", "com.ledger.live", "io.trezor.", "org.electrum.", "com.exodus."]
-
-	/// Whether macOS lets the helper read this app now: under a per-app grant an app not chosen answers as if Accessibility were off.
-	static func macosAllows(pid: pid_t) -> Bool? {
-		if !AXIsProcessTrusted() { return nil }
-		var windows: CFTypeRef?
-		switch AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &windows) {
-		case .success, .noValue, .attributeUnsupported: return true
-		case .apiDisabled, .cannotComplete, .notImplemented: return false
-		default: return nil
-		}
-	}
 }

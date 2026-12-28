@@ -52,7 +52,7 @@ func finish(_ code: Int32) -> Never { unlink(socketPath); exit(code) }
 func writeLine(_ fd: Int32, _ o: [String: Any]) {
 	guard var d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }
 	d.append(0x0a)
-	_ = d.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+	_ = Wire.all(d) { write(fd, $0, $1) }
 }
 
 /// The peer's audit token and pid, from the socket itself.
@@ -99,5 +99,9 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 30) { if !accepted { finish(0) 
 let center = NSWorkspace.shared.notificationCenter
 center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { _ in helper.willSleep() }
 center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { _ in helper.didWake() }
+// an app that ended takes what is known of it along, so that a process with its pid again inherits nothing
+center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: nil) { note in
+	if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { helper.ended(app.processIdentifier) }
+}
 for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
 RunLoop.main.run()

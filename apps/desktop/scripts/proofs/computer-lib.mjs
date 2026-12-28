@@ -16,7 +16,8 @@ export const program = (app) => join(app, "Contents/MacOS/Kiso Computer");
 export async function kiso(app, home) {
 	const k = await start({ home: mkdtempSync(join(home, "h")), workspace: mkdtempSync(join(home, "w")), page: false, packed: app });
 	k.helper = (within = 10_000) => k.main(`(async () => { const m = process.getBuiltinModule("module").createRequire("/")(process.resourcesPath + "/app.asar/dist/computer/helper.js"); globalThis.kc = await m.startHelper(m.kisoApp(process.execPath), ${within}); return "failed" in globalThis.kc ? globalThis.kc.failed : "connected"; })()`);
-	k.call = (req) => k.main(`globalThis.kc.call(${JSON.stringify(req)})`);
+	// every call names a conversation (ADR-0071); the proofs speak for one, unless a row names another
+	k.call = (req) => k.main(`globalThis.kc.call(${JSON.stringify({ conversation: "proof", ...req })})`);
 	k.close = () => k.main("(globalThis.kc.close?.(), 0)");
 	k.stop = async () => {
 		try { process.kill(k.pid, "SIGKILL"); } catch {}

@@ -50,20 +50,36 @@ export async function startHelper(kiso: string, within = 10_000): Promise<Helper
 	return link;
 }
 
-function connect(path: string, dir: string): Promise<HelperLink | undefined> {
+/**
+ * The helper's answers, one per line, from text decoded as it arrives (a character may lie across two chunks). Only the new chunk is
+ * searched, and a line's pieces are joined once, so that a long line (a picture of some MB) costs its length once, not once per chunk.
+ */
+export class Lines {
+	private buffer = "";
+	push(text: string): string[] {
+		// red: the whole buffer searched again for every chunk
+		this.buffer += text;
+		const out: string[] = [];
+		for (let nl = this.buffer.indexOf("\n"); nl >= 0; nl = this.buffer.indexOf("\n")) {
+			out.push(this.buffer.slice(0, nl));
+			this.buffer = this.buffer.slice(nl + 1);
+		}
+		return out;
+	}
+}
+
+/** The connection to a helper already listening at `path`; `dir` is removed when it closes. Exported for the checks. */
+export function connect(path: string, dir: string): Promise<HelperLink | undefined> {
 	return new Promise((resolve) => {
 		const socket: Socket = createConnection(path);
 		const waiting = new Map<number, (a: Answer) => void>();
 		let next = 0;
-		let buffer = "";
+		const lines = new Lines();
 		let ended = (): void => undefined;
 		const closed = new Promise<void>((r) => (ended = r));
 		socket.once("error", () => resolve(undefined));
-		socket.on("data", (d) => {
-			buffer += d.toString("utf8");
-			for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
-				const line = buffer.slice(0, nl);
-				buffer = buffer.slice(nl + 1);
+		socket.on("data", (d: Buffer) => {
+			for (const line of lines.push(d.toString("utf8"))) {
 				let answer: Answer;
 				try {
 					answer = JSON.parse(line) as Answer;
