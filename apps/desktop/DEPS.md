@@ -13,5 +13,10 @@ Every dependency of `apps/desktop`. A new one is a plan change; the dependency g
 | `@xterm/addon-fit` | sizes the terminal to its view |
 | `@xterm/addon-web-links` | a plain address in the terminal, opened in the Browser tab on a press with ⌘ |
 
+Not an npm package, and so not in `package.json`: **Node 22.24.0** for Apple silicon, from nodejs.org, pinned by version and SHA-256 in
+`scripts/app.mjs` and checked to be signed by its publisher (team HX7739G8FX). The packaged app carries it as
+`Contents/Helpers/kiso-node`, signed with the app, to run the background tasks' runner, since the app's Electron cannot run as Node
+(ADR-0070). It is downloaded by `npm run app` only, once, into `~/Library/Caches/kiso-desktop`.
+
 All are installed in this folder only, from its own lockfile: `apps/desktop` is not one of the root's npm workspaces.
 The web app's host (`@vincemakes/kiso-web`) and TypeScript come from the repository's root.

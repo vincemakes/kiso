@@ -21,6 +21,34 @@ open release/mac-arm64/Kiso.app
 
 A copy that was downloaded or sent is stopped by macOS, since no Apple developer signed it: build it where it is used.
 
+The build downloads Node once (pinned, checked against its published sum and its publisher's signature, kept in
+`~/Library/Caches/kiso-desktop`): the background tasks run with it. It signs ad hoc, which needs no secret. To sign with an identity
+already in your keychain, name it: `KISO_DESKTOP_SIGN_IDENTITY="Developer ID Application: …" npm run app`. The build never makes or
+picks one.
+
+### Hard to borrow
+
+Another program on the Mac must not be able to run its own code as Kiso and so use what you allowed Kiso to do
+([ADR-0070](../../docs/adrs/0070-hardened-app.md)). The packaged app:
+
+- cannot run as plain Node, ignores `NODE_OPTIONS`, and opens no debugger (`--inspect`, SIGUSR1): Electron's fuses are set;
+- has the hardened runtime: no library from `DYLD_INSERT_LIBRARIES` (while System Integrity Protection is on), no debugger attaching;
+- reads its code from one archive, `app.asar`, whose hash is in `Info.plist` under the signature, and checks each file as it reads it.
+  A changed file is refused, before start and while it runs. Electron's own fallback app, which runs any script, is not in the bundle;
+- ends at once when started with a switch that would let another program drive its page or start its processes
+  (`--remote-debugging-port`, `--*-cmd-prefix`, …);
+- runs background tasks with its own Node (`Contents/Helpers/kiso-node`, identifier `work.kiso.desktop.node`), which is not Kiso.
+
+One cost: with `NODE_OPTIONS` off, Electron also ignores `NODE_EXTRA_CA_CERTS`. Behind a company proxy whose certificate authority
+reaches Kiso only through that variable, the packaged app's requests to the model's provider are refused; `kiso web` and the
+development build still read it.
+
+Signed ad hoc, two things stay open, and only a signer with a team closes them: library validation is off (Electron's frameworks have
+no team), so a library that code already inside Kiso loads is not checked; and an edited bundle signed again ad hoc has a valid
+signature, told apart from the real one only by its hash. Either way an edit breaks the signature the build made, which
+`codesign --verify --deep --strict` shows. `node scripts/proofs/hardened.mjs`, with `KISO_DESKTOP_APP` set, tries each way on a built
+app; it opens windows.
+
 ## How it works
 
 | Process | What it does |
@@ -30,7 +58,7 @@ A copy that was downloaded or sent is stopped by macOS, since no Apple developer
 | page | sandboxed, with no Node: it talks to the host over HTTP, like any browser. Its preload (`src/preload.cts`) gives it two things: where a dropped file is, and the calls of its page tab, each checked by main |
 | sites (`src/browser/`) | a page tab of the Workbench is a real browser view, with no preload, in a partition kept in memory and apart from Kiso's own page; Kiso's own host is refused to it. `KISO_DESKTOP_VIEW=0` turns this off: a page tab is then a sandboxed frame, for addresses on this computer only |
 | the model's pages (`src/browser/tool.ts` in the host, `pages.ts` in main) | off unless the app is started with `KISO_DESKTOP_BROWSER=1`, and not finished. The model gets a `browser` tool that opens an HTML file of the folder or a local server, looks at it, clicks, types, presses keys, scrolls and goes back in it, runs a script in it and closes it. An action is checked against the snapshot it names and refused when the page changed under it (`acts.ts`); a tab's calls go one at a time (`lease.ts`). An action asks as a look does, except on a port the person allowed only to be looked at: there the first click, typing or key asks again (`using.ts`). A script asks whenever a shell command would. The conversation's Workbench gets a tab for each of its pages, beside the others: in front, it shows the model's own page, live and drawn smaller, with Kiso's edge and pointer over it and never in the model's picture; Take over, or a click or a key in it, gives it to you, and the model waits until you return it, Stop, or the page closes (`live.ts`). Twelve pages at most are open over all conversations. Its tabs stand in a window that is never shown, in a partition for each conversation; they reach only that file's server, servers the conversation's own commands run or left running, and ports you allowed; in Full access, any other port of this computer without a question, until it is left. Kiso's own address and the internet are refused always. Passwords, codes, card fields and what looks like a token are taken out of what the model reads (`redact.ts`), as well as that can be done; the picture is not cleaned |
-| background tasks | plain processes of their own. They go on when the app quits or is killed |
+| background tasks | plain processes of their own, started by the app's own Node in the packaged app (by Electron as Node in development). They go on when the app quits or is killed |
 
 - **Closing the window** hides it; runs go on. **Quitting** asks first while a run is going, then stops it as the page's Stop does.
 - **The host crashes:** it is started again at the same address and the page reconnects. After five times in a minute you are asked.

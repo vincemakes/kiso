@@ -26,6 +26,10 @@ export interface ProcessTaskBackendOptions {
 	 *  Electron app: `ELECTRON_RUN_AS_NODE=1` makes the runner a plain node
 	 *  process and keeps it out of the Dock) says so here. */
 	readonly runnerEnv?: Readonly<Record<string, string>>;
+	/** The program that runs the runner script. Default: `process.execPath`.
+	 *  The desktop app names its own Node here: its Electron cannot run as
+	 *  Node (ADR-0070). */
+	readonly program?: string;
 }
 
 export interface ProcessTaskBackend {
@@ -45,7 +49,7 @@ export function processTaskBackend(options: ProcessTaskBackendOptions = {}): Pro
 			const own = options.runnerEnv ?? {};
 			const ownNames = Object.keys(own);
 			const runnerEnv = ownNames.length === 0 ? clean : { ...clean, ...own, KISO_TASK_RUNNER_OWN_ENV: ownNames.join(",") };
-			const child = spawn(process.execPath, [runnerPath, dir], { detached: true, windowsHide: true, stdio: "ignore", env: runnerEnv });
+			const child = spawn(options.program ?? process.execPath, [runnerPath, dir], { detached: true, windowsHide: true, stdio: "ignore", env: runnerEnv });
 			child.unref();
 			const journal = join(dir, "journal.jsonl");
 			const deadline = Date.now() + (options.startTimeoutMs ?? 10_000);

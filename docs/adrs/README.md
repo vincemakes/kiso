@@ -235,6 +235,11 @@ not another recalibration)
   computer and the home network at the connection; a site's words come
   between fresh marks; a shown sign-in field hands the page to the person;
   sign-ins live in memory. PR 1 only looks — PROPOSED, 2026-12-25
+- 0070 — Kiso.app is hard to borrow: Electron's run-as-Node, NODE_OPTIONS
+  and inspector fuses off, the hardened runtime, the code in one archive
+  checked as it is read, debugging and launcher switches refused, background
+  tasks run by a pinned Node of the app's own; an optional fixed signer. What
+  an ad hoc signature leaves open is named — PROPOSED, 2026-12-28
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

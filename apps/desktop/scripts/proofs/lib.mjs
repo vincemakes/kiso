@@ -1,7 +1,9 @@
 // Shared by the window proofs: the app as a person starts it, driven from outside. Main is read through its own debugger and the page
 // through the DevTools protocol, so the app itself has no door for a proof. These open a real window: run them on a machine nobody is using.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -78,7 +80,28 @@ const started = new Set();
 process.on("exit", () => started.forEach((child) => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL")));
 
 /** Where the app and its program are. */
-export const program = () => (PACKED === undefined ? { file: createRequire(import.meta.url)("electron"), args: [DESKTOP], root: join(DESKTOP, "node_modules/electron/dist") } : { file: join(PACKED, "Contents/MacOS/Kiso"), args: [], root: PACKED });
+export const program = () => (PACKED === undefined ? { file: createRequire(import.meta.url)("electron"), args: [DESKTOP], root: join(DESKTOP, "node_modules/electron/dist") } : { file: join(proofCopy(PACKED), "Contents/MacOS/Kiso"), args: [], root: proofCopy(PACKED) });
+
+/**
+ * The packaged app's main has no debugger (ADR-0070), and these proofs read main through one: they prove a copy of it, the same bytes
+ * but for that one fuse, signed again. Made once for each build and kept beside the system's temporary files. hardened.mjs proves the
+ * app itself.
+ */
+function proofCopy(app) {
+	const seal = join(app, "Contents/_CodeSignature/CodeResources");
+	const dir = join(tmpdir(), `kiso-proof-app-${createHash("sha256").update(`${app}\n${readFileSync(seal)}`).digest("hex").slice(0, 12)}`);
+	const copy = join(dir, "Kiso.app");
+	if (existsSync(join(dir, "made"))) return copy;
+	rmSync(dir, { recursive: true, force: true });
+	execFileSync("ditto", [app, copy]);
+	const framework = join(copy, "Contents/Frameworks/Electron Framework.framework");
+	const bin = readFileSync(join(framework, "Electron Framework"));
+	bin[bin.indexOf("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX") + 32 + 2 + 3] = "1".charCodeAt(0); // EnableNodeCliInspectArguments
+	writeFileSync(realpathSync(join(framework, "Electron Framework")), bin);
+	for (const code of [framework, copy]) execFileSync("codesign", ["--force", "--sign", "-", "--options", "runtime", "--preserve-metadata=entitlements,identifier,flags", code], { stdio: "ignore" });
+	writeFileSync(join(dir, "made"), "");
+	return copy;
+}
 
 /** Start the app on a home of its own, its browser as it is by default whatever this shell has set (`env` says otherwise). `main`: an expression run in the main process, with `electron` in scope. */
 export async function start({ home, profile = join(home, "profile"), workspace, script, env = {}, args = [], page = true }) {
