@@ -1,7 +1,8 @@
 // What main may ask of the helper (ADR-0071), and every check made before a call reaches the engine. Calls are answered as they come
 // (main matches answers by id): the lock guards the helper's state only, never an engine call, and each app's calls run on its own
-// worker (Workers.swift), so a hung app never holds up the list. The engine's first part (PR E1) looks, clicks, sets and chooses from
-// menus; type, press and scroll answer NOT_BUILT until E2. The list lives in this process's memory only: it is gone when it ends.
+// worker (Workers.swift), so a hung app never holds up the list. The engine (ADR-0072) looks, clicks, sets, chooses from menus,
+// types, presses keys and scrolls; a click at a point answers NOT_BUILT until E3. The list lives in this process's memory only: it
+// is gone when it ends.
 // Grants and pages belong to a conversation: every call but hello, status and recheck names one, and a page or a grant of one
 // conversation is NOT_ALLOWED for another.
 import AppKit
@@ -129,7 +130,7 @@ final class Helper {
 		case "hello": return ["ok": true, "helper": "kiso-computer-1"]
 		case "status":
 			var s: [String: Any] = locked { ["ok": true, "grants": grants.values.reduce(0) { $0 + $1.count }, "pages": pages.count, "asleep": asleep, "gone": gone ?? NSNull()] }
-			s["engine"] = "e1"
+			s["engine"] = "e2"
 			s["apps_not_responding"] = workers.hungCount
 			for (k, v) in permissions() { s[k] = v }
 			return s
@@ -295,9 +296,7 @@ final class Helper {
 			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps]) }
 		}
 		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }
-		guard ["click", "set", "menu"].contains(call), call != "click" || target != nil else {
-			return err("NOT_BUILT", ["message": "Kiso Computer cannot \(call == "click" ? "click at a point" : call) yet."])
-		}
+		guard target != nil || call == "menu" else { return err("NOT_BUILT", ["message": "Kiso Computer cannot click at a point yet."]) }
 		// checked again just before the engine: a close, revoke or stop that came meanwhile has cancelled the gate, or taken the page
 		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED") }
 		if gate.isCancelled { return Act.notSent }
@@ -306,9 +305,20 @@ final class Helper {
 			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, path: path, gate: gate) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
-		if call == "set" {
+		switch call {
+		case "set":
 			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false
 			return engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate) }) { $0 }
+		case "type":
+			let text = req["text"] as? String ?? ""
+			return engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate) }) { $0 }
+		case "press":
+			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
+			return engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+		case "scroll":
+			guard let way = (req["direction"] as? String).flatMap(Scroll.Way.init) else { return err("BAD_REQUEST", ["why": "direction"]) }
+			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+		default: break
 		}
 		return engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 }
 	}

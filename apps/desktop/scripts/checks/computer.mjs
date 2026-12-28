@@ -309,3 +309,30 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(status, 0, out);
 	assert.equal(out.trim().split("\n").length, 19, out);
 });
+
+test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
+	const { out, status } = compiled(`${expectations}
+// 200 characters or fewer go in one write; longer text in chunks of 32, never inside a grapheme
+expect(Type.pieces(String(repeating: "a", count: 200)).count == 1, "200 characters: one write, one undo step")
+let mixed = String(repeating: "\\u{57fa}\\u{1F468}\\u{200D}\\u{1F469}\\u{200D}\\u{1F467}e\\u{0301}", count: 70)   // Chinese, a family emoji, e with an accent
+let parts = Type.pieces(mixed)
+expect(parts.count == 7 && parts.dropLast().allSatisfy { $0.count == 32 }, "210 graphemes: 32 a chunk")
+expect(parts.joined() == mixed && parts.allSatisfy { $0.unicodeScalars.first != "\\u{200D}" && $0.unicodeScalars.first != "\\u{0301}" }, "no chunk starts inside a grapheme, and together they are the text")
+// what the field should hold, counted as Accessibility counts (UTF-16)
+expect(Type.replaced("Ada \\u{1F600} x", CFRange(location: 7, length: 0), with: "\\u{57fa}") == "Ada \\u{1F600} \\u{57fa}x", "inserted after an emoji, counted in UTF-16")
+expect(Type.replaced("abc", CFRange(location: 1, length: 1), with: "Z") == "aZc", "the selection replaced")
+expect(Type.replaced("abc", CFRange(location: 2, length: 5), with: "Z") == nil, "a selection past the end is no selection")
+expect(Type.within(String(repeating: "a", count: 2000)) > 15, "2,000 characters get time for 63 chunks")
+// every key on the helper's list has an event; nothing else does
+for k in ["return", "tab", "escape", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "forwarddelete"] where Keys.event(k, []) == nil { expect(false, "no event for \\(k)") }
+expect(Keys.event("return", [])?.0 == 36 && Keys.event("c", ["cmd"])?.1 == .maskCommand && Keys.event("z", ["cmd", "shift"])?.1 == [.maskCommand, .maskShift], "keys and shortcuts as the system's codes and flags")
+expect(Keys.event("q", ["cmd"]) == nil && Keys.event("c", ["ctrl"]) == nil, "a key or a modifier off the list has no event")
+// one step of a scroll bar is one view
+expect(abs(Scroll.next(0, way: .down, visible: 100, total: 500) - 0.25) < 1e-9, "100 of 500 shown: a quarter of the bar a step")
+expect(Scroll.next(0.9, way: .down, visible: 100, total: 500) == 1 && Scroll.next(0.1, way: .up, visible: 100, total: 500) == 0, "never past either end")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 11, out);
+});
