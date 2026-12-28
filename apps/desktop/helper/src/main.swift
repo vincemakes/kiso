@@ -28,7 +28,7 @@ let pins = (FileManager.default.contents(atPath: bundle + "/Contents/Resources/p
 var tmp = [CChar](repeating: 0, count: 1024)
 confstr(_CS_DARWIN_USER_TEMP_DIR, &tmp, tmp.count)
 let lockFd = open(String(cString: tmp) + "work.kiso.desktop.computer.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-_ = lockFd // red: no one-instance lock yet
+if lockFd < 0 || flock(lockFd, LOCK_EX | LOCK_NB) != 0 { exit(75) }
 
 // the folder main made: a real folder of this user's, open to no one else, empty
 let dir = args[2]
@@ -86,7 +86,7 @@ Thread.detachNewThread {
 	while true {
 		let fd = accept(server, nil, nil)
 		if fd < 0 { continue }
-		// red: no one-connection rule yet
+		if accepted { writeLine(fd, ["ok": false, "error": "ONE_CONNECTION"]); close(fd); continue }
 		let why = peer(fd).map { Peer.refusal($0.0, pid: $0.1, helper: bundle, team: team, pins: pins) } ?? "no_peer"
 		if let w = why { writeLine(fd, ["ok": false, "error": "PEER_REFUSED", "why": w]); close(fd); continue }
 		accepted = true

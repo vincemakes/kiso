@@ -90,9 +90,9 @@ final class Helper {
 			return ["ok": true]
 		case "open":
 			guard let b = req["bundle_id"] as? String, let g = grants[b], let app = running(b) else { return err("NOT_ALLOWED") }
-			_ = g // red: any build under the bundle id
+			guard case .success(let now) = Apps.identity(pid: app.processIdentifier, bundleId: b), now == g.identity else { return err("NOT_ALLOWED", ["why": "not_the_app_granted"]) }
 			if Apps.macosAllows(pid: app.processIdentifier) == false { return notByMacos(app) }
-			// red: a lost permission not looked for
+			if let g = permissionGone() { return g }
 			guard let id = frontWindow(of: app.processIdentifier) else { return err("NO_WINDOW") }
 			pages[id] = Page(bundleId: b, pid: app.processIdentifier, windowId: id)
 			return ["ok": true, "page": id]
@@ -123,14 +123,14 @@ final class Helper {
 		guard let b = req["bundle_id"] as? String, let want = (req["level"] as? String).flatMap(Apps.Level.init) else { return err("BAD_REQUEST") }
 		guard let app = running(b) else { return err("NOT_RUNNING") }
 		let (top, why) = Apps.ceiling(app, kiso: kiso)
-		let ceiling = top ?? .use; _ = why // red: no refused kinds yet
+		guard let ceiling = top else { return err("REFUSED", ["why": why!.rawValue]) }
 		let id: Identity
 		switch Apps.identity(pid: app.processIdentifier, bundleId: b) {
 		case .failure(let r): return err("REFUSED", ["why": r.rawValue])
 		case .success(let i): id = i
 		}
 		// an app signed ad hoc is granted only when main says so, and then as this build of it only
-		// red: an app signed ad hoc granted without being asked
+		if id.adhoc && req["adhoc"] as? Bool != true { return err("REFUSED", ["why": Apps.Refusal.adhocNotAsked.rawValue, "cdhash": id.cdhash ?? ""]) }
 		if Apps.macosAllows(pid: app.processIdentifier) == false { return notByMacos(app) }
 		let level = want == .use && ceiling == .use ? Apps.Level.use : .look
 		grants[b] = Grant(level: level, identity: id)
@@ -143,7 +143,7 @@ final class Helper {
 		let target = req["target"] as? Int
 		let point = (req["x"] as? Double).flatMap { x in (req["y"] as? Double).map { (x, $0) } }
 		// every action names a control of the outline (a menu, its path); a point only for a click
-		_ = (target, point) // red: a call with no target goes on
+		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
 		guard let id = req["page"] as? Int, req["snapshot"] is String else { return err("BAD_REQUEST") }
 		guard let page = checkPage(id, use: true) else { return err("NOT_ALLOWED") }
 		if Apps.macosAllows(pid: page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return notByMacos(app) }

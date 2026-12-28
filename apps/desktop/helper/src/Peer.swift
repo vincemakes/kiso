@@ -14,7 +14,6 @@ enum Peer {
 
 	/// nil when `token` is Kiso's main process as built; else why not.
 	static func refusal(_ token: audit_token_t, pid: pid_t, helper: String, team: String?, pins: [String: String]) -> String? {
-		if true { return nil } // red: no peer check yet
 		guard let code = Code.running(audit: token) else { return "no_code" }
 		let requirement = "identifier \"work.kiso.desktop\"" + (team.map { " and anchor apple generic and certificate leaf[subject.OU] = \"\($0)\"" } ?? "")
 		if !Code.valid(code, requirement) { return "not_kiso" }
