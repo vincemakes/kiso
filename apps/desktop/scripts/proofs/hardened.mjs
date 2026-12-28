@@ -4,6 +4,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { below, checker, freePort, hostOf, scratch, sleep, waitUntil } from "./lib.mjs";
 
@@ -53,7 +54,9 @@ const home = () => ({ KISO_HOME: scratch("hardened-home"), KISO_WEB_WORKSPACE: s
 async function launch(app, { env = {}, args = [], ms = 8_000, during } = {}) {
 	rmSync(mark, { force: true });
 	const profile = scratch("hardened-profile");
-	const child = spawn(join(app, "Contents/MacOS/Kiso"), [...args, `--user-data-dir=${profile}`], { env: { ...process.env, SHLVL: "1", ...home(), KISO_DESKTOP_PORT: String(await freePort()), KISO_PROOF_MARK: mark, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+	// as Node, a switch after `-e` is a bad option and ends it before the script: the attack would then fail for the wrong reason
+	const own = env["ELECTRON_RUN_AS_NODE"] === undefined ? [`--user-data-dir=${profile}`] : [];
+	const child = spawn(join(app, "Contents/MacOS/Kiso"), [...args, ...own], { env: { ...process.env, SHLVL: "1", ...home(), KISO_DESKTOP_PORT: String(await freePort()), KISO_PROOF_MARK: mark, ...env }, stdio: ["ignore", "pipe", "pipe"] });
 	let said = "";
 	child.stdout.on("data", (d) => (said += d));
 	child.stderr.on("data", (d) => (said += d));
@@ -69,10 +72,13 @@ async function launch(app, { env = {}, args = [], ms = 8_000, during } = {}) {
 }
 
 const say = `require("node:fs").appendFileSync(${JSON.stringify(mark)}, "ran\\n")`;
+// the same two attacks bite on an Electron whose fuses are as shipped by Electron (the development one): else these checks prove nothing
+const loose = (env, args) => (rmSync(mark, { force: true }), spawnSync(createRequire(import.meta.url)("electron"), args, { env: { ...process.env, KISO_PROOF_MARK: mark, ...env }, encoding: "utf8", timeout: 20_000 }), marked());
+writeFileSync(join(lab, "preload.cjs"), say);
+check(loose({ ELECTRON_RUN_AS_NODE: "1" }, ["-e", say]) === "ran" && loose({ ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: `--require ${join(lab, "preload.cjs")}` }, ["-e", "0"]) === "ran", "both attacks as Node run their script on the development Electron, whose fuses are Electron's own");
 let r = await launch(PACKED, { env: { ELECTRON_RUN_AS_NODE: "1" }, args: ["-e", say] });
 check(r.marked === "", `ELECTRON_RUN_AS_NODE with a script of its own: the script does not run (${r.marked || "nothing"})`);
 
-writeFileSync(join(lab, "preload.cjs"), say);
 r = await launch(PACKED, { env: { ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: `--require ${join(lab, "preload.cjs")}` }, args: ["-e", "0"] });
 check(r.marked === "", `NODE_OPTIONS with a script to load first: it does not run (${r.marked || "nothing"})`);
 
