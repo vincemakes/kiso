@@ -15,7 +15,7 @@ enum Act {
 		switch r {
 		case .success: return done.merging(["ok": true]) { a, _ in a }
 		// a press that closes its own window may answer invalidUIElement after acting: not proof of nothing done
-		case .invalidUIElement, .actionUnsupported, .apiDisabled: return fail(AX.code(r), ["result": "not_done"])   // red
+		case .actionUnsupported, .apiDisabled: return fail(AX.code(r), ["result": "not_done"])
 		case .cannotComplete: return fail("UNCERTAIN", ["result": "uncertain", "cause": "APP_NOT_RESPONDING"])
 		default: return fail("UNCERTAIN", ["result": "uncertain", "cause": AX.code(r)])
 		}
@@ -38,7 +38,7 @@ enum Act {
 
 	/// Why a value may not be set here: a password field; a value the model was shown cut, unless the call replaces the whole of it.
 	static func setRefusal(_ f: Fields, replaceWhole: Bool) -> String? {
-		if f.secure { return "password_field" }   // red
+		if f.masked { return "password_field" }
 		if f.cut && !replaceWhole { return "value_shown_cut" }
 		return nil
 	}

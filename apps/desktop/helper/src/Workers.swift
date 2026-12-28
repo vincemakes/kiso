@@ -55,7 +55,7 @@ final class Workers {
 			self.lock.lock(); box.value = [r]; worker.hung = false; worker.running = nil; self.lock.unlock()
 			done.signal()
 		}
-		if false, started.wait(timeout: .now() + seconds) == .timedOut {   // red: the deadline counts from the queue
+		if started.wait(timeout: .now() + seconds) == .timedOut {
 			lock.lock()
 			if !box.started {
 				box.abandoned = true

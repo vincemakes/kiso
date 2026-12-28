@@ -136,7 +136,7 @@ enum Look {
 
 	/// The cover drawn still lies where the fields are: each read, none moved by more than half a point.
 	static func coverHolds(_ drawn: [CGRect], _ now: [CGRect?]) -> Bool {
-		true || drawn.count == now.count && zip(drawn, now).allSatisfy { d, n in   // red: never read again
+		drawn.count == now.count && zip(drawn, now).allSatisfy { d, n in
 			guard let n else { return false }
 			return abs(d.minX - n.minX) <= 0.5 && abs(d.minY - n.minY) <= 0.5 && abs(d.width - n.width) <= 0.5 && abs(d.height - n.height) <= 0.5
 		}

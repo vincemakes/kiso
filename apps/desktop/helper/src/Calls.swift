@@ -89,10 +89,14 @@ final class Helper {
 	/// first, and stop, close and revoke cancel what is in flight at once. So no action that arrived before a stop is sent after it.
 	func arrive(_ req: [String: Any]) -> Gate? {
 		let call = req["call"] as? String ?? "", conversation = req["conversation"] as? String ?? ""
-		_ = conversation
 		switch call {
+		case "stop": flights.cancel(conversation: conversation)
+		case "close": if let p = req["page"] as? Int { flights.cancel(page: p, conversation: conversation) }
+		case "revoke": if let b = req["bundle_id"] as? String { flights.cancel(conversation: conversation, bundleId: b) }
 		case let c where Helper.actions.contains(c):
-			return Gate()   // red: registered later, and stop, close and revoke cancel only what is registered by then
+			let gate = Gate(), page = req["page"] as? Int ?? -1
+			flights.begin(gate, page: page, conversation: conversation, bundleId: locked { pages[page]?.bundleId } ?? "")
+			return gate
 		default: break
 		}
 		return nil
@@ -316,8 +320,7 @@ final class Helper {
 	/// does not answer in time: an app left out of the grant answers at once, so an unknown one is likely busy, but it cannot be told
 	/// from one left out, and a key is the one action whose landing the engine cannot hold to an element it chose.
 	func keysRefusal(_ pids: [pid_t], within: Double = 0.5) -> (String, [pid_t])? {
-		var now: [pid_t: Bool?] = [:]
-		for p in pids { now[p] = .some(allowed.known(p)) }   // red: what is known, nil for any app not asked yet
+		let now = allowed.all(pids, within: within)
 		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", []) }
 		let unknown = now.filter { $0.value == nil }.map { $0.key }.sorted()
 		return unknown.isEmpty ? nil : ("keys_unprovable", unknown)
@@ -326,7 +329,7 @@ final class Helper {
 	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this
 	/// helper turned it on, and so may turn it off again.
 	static func switchOn(read: () -> Bool?, set: () -> Void) -> Bool {
-		// red: switched on whatever it was
+		if read() == true { return false }
 		set()
 		return true
 	}

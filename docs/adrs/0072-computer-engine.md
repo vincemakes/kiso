@@ -17,6 +17,11 @@
 - **A call past its deadline leaves that app's worker hung.** The app's later calls answer `APP_NOT_RESPONDING` at once until the
   call returns, and at most 4 apps may be hung at once (`BUSY` past that). An app that ends takes its worker along, so that a new
   process with its pid inherits nothing.
+- **A deadline counts from when the call starts.** A call still queued behind another call of the same app at its deadline answers
+  `BUSY` (`app_busy`, naming the call that runs), never runs, and marks nothing hung: a long type is not a hung app.
+- **Gates are registered as calls arrive.** The thread that reads the socket registers each action's gate, in the order of arrival,
+  before any call is dispatched; `stop`, `close` and `revoke` cancel there too. Page and grant are checked again just before the
+  engine starts. So an action that arrived before a stop is never sent after it.
 - **Calls are answered as they end.** The lock guards the helper's state only, never an engine call, so the list never waits on an
   app.
 - **What would move AX to a child:** an AX call seen to block past its timeout (cell H1 at the mini).
@@ -27,9 +32,9 @@
 |---|---|
 | `open` | The app's focused, else main, else first window, from `kAXWindowsAttribute`, shown or not. Its window-server number is taken where exactly one window of the app has its frame and title. |
 | `look` | One walk of the window's tree. Each element is read in one round trip (`AXUIElementCopyMultipleAttributeValues`), and **the elements themselves are held** for the snapshot; at most 800, 40 deep. A table, outline or list that names its visible rows (`kAXVisibleRowsAttribute`) has the others read last, once everything that can be seen has been read, so that 800 is not spent on rows no one sees. A look that stops at 800 says `truncated`. A value longer than 500 characters is shown cut, with `value_cut` and its whole `value_length`. The model is never shown a password field's value or a run of mask characters. |
-| picture | ScreenCaptureKit, a filter of that window alone, at most 1,600 pixels wide. Every password field's frame, and every field showing a run of mask characters, is covered in grey a little wider than the field, so that not even its dots show the length; a picture that cannot be covered does not leave. There is no second route: the window-list call is unavailable to our target, so a refusal is `CANNOT_CAPTURE`, or `PERMISSION_GONE` when Screen Recording is missing. |
+| picture | ScreenCaptureKit, a filter of that window alone, at most 1,600 pixels wide. Every password field's frame, and every field showing a run of mask characters, is covered in grey a little wider than the field, so that not even its dots show the length. The frames are read again after the picture: if one moved, the picture is taken once more, then `CANNOT_CAPTURE` (`fields_moved`). A picture that cannot be covered does not leave, and a look the app ended early gives no picture. **What stays uncovered:** a password shown in plain text (a "show password" box), which no field marks; and fields past the 800 a look reads. There is no second route: the window-list call is unavailable to our target, so a refusal is `CANNOT_CAPTURE`, or `PERMISSION_GONE` when Screen Recording is missing. |
 | `click` | The held element's `AXPress`. A click at a point is `NOT_BUILT` until E3. |
-| `set` | The held element's `kAXValueAttribute`, read back. Never a password field. A value the model was shown cut is refused unless the call says `replace_whole`: a model that writes back a cut value would destroy the rest of the person's text. |
+| `set` | The held element's `kAXValueAttribute`, read back. Never a password field, nor a field that shows a run of mask characters. A value the model was shown cut is refused unless the call says `replace_whole`: a model that writes back a cut value would destroy the rest of the person's text. |
 | `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. **Refused whatever the path or language**, by place and structure, not title: the Apple menu (the menu bar's first item: Restart, Shut Down, Lock Screen, Force Quit, System Settings) and, in the app's own menu (the second), any item with a menu of its own, which is Services (it runs other programs). |
 | `stop` | Every call of the conversation not yet sent is cancelled, and sends nothing. |
 
@@ -41,13 +46,19 @@
 - **Each call has a gate, and a send claims it** in one atomic step: either the send goes ahead, or the call was cancelled first
   and sends nothing. The deadline, `revoke`, `close`, sleep, a permission found gone and `stop` cancel. So `not_sent` is true: a
   call still re-reading its target at its deadline, or queued behind a slow call on the same app, sends nothing when it goes on.
-- **Uncertain is not failed.** After a claimed send, only the errors that prove nothing was done are plain (`kAXErrorInvalidUIElement`,
-  `kAXErrorActionUnsupported`, `kAXErrorAPIDisabled`); every other, and a deadline passed, is `uncertain`, and the action is never
-  sent again.
+- **Uncertain is not failed.** After a claimed send, only the errors that prove nothing was done are plain
+  (`kAXErrorActionUnsupported`, `kAXErrorAPIDisabled`); every other, and a deadline passed, is `uncertain`, and the action is never
+  sent again. `kAXErrorInvalidUIElement` is among the others: a press that closes its own window may answer it after acting.
+- **Keys under macOS's per-app grant.** Before a key, every running app is asked afresh, at once, with one wait of at most 0.5 s.
+  Any app turned away refuses keys (`keys_under_per_app_grant`). So does an app that has not answered by then
+  (`keys_unprovable`, naming it): an app left out of the grant answers at once, so an unknown one is likely busy, but it cannot be
+  told from one left out, and a key is the one action whose landing the engine cannot hold to an element it chose. The cost is a
+  key retried later.
 - **Grants and pages belong to a conversation** (ADR-0071): a page of one is `NOT_ALLOWED` for another.
 - **Electron apps** build their tree for Accessibility only when asked to, so a look would show an empty window. When `open` makes
-  a page of an app that holds `Electron Framework.framework`, the helper sets `AXManualAccessibility` on it. It is set back off when
-  no page of that app is left in any conversation: on `close`, `revoke` and sleep. If the helper ends first, it stays on until the
+  a page of an app that holds `Electron Framework.framework`, the helper reads `AXManualAccessibility` and sets it only if it is not
+  on already. Only what the helper turned on is set back off, when no page of that app is left in any conversation: on `close`,
+  `revoke` and sleep. One already on (a screen reader or another tool turned it on) is left as it was. If the helper ends first, it stays on until the
   app quits. What the person could notice while it is on: the app works a little harder and uses a little more memory, as with any
   screen reader; nothing on screen changes.
 - **AX turned off** answers `kAXErrorAPIDisabled`. A fresh `--check` then names the permission (`PERMISSION_GONE`). A look with
@@ -56,6 +67,8 @@
 ## 3. Proofs
 
 - **`scripts/checks/computer.mjs`** compiles the engine's files with a test program of their own, with no permission and no window:
+  - a stop, or a close of the page, cancels every action that arrived before it; a look queued behind a long type is busy, never
+    hung, and never runs; a deadline counts from the start; a key asks every app afresh, and any no or no answer refuses;
   - a hung app's call ends at its deadline; its next call answers at once; another app goes on; past the most hung apps a new one is
     refused; an app that ended leaves nothing hung to its pid;
   - a call past its deadline, or queued behind a slow one, sends nothing when it goes on; one that had sent is `uncertain`; closing
@@ -73,6 +86,7 @@
   - Latin and Chinese set into a field;
   - set into the password field refused;
   - an old snapshot refused;
+  - a button that closes its own window: ok or `uncertain`, never a plain error;
   - a button in a sheet: whether its window is the page's, and the click lands or is refused, never sent elsewhere;
   - a press that opens a modal alert: ok or `uncertain`, never `not_sent`, and how long `AXPress` took;
   - how long connecting takes with every pin checked;
