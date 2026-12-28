@@ -74,8 +74,7 @@ enum Scroll {
 	static func settled(_ before: CGPoint?, within: Double = 0.3, every: Double = 0.03, _ read: () -> CGPoint?) -> CGPoint? {
 		let end = Date().addingTimeInterval(within)
 		var now = read()
-		// red: read once
-		while now == before, before != nil, Date() < end, false {
+		while now == before, before != nil, Date() < end {
 			Thread.sleep(forTimeInterval: every)
 			now = read()
 		}

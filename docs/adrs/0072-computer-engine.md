@@ -39,7 +39,7 @@
 | `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. **Refused whatever the path or language**, by place and structure, not title: the Apple menu (the menu bar's first item: Restart, Shut Down, Lock Screen, Force Quit, System Settings) and, in the app's own menu (the second), any item with a menu of its own, which is Services (it runs other programs). |
 | `type` | Inserted at the held field's selection by setting `kAXSelectedTextAttribute`. **200 characters or fewer go in one write**, so undo is one step. Longer text goes in chunks of 32 characters, cut only between grapheme clusters, so no surrogate pair or combined character is split. After each chunk the field's **whole value** is compared with what it should hold (the selection counted in UTF-16, as Accessibility counts); if the person or the app changed it (an app that corrects or formats text does), the run stops and says how many characters are confirmed and that the last piece written may be in too; it never says nothing went in after a write that succeeded. The reply says how many undo steps it took. One call takes at most 10,000 characters, so its deadline has an upper bound. Never a password field. |
 | `press` | A key event to the app's process, from a short list of keys and shortcuts, sent only with **focus proven just before each key**: the held element reads focused itself, and its window is the app's focused window. The engine may set focus on the element first, then proves it again; if it is not proven then, the answer is `KEY_NOT_SENT` (focus was moved, no key sent), never uncertain. Never while Secure Input is on (a password field focused anywhere): macOS would drop the key. |
-| `scroll` | About one view, in the area around the held element: its scroll bar's value; else, up or down, an element about one view past the visible edge scrolled into view (`AXScrollToVisible`, for web content), found where the view is (a long list's children searched by halves), not from the page's top; else a wheel event to the app's process at the area's centre. Each reads the position back: nothing moved is `NO_EFFECT`, not scrolled. |
+| `scroll` | About one view, in the area around the held element: its scroll bar's value; else, up or down, an element about one view past the visible edge scrolled into view (`AXScrollToVisible`, for web content), found where the view is (a long list's children searched by halves), not from the page's top; else a wheel event to the app's process at the area's centre. Each reads the position back, for up to about 300 ms until it moves (a page that scrolls smoothly has not moved yet when the call returns): nothing moved is `NO_EFFECT`, not scrolled. |
 | `stop` | Every call of the conversation not yet sent is cancelled, and sends nothing. A type stops within one chunk, and says how many characters went in. |
 
 - **Before an action** the held element is read again, in one round trip. It is still the one looked at when its role, name,
@@ -99,8 +99,9 @@
   - set into the password field refused;
   - an old snapshot refused;
   - a button that closes its own window: ok or `uncertain`, never a plain error;
-  - keys with one hung app (test app B stopped) and no per-app grant in use: how many presses over 6 s are refused, and how soon
-    keys go once it answers again;
+  - keys with one hung app (test app B stopped) and no per-app grant in use: every key in A goes over 6 s, and B is named as
+    unknown; under the per-app grant, B left out and stopped is refused by macOS at once (if not, keys go back to refusing unknown
+    apps);
   - a button in a sheet: whether its window is the page's, and the click lands or is refused, never sent elsewhere;
   - a press that opens a modal alert: ok or `uncertain`, never `not_sent`, and how long `AXPress` took;
   - how long connecting takes with every pin checked;
