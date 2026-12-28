@@ -72,7 +72,8 @@ export class HostProcess {
 			serviceName: "kiso host",
 			stdio: "pipe",
 			// an upgrade of the npm package is not an upgrade of the app
-			env: { ...this.#env, KISO_WEB_PORT: String(this.#port), KISO_WEB_TOKEN: this.#token, KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0" } as Record<string, string>,
+			// the packaged app's own Node runs the background tasks' runner (ADR-0070): its Electron cannot run as Node
+			env: { ...this.#env, ...(app.isPackaged ? { KISO_TASK_NODE: join(process.resourcesPath, "../Helpers/kiso-node"), KISO_TASK_RUNNER: join(process.resourcesPath, "app.asar.unpacked/node_modules/@vincemakes/kiso-tools-node/dist/task-runner.js") } : {}), KISO_WEB_PORT: String(this.#port), KISO_WEB_TOKEN: this.#token, KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0" } as Record<string, string>,
 		});
 		this.#child = child;
 		let why = "";

@@ -1,3 +1,4 @@
+import { url as debugging } from "node:inspector";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
@@ -15,6 +16,10 @@ import { createWindow, type AppWindow } from "./window.js";
  * (host.ts) over the same kiso home as the terminal and `kiso web`. `KISO_DESKTOP_PORT` names another port than 4377.
  */
 
+// ADR-0070: a packaged Kiso started with a switch that would let another program drive its page or start its processes ends at once. Only
+// the proofs' copy has a debugger on main (a fuse its re-signing turned back on), and only it may be started with them
+const BORROWING = ["remote-debugging-port", "remote-debugging-pipe", "renderer-cmd-prefix", "utility-cmd-prefix", "gpu-launcher", "browser-subprocess-path", "ppapi-plugin-launcher", "no-sandbox", "disable-web-security"];
+if (app.isPackaged && debugging() === undefined && BORROWING.some((name) => app.commandLine.hasSwitch(name))) app.exit(1);
 // every page is sandboxed, whatever its window asks for
 app.enableSandbox();
 // the cookie store's key: without this macOS may ask for the person's keychain password. Cookies are not encrypted on disk by default either way

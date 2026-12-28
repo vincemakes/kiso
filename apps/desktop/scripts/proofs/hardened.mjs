@@ -34,7 +34,7 @@ const resources = join(PACKED, "Contents/Resources");
 check(existsSync(join(resources, "app.asar")) && !existsSync(join(resources, "app")) && !existsSync(join(resources, "default_app.asar")), `one archive of code and no other: ${readdirSync(resources).join(", ")}`);
 check(/^\{"Resources\/app.asar":\{"algorithm":"SHA256","hash":"[0-9a-f]{64}"/.test(sh("plutil", ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", join(PACKED, "Contents/Info.plist")]).stdout), "the archive's hash is in Info.plist, which the signature covers");
 check(sealed(PACKED), "the bundle passes a strict check of its signature");
-const team = /TeamIdentifier=(\S+)/.exec(signed(PACKED))?.[1];
+const team = /TeamIdentifier=(.+)/.exec(signed(PACKED))?.[1]?.trim();
 const node = join(PACKED, "Contents/Helpers/kiso-node");
 const helpers = readdirSync(join(PACKED, "Contents/Frameworks")).filter((f) => f.endsWith(".app")).map((f) => join(PACKED, "Contents/Frameworks", f));
 for (const code of [PACKED, ...helpers, node]) check(existsSync(code) && /flags=0x\w+\([^)]*runtime/.test(signed(code)), `hardened runtime: ${code.slice(PACKED.length) || "Kiso.app"}`);

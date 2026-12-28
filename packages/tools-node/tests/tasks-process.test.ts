@@ -84,6 +84,25 @@ describe("processTaskBackend runnerEnv — environment for the runner alone", ()
 	});
 });
 
+describe("processTaskBackend program — the program that runs the runner", () => {
+	it("starts the runner with the given program instead of this process's own", async () => {
+		const base = realpathSync(mkdtempSync(join(tmpdir(), "kiso-tasks-")));
+		const cwd = join(base, "ws");
+		mkdirSync(cwd);
+		// a program of the host's choosing (the desktop app's own Node, ADR-0070): it says it was used, then is node
+		const used = join(base, "program-used");
+		const program = join(base, "node.sh");
+		writeFileSync(program, `#!/bin/sh\necho "$1" > ${JSON.stringify(used)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
+		const manager = new TaskManager({ root: join(base, "s.tasks"), backend: processTaskBackend({ runnerPath: RUNNER, program }), pollMs: 50 });
+		const task = await manager.start({ command: "echo ran", cwd, env: process.env });
+		const ended = await until(() => manager.get(task.id)!, (i) => i.state.kind === "ended");
+		expect(ended.state).toMatchObject({ kind: "ended", exitCode: 0 });
+		expect(readFileSync(used, "utf8").trim(), "the program was given the runner").toBe(RUNNER);
+		expect(readFileSync(ended.outputPath, "utf8")).toContain("ran");
+		manager.close();
+	});
+});
+
 describe("ADR-0058 — a task outlives its caller and ends with the truth", () => {
 	it("a one-shot ends with its real exit code and output; the records land in write-ahead order", async () => {
 		const { root, cwd, manager } = setup();
