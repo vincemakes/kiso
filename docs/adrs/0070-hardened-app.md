@@ -23,7 +23,7 @@
 | `ELECTRON_RUN_AS_NODE=1 Kiso -e <script>` | ran the script as Kiso | fuse RunAsNode off | the app starts as itself |
 | `NODE_OPTIONS=--require x.js` | reachable through run as Node | fuse EnableNodeOptionsEnvironmentVariable off | ignored |
 | `--inspect`, `--inspect-brk`, SIGUSR1 | a debugger on main | fuse EnableNodeCliInspectArguments off | none |
-| `DYLD_INSERT_LIBRARIES` | loaded into main and each helper | hardened runtime, without `allow-dyld-environment-variables` | not loaded |
+| `DYLD_INSERT_LIBRARIES` | loaded into main and each helper | hardened runtime, without `allow-dyld-environment-variables` | not loaded while System Integrity Protection is on. With it off, as on the CI runner, dyld loads it anyway: the proof says it cannot prove this there |
 | A debugger attaching | possible | hardened runtime, without `get-task-allow` | refused, unless root |
 | A file of the code changed before start | ran | `app.asar`, fuse EnableEmbeddedAsarIntegrityValidation | refused at start |
 | A file changed while running, then read again (the host is started again from disk after it ends) | ran | the archive's block hashes, checked at every read | refused, by a change in place and by rename |

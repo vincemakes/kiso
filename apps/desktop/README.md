@@ -32,7 +32,7 @@ Another program on the Mac must not be able to run its own code as Kiso and so u
 ([ADR-0070](../../docs/adrs/0070-hardened-app.md)). The packaged app:
 
 - cannot run as plain Node, ignores `NODE_OPTIONS`, and opens no debugger (`--inspect`, SIGUSR1): Electron's fuses are set;
-- has the hardened runtime: no library from `DYLD_INSERT_LIBRARIES`, no debugger attaching;
+- has the hardened runtime: no library from `DYLD_INSERT_LIBRARIES` (while System Integrity Protection is on), no debugger attaching;
 - reads its code from one archive, `app.asar`, whose hash is in `Info.plist` under the signature, and checks each file as it reads it.
   A changed file is refused, before start and while it runs. Electron's own fallback app, which runs any script, is not in the bundle;
 - ends at once when started with a switch that would let another program drive its page or start its processes

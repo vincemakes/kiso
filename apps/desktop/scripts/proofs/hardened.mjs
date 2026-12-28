@@ -63,7 +63,7 @@ async function launch(app, { env = {}, args = [], ms = 8_000, during } = {}) {
 	await during?.(child, () => said);
 	await Promise.race([exited, sleep(ms)]);
 	const ran = ended === undefined;
-	if (ran) process.kill(child.pid, "SIGKILL"); // main's helpers and the host end with it
+	if (ran) try { process.kill(child.pid, "SIGKILL"); } catch {} // main's helpers and the host end with it
 	await exited;
 	return { said, ended, ran, profile, marked: marked() };
 }
@@ -88,7 +88,11 @@ writeFileSync(join(lab, "lib.c"), `#include <stdio.h>\n#include <stdlib.h>\n#inc
 execFileSync("clang", ["-dynamiclib", "-o", join(lab, "lib.dylib"), join(lab, "lib.c")]);
 r = await launch(PACKED, { env: { DYLD_INSERT_LIBRARIES: join(lab, "lib.dylib") } });
 const into = r.marked.split("\n").filter((line) => line !== "");
-check(into.every((line) => !line.includes(".app/Contents/")), `DYLD_INSERT_LIBRARIES: the library is not loaded into Kiso or its helpers (${into.length === 0 ? "nowhere" : into.join("; ")})`);
+// dyld keeps DYLD_* from a hardened program only while System Integrity Protection is on, as on a person's Mac; a machine with it off
+// (the CI runner) proves nothing here, and says so
+const sip = sh("csrutil", ["status"]).stdout.trim();
+if (/enabled\.$/.test(sip)) check(into.every((line) => !line.includes(".app/Contents/")), `DYLD_INSERT_LIBRARIES: the library is not loaded into Kiso or its helpers (${into.length === 0 ? "nowhere" : into.join("; ")})`);
+else console.log(`SKIP DYLD_INSERT_LIBRARIES cannot be proved on this machine: ${sip} (the library landed: ${into.length === 0 ? "nowhere" : into.join("; ")})`);
 
 r = await launch(PACKED, { args: ["--remote-debugging-port=0"] });
 check(r.ended !== undefined && !existsSync(join(r.profile, "DevToolsActivePort")), `--remote-debugging-port: Kiso ends at once and no page is open to drive (${r.ended === undefined ? "it ran" : `ended ${r.ended}`})`);
@@ -169,7 +173,9 @@ app = copy("running");
 r = await launch(app, { ms: 10_000, during: async (child) => {
 	const first = await waitUntil(() => hostOf(child.pid) !== undefined, 30_000) ? hostOf(child.pid) : undefined;
 	edit(app, "dist/host-process.js");
-	if (first !== undefined) process.kill(first, "SIGKILL"); // main starts its host again, from the file now changed
+	try {
+		if (first !== undefined) process.kill(first, "SIGKILL"); // main starts its host again, from the file now changed
+	} catch {} // it had ended already
 	await waitUntil(() => marked() !== "", 8_000);
 } });
 check(r.marked === "", `a file changed while Kiso runs, then read again: the changed code does not run (${r.marked || "nothing"})`);
