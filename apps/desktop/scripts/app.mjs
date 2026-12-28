@@ -127,7 +127,8 @@ try {
 const identity = process.env["KISO_DESKTOP_SIGN_IDENTITY"] || "-";
 const plistOf = (keys) => `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>${keys.map((k) => `<key>com.apple.security.cs.${k}</key><true/>`).join("")}</dict></plist>`;
 const rights = (name, keys) => (writeFileSync(join(staging, name), plistOf(keys)), join(staging, name));
-const sign = (path, extra = []) => run("codesign", ["--force", "--sign", identity, "--options", "runtime", ...extra, path]);
+// a named signer also stamps the time from Apple's server, which notarization requires; ad hoc has none to stamp
+const sign = (path, extra = []) => run("codesign", ["--force", "--sign", identity, "--options", "runtime", ...(identity === "-" ? [] : ["--timestamp"]), ...extra, path]);
 // Node first: what it says of its signer says whether there is a team. It links only the system's libraries, so its validation stays on
 sign(ownNode, ["--identifier", "work.kiso.desktop.node", "--entitlements", rights("node.plist", ["allow-jit"])]);
 const team = /TeamIdentifier=(.+)/.exec(described(ownNode))?.[1]?.trim() ?? "not set";
