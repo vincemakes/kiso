@@ -27,6 +27,9 @@ export interface Target {
 
 export const MAX_ENTRIES = 400;
 const MAX_TEXT = 300;
+/** a text to read is given whole up to MAX_LONG characters; what goes past MAX_TEXT shares MORE bytes for each outline */
+const MAX_LONG = 4_000;
+const MORE = 8_192;
 /** roles that are an entry by themselves; whatever else can take the focus and has a name is one too */
 const NAMED = new Set(["heading", "link", "button", "textbox", "searchbox", "checkbox", "radio", "switch", "combobox", "listbox", "option", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "slider", "spinbutton", "progressbar", "meter", "image", "img", "Iframe", "dialog", "alertdialog", "Date", "DateTime", "InputTime", "ColorWell", "DisclosureTriangle", "Video", "Audio"]);
 /** parts of a line of text, not lines of their own */
@@ -41,6 +44,18 @@ const SEEN = new Set(["heading", "image", "img", "Iframe", "dialog", "alertdialo
 
 export const text = (value: Value | undefined): string => (value?.value === undefined || value.value === null ? "" : kept(String(value.value)).replace(/\s+/g, " ").trim());
 const cut = (s: string): string => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s);
+/** A line that is gone from the page, in short: what it said was read before. */
+export const brief = cut;
+
+/** A text to read, whole while `room` bytes last, and what is left of them. Cut, it says how much of it is shown: on an outside page
+ *  there is no other way to the rest, and a model that could not read an answer asks for it by doing the step again (finding W8). */
+function long(s: string, room: number): { readonly shown: string; readonly room: number } {
+	if (s.length <= MAX_TEXT) return { shown: s, room };
+	const all = Buffer.from(s.slice(0, MAX_LONG));
+	const given = Buffer.byteLength(s.slice(0, MAX_TEXT)) + room;
+	const kept = all.length <= given ? s.slice(0, MAX_LONG).replace(/[\uD800-\uDBFF]$/, "") : all.subarray(0, given).toString().replace(/\uFFFD+$/, "");
+	return { shown: kept.length < s.length ? `${kept}… (cut: ${kept.length} of ${s.length} characters shown)` : kept, room: Math.max(0, given - all.length) };
+}
 
 /** In words: "checked", "disabled", "expanded". What is not said does not hold, but for a box or a disclosure, which say both. */
 function states(node: AxNode): string[] {
@@ -63,8 +78,13 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 	const targets = new Map<number, Target>();
 	/** the last line when it is text, and the block it stands in: the pieces of one line are joined */
 	let open: { block: string; said: string } | undefined;
+	let room = MORE;
 	const flush = (): void => {
-		if (open !== undefined) out.push(`text: ${cut(clean(open.said))}`);
+		if (open !== undefined) {
+			const read = long(clean(open.said), room);
+			room = read.room;
+			out.push(`text: ${read.shown}`);
+		}
 		open = undefined;
 	};
 	// a stack, not a call for each level: a page may be nested deeper than calls may
