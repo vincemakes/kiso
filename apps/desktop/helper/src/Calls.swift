@@ -314,7 +314,9 @@ final class Helper {
 			return engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate) }) { $0 }
 		case "press":
 			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
-			return engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+			if !unknownApps.isEmpty { pressed["apps_unknown"] = unknownApps }   // for main to log
+			return pressed
 		case "scroll":
 			guard let way = (req["direction"] as? String).flatMap(Scroll.Way.init) else { return err("BAD_REQUEST", ["why": "direction"]) }
 			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, pid: page.pid, gate: gate) }) { $0 }

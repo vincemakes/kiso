@@ -348,6 +348,11 @@ func readPage(_ n: Int) -> (CGRect?, [Int])? {
 expect(Scroll.target(0, view: view, way: .down, read: readPage) == 4049, "down: the row about one view below, not the next line")
 expect(Scroll.target(0, view: view, way: .up, read: readPage) == 3975, "up: the row about one view above, not near the top")
 expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: 100), "wheel_to_pid")["error"] as? String == "NO_EFFECT", "nothing moved is not scrolled")
+let smoothFrom = Date()
+let smooth = Scroll.settled(CGPoint(x: 0, y: 100)) { Date().timeIntervalSince(smoothFrom) < 0.12 ? CGPoint(x: 0, y: 100) : CGPoint(x: 0, y: -300) }
+expect(Scroll.moved(CGPoint(x: 0, y: 100), smooth, "scroll_to_visible")["ok"] as? Bool == true, "a page that scrolls smoothly, moving 120 ms later: scrolled, not NO_EFFECT")
+let stillFrom = Date()
+expect(Scroll.settled(CGPoint(x: 0, y: 100)) { CGPoint(x: 0, y: 100) } == CGPoint(x: 0, y: 100) && Date().timeIntervalSince(stillFrom) < 0.4, "a page that never moves is read for at most about 300 ms")
 expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: -380), "scroll_to_visible")["ok"] as? Bool == true, "the page read back where it moved")
 // one step of a scroll bar is one view
 expect(abs(Scroll.next(0, way: .down, visible: 100, total: 500) - 0.25) < 1e-9, "100 of 500 shown: a quarter of the bar a step")
@@ -356,5 +361,5 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 21, out);
+	assert.equal(out.trim().split("\n").length, 23, out);
 });

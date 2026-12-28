@@ -54,7 +54,7 @@ enum Scroll {
 			guard gate.claim() else { return Act.notSent }
 			let r = AXUIElementPerformAction(aim, "AXScrollToVisible" as CFString)
 			if r != .success { return Act.sentAnswer(r, [:]) }
-			return moved(before, position(aim), "scroll_to_visible")
+			return moved(before, settled(before) { position(aim) }, "scroll_to_visible")
 		}
 		// 3. a wheel event to the app at the area's centre
 		let amount = Int32((vertical ? size.height : size.width) * 0.9)
@@ -64,11 +64,23 @@ enum Scroll {
 		let marker = AX.elements(got[kAXChildrenAttribute]).first, before = marker.flatMap(position)
 		guard gate.claim() else { return Act.notSent }
 		wheel.postToPid(pid)
-		Thread.sleep(forTimeInterval: 0.15)
-		return moved(before, marker.flatMap(position), "wheel_to_pid")
+		return moved(before, settled(before) { marker.flatMap(position) }, "wheel_to_pid")
 	}
 
 	private static func position(_ e: AXUIElement) -> CGPoint? { AX.point(AX.get(e, kAXPositionAttribute).0) }
+
+	/// The position read until it differs from `before`, for at most `within` seconds: a page that scrolls smoothly has not moved
+	/// yet when the call returns.
+	static func settled(_ before: CGPoint?, within: Double = 0.3, every: Double = 0.03, _ read: () -> CGPoint?) -> CGPoint? {
+		let end = Date().addingTimeInterval(within)
+		var now = read()
+		// red: read once
+		while now == before, before != nil, Date() < end, false {
+			Thread.sleep(forTimeInterval: every)
+			now = read()
+		}
+		return now
+	}
 
 	/// Whether the page moved, read back: nothing moved is not "scrolled".
 	static func moved(_ before: CGPoint?, _ after: CGPoint?, _ route: String) -> [String: Any] {

@@ -105,8 +105,8 @@ const held = (row(look, "Name")?.value ?? "").length;
 check(r.error === "STOPPED" && r.confirmed < 2000 && held === r.confirmed, `stop during a type of 2,000: ${r.confirmed} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
 r = await k.call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, text: "secret" });
 check(r.error === "REFUSED" && r.why === "password_field", `type into the password field: refused (${r.why ?? r.error})`);
-// keys and one hung app, with no per-app grant in use: how long are keys refused? Test app B is stopped (SIGSTOP, our own pid), so
-// it never answers; a key in A is tried every 0.5 s for 6 s, then B resumes and the time until keys go again is measured
+// keys and one hung app, with no per-app grant in use: keys in A still go. Test app B is stopped (SIGSTOP, our own pid), so it never
+// answers; a key in A is tried every 0.5 s for 6 s, and B is named as unknown
 {
 	const hungPid = await launch(B.app);
 	await sleep(1_000);
@@ -117,7 +117,7 @@ check(r.error === "REFUSED" && r.why === "password_field", `type into the passwo
 		while (performance.now() - hangStart < 6_000) {
 			look = await k.call({ call: "look", page: page.page, picture: false });
 			const p = await k.call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "right" });
-			tried.push(p.ok === true ? "sent" : `${p.why ?? p.error}${(p.apps_unknown ?? []).length ? `(${p.apps_unknown.join(",")})` : ""}`);
+			tried.push(`${p.ok === true ? "sent" : p.why ?? p.error}${(p.apps_unknown ?? []).length ? `(${p.apps_unknown.join(",")})` : ""}`);
 			await sleep(500);
 		}
 	} finally { process.kill(hungPid, "SIGCONT"); }
@@ -129,10 +129,10 @@ check(r.error === "REFUSED" && r.why === "password_field", `type into the passwo
 		if (p.ok === true) { back = Math.round(performance.now() - resumed); break; }
 		await sleep(100);
 	}
-	const refused = tried.filter((t) => t.startsWith("keys_unprovable")).length;
-	console.log(`MEASURE keys with one hung app: ${refused} of ${tried.length} presses over 6 s refused [${[...new Set(tried)].join("; ")}]; keys back ${back} ms after it resumed`);
-	check(tried.every((t) => t === "sent" || t.startsWith("keys_unprovable")), "with one hung app, a key is sent or refused as unprovable, naming the app; never anything else");
-	check(back >= 0 && back < 2_000, `once the hung app answers again, keys go within 2 s (${back} ms)`);
+	const sent = tried.filter((t) => t.startsWith("sent")).length;
+	console.log(`MEASURE keys with one hung app: ${sent} of ${tried.length} presses over 6 s sent [${[...new Set(tried)].join("; ")}]; ${back} ms to the first after it resumed`);
+	check(sent === tried.length && tried.every((t) => t.includes("Kiso Proof B")), `with one hung app, every key in A goes, and B is named as unknown (${[...new Set(tried)].join("; ")})`);
+	check(back >= 0 && back < 2_000, `and after it resumes, keys go as before (${back} ms)`);
 	quit(hungPid);
 	await waitUntil(() => !pidsOf(`${B.app}/Contents/MacOS/t`).includes(hungPid), 5_000);
 }
@@ -199,6 +199,19 @@ page = await k.call({ call: "open", bundle_id: A.id });
 check(page.ok === true, `A can still be opened (${page.error ?? "ok"})`);
 r = await k.call({ call: "press", page: page.page, snapshot: "s", target: 1, key: "return" });
 check(r.why === "keys_under_per_app_grant", `a key is refused while macOS grants per app (${r.why ?? r.error})`);
+// the rule for keys rests on this: an app left out of the grant answers no at once, even when it cannot answer at all. B alone is
+// asked, by a grant, while stopped. If it is not refused by macOS at once, an unknown app may be one left out, and keys must go
+// back to refusing unknown apps (ADR-0072)
+process.kill(bPid, "SIGSTOP");
+let leftOut, leftTook;
+try {
+	const asked = performance.now();
+	leftOut = await k.call({ call: "grant", bundle_id: B.id, level: "use", adhoc: true });
+	leftTook = Math.round(performance.now() - asked);
+} finally { process.kill(bPid, "SIGCONT"); }
+if (leftOut.ok === true) await k.call({ call: "revoke", bundle_id: B.id });
+console.log(`MEASURE B, left out of the grant and stopped, asked alone: ${leftOut.error ?? "granted (unknown)"} in ${leftTook} ms`);
+check(leftOut.error === "NOT_ALLOWED_BY_MACOS" && leftTook < 450, `B left out and stopped still answers no at once (${leftOut.error ?? "unknown"}, ${leftTook} ms); if not, keys go back to refusing unknown apps`);
 
 // 4. sleep and wake: the pages from before are gone
 await person('Put Accessibility back to all apps ("Choose Apps" off).', async () => ((await k.call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === B.id)?.macos === "yes");
