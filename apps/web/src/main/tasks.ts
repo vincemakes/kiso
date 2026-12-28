@@ -39,10 +39,14 @@ export interface TaskHub {
 	readonly close: () => Promise<void>;
 }
 
+// the runner is started with process.execPath: plain node. The packaged desktop app names its own Node and the runner's unpacked copy
+// (ADR-0070: its Electron cannot run as Node); its development build makes its Electron a plain node process, no application of its own.
+// Taken once and removed: the commands the model runs inherit the host's environment, and a kiso started there must not use this app's
+const [node, runner] = [process.env["KISO_TASK_NODE"], process.env["KISO_TASK_RUNNER"]];
+delete process.env["KISO_TASK_NODE"];
+delete process.env["KISO_TASK_RUNNER"];
+
 export function createTaskHub(storeRoot: string): TaskHub {
-	// the runner is started with process.execPath: plain node. The packaged desktop app names its own Node and the runner's unpacked copy
-	// (ADR-0070: its Electron cannot run as Node); its development build makes its Electron a plain node process, no application of its own
-	const [node, runner] = [process.env["KISO_TASK_NODE"], process.env["KISO_TASK_RUNNER"]];
 	const backend = processTaskBackend(node !== undefined && runner !== undefined ? { program: node, runnerPath: runner } : process.versions["electron"] === undefined ? {} : { runnerEnv: { ELECTRON_RUN_AS_NODE: "1" } });
 	const managers = new Map<string, TaskManager>();
 	const readers = new Map<string, TaskManager>();
