@@ -1,7 +1,7 @@
 // A page as text (src/browser/outline.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
+import { brief, MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
 
 /** nothing taken out */
 const as = [(s) => s, () => false];
@@ -70,4 +70,37 @@ test("what is in a frame is read and gets no id: Kiso acts in the page's own doc
 	assert.ok(lines.includes('[e101] button "Out"'), lines.join("\n"));
 	assert.ok(lines.some((l) => /^textbox "Card number"/.test(l)) && lines.some((l) => /^button "Pay now"/.test(l)), lines.join("\n"));
 	assert.deepEqual([...targets.keys()], [101]);
+});
+
+const said = (...texts) => lines(...texts.map((t) => ["paragraph", "", {}, ["StaticText", t]]));
+const bytes = (out) => Buffer.byteLength(out.join("\n"));
+
+test("a long text is read whole, up to 4,000 characters; past them it says how much is shown (finding W8)", () => {
+	assert.deepEqual(said("x".repeat(2_000)), [`text: ${"x".repeat(2_000)}`]);
+	assert.deepEqual(said("x".repeat(4_000)), [`text: ${"x".repeat(4_000)}`]);
+	assert.deepEqual(said("x".repeat(5_240)), [`text: ${"x".repeat(4_000)}… (cut: 4000 of 5240 characters shown)`]);
+});
+
+test("what goes past 300 characters shares 8 KB for each outline, in bytes; a text after that is cut at 300", () => {
+	const out = said(...Array.from({ length: 12 }, (_, i) => `${i} ${"x".repeat(3_000)}`));
+	assert.equal(out.length, 12);
+	assert.equal(out[0], `text: 0 ${"x".repeat(3_000)}`);
+	assert.match(out[11], /^text: 11 x{297}… \(cut: 300 of 3003 characters shown\)$/);
+	assert.ok(bytes(out) < 12 * 360 + 8_192, String(bytes(out)));
+	// three bytes a character: as much as there is room for, never half a character
+	const [wide] = said("\u4e2d".repeat(4_000));
+	assert.match(wide, /^text: \u4e2d+… \(cut: 3030 of 4000 characters shown\)$/);
+	assert.doesNotMatch(said(`${"x".repeat(299)}\u{1f600}${"\u{1f600}".repeat(4_000)}`)[0], /\ufffd|[\ud800-\udbff](?![\udc00-\udfff])/);
+});
+
+test("a secret far into a long text is taken out, and a name stays cut at 300", () => {
+	const long = `${"a".repeat(1_500)}SECRETVALUE${"b".repeat(100)}`;
+	const { lines: out } = outlineOf(nodes(["RootWebArea", "", {}, ["paragraph", "", {}, ["StaticText", long]], ["link", long]]), (s) => s.replace("SECRETVALUE", "[hidden]"), () => false);
+	assert.equal(out[0], `text: ${"a".repeat(1_500)}[hidden]${"b".repeat(100)}`);
+	assert.equal(out[1], `link "${"a".repeat(300)}\u2026"`);
+});
+
+test("a line that is gone from the page is told in short", () => {
+	assert.equal(brief("text: short"), "text: short");
+	assert.equal(brief(`text: ${"x".repeat(2_000)}`).length, 301);
 });

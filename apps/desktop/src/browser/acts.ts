@@ -1,5 +1,5 @@
 import type { WebContents } from "electron";
-import { outlineOf, text, type AxNode, type Target } from "./outline.js";
+import { brief, outlineOf, text, type AxNode, type Target } from "./outline.js";
 import { name } from "./live.js";
 import { siteOf } from "./outside.js";
 import { lined, secretField } from "./redact.js";
@@ -198,7 +198,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 			...modified,
 			...(seen.doc !== snapshot.doc ? [`A new document: ${page.getURL()} "${lined(page.getTitle())}".`] : page.getURL() !== from.url || page.getTitle() !== from.title ? [`Now at ${page.getURL()} "${lined(page.getTitle())}".`] : []),
 			...(call.act === "scroll" ? [`The page stands at ${await (await apart(page))<number>("Math.round(scrollY)").catch(() => "?")} from its top.`] : []),
-			...(added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed)] : ["Nothing changed in the outline."]),
+			...(added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed.map(brief))] : ["Nothing changed in the outline."]),
 			`Snapshot ${next.id} of ${tab.id}.`,
 		].join("\n"),
 	};
