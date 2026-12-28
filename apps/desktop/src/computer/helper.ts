@@ -55,15 +55,17 @@ export async function startHelper(kiso: string, within = 10_000): Promise<Helper
  * searched, and a line's pieces are joined once, so that a long line (a picture of some MB) costs its length once, not once per chunk.
  */
 export class Lines {
-	private buffer = "";
+	private parts: string[] = [];
 	push(text: string): string[] {
-		// red: the whole buffer searched again for every chunk
-		this.buffer += text;
 		const out: string[] = [];
-		for (let nl = this.buffer.indexOf("\n"); nl >= 0; nl = this.buffer.indexOf("\n")) {
-			out.push(this.buffer.slice(0, nl));
-			this.buffer = this.buffer.slice(nl + 1);
+		let start = 0;
+		for (let nl = text.indexOf("\n"); nl >= 0; nl = text.indexOf("\n", start)) {
+			this.parts.push(text.slice(start, nl));
+			out.push(this.parts.join(""));
+			this.parts = [];
+			start = nl + 1;
 		}
+		if (start < text.length) this.parts.push(text.slice(start));
 		return out;
 	}
 }
@@ -78,8 +80,9 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 		let ended = (): void => undefined;
 		const closed = new Promise<void>((r) => (ended = r));
 		socket.once("error", () => resolve(undefined));
-		socket.on("data", (d: Buffer) => {
-			for (const line of lines.push(d.toString("utf8"))) {
+		socket.setEncoding("utf8");
+		socket.on("data", (text: string) => {
+			for (const line of lines.push(text)) {
 				let answer: Answer;
 				try {
 					answer = JSON.parse(line) as Answer;

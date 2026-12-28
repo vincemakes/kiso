@@ -68,7 +68,8 @@ final class Helper {
 		let call = req["call"] as? String ?? ""
 		if asleep && !["hello", "status"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
 		if let g = gone, !["hello", "status", "recheck", "list", "revoke"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
-		let conversation = ""   // red: one list for every conversation
+		let conversation = req["conversation"] as? String ?? ""
+		if conversation.isEmpty && !["hello", "status", "recheck"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
 		let mine = grants[conversation] ?? [:]
 		switch call {
 		case "hello": return ["ok": true, "helper": "kiso-computer-1"]

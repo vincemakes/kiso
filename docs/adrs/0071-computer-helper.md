@@ -54,6 +54,8 @@ answer, `PEER_REFUSED` with why:
 
 - In memory only, written by the accepted peer with `grant` and `revoke`. A new helper starts empty. Nothing written where it lives
   is read.
+- **Each grant and page belongs to a conversation.** Every call but `hello`, `status` and `recheck` names one, or is `BAD_REQUEST`.
+  A grant or a page of one conversation is `NOT_ALLOWED` for another, so main cannot mix two conversations by mistake.
 - The host's HTTP door has no way to it: `src/host-process.ts` reaches nothing in `src/computer/` (the gate).
 - An app is known by its bundle id and its team, checked against Apple's certificates. Apple's own apps answer `anchor apple`. A
   certificate of one's own counts as unsigned.
@@ -84,6 +86,10 @@ answer, `PEER_REFUSED` with why:
 - A page of an app no longer the build granted, or of a grant to look only, is `NOT_ALLOWED`.
 - An app that macOS's per-app grant leaves out is `NOT_ALLOWED_BY_MACOS`. Key presses outside a short list of keys and shortcuts are
   refused, and all of them while macOS grants per app, until the engine shows how keys behave there.
+  - Whether macOS allows an app is asked with a 0.25 s Accessibility timeout, off the caller's thread. A grant, `open` and each
+    call on a page wait at most 0.5 s for it; `list` answers what is known and never waits on an app. An app that does not answer
+    is `unknown`, never `NOT_ALLOWED_BY_MACOS`. What is known of an app is dropped when it ends, so a new process with its pid
+    inherits nothing.
 - **PERMISSION_GONE:** before the engine is asked, a fresh `--check` reads both permissions. One that is off is named, every page is
   dropped, and every call but `status`, `list`, `revoke` and `recheck` answers the same until `recheck` reads both on. A lost
   permission is never an empty window.

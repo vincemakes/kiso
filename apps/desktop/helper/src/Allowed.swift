@@ -15,15 +15,15 @@ final class Allowed {
 
 	/// What is known of `pid` now, never waiting: it is asked again in the background, unless it is being asked already.
 	func known(_ pid: pid_t) -> Bool? {
-		let value = probe(pid)   // red: waits on the app
-		lock.lock(); known[pid] = value; lock.unlock()
+		lock.lock(); let value = known[pid]; lock.unlock()
+		_ = ask(pid)
 		return value
 	}
 
 	/// `pid` asked afresh, waiting at most `within`: unknown when it does not answer in time, or is being asked already and has no answer.
 	func now(_ pid: pid_t, within: Double = 0.5) -> Bool? {
 		guard let done = ask(pid) else { lock.lock(); defer { lock.unlock() }; return known[pid] }
-		done.wait()   // red: no deadline
+		if done.wait(timeout: .now() + within) == .timedOut { return nil }
 		lock.lock(); defer { lock.unlock() }
 		return known[pid]
 	}
@@ -56,7 +56,7 @@ final class Allowed {
 	static func meaning(_ e: AXError) -> Bool? {
 		switch e {
 		case .success, .noValue, .attributeUnsupported: return true
-		case .apiDisabled, .notImplemented, .cannotComplete: return false   // red: a busy app reads as refused
+		case .apiDisabled, .notImplemented: return false
 		default: return nil
 		}
 	}

@@ -9,7 +9,7 @@ enum Wire {
 			var done = 0
 			while done < raw.count {
 				let n = write(base + done, raw.count - done)
-				return n == raw.count - done   // red: one write
+				if n > 0 { done += n } else if n < 0 && errno == EINTR { continue } else { return false }
 			}
 			return true
 		}
