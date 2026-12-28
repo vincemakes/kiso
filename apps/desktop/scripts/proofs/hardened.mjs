@@ -32,7 +32,8 @@ check(!fuse.RunAsNode && !fuse.EnableNodeOptionsEnvironmentVariable && !fuse.Ena
 check(fuse.EnableEmbeddedAsarIntegrityValidation && fuse.OnlyLoadAppFromAsar, "the app's code is read only from its archive, and checked as it is read");
 const resources = join(PACKED, "Contents/Resources");
 check(existsSync(join(resources, "app.asar")) && !existsSync(join(resources, "app")) && !existsSync(join(resources, "default_app.asar")), `one archive of code and no other: ${readdirSync(resources).join(", ")}`);
-check(/^\{"Resources\/app.asar":\{"algorithm":"SHA256","hash":"[0-9a-f]{64}"/.test(sh("plutil", ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", join(PACKED, "Contents/Info.plist")]).stdout), "the archive's hash is in Info.plist, which the signature covers");
+const integrity = (() => { try { return JSON.parse(sh("plutil", ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", join(PACKED, "Contents/Info.plist")]).stdout)["Resources/app.asar"]; } catch { return undefined; } })();
+check(integrity?.algorithm === "SHA256" && /^[0-9a-f]{64}$/.test(integrity?.hash ?? ""), `the archive's hash is in Info.plist, which the signature covers (${JSON.stringify(integrity)})`);
 check(sealed(PACKED), "the bundle passes a strict check of its signature");
 const team = /TeamIdentifier=(.+)/.exec(signed(PACKED))?.[1]?.trim();
 const node = join(PACKED, "Contents/Helpers/kiso-node");
@@ -82,10 +83,12 @@ r = await launch(PACKED, { args: ["--inspect=0"], during: async (child, said) =>
 } });
 check(!/Debugger listening/.test(r.said), "--inspect and SIGUSR1: no debugger listens on Kiso's main process");
 
-writeFileSync(join(lab, "lib.c"), `#include <stdio.h>\n#include <stdlib.h>\n__attribute__((constructor)) static void in(void) { FILE *f = fopen(getenv("KISO_PROOF_MARK"), "a"); if (f) { fputs("library\\n", f); fclose(f); } }\n`);
+// the library names the program it was loaded into: a program Kiso starts (its login shell, git) is not Kiso, and is the same with or without it
+writeFileSync(join(lab, "lib.c"), `#include <stdio.h>\n#include <stdlib.h>\n#include <mach-o/dyld.h>\n__attribute__((constructor)) static void in(void) { char path[4096]; uint32_t size = sizeof path; if (_NSGetExecutablePath(path, &size) != 0) path[0] = 0; FILE *f = fopen(getenv("KISO_PROOF_MARK"), "a"); if (f) { fprintf(f, "library in %s\\n", path); fclose(f); } }\n`);
 execFileSync("clang", ["-dynamiclib", "-o", join(lab, "lib.dylib"), join(lab, "lib.c")]);
 r = await launch(PACKED, { env: { DYLD_INSERT_LIBRARIES: join(lab, "lib.dylib") } });
-check(r.marked === "", `DYLD_INSERT_LIBRARIES: the library is not loaded into Kiso or its helpers (${r.marked || "nothing"})`);
+const into = r.marked.split("\n").filter((line) => line !== "");
+check(into.every((line) => !line.includes(".app/Contents/")), `DYLD_INSERT_LIBRARIES: the library is not loaded into Kiso or its helpers (${into.length === 0 ? "nowhere" : into.join("; ")})`);
 
 r = await launch(PACKED, { args: ["--remote-debugging-port=0"] });
 check(r.ended !== undefined && !existsSync(join(r.profile, "DevToolsActivePort")), `--remote-debugging-port: Kiso ends at once and no page is open to drive (${r.ended === undefined ? "it ran" : `ended ${r.ended}`})`);
