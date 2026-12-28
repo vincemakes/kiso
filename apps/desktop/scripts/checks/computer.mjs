@@ -63,8 +63,11 @@ t = Date()
 expect(slow.now(1, within: 0.3) == nil && Date().timeIntervalSince(t) < 0.5, "asked afresh, an app that does not answer in time is unknown at the deadline")
 t = Date()
 expect(slow.now(2) == true && Date().timeIntervalSince(t) < 0.3, "another app is answered meanwhile")
-Thread.sleep(forTimeInterval: 2)
-expect(slow.known(1) == true, "once it answers, what it said is known")
+// it answers 2 s after it was first asked: wait for that, up to 5 s, so that a slow machine does not decide the row
+var answered: Bool? = nil
+let until = Date().addingTimeInterval(5)
+while answered == nil && Date() < until { Thread.sleep(forTimeInterval: 0.1); answered = slow.known(1) }
+expect(answered == true, "once it answers, what it said is known")
 slow.forget(1)
 expect(slow.known(1) == nil, "an app that ended is forgotten")
 expect(Allowed.meaning(.cannotComplete) == nil, "an app that cannot answer now is unknown, not refused by macOS")
