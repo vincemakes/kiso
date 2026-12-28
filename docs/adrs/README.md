@@ -240,6 +240,11 @@ not another recalibration)
   checked as it is read, debugging and launcher switches refused, background
   tasks run by a pinned Node of the app's own; an optional fixed signer. What
   an ad hoc signature leaves open is named — PROPOSED, 2026-12-28
+- 0071 — Kiso Computer: the one program that holds Accessibility and Screen
+  Recording for Kiso; one connection, from Kiso's main as built (every file
+  pinned); the list in memory only, refused kinds no grant lifts; one Swift
+  program, no code of anyone else's; the engine that looks and acts comes
+  next — PROPOSED, 2026-12-28
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

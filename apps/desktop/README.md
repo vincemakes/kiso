@@ -49,6 +49,16 @@ signature, told apart from the real one only by its hash. Either way an edit bre
 `codesign --verify --deep --strict` shows. `node scripts/proofs/hardened.mjs`, with `KISO_DESKTOP_APP` set, tries each way on a built
 app; it opens windows.
 
+### Kiso Computer
+
+`Contents/Helpers/Kiso Computer.app` is the one program that will hold Accessibility and Screen Recording for Kiso, for the model's
+coming `computer` tool ([ADR-0071](../../docs/adrs/0071-computer-helper.md)); Kiso itself holds neither. Nothing starts it yet. It
+takes one connection, from this Kiso's main as built (it pins every file of the bundle), keeps the apps you grant in its memory only,
+and refuses terminals, editors, browsers, System Settings, password managers and wallets whatever it is told. It is one Swift
+program that links only the system's libraries; how it looks at and acts on an app is the next pull request, and until then it
+answers `NOT_BUILT`. Signed ad hoc, each new build of Kiso asks for the two permissions again. Its Swift is in `helper/`; `node scripts/helper.mjs <folder>` builds it alone, and
+`node scripts/proofs/computer.mjs`, with `KISO_DESKTOP_APP` set, proves it on a built app (it opens windows).
+
 ## How it works
 
 | Process | What it does |

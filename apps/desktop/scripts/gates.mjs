@@ -1,4 +1,4 @@
-// The app's own gates. Size: src is 4,700 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068; 4,700 from 2026-12-25, owner-approved 2026-12-25, relayed by the leader: the model's browser on outside sites, ADR-0069, over its PRs). Doors: src imports Electron, Node, its own files, the web app's host and
+// The app's own gates. Size: src is 5,200 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068; 4,700 from 2026-12-25, owner-approved 2026-12-25, relayed by the leader: the model's browser on outside sites, ADR-0069, over its PRs; 5,200 from 2026-12-28, owner-approved 2026-12-28, relayed by the leader: Kiso Computer, ADR-0071). helper/ (Kiso Computer's Swift) is 2,000 lines and a file 400. Doors: src imports Electron, Node, its own files, the web app's host and
 // the repository's own list of what a token looks like, nothing else; node-pty only in src/terminal/pty.ts and xterm only in src/terminal/page.ts. One file listens for a message from kiso's page (src/browser/bridge.ts) and one for a terminal's page (src/terminal/view.ts); the preload gives kiso's page two things and the terminal's preload gives its page one; the host's process never reaches a terminal; nothing published to npm, and no CI job but the app's own, brings Electron in.
 // Names, paths and dependencies are checked by the web app's gates, run here (package.json).
 import { execFileSync } from "node:child_process";
@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BUDGET = 4700;
+const BUDGET = 5200;
+const HELPER_BUDGET = 2000;
 const FILE_CAP = 400;
 const OWN = ["@vincemakes/kiso-web/dist/main/env.js", "@vincemakes/kiso-secrets"];
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -30,8 +31,18 @@ if (total === 0) problems.push("src: no tracked file was read");
 // the host's process (and what it imports) has no way to a terminal: a remote client of the host sees none
 const reach = new Set(["src/host-process.ts"]);
 for (const file of reach) for (const [, spec] of readFileSync(file, "utf8").matchAll(/from\s+"(\.\.?\/[^"]+)"/g)) reach.add(join(dirname(file), spec).replace(/\.js$/, ".ts"));
-for (const file of reach) if (file.startsWith("src/terminal/")) problems.push(`src/host-process.ts reaches ${file}`);
+for (const file of reach) if (file.startsWith("src/terminal/") || file.startsWith("src/computer/")) problems.push(`src/host-process.ts reaches ${file}`);
 if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);
+
+// Kiso Computer: its own code, and the bindings it was given, which are what their record says
+let helperTotal = 0;
+for (const file of tracked(".", "helper").filter((f) => /\.swift$/.test(f))) {
+	const lines = readFileSync(file, "utf8").split("\n").length - 1;
+	helperTotal += lines;
+	if (lines > FILE_CAP) problems.push(`${file}: ${lines} lines, the cap is ${FILE_CAP}`);
+}
+if (helperTotal === 0) problems.push("helper: no tracked file was read");
+if (helperTotal > HELPER_BUDGET) problems.push(`helper: ${helperTotal} lines, the budget is ${HELPER_BUDGET}`);
 
 const lock = JSON.parse(readFileSync(`${root}/package-lock.json`, "utf8"));
 if (Object.keys(lock.packages).length < 100) problems.push("the root lockfile was not read");
@@ -45,4 +56,4 @@ if (problems.length > 0) {
 	console.error(`[desktop] ${problems.length} problem(s):\n${problems.join("\n")}`);
 	process.exit(1);
 }
-console.log(`[desktop] OK: src ${total}/${BUDGET} lines; Electron only here`);
+console.log(`[desktop] OK: src ${total}/${BUDGET} lines, helper ${helperTotal}/${HELPER_BUDGET}; Electron only here`);
