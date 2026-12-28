@@ -3,7 +3,7 @@
 // of an answer that kiso's page keeps. The card of a click names the site and the button as main read them, never `e70` or the page's
 // id (W1); the line of what runs now says "Clicking Delete" (W4); a Deny tells the model not to ask the same step again (W6); and an
 // act that names no page acts on the one page open (W7). Opens a window: run it on a machine nobody is using (the Desktop CI job).
-import { realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { checker, scratch, sleep, start, waitUntil } from "./lib.mjs";
@@ -51,6 +51,16 @@ await waitUntil(() => app.eval(`window.__kiso !== undefined && document.querySel
 /** the open card's title and lines, as the person reads them; null when none is open */
 const card = () => app.eval(`(() => { const c = document.querySelector('[data-kind=ask]'); return c === null ? null : { title: c.querySelector(".h").textContent, lines: [...c.querySelectorAll("pre > div")].map((d) => d.textContent), running: window.__kiso.state.turns.at(-1)?.phase === "running" }; })()`);
 const answer = (act) => app.eval(`document.querySelector('[data-kind=ask] [data-act=${act}]').click()`);
+/** With KISO_DESKTOP_SHOTS, the window as the person sees it into that folder: its views laid over the window's ground */
+const SHOTS = process.env.KISO_DESKTOP_SHOTS;
+async function snap(name) {
+	if (SHOTS === undefined) return;
+	mkdirSync(SHOTS, { recursive: true });
+	const { size, parts } = await app.main(`(async () => { const w = electron.BaseWindow.getAllWindows()[0], [cw] = w.getContentSize(); const parts = []; for (const v of w.contentView.children) { const b = v.getBounds(); if (b.width > 0 && b.x < cw && v.getVisible?.() !== false) parts.push({ b, d: (await v.webContents.capturePage()).toDataURL() }); } return { size: w.getContentSize(), parts }; })()`);
+	const png = await app.eval(`(async () => { const c = Object.assign(document.createElement("canvas"), { width: ${size[0]} * 2, height: ${size[1]} * 2 }); const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = "#eceef3"; g.fillRect(0, 0, ${size[0]}, ${size[1]}); for (const p of ${JSON.stringify(parts)}) { const i = new Image(); i.src = p.d; await i.decode(); g.drawImage(i, p.b.x, p.b.y, p.b.width, p.b.height); } return c.toDataURL("image/png").split(",")[1]; })()`);
+	writeFileSync(join(SHOTS, `walk-${name}.png`), Buffer.from(png, "base64"));
+}
+let cards = 0;
 /** the card that comes, answered on the page as the person would */
 async function asked(act) {
 	let seen = null;
@@ -58,6 +68,7 @@ async function asked(act) {
 	// main's word comes over its own channel: the card is read once it can hold it
 	await sleep(300);
 	seen = (await card()) ?? seen;
+	await snap(`card-${++cards}`);
 	await answer(act);
 	await waitUntil(async () => (await card()) === null, 10_000);
 	return seen;
