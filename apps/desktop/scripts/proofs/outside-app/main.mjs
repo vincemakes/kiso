@@ -109,7 +109,10 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	const kiso = new WebContentsView();
 	window.contentView.addChildView(kiso);
 	await kiso.webContents.loadURL("about:blank");
-	const tabs = new BrowserTabs(window, kiso, () => new Set(), () => undefined, () => undefined);
+	// what kiso's page would hear of the model's tabs (the desktop walk's W2: a hand-over it opens the right side for)
+	const heard = [];
+	const tabs = new BrowserTabs(window, kiso, () => new Set(), (event) => heard.push(event), () => undefined);
+	const handOvers = (tab) => heard.filter((e) => e.type === "model" && e.tab === tab).at(-1)?.handed;
 	// the system, as it would answer for a person's own dev server: the local server's port is held by a process that is not Kiso's
 	const system = async () => ({ listeners: new Map([[localServer.address().port, new Set([4_000_000])]]), processes: new Map() });
 	const pages = new ModelPages(tabs, () => new Set(), () => undefined, system);
@@ -275,6 +278,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	check(/shows a sign-in/.test(login.text) && !login.text.includes("LOGIN-PAGE-WORDS") && !login.text.includes("Outline"), `a sign-in: the model reads only that it shows one: ${login.text.slice(0, 160)}`);
 	const tab = () => tabs.get(loginId);
 	check(await waitUntil(() => tab()?.lease.holder === "human", 3_000), "and the person has the page");
+	check(handOvers(loginId) === 1, `and kiso's page hears it as one hand-over (W2: ${handOvers(loginId)})`);
 	// while the person holds it: the model's other tab keeps today's rule, and a private address stays refused for the held one
 	await tabs.get(id).view.webContents.executeJavaScript(`location.href = "https://other.test/model-move"; 1`);
 	await sleep(1_500);
@@ -289,6 +293,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	tabs.take(loginId, true);
 	await later;
 	check(waited.text.includes("SIGNED-IN-WORDS") && !/DURING-PERSON/.test(waited.text), `after the return: the page as it is, and nothing of the person's time: ${waited.text.slice(0, 200)}`);
+	check(handOvers(loginId) === 1, `once: the return and the look after it hand nothing over again (${handOvers(loginId)})`);
 
 	// ── a popup and a target=_blank link of an outside page stay outside: the conversation's granted local server sees nothing ──
 	// the grant as the product makes it: the person allowed the local page, so its port stays granted through every proving

@@ -1,5 +1,7 @@
 import type { WebContents } from "electron";
 import { outlineOf, text, type AxNode, type Target } from "./outline.js";
+import { name } from "./live.js";
+import { siteOf } from "./outside.js";
 import { lined, secretField } from "./redact.js";
 import { apart, cleanOf, docOf, inTime, loaded, pause } from "./script.js";
 import type { Clean } from "./redact.js";
@@ -30,6 +32,10 @@ const SETTLE_MS = 300;
 const LOAD_MS = 10_000;
 const MAX_CHANGED = 20;
 const snapshots = new WeakMap<object, { next: number; readonly all: Snapshot[] }>();
+
+/** The name of a snapshot's entry as its outline gave it; undefined when that snapshot is no longer kept. */
+export const targetName = (tab: Pick<ModelTab, "lease">, snapshot: string, target: string): string | undefined =>
+	snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN))?.name;
 
 /** A new snapshot of the tab, under its lease now; the last few are kept. */
 export function remember(tab: ModelTab, seen: Seen): Snapshot {
@@ -165,7 +171,10 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
-	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, node === undefined ? undefined : snapshot.targets.get(node)?.name.slice(0, 40));
+	const named = node === undefined ? undefined : snapshot.targets.get(node)?.name;
+	// what runs now is named on kiso's page by what main read, as its card was (live.ts)
+	if (call.call !== undefined) name(tab, { call: call.call, site: siteOf(from.url) ?? URL.parse(from.url)?.host ?? "", ...(named ? { name: named } : {}) }, true);
+	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, named?.slice(0, 40));
 	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
 	await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
 	await pause(SETTLE_MS);

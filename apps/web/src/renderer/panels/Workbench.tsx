@@ -5,12 +5,12 @@ import type { GitReply } from "../../shared/git.js";
 import type { State } from "../state/model.js";
 import { discoverUrls, writesOf, type GitStep } from "../state/panels.js";
 import { isRunning } from "../state/taskname.js";
-import { useKisoPages } from "../state/kisopages.js";
+import { handedOver, useKisoPages } from "../state/kisopages.js";
 import { askingIn, closeTerm, hasSiteView, hearTerm, isLiving, livingTerms, useLiving } from "../state/siteview.js";
 /** a deleted conversation's terminals end with it (App) */
 export { endTermsOf, runningIn } from "../state/siteview.js";
 import { slotOf } from "../state/workcache.js";
-import { alongside, changed, closedTab, unstarted, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
+import { alongside, changed, closedTab, toFront, unstarted, drawn, FRAMES, fronted, holdsFrame, opened, type Side, type Tab, type What } from "../state/sides.js";
 import { nameOf, titleIn } from "../stream/Artifacts.js";
 import { I } from "../stream/Icons.js";
 import { FileIcon } from "../stream/links.js";
@@ -80,13 +80,20 @@ function labelOf(what: What, titles: Readonly<Record<string, string>>): readonly
  */
 export function Workbench({ side, state, wkey, sessionId, sidebarOpen, git, onGit, onDialog, onSide, onShown, onFull, onClose, onStop, onStopTask }: Props): ReactNode {
 	const { tabs, front, width } = side;
-	// each page of the model's in this conversation has a tab, added beside the others: none comes to the front by itself, nor takes the focus
+	// each page of the model's in this conversation has a tab, added beside the others: none comes to the front by itself, nor takes the focus,
+	// but one main gave to the person (a sign-in), once each time: on screen the right side opens with it in front (stream/WorkView.tsx); one
+	// given while the conversation was not on screen is the tab in front once the person comes to it, and nothing opens (the owner's ruling of 2026-12-28)
 	const kiso = useKisoPages(sessionId);
 	const mine = kiso.map((p) => p.tab).join();
+	const shown = useRef(false);
 	useEffect(() => {
 		for (const p of kiso) onSide(alongside({ kind: "kiso", tab: p.tab }));
 		for (const x of tabs) if (x.what.kind === "kiso" && !kiso.some((p) => p.tab === (x.what as { tab: string }).tab)) onSide(closedTab(x.id));
 	}, [mine]);
+	useEffect(() => {
+		for (const p of handedOver(kiso)) onSide(shown.current ? opened({ kind: "kiso", tab: p.tab }) : toFront({ kind: "kiso", tab: p.tab }));
+		shown.current = true;
+	}, [kiso.map((p) => `${p.tab}:${p.handed ?? 0}`).join()]);
 	// the conversation's terminals: what runs in each names its tab; one that ended loses its tab; a link in one opens in the Browser tab
 	const work = slotOf(wkey, sessionId);
 	const [running, setRunning] = useState<Readonly<Record<string, string>>>({});

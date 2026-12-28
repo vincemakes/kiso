@@ -55,6 +55,10 @@ export interface Session {
 	readonly detach: () => void;
 }
 
+/** What the model is handed for a declined step of the browser, after `[Permission denied] ` (the kernel's denial): without it, it hears
+ *  only "denied by user", looks again and asks the same step once more. Model-facing words: change them only with the owner. */
+export const BROWSER_DENIED = "The person declined this step. Do not ask for it again: go on without it, or ask the person in your answer.";
+
 export function openSession(options: { readonly baseUrl: string; readonly sessionId: string; /** the Work's folder key (null: the one in use) */ readonly key: string | null; readonly onRefused?: () => void }): Session {
 	const client = createClient({ baseUrl: options.baseUrl, fetch: worded });
 	const api: SessionClient = client.session(options.sessionId);
@@ -355,7 +359,9 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 			}),
 		approve: (decisionId, allow) =>
 			act(async () => {
-				const { needsResume, verdict } = await api.approve(decisionId, allow);
+				// a step of the browser the person declined: the model hears that it is not to ask it again (finding W6 of 2026-12-28)
+				const browser = state.turns.some((turn) => turn.items.some((i) => i.kind === "ask" && i.decisionId === decisionId && i.name === "browser"));
+				const { needsResume, verdict } = await api.approve(decisionId, allow, !allow && browser ? BROWSER_DENIED : undefined);
 				// RS-3: another page answered first, or the run ended: say which answer stood (undefined: a host from before the field, which does not tell)
 				if (verdict !== undefined && verdict !== (allow ? "approved" : "denied")) return say(verdict === "approved" ? t.lostToAllow : verdict === "denied" ? t.lostToDeny : t.askClosed);
 				// the run that asked is gone: the answer is on the log, resuming continues it (two pages with one answer: one resumes it)

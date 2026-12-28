@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clock, fmt, t } from "../i18n/index.js";
 import { editDiff, linesOf } from "../state/diff.js";
 import { delta, pretty } from "../state/groups.js";
@@ -8,7 +8,8 @@ import type { TaskRow } from "../../shared/frames.js";
 import { Busy } from "./Busy.js";
 import { Chevron, toolIcon } from "./Icons.js";
 import { artifactsOf, InPlace, Thumbs } from "./Artifacts.js";
-import { Chip } from "./links.js";
+import { Chip, WorkContext } from "./links.js";
+import { useNamed } from "../state/kisopages.js";
 import { useNow } from "./useNow.js";
 import { useRelative } from "./root.js";
 import { useResized } from "./useResized.js";
@@ -17,13 +18,14 @@ const MAX_LINES = 8;
 /** The one sentence the runtime adds to a failed call for the model (packages/runtime/src/run.ts, the kernel's loop): the quiet row leaves it out. */
 const NOTE = "\n[non-idempotent tool failed — its side effects may have partially applied; verify before retrying]";
 
-/** What the step acted on: the file, the command's first line, the pattern. */
-export function objectOf(step: StepItem): string {
+/** What the step acted on: the file, the command's first line, the pattern; a page's entry by the name the desktop's main read for the
+ *  call (`named`, state/kisopages.ts), never by its id: unknown, it is left out. */
+export function objectOf(step: StepItem, named?: string): string {
 	const i = step.input ?? {};
 	const pick = (k: string): string => (typeof i[k] === "string" ? (i[k] as string) : "");
 	if (step.name === "shell") return pick("command").split("\n")[0]!;
 	// what `type` puts in a field is never shown: it may be a password
-	if (step.name === "browser") return pick("target") || pick("key") || pick("expression").split("\n")[0]!;
+	if (step.name === "browser") return pick("action") === "press" ? pick("key") : /^e\d+$/.test(pick("target")) ? (named ?? "") : pick("target") || pick("expression").split("\n")[0]!;
 	if (step.name === "search_text") return pick("pattern");
 	if (step.name === "task_stop") return step.subject ?? pick("id");
 	if (step.name === "list_sessions") return pick("query");
@@ -41,8 +43,8 @@ export const described = (step: StepItem): string | null => (step.name === "shel
 export const verbIn = (step: StepItem, words: Readonly<Record<string, string>>): string => words[step.name === "write_file" && step.output?.created === true ? "create_file" : step.name === "browser" ? `browser_${String(step.input?.["action"] ?? "look")}` : step.name] ?? words["*"]!.replace("{tool}", pretty(step.name));
 
 /** The quiet form's live line for a step: its description, else its verb and object (a file by its name). */
-export function doing(step: StepItem, rel: (p: string) => string): string {
-	const o = rel(objectOf(step));
+export function doing(step: StepItem, rel: (p: string) => string, named?: string): string {
+	const o = rel(objectOf(step, named));
 	return described(step) ?? `${verbIn(step, t.doing)} ${typeof step.input?.["path"] === "string" ? o.split("/").pop() : o}`.trim();
 }
 
@@ -123,7 +125,7 @@ export function Step({ step, task, frozen = false, shown = false, onShow, quiet 
 	const [wide, setWide] = useState(false);
 	useResized(box, (el) => setWide(el.scrollWidth > el.clientWidth + 1), true, [lines.length, step.status]);
 	const images = artifactsOf(step).some((a) => a.kind === "image");
-	const object = rel(objectOf(step));
+	const object = rel(objectOf(step, useNamed(useContext(WorkContext), step.name === "browser" ? step.callId : undefined)?.name));
 	const chip = step.status === "done" && (step.name === "write_file" || step.name === "edit_file") && !object.startsWith("/") && !object.startsWith("..");
 	// a shell call the model named (its `description`): the name, the command on hover and in the output below
 	const named = described(step);

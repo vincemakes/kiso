@@ -10,6 +10,7 @@ import { Busy } from "./Busy.js";
 import { Chevron } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
+import { useNamed } from "../state/kisopages.js";
 import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
@@ -100,6 +101,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const newestRow = items.at(-1), ran = steps.at(-1);
 	const thinks = newestRow?.kind === "thinking" && newestRow.endedAt === null && now - (ran?.endedAt ?? 0) > READ_MS;
 	const now1 = quiet ? (going[0] ?? (thinks ? undefined : ran)) : undefined;
+	const now1Named = useNamed(useContext(WorkContext), now1?.name === "browser" ? now1.callId : undefined)?.name;
 	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
 	const row = (item: Item): ReactNode =>
 		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} /> : null;
@@ -112,7 +114,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{/* the one live indicator of a run sits on its last group line: the mark moves beside what is done now; with every step shown, the label shimmers */}
 				{quiet ? <span className="s-ic"><Busy seed={turn.id} /></span> : null}
 				<span key={live ? "live" : "done"} ref={live && every ? light : null} className={`lab${quiet ? " now" : live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
-					{quiet ? (now1 === undefined ? t.thinking : `${doing(now1, rel)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
+					{quiet ? (now1 === undefined ? t.thinking : `${doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
 				</span>
 				<Delta d={groupDelta(steps)} />
 				{quiet ? null : <Chevron />}

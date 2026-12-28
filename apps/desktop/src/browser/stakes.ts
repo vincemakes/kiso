@@ -1,5 +1,7 @@
-import { on } from "./acts.js";
+import { on, targetName } from "./acts.js";
 import { apart } from "./script.js";
+import { secretField } from "./redact.js";
+import { handOver, name } from "./live.js";
 import { onOutside, siteOf } from "./outside.js";
 import type { Act, BrowserCall, BrowserReply, Step } from "./steps.js";
 import type { ModelTab } from "./tabs.js";
@@ -31,7 +33,7 @@ export interface Facts {
 
 /** a card field, by its autocomplete, name or id; one definition for the field typed into and the form it is in */
 const CARD = /\bcc-|cvc|cvv|card.?num/i;
-const SECRET = new RegExp(`password|one-time-code|${CARD.source}`, "i");
+export const SECRET = new RegExp(`password|one-time-code|${CARD.source}`, "i");
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. */
@@ -97,27 +99,45 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 
 /** What main says of a step on an outside page, read on its target as the page has it now; a target that does not answer is not read.
  *  `seal`: what the person's yes is bound to, the host, the target, its name, and its form's method and host. */
-async function judged(tab: ModelTab, step: Step): Promise<ReturnType<typeof stakes> & { readonly seal: string }> {
+async function judged(tab: ModelTab, step: Step): Promise<ReturnType<typeof stakes> & { readonly seal: string; readonly facts: Facts | null; readonly host: string }> {
 	const node = /^e(\d+)$/.exec(step.target ?? "")?.[1];
 	const read = async (): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
 	const facts = (await read().catch(() => undefined)) ?? null;
 	const host = siteOf(tab.page.getURL()) ?? "";
-	return { ...stakes(step, facts, host), seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
+	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
 }
 
 /** A call on an outside page before main does it: a step is judged for its card (`ask`); the rest as outside.ts says. */
 export async function outsideCall(tab: ModelTab, call: BrowserCall): Promise<BrowserReply | undefined> {
 	if (call.op !== "judge" || !("step" in call) || call.step === undefined) return onOutside(call);
-	const { ask, seal } = await judged(tab, call.step);
+	const { ask, seal, facts, host } = await judged(tab, call.step);
+	// the card shows what the yes is bound to: the host and the name in the seal, and that it may not be undone
+	const words = facts?.words || (call.step.snapshot !== undefined && call.step.target !== undefined ? targetName(tab, call.step.snapshot, call.step.target) : undefined);
+	if (call.call !== undefined) name(tab, { call: call.call, site: host, ...(words ? { name: words } : {}), ...(call.step.act === "type" && facts !== null ? { field: secret(facts, words) } : {}), ...(ask !== undefined ? { undo: true } : {}) });
 	return { text: ask ?? "", ask: ask !== undefined, ...(ask !== undefined ? { seal } : {}) };
+}
+
+/** whether what is typed into a field may be a secret, by its kind and by its name, as acts.ts judges it to keep it out of answers */
+const secret = (facts: Facts, name: string | undefined): "secret" | "plain" => (SECRET.test(facts.filled) || secretField(`${facts.filled} ${name ?? ""}`) ? "secret" : "plain");
+
+/** What main says of a call on a page of this computer, for its card: its host and port, what it acts on by its name in the snapshot
+ *  the model named, and for `type` whether the field is a secret one. */
+export async function namedHere(tab: ModelTab, call: BrowserCall): Promise<undefined> {
+	if (call.op !== "judge" || !("page" in call) || call.call === undefined) return undefined;
+	const { call: id, step } = call;
+	const node = /^e(\d+)$/.exec(step?.target ?? "")?.[1];
+	const facts = step?.act === "type" && node !== undefined ? await on<Facts>(tab.page, Number(node), STAKES).catch(() => undefined) : undefined;
+	const named = step?.snapshot !== undefined && step.target !== undefined ? targetName(tab, step.snapshot, step.target) : undefined;
+	name(tab, { call: id, site: URL.parse(tab.page.getURL())?.host ?? "", ...(named ? { name: named } : {}), ...(facts ? { field: secret(facts, named) } : {}) });
+	return undefined;
 }
 
 /** An act on an outside page, judged again as it runs: the page may have changed under the card. The person's fields go to them. */
 export async function beforeAct(tab: ModelTab, call: Step & { readonly allowed: boolean; readonly seal?: string }): Promise<BrowserReply | undefined> {
 	const { ask, never, seal } = await judged(tab, call);
 	if (never !== undefined) {
-		// after the call ends: a take while it runs would answer it as taken over
-		setTimeout(() => void tab.lease.take(), 0);
+		// after the call ends (live.ts): a take while it runs would answer it as taken over
+		handOver(tab);
 		return { text: `Page ${tab.id}: nothing was done to ${call.target}: ${never}, and that is the person's to do. The person has the page now. Ask them to do it in the Browser tab and to return control, then look again.`, error: "refused" };
 	}
 	if (ask !== undefined && !call.allowed) return { text: `Nothing was done: ${ask}, and a step that cannot be taken back is asked about first. The page changed since it was judged, and nobody was asked for this one: look again.`, error: "refused" };

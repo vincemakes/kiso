@@ -146,7 +146,19 @@ export class BrowserTools {
 				this.#tell({ type: "browser", id, work: work.id, call, commands: commands(), full: full() });
 			});
 		};
-		const call = async (input: Input, ctx: ToolContext): Promise<BrowserCall | string> => {
+		/** an act that names no page acts on the conversation's one open page, found when it is judged and kept for its run by its call id:
+		 *  what runs is on the page that was judged, never one found later */
+		const pages = new Map<string, string>();
+		const withPage = async (input: Partial<Input>, id: string | undefined): Promise<Partial<Input>> => {
+			if (input.page !== undefined || !ACTS.has(String(input.action)) || id === undefined) return input;
+			const page = (await ask({ op: "only" })).text;
+			if (page !== "") pages.set(id, page);
+			return page === "" ? input : { ...input, page };
+		};
+		const call = async (given: Input, ctx: ToolContext): Promise<BrowserCall | string> => {
+			const page = given.page === undefined ? pages.get(ctx.callId ?? "") : undefined;
+			const input: Input = page !== undefined ? { ...given, page } : given;
+			pages.delete(ctx.callId ?? "");
 			const wrong = wrongFields({ ...input });
 			if (wrong !== null) return wrong;
 			const seal = toAsk.get(ctx.callId ?? "");
@@ -165,7 +177,7 @@ export class BrowserTools {
 			if (input.action === "eval") return { op: "eval", page: input.page!, expression: input.expression! };
 			if (ACTS.has(input.action)) {
 				const { page, snapshot, target, text, key, by } = input;
-				return { op: "act", act: input.action as Act, page: page!, snapshot: snapshot!, allowed, ...(seal !== undefined ? { seal } : {}), ...(target !== undefined ? { target } : {}), ...(text !== undefined ? { text } : {}), ...(key !== undefined ? { key } : {}), ...(by !== undefined ? { by } : {}) };
+				return { op: "act", act: input.action as Act, page: page!, snapshot: snapshot!, allowed, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}), ...(target !== undefined ? { target } : {}), ...(text !== undefined ? { text } : {}), ...(key !== undefined ? { key } : {}), ...(by !== undefined ? { by } : {}) };
 			}
 			return input.action === "look" ? { op: "look", page: input.page!, allowed, ...view } : { op: "close", page: input.page! };
 		};
@@ -177,12 +189,13 @@ export class BrowserTools {
 					decide: async ({ name, input }, ctx) => {
 						if (name !== "browser") return { action: "abstain" };
 						const tier = work.tier();
+						input = (await withPage(input as Partial<Input>, ctx.callId)) as typeof input;
 						const { action, target, page, snapshot, key } = input as Partial<Input>;
 						// never counted as a read: a script can change the page and its server's data, so it asks whenever a command would (plan refuses it, mode.ts)
 						// an outside page's is refused by main whatever the mode, so nobody is asked for it (outside.ts)
 						if (action === "eval" && wrongFields(input) === null) return { action: tier === "full-access" || (tier !== "plan" && (await ask({ op: "judge", page: String(page) })).text === OUTSIDE) ? "allow" : "ask" };
 						const address = action === "open" && typeof target === "string" ? addressOf(target.trim()) : null;
-						const judge: BrowserCall | null = address !== null ? { op: "judge", url: address } : (action === "look" || ACTS.has(String(action))) && typeof page === "string" ? { op: "judge", page, ...(USES.has(String(action)) ? { act: true as const, step: { act: action as Act, ...(snapshot !== undefined ? { snapshot } : {}), ...(target !== undefined ? { target } : {}), ...(key !== undefined ? { key } : {}) } } : {}) } : null;
+						const judge: BrowserCall | null = address !== null ? { op: "judge", url: address } : (action === "look" || ACTS.has(String(action))) && typeof page === "string" ? { op: "judge", page, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(USES.has(String(action)) ? { act: true as const, step: { act: action as Act, ...(snapshot !== undefined ? { snapshot } : {}), ...(target !== undefined ? { target } : {}), ...(key !== undefined ? { key } : {}) } } : {}) } : null;
 						const said = judge !== null && tier !== "plan" && wrongFields(input) === null ? await ask(judge) : undefined;
 						if (said?.ask === true) {
 							toAsk.set(ctx.callId ?? "", said.seal);

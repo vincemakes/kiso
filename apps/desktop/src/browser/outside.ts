@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { isPrivate, localName, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
 import { FIRST_LEASE } from "./lease.js";
+import { handOver } from "./live.js";
 
 /**
  * The model's outside sites (ADR-0069). Each conversation's outside tabs live in a partition of their own, `kiso-site-<session>`, in
@@ -143,7 +144,8 @@ export function onOutside(call: BrowserCall): BrowserReply | undefined {
 interface Watched {
 	readonly id: string;
 	readonly page: WebContents;
-	readonly lease: { take(): Promise<void>; readonly id: number };
+	readonly lease: { take(): Promise<void>; readonly id: number; readonly holder: string };
+	readonly hand: () => void;
 	readonly refused: unknown[];
 	readonly said: string[];
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };
@@ -185,8 +187,8 @@ export async function signInFirst(tab: Watched): Promise<BrowserReply | undefine
 	const seen = await signIn(tab.page);
 	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so Kiso read nothing of it. Look again.`, error: "failed" };
 	if (seen === "none") return undefined;
-	// after the call ends: a take while it runs would answer it as taken over
-	setTimeout(() => void tab.lease.take(), 0);
+	// after the call ends (live.ts): a take while it runs would answer it as taken over
+	handOver(tab);
 	const host = siteOf(tab.page.getURL()) ?? "The page";
 	return { text: `Page ${tab.id}: ${host} shows a sign-in (a password or a one-time code). The person has the page now; Kiso read nothing else of it. Ask them to sign in on it in the Browser tab and to return control, then look again: until then, a call on this page waits.` };
 }

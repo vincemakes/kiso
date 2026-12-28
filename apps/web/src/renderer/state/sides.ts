@@ -104,6 +104,8 @@ export const opened = (asked: What) => (s: Side): Side => {
 	const id = nextId(s.tabs);
 	return { ...s, open: true, front: id, tabs: [...s.tabs, { id, what }] };
 };
+/** As `opened`, in front of the strip, but the Workbench stays as it was, open or closed. */
+export const toFront = (what: What) => (s: Side): Side => ({ ...opened(what)(s), open: s.open });
 /** A tab beside the others, as a page of the model's appears: it comes to the front only of a strip that has none, and opens nothing. */
 export const alongside = (what: What) => (s: Side): Side => (s.tabs.some((x) => same(x.what, what)) ? s : { ...s, front: s.front ?? nextId(s.tabs), tabs: [...s.tabs, { id: nextId(s.tabs), what: what.kind === "term" ? { ...what, n: termN(s) } : what }] });
 /** A tab's own choice: its mode, folder, task or address. */

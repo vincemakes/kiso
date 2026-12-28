@@ -1,9 +1,10 @@
 import { MeAttachments } from "./Attachments.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KeyContext, OursContext, WorkContext } from "./links.js";
+import { useHandOver } from "../state/kisopages.js";
+import { useOpenTab } from "../panels/context.js";
 import { oursOf } from "../rail/derive.js";
 import { PinnedContext } from "./Artifacts.js";
-import { SeenContext } from "./seen.js";
 import { Composer } from "./Composer.js";
 import { useLink } from "./LinkLine.js";
 import { Turn } from "./Turn.js";
@@ -72,7 +73,6 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	const version = useSyncExternalStore(session.subscribe, session.version);
 	const down = useLink(session);
 	const { turns, tasks } = session.state;
-	const seen = useMemo(() => turns.flatMap((turn) => turn.items), [turns]);
 	// the turns are grown in place (version says when): the same set kept while what it holds is the same, so ended answers stay still
 	const ours = useRef<ReadonlySet<string>>(new Set());
 	const now = oursOf(turns);
@@ -86,6 +86,9 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	// ADR-0062 § 10c: a question waiting: the stream ends on "Needs your input", and a typed line is its Other (S2)
 	const asking = isAsking(turns) && !isInterrupted(session.state) && elsewhere === null; // a question in a run cut off waits for Resume, not for an answer
 	const [workKey, workId] = [useContext(KeyContext), useContext(WorkContext)];
+	// a page the model hands to the person (a sign-in) opens in front, on screen only (finding W2: the owner's ruling of 2026-12-28)
+	const openTab = useOpenTab();
+	useHandOver(workId, (tab) => openTab({ kind: "kiso", tab }));
 	// ADR-0062 § 10b: the last line, stopped before it did anything, comes back to the box with its attachments
 	const rewindOf = (turn: (typeof turns)[number]): { onRewind?: (() => void) | null } =>
 		turn.phase === "running" && !turn.items.some((i) => i.kind === "step") ? { onRewind: null } : turn.outcome === "aborted" && !turn.items.some((i) => i.kind === "step" || i.kind === "ask") ? { onRewind: () => void rewindLine(workKey, workId).then((back) => dispatchEvent(new CustomEvent("kiso:restore", { detail: back }))) } : {};
@@ -268,7 +271,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	}, [session, auto]);
 	const isPinned = useCallback(() => pinned.current, []);
 	return (
-		<PinnedContext.Provider value={isPinned}><SeenContext.Provider value={seen}>
+		<PinnedContext.Provider value={isPinned}>
 			<div
 				className="scroll"
 				ref={scroller}
@@ -359,6 +362,6 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{session.loaded() ? home?.where : null}
 				</Composer>
 			)}
-		</SeenContext.Provider></PinnedContext.Provider>
+		</PinnedContext.Provider>
 	);
 }

@@ -51,7 +51,7 @@ export const en = {
 	askUse: "Allow Kiso to use {page}?",
 	askLook: "Allow Kiso to look at {page}?",
 	askScript: "Allow Kiso to run a script in {page}?",
-	askPage: "the page {page}", askInto: "Type into", askKeyIn: "{key} in {entry}",
+	askNoPage: "a page Kiso could not name", askNoName: "a control Kiso could not name", askKeyIn: "{key} in {entry}", askTyped: "Type {text} into {entry}", askTypedHidden: "Type into {entry} (what is typed is not shown)",
 	approved: "Allowed",
 	denied: "Denied",
 	more: "+{n} lines",

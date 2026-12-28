@@ -101,7 +101,7 @@ test("another port asks the person, and only their yes reaches main as one", asy
 	assert.equal(asked.told.at(-1).call.allowed, false);
 	// so does a page that Full access opened, once the conversation has left it
 	assert.equal((await asked.decide({ action: "look", page: "t1" })).action, "ask");
-	assert.deepEqual(asked.told.at(-1).call, { op: "judge", page: "t1" });
+	assert.deepEqual(asked.told.at(-1).call, { op: "judge", page: "t1", call: "c1" });
 	await asked.run({ action: "look", page: "t1" });
 	assert.equal(asked.told.at(-1).call.allowed, true);
 });
@@ -214,12 +214,37 @@ test("each action takes its own fields: page and snapshot, and what it acts with
 	assert.match(wrongFields({ action: "look", page: "t1", snapshot: "s1" }), /does not take `snapshot`/);
 });
 
+test("an act that names no page acts on the conversation's one open page, judged and run on the same; with none or several it is refused as before (finding W7)", async () => {
+	for (const [open, page] of [[["t1"], "t1"], [[], undefined], [["t1", "t2"], undefined]]) {
+		const t = made("default", { only: { text: open.length === 1 ? open[0] : "" }, judge: { text: "", ask: true } });
+		const click = { action: "click", snapshot: "s2", target: "e5" };
+		const verdict = (await t.decide(click)).action;
+		const ran = await t.run(click);
+		const judged = t.told.filter((m) => m.call?.op === "judge").map((m) => m.call.page);
+		const acted = t.told.filter((m) => m.call?.op === "act").map((m) => m.call.page);
+		if (page === undefined) {
+			assert.deepEqual([verdict, judged, acted, ran.isError, ran.content], ["allow", [], [], true, "`click` needs `page`: the id `open` gave."], open.join());
+			continue;
+		}
+		assert.deepEqual([verdict, judged, acted, ran.isError], ["ask", [page], [page], false], open.join());
+		// a yes given to the call is for that page alone, and the act that ran is the one judged
+		assert.equal(t.told.findLast((m) => m.call?.op === "act").call.allowed, true);
+	}
+	// a page named is used as it is: main is not asked which one is open
+	const named = made("default", { only: () => assert.fail("asked for the one page") });
+	await named.decide({ action: "click", page: "t9", snapshot: "s2", target: "e5" });
+	await named.run({ action: "click", page: "t9", snapshot: "s2", target: "e5" });
+	assert.equal(named.told.findLast((m) => m.call?.op === "act").call.page, "t9");
+	// the schema and the words the model reads are as they were
+	assert.equal(PARAMETERS.required.join(), "action");
+});
+
 test("an action reaches main as one call, with only the fields it was given", async () => {
 	const t = made();
 	await t.run({ action: "type", page: "t1", snapshot: "s2", target: "e5", text: "" });
-	assert.deepEqual(t.told.at(-1).call, { op: "act", act: "type", page: "t1", snapshot: "s2", allowed: false, target: "e5", text: "" });
+	assert.deepEqual(t.told.at(-1).call, { op: "act", act: "type", page: "t1", snapshot: "s2", allowed: false, call: "c1", target: "e5", text: "" });
 	await t.run({ action: "back", page: "t1", snapshot: "s3" });
-	assert.deepEqual(t.told.at(-1).call, { op: "act", act: "back", page: "t1", snapshot: "s3", allowed: false });
+	assert.deepEqual(t.told.at(-1).call, { op: "act", act: "back", page: "t1", snapshot: "s3", allowed: false, call: "c1" });
 });
 
 /** the whole chain the host builds for a Work (apps/web agent.ts): the tiers of mode.ts, then the tool's own policy */
@@ -283,7 +308,7 @@ test("a port allowed only to be looked at: click, type and press ask in every mo
 	// what main is asked carries the act only for what uses the page; the person's yes reaches it as `allowed`
 	const t = made("default", using("default"));
 	assert.equal((await t.decide({ action: "click", page: "t1", ...ACTS.click })).action, "ask");
-	assert.deepEqual(t.told.find((m) => m.type === "browser").call, { op: "judge", page: "t1", act: true, step: { act: "click", snapshot: ACTS.click.snapshot, target: ACTS.click.target } });
+	assert.deepEqual(t.told.find((m) => m.type === "browser").call, { op: "judge", page: "t1", call: "c1", act: true, step: { act: "click", snapshot: ACTS.click.snapshot, target: ACTS.click.target } });
 	await t.run({ action: "click", page: "t1", ...ACTS.click });
 	assert.equal(t.told.at(-1).call.allowed, true);
 	assert.equal("seal" in t.told.at(-1).call, false, "a yes main gave nothing to bind carries none");
@@ -295,7 +320,7 @@ test("a port allowed only to be looked at: click, type and press ask in every mo
 	assert.equal(sealed.told.at(-1).call.allowed, true);
 	const s = made("default", using("default"));
 	await s.decide({ action: "scroll", page: "t1", ...ACTS.scroll });
-	assert.deepEqual(s.told.find((m) => m.type === "browser").call, { op: "judge", page: "t1" });
+	assert.deepEqual(s.told.find((m) => m.type === "browser").call, { op: "judge", page: "t1", call: "c1" });
 });
 
 test("an outside site through the whole chain and main's own judge: asked in Full access as in Default, once; a refusal and plan open nothing; a private literal and a script are refused without a card", async () => {
@@ -304,7 +329,7 @@ test("an outside site through the whole chain and main's own judge: asked in Ful
 	// an outside tab of this conversation's, in a partition that has its proxy (outside.ts)
 	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
 	await siteSession(session, sites);
-	const outsideTab = { id: "t1", page: { session, getURL: () => "https://docs.example.com/" } };
+	const outsideTab = { id: "t1", page: { session, getURL: () => "https://docs.example.com/" }, say: () => undefined, hand: () => undefined };
 	const tabs = { sites: () => sites, endSites: () => undefined, grant: () => undefined, close: () => undefined, modelTabs: () => [outsideTab], openModel: async (_key, url) => (opened.push(url), { error: "a stand-in" }) };
 	const pages = new ModelPages(tabs, () => new Set(), () => undefined, async () => null);
 	try {
