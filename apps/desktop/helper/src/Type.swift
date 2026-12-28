@@ -30,14 +30,12 @@ enum Type {
 	}
 
 	/// How long a type may take before its deadline: a chunk can take a tenth of a second in a slow app.
-	// red: no upper bound
-	static func within(_ text: String) -> Double { 2.5 + Double(pieces(text).count) * 0.25 }
+	static func within(_ text: String) -> Double { 2.5 + Double(pieces(String(text.prefix(most))).count) * 0.25 }
 
 	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate) -> [String: Any] {
 		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer never types into a password field."]) }
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
-		// red: no cap
-		if text.count > most && false { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
+		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }
 		let e = held.element
 		guard AX.settable(e, kAXSelectedTextAttribute) else { return Act.fail("NO_ROUTE", ["why": "selected_text_not_settable", "message": "This field takes no typed text through Accessibility."]) }
@@ -61,8 +59,7 @@ enum Type {
 	/// What is known of a run that stopped: the characters confirmed by the field's value, and the last piece written that may be in
 	/// too (the field reads otherwise than expected, or the app did not say). Never "nothing went in" after a write that succeeded.
 	static func partial(_ confirmed: String, _ last: String?, _ text: String, _ why: String, cause: String? = nil) -> [String: Any] {
-		// red: the last piece is left out
-		let c = confirmed.count, maybe = 0 * (last?.count ?? 0)
+		let c = confirmed.count, maybe = last?.count ?? 0
 		var o: [String: Any] = ["result": maybe > 0 ? "uncertain" : "partial", "why": why, "confirmed": c, "maybe_in": maybe, "of": text.count]
 		o["message"] = maybe == 0 ? "\(c) of \(text.count) characters went in before the typing stopped."
 			: c == 0 ? "The first \(maybe) characters were written, but the field reads otherwise than expected (the app may have corrected or formatted them): look at it before typing again."

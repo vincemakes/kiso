@@ -74,8 +74,7 @@ enum Scroll {
 	static func moved(_ before: CGPoint?, _ after: CGPoint?, _ route: String) -> [String: Any] {
 		guard let b = before, let a = after else { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": route, "why": "position_unread"]) }
 		let by = Int((a.y - b.y).rounded()), across = Int((a.x - b.x).rounded())
-		// red: sent is scrolled
-		if by == 0 && across == 0 && false { return Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": route, "message": "The scroll was sent and nothing moved: the area may be at its end."]) }
+		if by == 0 && across == 0 { return Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": route, "message": "The scroll was sent and nothing moved: the area may be at its end."]) }
 		return ["ok": true, "effect": "scrolled", "route": route, "moved": [across, by]]
 	}
 
@@ -92,8 +91,6 @@ enum Scroll {
 			guard let (frame, kids) = read(e) else { continue }
 			if let f = frame, f.height > 0 {
 				if f.maxY <= band.minY || f.minY >= band.maxY { continue }   // nothing of it in the band
-				// red: down takes the first one past the edge
-				if way == .down && f.minY >= view.maxY { return e }
 				if f.height <= view.height / 2 && f.minY >= band.minY && f.maxY <= band.maxY {
 					// down: the lowest that ends within the band; up: the highest that starts within it
 					let score = way == .down ? f.maxY : -f.minY
@@ -107,8 +104,7 @@ enum Scroll {
 		/// The children that may reach into the band: all of a short list; of a long one, from the first that ends below the band's top
 		/// to the first that starts below its bottom.
 		func inBand(_ kids: [T]) -> ArraySlice<T> {
-			// red: every child, from the top
-			guard kids.count > 64 && false else { return kids[...] }
+			guard kids.count > 64 else { return kids[...] }
 			var lo = 0, hi = kids.count
 			while lo < hi {
 				let mid = (lo + hi) / 2

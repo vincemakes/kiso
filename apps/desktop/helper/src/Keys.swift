@@ -32,8 +32,7 @@ enum Keys {
 
 	/// Focus was set on the element, and then no key was sent: known, so a plain answer, never uncertain.
 	static func keyNotSent(_ why: String) -> [String: Any] {
-		// red: uncertain
-		Act.fail("UNCERTAIN", ["why": why, "result": "focus_set_key_not_sent", "focus_set": true, "message": "Kiso Computer moved focus to the control, then sent no key."])
+		Act.fail("KEY_NOT_SENT", ["why": why, "result": "not_sent", "focus_set": true, "message": "Kiso Computer moved focus to the control, then sent no key."])
 	}
 
 	/// Focus proven: the element reads focused itself, and its window is the app's focused window.
