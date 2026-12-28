@@ -216,9 +216,13 @@ check(leftOut.error === "NOT_ALLOWED_BY_MACOS" && leftTook < 450, `B left out an
 // 4. sleep and wake: the pages from before are gone
 await person('Put Accessibility back to all apps ("Choose Apps" off).', async () => ((await k.call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === B.id)?.macos === "yes");
 page = await k.call({ call: "open", bundle_id: A.id });
+// the wake is noticed by the kernel's last wake time passing the moment the mini was put to sleep: no Enter to press
+const wakeTime = () => Number(/sec = (\d+)/.exec(sh("sysctl", ["-n", "kern.waketime"]).stdout)?.[1] ?? 0);
+const slept = Math.floor(Date.now() / 1000);
 sh("pmset", ["sleepnow"]);
 await sleep(10_000);
-await person("Wake the mini (press a key).");
+await person("The mini is asleep: wake it (press a key).", async () => wakeTime() > slept);
+await sleep(2_000);
 r = await k.call({ call: "look", page: page.page });
 check(r.error === "NOT_ALLOWED", `after wake, the page from before sleep is gone (${r.error})`);
 r = await k.call({ call: "open", bundle_id: A.id });
