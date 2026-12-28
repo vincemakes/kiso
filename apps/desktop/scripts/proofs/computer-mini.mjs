@@ -92,10 +92,10 @@ writeFileSync(join(lab, "probe.swift"), `import AppKit\nlet pid = pid_t(CommandL
 execFileSync("xcrun", ["swiftc", "-O", "-target", "arm64-apple-macos15", "-o", join(lab, "probe"), join(lab, "probe.swift"), "-module-cache-path", join(lab, "mc")]);
 const windowsOf = (pid) => (pid === undefined ? "no process" : sh(join(lab, "probe"), [String(pid), "windows"]).stdout.trim() || "none");
 
-k = await startKiso(sitting, join(lab, "home"));
+mkdirSync(join(lab, "home"), { recursive: true });
 const connecting = performance.now();
 let linked;
-try { linked = await k.helper(); } catch (e) { linked = String(e?.message ?? e); }
+try { k = await startKiso(sitting, join(lab, "home")); linked = await k.helper(); } catch (e) { linked = `Kiso did not start: ${String(e?.message ?? e).split("\n")[0]}`; }
 check(linked === "connected", `the sitting's Kiso connects to its Kiso Computer (${linked})`);
 const connected = Math.round(performance.now() - connecting);
 check(connected < 3_000, `connect, every pin checked, in ${connected} ms (under 3 s)`);
