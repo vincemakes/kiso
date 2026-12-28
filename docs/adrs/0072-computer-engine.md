@@ -99,6 +99,8 @@
   - set into the password field refused;
   - an old snapshot refused;
   - a button that closes its own window: ok or `uncertain`, never a plain error;
+  - keys with one hung app (test app B stopped) and no per-app grant in use: how many presses over 6 s are refused, and how soon
+    keys go once it answers again;
   - a button in a sheet: whether its window is the page's, and the click lands or is refused, never sent elsewhere;
   - a press that opens a modal alert: ok or `uncertain`, never `not_sent`, and how long `AXPress` took;
   - how long connecting takes with every pin checked;

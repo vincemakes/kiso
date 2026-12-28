@@ -105,6 +105,37 @@ const held = (row(look, "Name")?.value ?? "").length;
 check(r.error === "STOPPED" && r.confirmed < 2000 && held === r.confirmed, `stop during a type of 2,000: ${r.confirmed} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
 r = await k.call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, text: "secret" });
 check(r.error === "REFUSED" && r.why === "password_field", `type into the password field: refused (${r.why ?? r.error})`);
+// keys and one hung app, with no per-app grant in use: how long are keys refused? Test app B is stopped (SIGSTOP, our own pid), so
+// it never answers; a key in A is tried every 0.5 s for 6 s, then B resumes and the time until keys go again is measured
+{
+	const hungPid = await launch(B.app);
+	await sleep(1_000);
+	process.kill(hungPid, "SIGSTOP");
+	const tried = [];
+	const hangStart = performance.now();
+	try {
+		while (performance.now() - hangStart < 6_000) {
+			look = await k.call({ call: "look", page: page.page, picture: false });
+			const p = await k.call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "right" });
+			tried.push(p.ok === true ? "sent" : `${p.why ?? p.error}${(p.apps_unknown ?? []).length ? `(${p.apps_unknown.join(",")})` : ""}`);
+			await sleep(500);
+		}
+	} finally { process.kill(hungPid, "SIGCONT"); }
+	const resumed = performance.now();
+	let back = -1;
+	while (performance.now() - resumed < 5_000) {
+		look = await k.call({ call: "look", page: page.page, picture: false });
+		const p = await k.call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "right" });
+		if (p.ok === true) { back = Math.round(performance.now() - resumed); break; }
+		await sleep(100);
+	}
+	const refused = tried.filter((t) => t.startsWith("keys_unprovable")).length;
+	console.log(`MEASURE keys with one hung app: ${refused} of ${tried.length} presses over 6 s refused [${[...new Set(tried)].join("; ")}]; keys back ${back} ms after it resumed`);
+	check(tried.every((t) => t === "sent" || t.startsWith("keys_unprovable")), "with one hung app, a key is sent or refused as unprovable, naming the app; never anything else");
+	check(back >= 0 && back < 2_000, `once the hung app answers again, keys go within 2 s (${back} ms)`);
+	quit(hungPid);
+	await waitUntil(() => !pidsOf(`${B.app}/Contents/MacOS/t`).includes(hungPid), 5_000);
+}
 // press: focus proven first; then, with the password field focused, Secure Input refuses every key
 r = await k.call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
 check(r.ok === true && r.focus === "proven", `press Tab in the name field: sent with focus proven (${r.error ?? r.why ?? r.route})`);
