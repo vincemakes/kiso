@@ -298,10 +298,13 @@ await part("sleep and wake", async () => {
 	if (!(await perms()).ax) return skip("sleep and wake", "Kiso Computer has no Accessibility now, so the mini is not put to sleep for nothing");
 	page = await openA();
 	// the wake is noticed by the kernel's last wake time passing the moment the mini was put to sleep: no Enter to press
-	const wakeTime = () => Number(/sec = (\d+)/.exec(sh("sysctl", ["-n", "kern.waketime"]).stdout)?.[1] ?? 0);
+	const kernTime = (name) => Number(/sec = (\d+)/.exec(sh("sysctl", ["-n", name]).stdout)?.[1] ?? 0);
+	const wakeTime = () => kernTime("kern.waketime");
 	const slept = Math.floor(Date.now() / 1000);
 	sh("pmset", ["sleepnow"]);
 	await sleep(10_000);
+	// something may hold the mini awake (an assertion against sleep): then nobody is told to wake it, and the row is not run
+	if (kernTime("kern.sleeptime") < slept && wakeTime() < slept) return skip("sleep and wake", `the mini did not go to sleep (${sh("pmset", ["-g"]).stdout.split("\n").find((l) => / sleep /.test(l))?.trim() ?? "?"})`);
 	if (!(await person("The mini is asleep: wake it (press a key).", async () => wakeTime() > slept))) return skip("after wake", "the wake was not seen");
 	await sleep(2_000);
 	r = await call({ call: "look", page: page.page });
