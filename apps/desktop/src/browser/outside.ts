@@ -145,7 +145,7 @@ interface Watched {
 	readonly id: string;
 	readonly page: WebContents;
 	readonly lease: { take(): Promise<void>; readonly id: number; readonly holder: string };
-	handed?: number;
+	readonly hand: () => void;
 	readonly refused: unknown[];
 	readonly said: string[];
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };

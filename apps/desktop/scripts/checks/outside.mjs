@@ -8,6 +8,14 @@ import { test } from "node:test";
 import { decideSite, elsewhere, endSite, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
+import { liven } from "../../dist/browser/live.js";
+
+/** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
+function liveTab(page, lease) {
+	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0 };
+	liven(real, "w1", () => undefined);
+	return { real, tab: { ...real, page } };
+}
 
 test("a site is its exact host, with www. and the bare name as one; this computer's names are no site", () => {
 	assert.equal(siteOf("https://www.Example.com/a?b"), "example.com");
@@ -123,7 +131,7 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	const taken = [];
 	// a page whose isolated world answers with `facts` for the target: what STAKES would read (acts.ts on)
 	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method) => ({ "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: facts } } })[method] } };
-	const tab = { id: "t1", page, lease: { holder: "agent", take: () => taken.push(1) }, named: [], handed: 0, told: () => undefined };
+	const { real, tab } = liveTab(page, { holder: "agent", take: () => taken.push(1) });
 	const draft = { form: { method: "post", action: "https://shop.example/save" }, submits: true, words: "Save draft", field: false, search: false, filled: "", sends: "Save draft", card: false };
 	const step = { act: "click", target: "e5" };
 	facts = draft;
@@ -131,7 +139,7 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	assert.equal(card.ask, true);
 	assert.equal(card.text, "it sends a form");
 	// what the card shows (finding W1): the host and the name the seal binds, and that it may not be undone; never the target's id
-	assert.deepEqual(tab.named, [{ call: "c7", site: "shop.example", name: "Save draft", undo: true }]);
+	assert.deepEqual(real.named, [{ call: "c7", site: "shop.example", name: "Save draft", undo: true }]);
 	const run = (over, call = {}) => ((facts = { ...draft, ...over }), beforeAct(tab, { ...step, allowed: true, seal: card.seal, ...call }));
 	assert.equal(await run({}), undefined, "what was said yes to runs");
 	for (const [what, over] of [["renamed to Delete", { words: "Delete" }], ["its form now PUT", { form: { ...draft.form, method: "put" } }], ["its form now sends to another host", { form: { ...draft.form, action: "https://other.example/save" } }]]) assert.match((await run(over))?.text ?? "", /what the person said yes to has changed since/, what);
@@ -143,32 +151,32 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	assert.match((await run({ words: "Pay now" }))?.text ?? "", /says "Pay now", which pays or moves money/);
 	await new Promise((ok) => setTimeout(ok, 5));
 	assert.equal(taken.length, 1, "and the page goes to them");
-	assert.equal(tab.handed, 1, "as one hand-over, which kiso's page brings to the front (finding W2)");
+	assert.equal(real.handed, 1, "as one hand-over, which kiso's page brings to the front (finding W2)");
 });
 
 test("what a card shows of a page is plain and short, and a name main could not read is left unknown, never the target's id (finding W1)", async () => {
 	let facts;
 	const page = { getURL: () => "https://www.shop.example/a", debugger: { sendCommand: async (method) => ({ "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: facts } } })[method] } };
-	const tab = { id: "t1", page, lease: { holder: "agent", take: async () => undefined }, named: [], told: () => undefined };
+	const { real, tab } = liveTab(page, { holder: "agent", take: async () => undefined });
 	facts = { form: null, submits: false, words: `\u202eDelete\u0000 all\n${"x".repeat(500)}`, field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false };
 	await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target: "e70" }, call: "c1" });
-	const [said] = tab.named;
+	const [said] = real.named;
 	assert.equal(said.site, "shop.example");
 	assert.ok(said.undo && said.name.startsWith("Delete all xx") && [...said.name].length === 80 && said.name.endsWith("\u2026") && !/[\p{Cc}\p{Cf}]/u.test(said.name), said.name);
 	facts = null;
 	await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target: "e71" }, call: "c2" });
-	assert.deepEqual(tab.named.at(-1), { call: "c2", site: "shop.example", undo: true });
+	assert.deepEqual(real.named.at(-1), { call: "c2", site: "shop.example", undo: true });
 	// typing: whether the field was read as a plain one, so a card may show what is typed
 	facts = { form: null, submits: false, words: "Search", field: true, multi: false, link: false, search: true, filled: "search q", sends: "", card: false };
 	await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "type", target: "e3" }, call: "c3" });
-	assert.deepEqual(tab.named.at(-1), { call: "c3", site: "shop.example", name: "Search", field: "plain" });
+	assert.deepEqual(real.named.at(-1), { call: "c3", site: "shop.example", name: "Search", field: "plain" });
 	// a field named for a secret is one, whatever its kind says: what is typed into it is never shown
 	facts = { ...facts, words: "Password", search: false, filled: "text field1" };
 	await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "type", target: "e4" }, call: "c4" });
-	assert.equal(tab.named.at(-1).field, "secret");
+	assert.equal(real.named.at(-1).field, "secret");
 	// far more calls than one run has open cards: the oldest are let go
 	for (let i = 0; i < 40; i++) await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "type", target: "e3" }, call: `m${i}` });
-	assert.equal(tab.named.length, 24);
+	assert.equal(real.named.length, 24);
 });
 
 test("keys: Space presses what is not a field, a character in a secret field is typed, Enter in a form is judged by its submit's names", () => {

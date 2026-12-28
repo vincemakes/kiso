@@ -30,6 +30,10 @@ export interface Live {
 	/** what main said of the latest calls on it, for their cards (steps.ts Named), and how many times main gave it to the person */
 	named: readonly Named[];
 	handed: number;
+	/** what main says of a call (`name`), and a hand-over to the person (`handOver`): made in `liven`, on the tab itself, as `point` is,
+	 *  since what pages.ts holds is a copy of the tab (tabs.ts `modelTabs`), and a write on a copy is never heard */
+	say: (said: Named, then?: boolean) => void;
+	hand: () => void;
 	point: (at: { readonly x: number; readonly y: number } | null, act: string, key?: string, name?: string) => void;
 	/** kiso's page is told again, as when the page's width changed */
 	told: () => void;
@@ -47,24 +51,23 @@ export const plain = (text: string | undefined, max = 80): string | undefined =>
 	((one) => (one === "" ? undefined : [...one].length > max ? `${[...one].slice(0, max - 1).join("")}…` : one))((text ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim());
 
 /** What main says of a call on the tab: a judge says it anew; as it runs (`then`), a word only fills in what the judge left unknown. */
-export function name(tab: Pick<Live, "named" | "told">, said: Named, then = false): void {
-	const was = then ? tab.named.find((n) => n.call === said.call) : undefined;
+export const name = (tab: Pick<Live, "say">, said: Named, then = false): void => tab.say(said, then);
+function named(list: readonly Named[], said: Named, then: boolean): readonly Named[] {
+	const was = then ? list.find((n) => n.call === said.call) : undefined;
 	const name = plain(was?.name ?? said.name);
-	const next: Named = { ...said, ...was, ...(name !== undefined ? { name } : {}) };
-	tab.named = [...tab.named.filter((n) => n.call !== said.call), next].slice(-NAMED);
-	tab.told();
+	return [...list.filter((n) => n.call !== said.call), { ...said, ...was, ...(name !== undefined ? { name } : {}) }].slice(-NAMED);
 }
 
 /** Main gives the page to the person (a sign-in, a field that is theirs): kiso's page hears it as one hand-over, after the call ends. */
-export function handOver(tab: { handed?: number; readonly lease: { readonly holder: string; take(): Promise<void> } }): void {
-	setTimeout(() => void (tab.lease.holder === "agent" && ((tab.handed = (tab.handed ?? 0) + 1), tab.lease.take())), 0);
-}
+export const handOver = (tab: Pick<Live, "hand">): void => tab.hand();
 
 /** From now on kiso's page hears of the tab: what it shows, who has it, and each action as it begins. */
 export function liven(tab: Live, work: string, emit: (event: TabEvent) => void): void {
 	const tell = (): void => emit(eventOf(tab));
 	tab.work = work;
 	tab.lease.onChange = tab.told = tell;
+	tab.say = (said, then = false) => ((tab.named = named(tab.named, said, then)), tell());
+	tab.hand = () => setTimeout(() => void (tab.lease.holder === "agent" && ((tab.handed += 1), tab.lease.take())), 0);
 	tab.point = (at, act, key, name) => ((tab.steps += 1), (tab.pointer = at === null ? null : { ...at, act, ...(key !== undefined ? { key } : {}), ...(name ? { name } : {}) }), tell());
 	for (const what of ["did-navigate", "did-navigate-in-page", "page-title-updated"] as const) tab.view.webContents.on(what as "did-navigate", tell);
 	tell();
