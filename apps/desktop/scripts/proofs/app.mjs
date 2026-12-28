@@ -41,9 +41,10 @@ check(kept.some((one) => one.profile?.tools?.some((tool) => tool.name === "start
 
 // two versions: the app's own, and the agent's it carries
 const manifest = (path) => JSON.parse(readFileSync(path, "utf8")).version;
+// read by main, which reads inside the packaged app's archive (ADR-0070)
 const inside = join(await app.main("electron.app.getAppPath()"), "package.json");
-const carried = [join(inside, "../node_modules/@vincemakes/kiso-web/package.json"), join(inside, "../../../node_modules/@vincemakes/kiso-web/package.json")].find(existsSync);
-const [mine, agent] = [manifest(inside), manifest(carried)];
+const there = (path) => app.main(`(() => { const fs = process.getBuiltinModule("fs"); return fs.existsSync(${JSON.stringify(path)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(path)}, "utf8")).version : null; })()`);
+const [mine, agent] = [await there(inside), (await there(join(inside, "../node_modules/@vincemakes/kiso-web/package.json"))) ?? (await there(join(inside, "../../../node_modules/@vincemakes/kiso-web/package.json")))];
 await app.main("(globalThis.about = null, globalThis.panel = electron.app.setAboutPanelOptions, electron.app.setAboutPanelOptions = (o) => (globalThis.about = o, globalThis.panel.call(electron.app, o)), 0)");
 await app.menu("About Kiso");
 const about = await app.main("globalThis.about");
