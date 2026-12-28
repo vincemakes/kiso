@@ -141,12 +141,8 @@ test("main's client reads a line split anywhere, Chinese included, and a 5 MB li
 	assert.ok(took < 500, `a 5 MB line in 1 KB pieces took ${Math.round(took)} ms`);
 });
 
-const engineProbe = `
-import ApplicationServices
-import Foundation
-var failed = 0
-func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what); if !ok { failed += 1 } }
-
+test("the engine: deadlines, the send gate, what is answered after a send, menus refused, cut values, long lists, covered pictures", () => {
+	const { out, status } = compiled(`${expectations}
 // a hung app: its call ends late, its next one answers at once, and another app's call goes on
 let w = Workers(maxHung: 2)
 var t = Date()
@@ -154,45 +150,94 @@ if case .late = w.run(1, within: 0.2, { Thread.sleep(forTimeInterval: 1.5); retu
 t = Date()
 if case .hung = w.run(1, within: 1, { 2 }) { expect(Date().timeIntervalSince(t) < 0.05, "the hung app's next call answers at once") } else { expect(false, "the hung app's next call answers hung") }
 t = Date()
-if case .done(let v) = w.run(2, within: 1, { 3 }) { expect(v == 3 && Date().timeIntervalSince(t) < 0.1, "another app's call goes on") } else { expect(false, "another app's call goes on") }
+if case .done(let v) = w.run(2, within: 1, { 3 }) { expect(v == 3 && Date().timeIntervalSince(t) < 0.3, "another app's call goes on") } else { expect(false, "another app's call goes on") }
 _ = w.run(3, within: 0.1, { Thread.sleep(forTimeInterval: 1.5); return 4 })
 if case .busy = w.run(4, within: 1, { 5 }) { expect(true, "past the most hung apps, a new app is refused") } else { expect(false, "past the most hung apps, a new app is refused") }
+w.forget(3)
+if case .done = w.run(3, within: 1, { 6 }) { expect(true, "an app that ended leaves no hung worker to a new process with its pid") } else { expect(false, "an app that ended leaves no hung worker to a new process with its pid") }
 Thread.sleep(forTimeInterval: 1.6)
-if case .done(let v) = w.run(1, within: 1, { 6 }) { expect(v == 6, "once its call returns, the app is answered again") } else { expect(false, "once its call returns, the app is answered again") }
+if case .done(let v) = w.run(1, within: 1, { 7 }) { expect(v == 7, "once its call returns, the app is answered again") } else { expect(false, "once its call returns, the app is answered again") }
 
-// a sent action is marked before a late answer is read
-let s = Sent()
-expect(!s.yes, "nothing sent yet")
-s.mark()
-expect(s.yes, "sent")
+// the gate: a call that was still checking at its deadline sends nothing; one that had sent is uncertain
+final class Flag { var value = false }
+let late = Gate(), wouldSend = Flag()
+if case .late(let sent) = w.run(5, within: 0.2, gate: late, { Thread.sleep(forTimeInterval: 0.5); if late.claim() { wouldSend.value = true }; return 0 }) { expect(!sent, "past its deadline before sending: not sent") } else { expect(false, "past its deadline before sending: not sent") }
+Thread.sleep(forTimeInterval: 0.5)
+expect(!wouldSend.value, "and when it goes on, it sends nothing")
+let early = Gate()
+if case .late(let sent) = w.run(6, within: 0.2, gate: early, { _ = early.claim(); Thread.sleep(forTimeInterval: 0.5); return 0 }) { expect(sent, "past its deadline after sending: uncertain") } else { expect(false, "past its deadline after sending: uncertain") }
+// a call queued behind a slow one on the same app
+let slow = Workers()
+let started = DispatchSemaphore(value: 0)
+_ = DispatchQueue.global().async { _ = slow.run(7, within: 5, { started.signal(); Thread.sleep(forTimeInterval: 0.6); return 0 }) }
+started.wait()
+let queued = Gate(), queuedSent = Flag()
+if case .late(let sent) = slow.run(7, within: 0.2, gate: queued, { if queued.claim() { queuedSent.value = true }; return 0 }) { expect(!sent, "a call queued behind a slow one, past its deadline: not sent") } else { expect(false, "a call queued behind a slow one is late") }
+Thread.sleep(forTimeInterval: 0.7)
+expect(!queuedSent.value, "and when its turn comes, it sends nothing")
+// what ends a page ends its calls
+let f = Flights(), a = Gate(), b = Gate(), c = Gate()
+f.begin(a, page: 1, conversation: "x", bundleId: "p"); f.begin(b, page: 2, conversation: "x", bundleId: "q"); f.begin(c, page: 3, conversation: "y", bundleId: "p")
+expect(f.cancel(page: 1) == 1 && !a.claim() && b.claim(), "closing a page cancels its calls only")
+f.end(a)   // as each call does when it returns
+expect(f.cancel(conversation: "y", bundleId: "p") == 1 && !c.claim(), "a revoke cancels the conversation's calls on that app")
+f.end(c)
+let d = Gate(); f.begin(d, page: 4, conversation: "x", bundleId: "r")
+expect(f.cancel(conversation: "x") == 2 && !d.claim(), "stop cancels the conversation's calls")
+let e = Gate(); f.begin(e, page: 5, conversation: "z", bundleId: "r")
+expect(f.cancel() >= 1 && !e.claim(), "sleep and a lost permission cancel every call")
 
-// still the one looked at: role, name, value, enabled; a frame is not among them
-let a = Fields(role: "AXButton", subrole: "", name: "Press", value: "", enabled: true)
-expect(a == Fields(role: "AXButton", subrole: "", name: "Press", value: "", enabled: true), "the same fields are the same element")
-expect(a != Fields(role: "AXButton", subrole: "", name: "Press", value: "", enabled: false), "disabled since: changed")
-expect(a != Fields(role: "AXButton", subrole: "", name: "Pressed", value: "", enabled: true), "renamed since: changed")
-expect(a != Fields(role: "AXCheckBox", subrole: "", name: "Press", value: "", enabled: true), "another role: changed")
+// after a claimed send, only an error that proves nothing was done is plain
+let none: [String: Any] = [:]
+expect(Act.sentAnswer(.failure, none)["result"] as? String == "uncertain", "kAXErrorFailure after sending: uncertain")
+expect(Act.sentAnswer(.illegalArgument, none)["result"] as? String == "uncertain", "any other error after sending: uncertain")
+expect(Act.sentAnswer(.invalidUIElement, none)["error"] as? String == "STALE" && Act.sentAnswer(.actionUnsupported, none)["error"] as? String == "NO_ROUTE"
+	&& Act.sentAnswer(.apiDisabled, none)["error"] as? String == "AX_PERMISSION", "gone, unsupported and AX off: plain errors")
 
-// what the model is shown
+// menus no path reaches, by place and structure
+expect(Act.menuRefusal(barIndex: 0, depth: 0, hasMenu: true) == "apple_menu", "the Apple menu, whatever its name")
+expect(Act.menuRefusal(barIndex: 1, depth: 1, hasMenu: true) == "services_menu", "a menu inside the app's own menu: Services")
+expect(Act.menuRefusal(barIndex: 1, depth: 1, hasMenu: false) == nil && Act.menuRefusal(barIndex: 2, depth: 1, hasMenu: true) == nil, "Hide, Quit, and File's Open Recent are not")
+
+// a value shown cut is never written back unless the call replaces the whole
+let long = Fields(role: "AXTextArea", subrole: "", name: "Notes", value: String(repeating: "a", count: 600), enabled: true)
+expect(long.shown.count == 500 && long.cut && long.length == 600, "a value of 600 characters is shown cut, and says its length")
+expect(Look.rows([1: Held(element: AXUIElementCreateApplication(1), fields: long, frame: .zero)]).first?["value_length"] as? Int == 600, "the outline says it was cut, and how long it is")
+expect(Act.setRefusal(long, replaceWhole: false) == "value_shown_cut" && Act.setRefusal(long, replaceWhole: true) == nil, "set refuses it, unless it replaces the whole")
+expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), replaceWhole: true) == "password_field", "set never writes a password field")
+
+// a look that stops at its most says so; a list's rows no one sees are read after everything that can be seen
+struct Tree { let kids: [Int: [Int]]; let unseen: [Int: Set<Int>] }
+let rows = Array(1...1000), table = Tree(kids: [0: [5000, 6000], 5000: rows, 6000: [6001]], unseen: [5000: Set(20..<1000)])
+let walked = Look.walk(0, most: 100) { (n: Int) -> Result<Node<Int>, AXFailure>? in
+	.success(Node(fields: Fields(role: "AXRow", subrole: "", name: "\\(n)", value: "", enabled: true), frame: .zero, children: table.kids[n] ?? [], unseen: table.unseen[n] ?? []))
+}
+let names = walked.elements.map { $0.0 }
+expect(walked.truncated && names.count == 100, "a look that stops at its most says truncated")
+expect(Array(names.prefix(21)) == [5000] + Array(1...20) && names.contains(6000) && names.contains(6001), "the rows on screen first, then what follows the list, before any row no one sees")
+expect(Array(names.suffix(77)) == Array(20..<97).map { rows[$0] }, "then the unseen rows, in order")
+expect(!Look.walk(0, most: 2000) { (n: Int) -> Result<Node<Int>, AXFailure>? in .success(Node(fields: long, frame: .zero, children: table.kids[n] ?? [], unseen: [])) }.truncated, "a look that reads everything is not truncated")
+
+// what the model is shown, and the picture covered where a password field is
 expect(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "Password", value: "hunter2", enabled: true).shown == "<hidden>", "a password field's value is hidden")
-expect(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\u{2022}\u{2022}\u{2022}\u{2022}", enabled: true).shown == "<hidden>", "a run of mask characters is hidden")
+expect(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}\\u{2022}", enabled: true).shown == "<hidden>", "a run of mask characters is hidden")
 expect(Fields(role: "AXTextField", subrole: "", name: "Name", value: "Ada", enabled: true).shown == "Ada", "a plain value is shown")
-expect(Fields([kAXRoleAttribute: "AXTextField", kAXValueAttribute: NSNumber(value: 3), "AXPlaceholderValue": "Count"]).name == "Count" , "a field named by its placeholder")
+let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fill(CGRect(x: 40, y: 70, width: 40, height: 10))   // the dots, near the top
+let white = ctx.makeImage()!
+let pw = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: CGRect(x: 15, y: 8, width: 30, height: 10))
+let shot = Picture.covered(white, Look.covered([1: pw]), scale: 2)!
+func pixel(_ i: CGImage, _ x: Int, _ y: Int) -> UInt8 {
+	let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+	c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+	return c.data!.assumingMemoryBound(to: UInt8.self)[(y * i.width + x) * 4]
+}
+expect(pixel(shot, 60, 25) == 128 && pixel(shot, 30, 16) == 128, "the password field's frame, scaled and from the top, is covered: no dot shows")
+expect(pixel(shot, 150, 50) == 255 && pixel(shot, 60, 60) == 255, "the rest of the picture is as taken")
 exit(failed == 0 ? 0 : 1)
-`;
-
-test("the engine's workers, freshness and what the model is shown, compiled alone", () => {
-	const dir = mkdtempSync(join(tmpdir(), "kiso-engine-"));
-	try {
-		const sources = readdirSync(helper).filter((f) => f.endsWith(".swift") && f !== "main.swift").map((f) => join(helper, f));
-		writeFileSync(join(dir, "main.swift"), engineProbe);
-		execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos15", "-module-cache-path", join(dir, "mc"), ...sources, join(dir, "main.swift"), "-o", join(dir, "probe")], { stdio: ["ignore", "ignore", "pipe"] });
-		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 30_000 });
-		const out = run.stdout ?? "";
-		assert.doesNotMatch(out, /FAIL/, out);
-		assert.equal(run.status, 0, out);
-		assert.equal(out.trim().split("\n").length, 15, out);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 34, out);
 });

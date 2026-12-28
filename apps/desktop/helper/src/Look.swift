@@ -1,26 +1,30 @@
-// A look at a window (ADR-0071, the engine's §2): one walk of its Accessibility tree, each element read in one round trip, and the
-// elements themselves held for the snapshot, so that an action later reaches the same element or is refused (a rebuilt but
-// identical row no longer answers). What decides that an element is still the one looked at: role, name, value, enabled and its
-// window; a moved frame alone does not.
+// A look at a window (ADR-0072 §2): one walk of its Accessibility tree, each element read in one round trip, and the elements
+// themselves held for the snapshot, so that an action later reaches the same element or is refused (a rebuilt but identical row no
+// longer answers). What decides that an element is still the one looked at: role, name, value, enabled and its window; a moved frame
+// alone does not. A list's rows no one sees are read last, and a look that stops at its most, or a value shown cut, says so.
 import ApplicationServices
 import Foundation
 
 /// What is compared before an action: the frame is kept apart, and counts only for an action by point.
 struct Fields: Equatable {
 	let role: String, subrole: String, name: String, value: String, enabled: Bool
+	/// The value's whole length in characters, of which at most `shownMost` are shown.
+	let length: Int
 
+	static let shownMost = 500, keptMost = 10_000
 	static let read = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue",
-		kAXValueAttribute, kAXEnabledAttribute, kAXPositionAttribute, kAXSizeAttribute]
+		kAXValueAttribute, kAXEnabledAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXVisibleRowsAttribute]
 
-	init(role: String, subrole: String, name: String, value: String, enabled: Bool) {
-		self.role = role; self.subrole = subrole; self.name = name; self.value = value; self.enabled = enabled
+	init(role: String, subrole: String, name: String, value: String, enabled: Bool, length: Int? = nil) {
+		self.role = role; self.subrole = subrole; self.name = name; self.value = String(value.prefix(Fields.keptMost)); self.enabled = enabled
+		self.length = length ?? value.count
 	}
 
 	init(_ got: [String: Any]) {
 		let text = { (k: String) in (got[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
 		let value: String
 		switch got[kAXValueAttribute] {
-		case let s as String: value = String(s.prefix(10_000))
+		case let s as String: value = s
 		case let n as NSNumber: value = n.stringValue
 		default: value = ""
 		}
@@ -30,42 +34,68 @@ struct Fields: Equatable {
 	}
 
 	var secure: Bool { subrole == "AXSecureTextField" || role == "AXSecureTextField" }
+	/// A run of mask characters: a password field that does not say it is one.
+	var masked: Bool { secure || (!value.isEmpty && value.allSatisfy { "•●*".contains($0) }) }
+	var cut: Bool { length > Fields.shownMost }
 
 	/// What the model is shown: never a password field's value, nor a run of mask characters.
-	var shown: String {
-		if secure || (!value.isEmpty && value.allSatisfy { "•●*".contains($0) }) { return "<hidden>" }
-		return String(value.prefix(500))
-	}
+	var shown: String { masked ? "<hidden>" : String(value.prefix(Fields.shownMost)) }
 }
 
 struct Held { let element: AXUIElement; let fields: Fields; let frame: CGRect }
 
 struct Snapshot { let id: String; let elements: [Int: Held]; let picture: Bool }
 
+/// One element as the walk reads it: its fields and frame, its children, and which of them (by place) no one sees: read last.
+struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let unseen: Set<Int> }
+
 enum Look {
 	static let most = 800, deepest = 40, within = 2.0
 
-	/// The window's elements in reading order, numbered from 1; an AX error that ends the walk, or nil.
-	static func take(_ window: AXUIElement) -> ([Int: Held], AXError?) {
-		let (top, r) = AX.batch(window, [kAXPositionAttribute])
-		if r != .success { return ([:], r) }
-		let origin = AX.point(top[kAXPositionAttribute]) ?? .zero
+	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var truncated = false; var error: AXError? }
+
+	/// The tree from `root` in reading order, at most `most` elements below it; what no one sees after everything that can be seen.
+	/// `read` gives an element, or an error: one that ends the walk (AX off, the app not answering), or nil to skip the element.
+	static func walk<T>(_ root: T, most: Int = most, within: Double = within, read: (T) -> Result<Node<T>, AXFailure>?) -> Walked<T> {
+		var out = Walked<T>()
 		let end = Date().addingTimeInterval(within)
-		var out: [Int: Held] = [:]
-		var stack: [(AXUIElement, Int)] = [(window, 0)]
-		while let (e, depth) = stack.popLast(), out.count < most {
-			if Date() > end { return (out, .cannotComplete) }
-			let (got, r) = AX.batch(e, Fields.read + [kAXChildrenAttribute])
-			if r == .apiDisabled || r == .cannotComplete { return (out, r) }
-			if r != .success { continue }
-			let f = Fields(got)
-			if e != window {
-				let p = AX.point(got[kAXPositionAttribute]) ?? .zero, s = AX.size(got[kAXSizeAttribute]) ?? .zero
-				out[out.count + 1] = Held(element: e, fields: f, frame: CGRect(x: p.x - origin.x, y: p.y - origin.y, width: s.width, height: s.height))
+		var seen: [(T, Int, Bool)] = [(root, 0, true)], unseen: [(T, Int, Bool)] = []
+		while let (e, depth, isRoot) = seen.popLast() ?? unseen.popLast() {
+			if out.elements.count >= most { break }   // red: says nothing
+			if Date() > end { out.error = .cannotComplete; break }
+			switch read(e) {
+			case nil: continue
+			case .failure(let f)?: out.error = f.code; return out
+			case .success(let node)?:
+				if !isRoot { out.elements.append((e, node.fields, node.frame)) }
+				guard depth < deepest else { continue }
+				// the rows on screen, in order; the others once every row that can be seen has been read, in order too
+				let kids = node.children.enumerated()
+				seen.append(contentsOf: kids.reversed().map { ($0.element, depth + 1, false) })   // red: every row, seen or not
 			}
-			if depth < deepest { stack.append(contentsOf: AX.elements(got[kAXChildrenAttribute]).reversed().map { ($0, depth + 1) }) }
 		}
-		return (out, nil)
+		return out
+	}
+
+	/// The window's elements in reading order, numbered from 1; whether the walk stopped at its most; an AX error that ended it, or nil.
+	static func take(_ window: AXUIElement) -> (elements: [Int: Held], truncated: Bool, error: AXError?) {
+		let (top, r) = AX.batch(window, [kAXPositionAttribute])
+		if r != .success { return ([:], false, r) }
+		let origin = AX.point(top[kAXPositionAttribute]) ?? .zero
+		let walked = walk(window) { (e: AXUIElement) -> Result<Node<AXUIElement>, AXFailure>? in
+			let (got, r) = AX.batch(e, Fields.read + [kAXChildrenAttribute])
+			if r == .apiDisabled || r == .cannotComplete { return .failure(AXFailure(code: r)) }
+			if r != .success { return nil }
+			let p = AX.point(got[kAXPositionAttribute]) ?? .zero, s = AX.size(got[kAXSizeAttribute]) ?? .zero
+			let children = AX.elements(got[kAXChildrenAttribute])
+			let visible = AX.elements(got[kAXVisibleRowsAttribute])
+			// a table, outline or list that names its visible rows: the others are read last
+			let unseen = visible.isEmpty ? [] : Set(children.indices.filter { i in !visible.contains { CFEqual($0, children[i]) } })
+			return .success(Node(fields: Fields(got), frame: CGRect(x: p.x - origin.x, y: p.y - origin.y, width: s.width, height: s.height), children: children, unseen: unseen))
+		}
+		var out: [Int: Held] = [:]
+		for (i, (e, f, frame)) in walked.elements.enumerated() { out[i + 1] = Held(element: e, fields: f, frame: frame) }
+		return (out, walked.truncated, walked.error)
 	}
 
 	/// nil when the held element is still the one looked at, in the same window; else why not.
@@ -86,8 +116,13 @@ enum Look {
 	static func rows(_ elements: [Int: Held]) -> [[String: Any]] {
 		elements.keys.sorted().map { k in
 			let h = elements[k]!
-			return ["element_index": k, "role": h.fields.role, "label": h.fields.name, "value": h.fields.shown, "password": h.fields.secure,
+			var row: [String: Any] = ["element_index": k, "role": h.fields.role, "label": h.fields.name, "value": h.fields.shown, "password": h.fields.masked,
 				"enabled": h.fields.enabled, "frame": [h.frame.minX, h.frame.minY, h.frame.width, h.frame.height].map { Int($0.rounded()) }]
+			// red: a cut value looks whole
+			return row
 		}
 	}
+
+	/// Where the picture must be covered: every password field, and every field that shows a run of mask characters.
+	static func covered(_ elements: [Int: Held]) -> [CGRect] { elements.values.filter { $0.fields.masked }.map { $0.frame } }
 }

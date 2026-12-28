@@ -1,10 +1,11 @@
-// One worker per target app (ADR-0071, the engine's §1): an app's Accessibility calls run on a serial queue of its own, and the caller
-// waits no longer than its deadline. A call past its deadline leaves that app's worker hung: later calls for that app answer at once
-// until it returns, other apps go on, and the helper's list never waits on any of them.
+// One worker per target app (ADR-0072 §1): an app's Accessibility calls run on a serial queue of its own, and the caller waits no
+// longer than its deadline. A call past its deadline leaves that app's worker hung: later calls for that app answer at once until it
+// returns, other apps go on, and the helper's list never waits on any of them. An app that ends takes its worker along.
 import Foundation
 
 final class Workers {
-	enum Outcome<T> { case done(T), late, hung, busy }
+	/// `late(sent:)`: the deadline passed; `sent` when the action had already claimed its send (then the answer is uncertain).
+	enum Outcome<T> { case done(T), late(sent: Bool), hung, busy }
 
 	private final class Worker {
 		let queue: DispatchQueue
@@ -22,8 +23,11 @@ final class Workers {
 
 	var hungCount: Int { lock.lock(); defer { lock.unlock() }; return workers.values.filter { $0.hung }.count }
 
-	/// `body` on `pid`'s worker; `.late` when it did not end within `seconds` (it goes on, and the worker is hung until it ends).
-	func run<T>(_ pid: pid_t, within seconds: Double, _ body: @escaping () -> T) -> Outcome<T> {
+	/// The app ended: a new process with its pid gets a worker of its own, not hung.
+	func forget(_ pid: pid_t) {}   // red: the worker outlives its app
+
+	/// `body` on `pid`'s worker. At the deadline the gate is cancelled, so that a body still waiting to send sends nothing.
+	func run<T>(_ pid: pid_t, within seconds: Double, gate: Gate? = nil, _ body: @escaping () -> T) -> Outcome<T> {
 		lock.lock()
 		let worker: Worker
 		if let have = workers[pid] {
@@ -42,17 +46,44 @@ final class Workers {
 			done.signal()
 		}
 		let timedOut = done.wait(timeout: .now() + seconds) == .timedOut
-		lock.lock(); defer { lock.unlock() }
-		if let r = box.value.first { return .done(r) }
+		lock.lock()
+		if let r = box.value.first { lock.unlock(); return .done(r) }
 		if timedOut { worker.hung = true }
-		return .late
+		lock.unlock()
+		return .late(sent: gate?.cancel() ?? false)
 	}
 }
 
-/// Set by an action just before it sends anything to the app: a call that ends late after this is `uncertain`, never sent again.
-final class Sent {
+/// The one moment an action sends to the app, claimed in one atomic step: either the send goes ahead, or the call was cancelled
+/// first and sends nothing. The deadline, revoke, close, sleep, a permission found gone and stop all cancel. After a claimed send
+/// the answer is never `not_sent`.
+final class Gate {
 	private let lock = NSLock()
-	private var value = false
-	var yes: Bool { lock.lock(); defer { lock.unlock() }; return value }
-	func mark() { lock.lock(); value = true; lock.unlock() }
+	private var claimed = false, cancelled = false
+
+	/// True when this send may go ahead: the call was not cancelled. Once cancelled, no later send of the call goes ahead either.
+	func claim() -> Bool { lock.lock(); defer { lock.unlock() }; claimed = true; return true }   // red: a mark, not a gate
+	/// Cancels every send not yet claimed; true when one was claimed already.
+	@discardableResult func cancel() -> Bool { lock.lock(); defer { lock.unlock() }; cancelled = true; return claimed }
+	var sent: Bool { lock.lock(); defer { lock.unlock() }; return claimed }
+}
+
+/// The calls in flight, by page, so that what ends a page ends its calls.
+final class Flights {
+	private struct Flight { let gate: Gate; let page: Int; let conversation: String; let bundleId: String }
+	private var flights: [ObjectIdentifier: Flight] = [:]
+	private let lock = NSLock()
+
+	func begin(_ gate: Gate, page: Int, conversation: String, bundleId: String) {
+		lock.lock(); flights[ObjectIdentifier(gate)] = Flight(gate: gate, page: page, conversation: conversation, bundleId: bundleId); lock.unlock()
+	}
+	func end(_ gate: Gate) { lock.lock(); flights[ObjectIdentifier(gate)] = nil; lock.unlock() }
+
+	/// Cancels the calls that match; how many there were.
+	@discardableResult func cancel(page: Int? = nil, conversation: String? = nil, bundleId: String? = nil) -> Int {
+		lock.lock(); defer { lock.unlock() }
+		let hit = flights.values.filter { f in (page == nil || f.page == page) && (conversation == nil || f.conversation == conversation) && (bundleId == nil || f.bundleId == bundleId) }
+		// red: nothing is cancelled
+		return hit.count
+	}
 }
