@@ -11,7 +11,11 @@ const home = scratch("app");
 const place = scratch("app-folders");
 const [workspace, other] = [join(place, "work"), join(place, "other")];
 mkdirSync(workspace), mkdirSync(other);
-const script = [runs("sleep 25; echo done > bg.txt", true), says("The first answer."), runs("sleep 3"), says("The second answer."), says("The third answer.")];
+// search_text reads in a worker whose code is in the app's archive (ADR-0070): its hit is in what the host keeps, its pattern is not the hit
+writeFileSync(join(workspace, "notes.txt"), "a needle-4711 here\n");
+const searches = runs("");
+searches.events[0] = { type: "tool_call_end", callId: "s1", name: "search_text", input: { pattern: "needle-[0-9]+" } };
+const script = [searches, runs("sleep 25; echo done > bg.txt", true), says("The first answer."), runs("sleep 3"), says("The second answer."), says("The third answer.")];
 // another agent, in the two places a program might look for one: the app has its own and takes neither
 for (const at of [join(place, "decoy"), join(workspace, "node_modules")]) mkdirSync(join(at, "@vincemakes/kiso-web/dist/main"), { recursive: true }), writeFileSync(join(at, "@vincemakes/kiso-web/package.json"), '{ "name": "@vincemakes/kiso-web", "version": "9.9.9", "type": "module" }'), writeFileSync(join(at, "@vincemakes/kiso-web/dist/main/env.js"), "throw new Error('the decoy was read');");
 const app = await start({ home, workspace, script, env: { NODE_PATH: join(place, "decoy") } });
@@ -34,6 +38,8 @@ check(await waitUntil(async () => ((await app.text("[data-kind=answer]")) ?? "")
 const runner = () => below(host).concat(below(1)).find((p) => p.command.includes("task-runner.js") && p.command.includes(home.split("/").at(-1)));
 const task = runner();
 check(task !== undefined, "its background task runs in a process of its own");
+const hit = readdirSync(home, { recursive: true }).filter((f) => f !== "faux.json" && !f.startsWith("profile")).some((f) => { try { return /notes\.txt[^\n]*needle-4711/.test(readFileSync(join(home, f), "utf8")); } catch { return false; } });
+check(hit, "search_text found the file, from its worker in the archive");
 check(JSON.stringify(inDock(app.root)) === JSON.stringify([app.pid]), `the Dock shows one application: ${JSON.stringify(inDock(app.root))}, the app is ${app.pid}`);
 
 const kept = readdirSync(join(home, "projects"), { recursive: true }).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(home, "projects", f), "utf8")));
