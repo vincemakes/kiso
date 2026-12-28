@@ -78,16 +78,20 @@ const knock = (socket, line = '{"call":"hello"}') => new Promise((resolve) => {
 	let got = "";
 	s.on("data", (d) => { got += d; if (got.includes("\n")) { s.destroy(); resolve(JSON.parse(got.split("\n")[0])); } });
 	s.on("error", (e) => resolve({ error: String(e.code) }));
-	s.on("connect", () => s.write(`${line}\n`));
+	// a refusal is written as the connection is taken, and then it is closed: read first, so that the line is not lost to a write
+	// that meets the closed socket (EPIPE); write only when nothing came
+	s.on("connect", () => setTimeout(() => { if (got === "" && !s.destroyed) s.write(`${line}\n`); }, 150));
 });
 
 // what a process has mapped to run: a small reader of its regions, as the helper reads them
 writeFileSync(join(lab, "regions.c"), `#include <libproc.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <mach/vm_prot.h>\nint main(int c, char **v) { uint64_t a = 0; int n = 0; char last[4096] = ""; for (;;) { struct proc_regionwithpathinfo r; if (proc_pidinfo(atoi(v[1]), PROC_PIDREGIONPATHINFO, a, &r, sizeof r) < (int)sizeof r) break; n++; if ((r.prp_prinfo.pri_protection & VM_PROT_EXECUTE) && r.prp_vip.vip_path[0] && strcmp(last, r.prp_vip.vip_path)) { strcpy(last, r.prp_vip.vip_path); puts(last); } a = r.prp_prinfo.pri_address + r.prp_prinfo.pri_size; } return n == 0; }\n`);
-execFileSync("xcrun", ["clang", "-o", join(lab, "regions"), join(lab, "regions.c")]);
+execFileSync("xcrun", ["clang", "-target", "arm64-apple-macos15", "-o", join(lab, "regions"), join(lab, "regions.c")]);
 const codeOf = (pid) => [...new Set(sh(join(lab, "regions"), [String(pid)]).stdout.split("\n").filter(Boolean))];
 const system = (p) => ["/System/", "/usr/lib/", "/usr/libexec/", "/Library/Apple/"].some((s) => p.startsWith(s));
-writeFileSync(join(lab, "foreign.c"), "int foreign_mark = 1;\n");
-execFileSync("xcrun", ["clang", "-dynamiclib", "-o", join(lab, "foreign.dylib"), join(lab, "foreign.c")]);
+// a Node module of the smallest kind, so that Kiso's main keeps it loaded: Node closes a library that registers nothing
+writeFileSync(join(lab, "foreign.c"), "int foreign_mark = 1;\nvoid *napi_register_module_v1(void *env, void *exports) { return exports; }\n");
+// built for the macOS the machine runs: a library built for a later one is not loaded, and the row would pass for that reason
+execFileSync("xcrun", ["clang", "-target", "arm64-apple-macos15", "-dynamiclib", "-o", join(lab, "foreign.dylib"), join(lab, "foreign.c")]);
 
 // dyld keeps DYLD_* from a hardened program only while System Integrity Protection is on, as on a person's Mac; a machine with it off
 // (the CI runner) proves nothing about the insertion, and says so (as hardened.mjs does)
@@ -97,7 +101,8 @@ let h = await startHelper(HELPER, [...(sipOn ? ["--env", `DYLD_INSERT_LIBRARIES=
 check(h.up && h.pid !== undefined, "started through LaunchServices with a folder, it listens there");
 const mapped = codeOf(h.pid);
 const foreign = mapped.filter((p) => !p.startsWith(`${HELPER}/`) && !system(p));
-check(mapped.length > 3 && foreign.length === 0, `${sipOn ? "started with a library to insert (open --env), " : ""}what it runs is its bundle's and the system's, and nothing else: ${foreign.join(", ") || "yes"}`);
+// the system's libraries come from the shared cache and are not listed one by one: the read is proven by the helper's own program
+check(mapped.some((p) => p.startsWith(`${HELPER}/`)) && foreign.length === 0, `${sipOn ? "started with a library to insert (open --env), " : ""}what it runs is its bundle's and the system's, and nothing else: ${foreign.join(", ") || "yes"}`);
 if (!sipOn) console.log(`SKIP DYLD_INSERT_LIBRARIES cannot be proved on this machine: ${sip}`);
 
 // ---- who may talk to it
@@ -222,7 +227,8 @@ quit(chat);
 // a foreign library in Kiso's main: refused at the next connection
 await k.close();
 await noHelpers();
-await k.main(`(() => { try { process.dlopen({ exports: {} }, ${JSON.stringify(join(lab, "foreign.dylib"))}); } catch {} return 0; })()`);
+const loaded = await k.main(`(() => { try { process.dlopen({ exports: {} }, ${JSON.stringify(join(lab, "foreign.dylib"))}); return "loaded"; } catch (e) { return String(e.message); } })()`);
+console.log(`OBSERVED dlopen of the foreign library in Kiso's main: ${loaded}`);
 a = await k.helper();
 check(/refused Kiso \(foreign_code\)/.test(a), `a library from outside the bundle in Kiso's main: refused (${a})`);
 await k.stop();

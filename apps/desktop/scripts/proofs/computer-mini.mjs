@@ -72,7 +72,7 @@ check(r.error === "NOT_BUILT", `a look with both permissions passes every check 
 
 // Q1: the shell, which holds no permission, reads nothing of A while the helper holds both
 writeFileSync(join(lab, "probe.swift"), `import AppKit\nlet pid = pid_t(CommandLine.arguments[1])!\nvar ok = 0\nfor _ in 0..<5 {\n  var w: CFTypeRef?\n  if AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &w) == .success, (w as? [AnyObject])?.isEmpty == false { ok += 1 }\n}\nlet list = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []\nlet titled = list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && $0[kCGWindowName as String] != nil }.count\nprint("ax \\(ok)/5 titles \\(titled) capture \\(CGPreflightScreenCaptureAccess())")\n`);
-execFileSync("xcrun", ["swiftc", "-O", "-o", join(lab, "probe"), join(lab, "probe.swift"), "-module-cache-path", join(lab, "mc")]);
+execFileSync("xcrun", ["swiftc", "-O", "-target", "arm64-apple-macos15", "-o", join(lab, "probe"), join(lab, "probe.swift"), "-module-cache-path", join(lab, "mc")]);
 r = sh(join(lab, "probe"), [String(aPid)]);
 check(/^ax 0\/5 titles 0 capture false/.test(r.stdout), `from the shell: no Accessibility, no window titles, no capture (${r.stdout.trim()})`);
 

@@ -58,7 +58,8 @@ app.run()
 	for (const [file, title] of [["testapp", "Test app"], ["testapp2", "Another build"]]) {
 		if (existsSync(join(lab, file))) continue;
 		writeFileSync(join(lab, `${file}.swift`), source(title));
-		execFileSync("xcrun", ["swiftc", "-O", "-o", join(lab, file), join(lab, `${file}.swift`), "-module-cache-path", join(lab, "mc")]);
+		// for the macOS the machine runs, not the newest the tools know: an app built for a later one does not open (-10825)
+		execFileSync("xcrun", ["swiftc", "-O", "-target", "arm64-apple-macos15", "-o", join(lab, file), join(lab, `${file}.swift`), "-module-cache-path", join(lab, "mc")]);
 	}
 }
 
