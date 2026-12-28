@@ -40,7 +40,8 @@ export function repinned(from, name, change = () => undefined, to = join(scratch
 
 /**
  * The test app: a window with a name field, a password field, a button that counts its presses, a button that opens a sheet (whose
- * own button says so), and one that runs a modal alert, which ends itself after 3 s. `testapp2` is a second build.
+ * own button says so), one that runs a modal alert, which ends itself after 3 s, and one that opens a second window whose button
+ * closes that window. `testapp2` is a second build.
  */
 export function testBinaries(lab) {
 	const source = (title) => `import AppKit
@@ -57,6 +58,13 @@ final class Counter: NSObject {
 	@objc func press() { n += 1; said.stringValue = "pressed \\(n)" }
 	@objc func openSheet() { w.beginSheet(sheet) }
 	@objc func inSheet() { w.endSheet(sheet); said.stringValue = "sheet pressed" }
+	@objc func second() {
+		let s = NSWindow(contentRect: NSRect(x: 420, y: 60, width: 240, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+		s.title = "Closing"; s.isReleasedWhenClosed = false
+		let close = NSButton(title: "Close", target: s, action: #selector(NSWindow.close)); close.frame = NSRect(x: 20, y: 20, width: 100, height: 28)
+		s.contentView?.addSubview(close)
+		s.makeKeyAndOrderFront(nil)
+	}
 	@objc func modal() {
 		let alert = NSAlert(); alert.messageText = "A modal alert"
 		let end = Timer(timeInterval: 3, repeats: false) { _ in NSApp.abortModal() }
@@ -69,9 +77,10 @@ let counter = Counter()
 let button = NSButton(title: "Press", target: counter, action: #selector(Counter.press)); button.frame = NSRect(x: 20, y: 48, width: 100, height: 28)
 let opens = NSButton(title: "Sheet", target: counter, action: #selector(Counter.openSheet)); opens.frame = NSRect(x: 130, y: 48, width: 80, height: 28)
 let modal = NSButton(title: "Modal", target: counter, action: #selector(Counter.modal)); modal.frame = NSRect(x: 220, y: 48, width: 80, height: 28)
+let window2 = NSButton(title: "Window", target: counter, action: #selector(Counter.second)); window2.frame = NSRect(x: 20, y: 160, width: 100, height: 28)
 let inSheet = NSButton(title: "In sheet", target: counter, action: #selector(Counter.inSheet)); inSheet.frame = NSRect(x: 20, y: 20, width: 100, height: 28)
 sheet.contentView?.addSubview(inSheet)
-for v in [name, secret, said, button, opens, modal] { w.contentView?.addSubview(v) }
+for v in [name, secret, said, button, opens, modal, window2] { w.contentView?.addSubview(v) }
 w.orderFront(nil)
 app.run()
 `;

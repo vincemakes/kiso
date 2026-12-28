@@ -172,7 +172,7 @@ let started = DispatchSemaphore(value: 0)
 _ = DispatchQueue.global().async { _ = slow.run(7, within: 5, { started.signal(); Thread.sleep(forTimeInterval: 0.6); return 0 }) }
 started.wait()
 let queued = Gate(), queuedSent = Flag()
-if case .late(let sent) = slow.run(7, within: 0.2, gate: queued, { if queued.claim() { queuedSent.value = true }; return 0 }) { expect(!sent, "a call queued behind a slow one, past its deadline: not sent") } else { expect(false, "a call queued behind a slow one is late") }
+if case .queued = slow.run(7, within: 0.2, gate: queued, { if queued.claim() { queuedSent.value = true }; return 0 }) { expect(queued.isCancelled, "a call queued behind a slow one, past its deadline: busy, and cancelled") } else { expect(false, "a call queued behind a slow one, past its deadline: busy") }
 Thread.sleep(forTimeInterval: 0.7)
 expect(!queuedSent.value, "and when its turn comes, it sends nothing")
 // what ends a page ends its calls
@@ -191,8 +191,8 @@ expect(f.cancel() >= 1 && !e.claim(), "sleep and a lost permission cancel every 
 let none: [String: Any] = [:]
 expect(Act.sentAnswer(.failure, none)["result"] as? String == "uncertain", "kAXErrorFailure after sending: uncertain")
 expect(Act.sentAnswer(.illegalArgument, none)["result"] as? String == "uncertain", "any other error after sending: uncertain")
-expect(Act.sentAnswer(.invalidUIElement, none)["error"] as? String == "STALE" && Act.sentAnswer(.actionUnsupported, none)["error"] as? String == "NO_ROUTE"
-	&& Act.sentAnswer(.apiDisabled, none)["error"] as? String == "AX_PERMISSION", "gone, unsupported and AX off: plain errors")
+expect(Act.sentAnswer(.actionUnsupported, none)["error"] as? String == "NO_ROUTE" && Act.sentAnswer(.apiDisabled, none)["error"] as? String == "AX_PERMISSION", "unsupported and AX off: plain errors")
+expect(Act.sentAnswer(.invalidUIElement, none)["result"] as? String == "uncertain", "an element gone after sending (a button that closed its window): uncertain")
 
 // menus no path reaches, by place and structure
 expect(Act.menuRefusal(barIndex: 0, depth: 0, hasMenu: true) == "apple_menu", "the Apple menu, whatever its name")
@@ -239,5 +239,68 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 34, out);
+	assert.equal(out.trim().split("\n").length, 35, out);
+});
+
+test("the engine's order of calls: gates on arrival, deadlines from the start, keys asked afresh, a cover that holds", () => {
+	const { out, status } = compiled(`${expectations}
+// a stop, or a close of the page, cancels every action that arrived before it, whatever the actions are still checking
+let h = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true }))
+let first = h.arrive(["call": "click", "page": 1, "conversation": "a", "snapshot": "s", "target": 1])!
+let other = h.arrive(["call": "click", "page": 9, "conversation": "b", "snapshot": "s", "target": 1])!
+_ = h.arrive(["call": "stop", "conversation": "a"])
+expect(!first.claim(), "an action that arrived before a stop sends nothing")
+expect(other.claim(), "a stop cancels its own conversation's actions only")
+let second = h.arrive(["call": "set", "page": 2, "conversation": "a", "snapshot": "s", "target": 1, "value": "x"])!
+_ = h.arrive(["call": "close", "page": 2, "conversation": "a"])
+expect(!second.claim(), "an action that arrived before its page's close sends nothing")
+expect(h.arrive(["call": "look", "page": 2, "conversation": "a"]) == nil, "a look has no gate")
+
+// a call queued behind a long one of the same app is busy, not hung; a deadline counts from when the call starts
+let w = Workers()
+let longOne = DispatchSemaphore(value: 0)
+DispatchQueue.global().async { _ = w.run(1, "type", within: 5, { longOne.signal(); Thread.sleep(forTimeInterval: 1.0); return 0 }); }
+longOne.wait()
+final class Ran { var value = false }
+let ran = Ran()
+if case .queued(let behind) = w.run(1, "look", within: 0.3, { ran.value = true; return 0 }) { expect(behind == "type", "a look queued behind a type at its deadline: busy with the type") } else { expect(false, "a look queued behind a type at its deadline: busy with the type") }
+expect(w.hungCount == 0, "and the app is not marked hung")
+Thread.sleep(forTimeInterval: 1.0)
+expect(!ran.value, "the queued look never runs")
+let shortOne = DispatchSemaphore(value: 0)
+DispatchQueue.global().async { _ = w.run(2, "click", within: 5, { shortOne.signal(); Thread.sleep(forTimeInterval: 0.5); return 0 }); }
+shortOne.wait()
+if case .done = w.run(2, "look", within: 0.8, { Thread.sleep(forTimeInterval: 0.6); return 0 }) { expect(true, "a call that waited 0.5 s to start still has its 0.8 s") } else { expect(false, "a call that waited 0.5 s to start still has its 0.8 s") }
+
+// a key under macOS's per-app grant: every app asked afresh at once, one wait
+let slowApp = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { pid in
+	if pid == 2 { Thread.sleep(forTimeInterval: 2) }
+	return pid == 3 ? false : true
+}))
+var t = Date()
+let refusal = slowApp.keysRefusal([1, 2], within: 0.5)
+expect(refusal?.0 == "keys_unprovable" && refusal?.1 == [2] && Date().timeIntervalSince(t) < 0.8, "an app that does not answer in time refuses keys, and is named")
+t = Date()
+expect(slowApp.keysRefusal([1, 3, 4, 5], within: 0.5)?.0 == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 0.3, "an app turned away, never asked before, refuses keys at its first press")
+expect(Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true })).keysRefusal([1, 4, 5]) == nil, "every app allowed: keys may go")
+
+// set refuses what type and press refuse
+expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}", enabled: true), replaceWhole: true) == "password_field", "set refuses a field that shows a run of mask characters")
+
+// Electron's switch: read first, and turned off later only if this helper turned it on
+final class Count { var n = 0 }
+let sets = Count()
+expect(!Helper.switchOn(read: { true }, set: { sets.n += 1 }) && sets.n == 0, "on already (a screen reader's): left alone, and never turned off by us")
+expect(Helper.switchOn(read: { false }, set: { sets.n += 1 }) && sets.n == 1, "off: turned on, and ours to turn off")
+expect(Helper.switchOn(read: { nil }, set: { sets.n += 1 }) && sets.n == 2, "unread: turned on")
+
+// the cover must still lie where the password fields are when the picture is taken
+let drawn = [CGRect(x: 10, y: 10, width: 100, height: 20)]
+expect(Look.coverHolds(drawn, [CGRect(x: 10.2, y: 10, width: 100, height: 20)]), "a field where it was: the cover holds")
+expect(!Look.coverHolds(drawn, [CGRect(x: 10, y: 40, width: 100, height: 20)]) && !Look.coverHolds(drawn, [nil]), "a field moved, or unread: it does not")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 17, out);
 });

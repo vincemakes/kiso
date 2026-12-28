@@ -95,6 +95,15 @@ look = await k.call({ call: "look", page: page.page, picture: false });
 const sheetLanded = (look.rows ?? []).some((x) => x.value === "sheet pressed" || x.label === "sheet pressed");
 check(sheetLanded || (r.error === "STALE_SNAPSHOT" && r.why === "window_changed"), `a button in a sheet: ${sheetLanded ? "its window is the page's, and the click lands" : `refused, never a click elsewhere (${r.error} ${r.why ?? ""})`}`);
 console.log(`OBSERVED the sheet's button: in the outline ${inSheet !== undefined}, click ${r.ok === true ? "ok" : `${r.error} ${r.why ?? ""}`}`);
+// a button that closes its own window: after the press its element is gone, so the answer is ok or uncertain, never a plain error
+look = await k.call({ call: "look", page: page.page, picture: false });
+r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Window")?.element_index });
+await sleep(500);
+const second = await k.call({ call: "open", bundle_id: A.id });
+let look2 = await k.call({ call: "look", page: second.page, picture: false });
+r = row(look2, "Close") === undefined ? { error: "NOT_IN_OUTLINE" } : await k.call({ call: "click", page: second.page, snapshot: look2.snapshot, target: row(look2, "Close").element_index });
+check(r.ok === true || r.result === "uncertain", `a button that closes its own window: ok or uncertain (${r.ok === true ? "ok" : `${r.error} ${r.result ?? ""}`})`);
+await k.call({ call: "close", page: second.page });
 // a press that opens a modal alert: does AXPress return, and what is answered?
 const pressed = performance.now();
 r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Modal")?.element_index });

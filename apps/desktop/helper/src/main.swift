@@ -77,9 +77,11 @@ func serve(_ fd: Int32) -> Never {
 			let line = buffer.subdata(in: buffer.startIndex..<nl)
 			buffer.removeSubrange(buffer.startIndex...nl)
 			guard let req = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { answer(fd, ["ok": false, "error": "BAD_REQUEST"]); continue }
-			// each call is answered as it ends, so that a call on an app that does not answer holds up no other
+			// each call is answered as it ends, so that a call on an app that does not answer holds up no other; its gate is registered
+			// here first, in the order calls arrive, so that a stop cancels every action that came before it
+			let gate = helper.arrive(req)
 			DispatchQueue.global().async {
-				var out = helper.handle(req)
+				var out = helper.handle(req, gate: gate)
 				out["id"] = req["id"] ?? NSNull()
 				answer(fd, out)
 			}

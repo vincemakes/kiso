@@ -1,7 +1,7 @@
 // The first actions (ADR-0072 §2, PR E1), each on a held element and through Accessibility only: click (the element's press), set
 // (its value) and menu (the app's own menu bar, along a path). Each re-reads its target first and claims its send through the call's
-// gate: a call cancelled first sends nothing and is `not_sent`; after a claimed send only an error that proves nothing was done is
-// plain, and every other is `uncertain`, never sent again. Every menu it opened is closed again, whatever happens.
+// gate: a call cancelled first sends nothing and is `not_sent`; after a claimed send only an error that proves nothing was done (the
+// action unsupported, AX off) is plain, and every other is `uncertain`, never sent again. Every menu it opened is closed again, whatever happens.
 import ApplicationServices
 import Foundation
 
@@ -14,7 +14,8 @@ enum Act {
 	static func sentAnswer(_ r: AXError, _ done: [String: Any]) -> [String: Any] {
 		switch r {
 		case .success: return done.merging(["ok": true]) { a, _ in a }
-		case .invalidUIElement, .actionUnsupported, .apiDisabled: return fail(AX.code(r), ["result": "not_done"])
+		// a press that closes its own window may answer invalidUIElement after acting: not proof of nothing done
+		case .invalidUIElement, .actionUnsupported, .apiDisabled: return fail(AX.code(r), ["result": "not_done"])   // red
 		case .cannotComplete: return fail("UNCERTAIN", ["result": "uncertain", "cause": "APP_NOT_RESPONDING"])
 		default: return fail("UNCERTAIN", ["result": "uncertain", "cause": AX.code(r)])
 		}
@@ -37,7 +38,7 @@ enum Act {
 
 	/// Why a value may not be set here: a password field; a value the model was shown cut, unless the call replaces the whole of it.
 	static func setRefusal(_ f: Fields, replaceWhole: Bool) -> String? {
-		if f.secure { return "password_field" }
+		if f.secure { return "password_field" }   // red
 		if f.cut && !replaceWhole { return "value_shown_cut" }
 		return nil
 	}
