@@ -146,7 +146,9 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, le
 			{mode === "image" && src !== null ? <img className={`imgprev${actual ? " actual" : ""}`} src={src} alt={path} onClick={() => setActual(!actual)} /> : null}
 			{/* scripts may run, in an opaque origin: no same-origin, forms, popups or top navigation */}
 			{mode === "page" && preview.url !== null && hasSiteView() ? <OutputView url={preview.url} wkey={wkey} writes={writes + (anew ?? 0)} /> : null}
-			{(mode === "pdf" || (mode === "page" && !hasSiteView())) && preview.url !== null ? <iframe key={writes + (anew ?? 0)} className="pageview" title={path} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
+			{/* a pdf has no frame sandbox, which Chromium's viewer refuses (finding W3): the preview server's own CSP sandbox keeps it in an opaque
+			    origin, and serves a .pdf as a pdf only (nosniff), so a page named .pdf runs nothing (preview.ts) */}
+			{(mode === "pdf" || (mode === "page" && !hasSiteView())) && preview.url !== null ? <iframe key={writes + (anew ?? 0)} className="pageview" title={path} src={preview.url} {...(mode === "pdf" ? {} : { sandbox: "allow-scripts" })} referrerPolicy="no-referrer" data-frame={preview.url} /> : null}
 			{mode === "video" && preview.url !== null ? <video className="mediaview" src={preview.url} controls /> : null}
 			{mode === "audio" && preview.url !== null ? <audio className="mediaview" src={preview.url} controls /> : null}
 			{r?.kind === "binary" && reads ? <div className="empty">{t.binaryFile.replace("{size}", `${r.size} B`)}</div> : null}

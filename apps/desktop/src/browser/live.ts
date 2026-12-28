@@ -2,6 +2,7 @@ import type { BaseWindow, Rectangle, WebContentsView } from "electron";
 import type { TabEvent } from "./calls.js";
 import type { Lease } from "./lease.js";
 import { metrics } from "./script.js";
+import type { Named } from "./steps.js";
 
 /**
  * The model's page, live where the person works (step I; the owner's ruling of 2026-12-23): the same view, never a copy or a stream of
@@ -26,6 +27,9 @@ export interface Live {
 	work: string;
 	steps: number;
 	pointer: Pointer | null;
+	/** what main said of the latest calls on it, for their cards (steps.ts Named), and how many times main gave it to the person */
+	named: readonly Named[];
+	handed: number;
 	point: (at: { readonly x: number; readonly y: number } | null, act: string, key?: string, name?: string) => void;
 	/** kiso's page is told again, as when the page's width changed */
 	told: () => void;
@@ -33,7 +37,27 @@ export interface Live {
 
 export function eventOf(tab: Live): TabEvent {
 	const page = tab.view.webContents;
-	return { type: "model", tab: tab.id, work: tab.work, url: page.isDestroyed() ? "" : page.getURL(), title: page.isDestroyed() ? "" : page.getTitle(), holder: tab.lease.holder, step: tab.steps, width: tab.size.width, pointer: tab.pointer };
+	return { type: "model", tab: tab.id, work: tab.work, url: page.isDestroyed() ? "" : page.getURL(), title: page.isDestroyed() ? "" : page.getTitle(), holder: tab.lease.holder, step: tab.steps, width: tab.size.width, pointer: tab.pointer, named: tab.named, handed: tab.handed };
+}
+
+/** the calls a tab keeps what was said of: far more than one run has cards open at once */
+const NAMED = 24;
+/** page text as kiso's page shows it: one line of plain characters, never a control or a direction mark, and short */
+export const plain = (text: string | undefined, max = 80): string | undefined =>
+	((one) => (one === "" ? undefined : [...one].length > max ? `${[...one].slice(0, max - 1).join("")}…` : one))((text ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim());
+
+/** What main says of a call on the tab: a judge says it anew; as it runs (`then`), a word only fills in what the judge left unknown. */
+export function name(tab: Pick<Live, "named" | "told">, said: Named, then = false): void {
+	const was = then ? tab.named.find((n) => n.call === said.call) : undefined;
+	const name = plain(was?.name ?? said.name);
+	const next: Named = { ...said, ...was, ...(name !== undefined ? { name } : {}) };
+	tab.named = [...tab.named.filter((n) => n.call !== said.call), next].slice(-NAMED);
+	tab.told();
+}
+
+/** Main gives the page to the person (a sign-in, a field that is theirs): kiso's page hears it as one hand-over, after the call ends. */
+export function handOver(tab: { handed?: number; readonly lease: { readonly holder: string; take(): Promise<void> } }): void {
+	setTimeout(() => void (tab.lease.holder === "agent" && ((tab.handed = (tab.handed ?? 0) + 1), tab.lease.take())), 0);
 }
 
 /** From now on kiso's page hears of the tab: what it shows, who has it, and each action as it begins. */

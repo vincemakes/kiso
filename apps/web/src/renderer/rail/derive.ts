@@ -25,9 +25,10 @@ export interface RailOutput {
 	readonly at: number | null;
 }
 
-/** Whether an artifact is a thing made for a person: a picture a tool returned (not one it read), or a file a call brought into being.
- *  A file the Work only changed is in Changes alone; its code, styles and settings are no artifact at all (main/artifacts.ts). */
-const made = (a: ArtifactRef, step: Step): boolean => (a.uri.startsWith("log:") ? step.name !== "read_file" : a.born === true);
+/** Whether an artifact is a thing made for a person: a picture a tool returned (not one it read, nor one the browser took of a page: the
+ *  model's own look), or a file a call brought into being, a picture saved by the model too. A file the Work only changed is in Changes
+ *  alone; its code, styles and settings are no artifact at all (main/artifacts.ts). */
+const made = (a: ArtifactRef, step: Step): boolean => (a.uri.startsWith("log:") ? step.name !== "read_file" && step.name !== "browser" : a.born === true);
 
 /**
  * What the Work made, newest first, deduplicated by what they open: the rail's Outputs, the Start page's and the Outputs tab, one

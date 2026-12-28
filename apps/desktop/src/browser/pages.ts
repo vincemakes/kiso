@@ -5,7 +5,7 @@ import { answers, ownedPorts, readSystem, Roots, type System } from "./owner.js"
 import { refusals } from "./record.js";
 import { cleaner, cleanJson, cutTo, lined, withNote, type Clean } from "./redact.js";
 import { act, outlined, remember, type Seen } from "./acts.js";
-import { beforeAct, outsideCall } from "./stakes.js";
+import { beforeAct, namedHere, outsideCall } from "./stakes.js";
 import { queued, Taken } from "./lease.js";
 import { ANSWER_MS, Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
 import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
@@ -89,7 +89,7 @@ export class ModelPages {
 		const stop = new AbortController();
 		if (asked !== undefined) this.#stops.set(asked, stop);
 		const reply = await this.#answer(id, work, call, commands, full, stop.signal).finally(() => this.#stops.delete(asked ?? -1));
-		if (call.op === "judge") return reply;
+		if (call.op === "judge" || call.op === "only") return reply;
 		const news = [...work.untold].filter((tab) => !reply.text.includes(tab)).map((tab) => `\nPage ${tab} ${work.gone.get(tab)}.`);
 		work.untold.clear();
 		return { ...reply, text: reply.text + news.join("") };
@@ -107,8 +107,9 @@ export class ModelPages {
 				return { text: "why" in judged ? judged.why : "", ask: judged.kind === "ask" };
 			}
 			if (call.op === "open") return await this.#open(id, work, call, stop);
+			if (call.op === "only") return ((all) => ({ text: all.length === 1 ? all[0]!.id : "" }))(this.#tabs.modelTabs(id));
 			const tab = this.#tabs.modelTabs(id).find((t) => t.id === call.page);
-			const only = tab !== undefined && isOutside(tab.page) ? await outsideCall(tab, call) : undefined;
+			const only = tab === undefined ? undefined : isOutside(tab.page) ? await outsideCall(tab, call) : await namedHere(tab, call);
 			if (only !== undefined) return only;
 			if (call.op === "judge") {
 				const unused = tab !== undefined && call.act === true ? await this.#unused(id, work, tab) : undefined;
@@ -125,8 +126,7 @@ export class ModelPages {
 		}
 	}
 
-	/** The commands the conversation runs now, and whether it is in Full access. What was proved through one that ended is refused from this moment, not from the next look;
-	 *  what that one left running is proved anew. */
+	/** The commands the conversation runs now, and whether it is in Full access. What was proved through one that ended is refused at once; what it left running is proved anew. */
 	commands(id: string, commands: readonly Command[], full: boolean): void {
 		const work = this.#works.get(id);
 		if (work === undefined) return;

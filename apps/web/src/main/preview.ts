@@ -11,7 +11,8 @@ import { basename, dirname, extname, join, sep } from "node:path";
  * key-like names and node_modules; GET and HEAD only, no listings. Every response carries a CSP sandbox (an opaque origin that
  * may run scripts, and submit a form to its own server only: a page's form handler runs, as in the model's browser) that lets the
  * page load https and its own files and reach no http address. It closes ten minutes after its
- * last request, or when its last view closes. The panel frames it with sandbox="allow-scripts" only.
+ * last request, or when its last view closes. The panel frames a page with sandbox="allow-scripts" only, and a pdf with no frame sandbox:
+ * Chromium's viewer refuses one, and this header keeps it in an opaque origin all the same.
  *
  * A thumbnail is drawn without a click, so it has a server of its own per folder whose answers allow no script and no https:
  * nothing the page holds can be sent anywhere. The policy is the server's, so no address the page loads can drop it. A policy

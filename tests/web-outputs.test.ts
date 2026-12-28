@@ -31,6 +31,19 @@ describe("outputsOf", () => {
 	});
 });
 
+describe("the browser's own pictures (finding W5)", () => {
+	// a look at a page and an act on it return a picture of the page: the model's way to see, no finished product
+	const looked = (): State => stateOf([step("browser", [art("c1", "log:1/0")], 1), step("browser", [art("c2", "log:2/0")], 2), step("shell", [art("c3", "file:shot.png", true)], 3), step("write_file", [art("c4", "file:site.png", true)], 4)]);
+	it("are not outputs: not in Outputs, the Start page or the rail (outputsOf), nor under the answer (madeIn)", () => {
+		const state = looked();
+		expect(outputsOf(state).map((o) => o.focus)).toEqual(["site.png", "shot.png"]);
+		expect(state.turns.map((turn) => madeIn(turn, oursOf(state.turns)).map((a) => a.uri))).toEqual([["file:shot.png", "file:site.png"]]);
+	});
+	it("while a picture the model saved itself, with a command or a write, still is one", () => {
+		expect([...oursOf(looked().turns)]).toEqual(["shot.png", "site.png"]);
+	});
+});
+
 describe("an answer's chips", () => {
 	const chips = (state: State): string[][] => state.turns.map((turn) => madeIn(turn, oursOf(state.turns)).map((a) => a.uri));
 	it("list what the turn made by the Outputs rule, not what it only edited or read", () => {
