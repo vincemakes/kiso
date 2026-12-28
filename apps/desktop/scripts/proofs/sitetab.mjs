@@ -130,6 +130,7 @@ if ((await app.eval(`document.querySelector(".win").dataset.side`)) !== "1") awa
 await app.eval(`document.querySelector("[data-act=panel-full]").click()`);
 await sleep(900);
 const m = await hole();
+check(await waitUntil(async () => (await app.count("[data-act=work-menu]")) > 0, 10_000), "a conversation's row is in the sidebar");
 await app.eval(`document.querySelector("[data-act=work-menu]").click()`);
 const meets = await app.eval(`(() => { const a = document.querySelector("[data-kind=work-menu]")?.getBoundingClientRect(); return a !== undefined && a.right > ${m.x} && a.bottom > ${m.y}; })()`);
 check(meets && (await waitUntil(async () => (await stack()).endsWith("kiso"), 1_000)), "a conversation's menu opens over the site: kiso's page is on top");

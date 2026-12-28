@@ -289,9 +289,16 @@ check(lives, "what the person started with nohup lives on");
 	await press("Return");
 	await sleep(2_000);
 	await app.answer(0);
-	const id = await app.eval(`window.__kiso.state.snapshot?.sessionId`);
+	// the conversation's row comes into the sidebar some time after it starts: wait for it before its menu is pressed
+	let id;
+	const row = await waitUntil(async () => {
+		id = await app.eval(`window.__kiso.state.snapshot?.sessionId`);
+		return typeof id === "string" && (await app.count(`[data-act=work-menu][data-for="${id}"]`)) === 1;
+	}, 10_000);
+	check(row, `the conversation's row is in the sidebar (${id})`);
+	if (!row) throw new Error("no sidebar row for the conversation");
 	await app.eval(`document.querySelector('[data-act=work-menu][data-for="${id}"]').click()`);
-	await waitUntil(async () => (await app.count("[data-kind=work-menu]")) === 1);
+	check(await waitUntil(async () => (await app.count("[data-kind=work-menu]")) === 1, 5_000), "its menu opens");
 	await app.eval(`document.querySelector('[data-menu-act=delete]').click()`);
 	const words = () => app.eval(`document.querySelector("[data-kind=delete-terms]")?.textContent ?? ""`);
 	check(await waitUntil(async () => /What runs in its terminals ends with it: sleep\./.test(await words()), 5_000), `the delete's question names what runs in its terminal (${await words()})`);

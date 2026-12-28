@@ -13,7 +13,8 @@ const ASKS: Readonly<Record<string, string>> = { click: "askUse", type: "askUse"
 const line = (s: string, max = 80): string => ((one) => ([...one].length > max ? `${[...one].slice(0, max - 1).join("")}…` : one))(s.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim());
 
 /** The card's title and the detail under it, by what is being asked; `named`: what the desktop's main judged of this call (its page's
- *  site, the name of what it acts on, whether it may not be undone), never the page's id or an entry's (state/kisopages.ts). */
+ *  site, the name of what it acts on, whether it may not be undone), never the page's id or an entry's (state/kisopages.ts);
+ *  when main said nothing, a click, a type or a press is warned of as one that may not be undone. */
 export function describe(ask: Ask, named?: Named): { title: string; detail: { text: string; mark: "" | "a" | "d" }[] } {
 	const i = ask.input;
 	const str = (k: string): string => (typeof i[k] === "string" ? (i[k] as string) : "");
@@ -33,7 +34,7 @@ export function describe(ask: Ask, named?: Named): { title: string; detail: { te
 		const thing = named?.name !== undefined ? `"${line(named.name)}"` : t.askNoName;
 		// what `type` puts in a field only when main read it as a plain one: a password is never shown
 		const what = action === "eval" ? `${t.verb["browser_eval"]} ${str("expression")}` : action === "type" ? (named?.field === "plain" ? fmt(t.askTyped, { text: `"${line(str("text"))}"`, entry: thing }) : fmt(t.askTypedHidden, { entry: thing })) : action === "press" ? `${t.verb["browser_press"]} ${str("target") !== "" ? fmt(t.askKeyIn, { key: line(str("key"), 40), entry: thing }) : line(str("key"), 40)}` : action === "click" ? `${t.verb["browser_click"]} ${thing}` : (t.verb[`browser_${action}`] ?? action);
-		return { title, detail: [{ text: what, mark: "" }, ...(named?.undo === true ? [{ text: t.askNoUndo, mark: "" as const }] : [])] };
+		return { title, detail: [{ text: what, mark: "" }, ...(named?.undo === true || (named === undefined && (action === "click" || action === "type" || action === "press")) ? [{ text: t.askNoUndo, mark: "" as const }] : [])] };
 	}
 	return { title: fmt(t.askOther, { name: ask.name }), detail: [{ text: JSON.stringify(i), mark: "" }] };
 }

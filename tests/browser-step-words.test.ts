@@ -30,7 +30,12 @@ suite("the browser tool's words in the conversation", () => {
 	it("what is not known is said in words, never as a page id or an entry id", () => {
 		const blind = card({ action: "click", page: "t0123456789abcdef", snapshot: "s1", target: "e70" });
 		expect(blind.title).toBe("Allow Kiso to use a page Kiso could not name?");
-		expect(blind.detail.map((d) => d.text)).toEqual(["Click a control Kiso could not name"]);
+		// main said nothing for this call (no desktop bridge, or the record is gone): the step may be irreversible, so the card warns
+		expect(blind.detail.map((d) => d.text)).toEqual(["Click a control Kiso could not name", "This may not be undone."]);
+		expect(card(typing).detail.map((d) => d.text)[1]).toBe("This may not be undone.");
+		expect(card({ action: "press", page: "t9", snapshot: "s1", key: "Enter" }).detail.map((d) => d.text)).toEqual(["Press Enter", "This may not be undone."]);
+		// a look at the page changes nothing: no warning even when main said nothing
+		expect(card({ action: "snapshot", page: "t9" }).detail.map((d) => d.text)).not.toContain("This may not be undone.");
 		expect(JSON.stringify(blind)).not.toMatch(/\bt0123456789abcdef\b|\be70\b/);
 		const nameless = card({ action: "click", page: "t1", snapshot: "s1", target: "e70" }, { call: "c1", site: "shop.example", undo: true });
 		expect(nameless.detail.map((d) => d.text)).toEqual(["Click a control Kiso could not name", "This may not be undone."]);
