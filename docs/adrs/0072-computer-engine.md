@@ -15,7 +15,8 @@
   control), so pictures must be taken in the helper whatever we choose.
 - **Every AX message to an app waits at most 1 s** (`AXUIElementSetMessagingTimeout`). A whole look waits at most 2 s.
 - **A call past its deadline leaves that app's worker hung.** The app's later calls answer `APP_NOT_RESPONDING` at once until the
-  call returns, and at most 4 apps may be hung at once (`BUSY` past that).
+  call returns, and at most 4 apps may be hung at once (`BUSY` past that). An app that ends takes its worker along, so that a new
+  process with its pid inherits nothing.
 - **Calls are answered as they end.** The lock guards the helper's state only, never an engine call, so the list never waits on an
   app.
 - **What would move AX to a child:** an AX call seen to block past its timeout (cell H1 at the mini).
@@ -25,32 +26,45 @@
 | Call | How |
 |---|---|
 | `open` | The app's focused, else main, else first window, from `kAXWindowsAttribute`, shown or not. Its window-server number is taken where exactly one window of the app has its frame and title. |
-| `look` | One walk of the window's tree. Each element is read in one round trip (`AXUIElementCopyMultipleAttributeValues`), and **the elements themselves are held** for the snapshot; at most 800, 40 deep. The model is never shown a password field's value or a run of mask characters. |
-| picture | ScreenCaptureKit, a filter of that window alone, at most 1,600 pixels wide. There is no second route: the window-list call is unavailable to our target, so a refusal is `CANNOT_CAPTURE`, or `PERMISSION_GONE` when Screen Recording is missing. |
+| `look` | One walk of the window's tree. Each element is read in one round trip (`AXUIElementCopyMultipleAttributeValues`), and **the elements themselves are held** for the snapshot; at most 800, 40 deep. A table, outline or list that names its visible rows (`kAXVisibleRowsAttribute`) has the others read last, once everything that can be seen has been read, so that 800 is not spent on rows no one sees. A look that stops at 800 says `truncated`. A value longer than 500 characters is shown cut, with `value_cut` and its whole `value_length`. The model is never shown a password field's value or a run of mask characters. |
+| picture | ScreenCaptureKit, a filter of that window alone, at most 1,600 pixels wide. Every password field's frame, and every field showing a run of mask characters, is covered in grey a little wider than the field, so that not even its dots show the length; a picture that cannot be covered does not leave. There is no second route: the window-list call is unavailable to our target, so a refusal is `CANNOT_CAPTURE`, or `PERMISSION_GONE` when Screen Recording is missing. |
 | `click` | The held element's `AXPress`. A click at a point is `NOT_BUILT` until E3. |
-| `set` | The held element's `kAXValueAttribute`, read back. Never a password field. |
-| `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. |
+| `set` | The held element's `kAXValueAttribute`, read back. Never a password field. A value the model was shown cut is refused unless the call says `replace_whole`: a model that writes back a cut value would destroy the rest of the person's text. |
+| `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. **Refused whatever the path or language**, by place and structure, not title: the Apple menu (the menu bar's first item: Restart, Shut Down, Lock Screen, Force Quit, System Settings) and, in the app's own menu (the second), any item with a menu of its own, which is Services (it runs other programs). |
+| `stop` | Every call of the conversation not yet sent is cancelled, and sends nothing. |
 
 - **Before an action** the held element is read again, in one round trip. It is still the one looked at when its role, name,
   value, enabled state and window are the same. A moved frame alone is not a change; it counts only for an action at a point.
   - An element that no longer answers is `STALE_SNAPSHOT changed:true`. This is how a rebuilt row is seen, where rows matched by
     text were not.
   - An action on a snapshot that is not the page's latest is `STALE_SNAPSHOT`.
-- **Uncertain is not failed.** An action marks the moment it sends. If the app does not answer in time after that, the answer is
-  `uncertain`, and the action is never sent again.
+- **Each call has a gate, and a send claims it** in one atomic step: either the send goes ahead, or the call was cancelled first
+  and sends nothing. The deadline, `revoke`, `close`, sleep, a permission found gone and `stop` cancel. So `not_sent` is true: a
+  call still re-reading its target at its deadline, or queued behind a slow call on the same app, sends nothing when it goes on.
+- **Uncertain is not failed.** After a claimed send, only the errors that prove nothing was done are plain (`kAXErrorInvalidUIElement`,
+  `kAXErrorActionUnsupported`, `kAXErrorAPIDisabled`); every other, and a deadline passed, is `uncertain`, and the action is never
+  sent again.
+- **Grants and pages belong to a conversation** (ADR-0071): a page of one is `NOT_ALLOWED` for another.
+- **Electron apps** build their tree for Accessibility only when asked to, so a look would show an empty window. When `open` makes
+  a page of an app that holds `Electron Framework.framework`, the helper sets `AXManualAccessibility` on it. It is set back off when
+  no page of that app is left in any conversation: on `close`, `revoke` and sleep. If the helper ends first, it stays on until the
+  app quits. What the person could notice while it is on: the app works a little harder and uses a little more memory, as with any
+  screen reader; nothing on screen changes.
 - **AX turned off** answers `kAXErrorAPIDisabled`. A fresh `--check` then names the permission (`PERMISSION_GONE`). A look with
   no element is never an empty window.
 
 ## 3. Proofs
 
 - **`scripts/checks/computer.mjs`** compiles the engine's files with a test program of their own, with no permission and no window:
-  - a hung app's call ends at its deadline;
-  - its next call answers at once;
-  - another app goes on;
-  - past the most hung apps a new one is refused;
-  - an app is answered again once its call returns;
-  - what decides freshness (a frame does not);
-  - what the model is shown of a password field.
+  - a hung app's call ends at its deadline; its next call answers at once; another app goes on; past the most hung apps a new one is
+    refused; an app that ended leaves nothing hung to its pid;
+  - a call past its deadline, or queued behind a slow one, sends nothing when it goes on; one that had sent is `uncertain`; closing
+    a page, a revoke, `stop`, sleep and a lost permission cancel calls in flight;
+  - after a send, `kAXErrorFailure` and the like are `uncertain`;
+  - the Apple menu and Services are refused by place;
+  - a cut value says its length, and `set` refuses it unless it replaces the whole;
+  - a look that stops at its most says so, and rows no one sees are read last;
+  - what the model is shown of a password field, and its frame covered in the picture.
 - **`scripts/proofs/computer.mjs`** (Desktop job): every row of ADR-0071, with no page made and no app asked.
 - **`scripts/proofs/computer-mini.mjs`** (the sitting):
   - a look with the Press button and one picture;
@@ -59,6 +73,9 @@
   - Latin and Chinese set into a field;
   - set into the password field refused;
   - an old snapshot refused;
+  - a button in a sheet: whether its window is the page's, and the click lands or is refused, never sent elsewhere;
+  - a press that opens a modal alert: ok or `uncertain`, never `not_sent`, and how long `AXPress` took;
+  - how long connecting takes with every pin checked;
   - a click with a target from before Accessibility was taken away is `PERMISSION_GONE`.
 - **The comparison with the driver it replaces** is the engine design's frozen suite, run at the mini when the leader says it is
   free. It is not part of this PR.

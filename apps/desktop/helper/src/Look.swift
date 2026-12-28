@@ -61,7 +61,7 @@ enum Look {
 		let end = Date().addingTimeInterval(within)
 		var seen: [(T, Int, Bool)] = [(root, 0, true)], unseen: [(T, Int, Bool)] = []
 		while let (e, depth, isRoot) = seen.popLast() ?? unseen.popLast() {
-			if out.elements.count >= most { break }   // red: says nothing
+			if out.elements.count >= most { out.truncated = true; break }
 			if Date() > end { out.error = .cannotComplete; break }
 			switch read(e) {
 			case nil: continue
@@ -71,7 +71,8 @@ enum Look {
 				guard depth < deepest else { continue }
 				// the rows on screen, in order; the others once every row that can be seen has been read, in order too
 				let kids = node.children.enumerated()
-				seen.append(contentsOf: kids.reversed().map { ($0.element, depth + 1, false) })   // red: every row, seen or not
+				seen.append(contentsOf: kids.filter { !node.unseen.contains($0.offset) }.reversed().map { ($0.element, depth + 1, false) })
+				unseen.insert(contentsOf: kids.filter { node.unseen.contains($0.offset) }.reversed().map { ($0.element, depth + 1, false) }, at: 0)
 			}
 		}
 		return out
@@ -118,7 +119,7 @@ enum Look {
 			let h = elements[k]!
 			var row: [String: Any] = ["element_index": k, "role": h.fields.role, "label": h.fields.name, "value": h.fields.shown, "password": h.fields.masked,
 				"enabled": h.fields.enabled, "frame": [h.frame.minX, h.frame.minY, h.frame.width, h.frame.height].map { Int($0.rounded()) }]
-			// red: a cut value looks whole
+			if h.fields.cut && !h.fields.masked { row["value_cut"] = true; row["value_length"] = h.fields.length }
 			return row
 		}
 	}

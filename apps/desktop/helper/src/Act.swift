@@ -16,7 +16,7 @@ enum Act {
 		case .success: return done.merging(["ok": true]) { a, _ in a }
 		case .invalidUIElement, .actionUnsupported, .apiDisabled: return fail(AX.code(r), ["result": "not_done"])
 		case .cannotComplete: return fail("UNCERTAIN", ["result": "uncertain", "cause": "APP_NOT_RESPONDING"])
-		default: return fail(AX.code(r))   // red: a plain error after sending
+		default: return fail("UNCERTAIN", ["result": "uncertain", "cause": AX.code(r)])
 		}
 	}
 
@@ -38,7 +38,7 @@ enum Act {
 	/// Why a value may not be set here: a password field; a value the model was shown cut, unless the call replaces the whole of it.
 	static func setRefusal(_ f: Fields, replaceWhole: Bool) -> String? {
 		if f.secure { return "password_field" }
-		// red: a cut value is written back
+		if f.cut && !replaceWhole { return "value_shown_cut" }
 		return nil
 	}
 
@@ -60,7 +60,9 @@ enum Act {
 	/// Down, Lock Screen, Force Quit, System Settings), and in the app's own menu (the second) any item with a menu of its own, which is
 	/// Services (it runs other programs).
 	static func menuRefusal(barIndex: Int, depth: Int, hasMenu: Bool) -> String? {
-		return nil   // red: every menu
+		if barIndex == 0 { return "apple_menu" }
+		if barIndex == 1 && depth == 1 && hasMenu { return "services_menu" }
+		return nil
 	}
 
 	/// `path` from the menu bar to an item ("File", "Save"). An item is pressed without opening its menus when AX lists them already;

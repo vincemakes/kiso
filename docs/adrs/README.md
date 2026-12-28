@@ -247,8 +247,9 @@ not another recalibration)
   next — PROPOSED, 2026-12-28
 - 0072 — Kiso Computer's engine, written here: in the helper, one worker
   per app with AX timeouts; held elements, not rows matched by text; public
-  calls first; uncertain is never sent again. E1 looks, clicks, sets and
-  chooses from menus — PROPOSED, 2026-12-28
+  calls first; a gate per call, so not_sent is true and uncertain is never
+  sent again. E1 looks, clicks, sets and chooses from menus — PROPOSED,
+  2026-12-28
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

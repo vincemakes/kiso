@@ -40,7 +40,7 @@ enum Picture {
 	/// `image` with each of `rects` (window points from the top left, times `scale` pixels) filled in grey, a little wider than the
 	/// field, so that not even its dots show how long the password is. Nil when it cannot be drawn: then no picture leaves at all.
 	static func covered(_ image: CGImage, _ rects: [CGRect], scale: CGFloat) -> CGImage? {
-		return image   // red: nothing covered
+		if rects.isEmpty { return image }
 		guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
 			space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
 		let h = CGFloat(image.height)

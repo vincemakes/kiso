@@ -24,7 +24,7 @@ final class Workers {
 	var hungCount: Int { lock.lock(); defer { lock.unlock() }; return workers.values.filter { $0.hung }.count }
 
 	/// The app ended: a new process with its pid gets a worker of its own, not hung.
-	func forget(_ pid: pid_t) {}   // red: the worker outlives its app
+	func forget(_ pid: pid_t) { lock.lock(); workers[pid] = nil; lock.unlock() }
 
 	/// `body` on `pid`'s worker. At the deadline the gate is cancelled, so that a body still waiting to send sends nothing.
 	func run<T>(_ pid: pid_t, within seconds: Double, gate: Gate? = nil, _ body: @escaping () -> T) -> Outcome<T> {
@@ -62,7 +62,7 @@ final class Gate {
 	private var claimed = false, cancelled = false
 
 	/// True when this send may go ahead: the call was not cancelled. Once cancelled, no later send of the call goes ahead either.
-	func claim() -> Bool { lock.lock(); defer { lock.unlock() }; claimed = true; return true }   // red: a mark, not a gate
+	func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if cancelled { return false }; claimed = true; return true }
 	/// Cancels every send not yet claimed; true when one was claimed already.
 	@discardableResult func cancel() -> Bool { lock.lock(); defer { lock.unlock() }; cancelled = true; return claimed }
 	var sent: Bool { lock.lock(); defer { lock.unlock() }; return claimed }
@@ -83,7 +83,7 @@ final class Flights {
 	@discardableResult func cancel(page: Int? = nil, conversation: String? = nil, bundleId: String? = nil) -> Int {
 		lock.lock(); defer { lock.unlock() }
 		let hit = flights.values.filter { f in (page == nil || f.page == page) && (conversation == nil || f.conversation == conversation) && (bundleId == nil || f.bundleId == bundleId) }
-		// red: nothing is cancelled
+		hit.forEach { $0.gate.cancel() }
 		return hit.count
 	}
 }

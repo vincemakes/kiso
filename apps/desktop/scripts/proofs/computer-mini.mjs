@@ -57,7 +57,10 @@ const watch = (async () => {
 })();
 
 const k = await startKiso(sitting, join(lab, "home"));
+const connecting = performance.now();
 check((await k.helper()) === "connected", "the sitting's Kiso connects to its Kiso Computer");
+const connected = Math.round(performance.now() - connecting);
+check(connected < 3_000, `connect, every pin checked, in ${connected} ms (under 3 s)`);
 const perms = async () => { const s = await k.call({ call: "status" }); return { ax: s.accessibility === true, sr: s.screenRecording === true }; };
 
 // 1. the two permissions, granted by the person; a look, a click and a set, judged by the test app's own window
@@ -81,6 +84,25 @@ r = await k.call({ call: "set", page: page.page, snapshot: look.snapshot, target
 check(r.error === "REFUSED" && r.why === "password_field", `set into the password field: refused (${r.why ?? r.error})`);
 r = await k.call({ call: "click", page: page.page, snapshot: "s-old", target: 1 });
 check(r.error === "STALE_SNAPSHOT", `an action on a snapshot that is not the latest: ${r.error}`);
+// a button in a sheet: what is its window, and does a click reach it?
+look = await k.call({ call: "look", page: page.page, picture: false });
+r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Sheet")?.element_index });
+await sleep(500);
+look = await k.call({ call: "look", page: page.page, picture: false });
+const inSheet = row(look, "In sheet");
+r = inSheet === undefined ? { error: "NOT_IN_OUTLINE" } : await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: inSheet.element_index });
+look = await k.call({ call: "look", page: page.page, picture: false });
+const sheetLanded = (look.rows ?? []).some((x) => x.value === "sheet pressed" || x.label === "sheet pressed");
+check(sheetLanded || (r.error === "STALE_SNAPSHOT" && r.why === "window_changed"), `a button in a sheet: ${sheetLanded ? "its window is the page's, and the click lands" : `refused, never a click elsewhere (${r.error} ${r.why ?? ""})`}`);
+console.log(`OBSERVED the sheet's button: in the outline ${inSheet !== undefined}, click ${r.ok === true ? "ok" : `${r.error} ${r.why ?? ""}`}`);
+// a press that opens a modal alert: does AXPress return, and what is answered?
+const pressed = performance.now();
+r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Modal")?.element_index });
+const took = Math.round(performance.now() - pressed);
+check(r.ok === true || r.result === "uncertain", `a press that opens a modal alert answers ok or uncertain, never not_sent (${r.ok === true ? "ok" : r.result} in ${took} ms)`);
+await sleep(3_500);
+look = await k.call({ call: "look", page: page.page, picture: false });
+check((look.rows ?? []).some((x) => x.value === "modal ended" || x.label === "modal ended"), "and the alert was shown: the app says it ended");
 
 // Q1: the shell, which holds no permission, reads nothing of A while the helper holds both
 writeFileSync(join(lab, "probe.swift"), `import AppKit\nlet pid = pid_t(CommandLine.arguments[1])!\nvar ok = 0\nfor _ in 0..<5 {\n  var w: CFTypeRef?\n  if AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &w) == .success, (w as? [AnyObject])?.isEmpty == false { ok += 1 }\n}\nlet list = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []\nlet titled = list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && $0[kCGWindowName as String] != nil }.count\nprint("ax \\(ok)/5 titles \\(titled) capture \\(CGPreflightScreenCaptureAccess())")\n`);
