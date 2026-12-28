@@ -6,7 +6,7 @@
 > of ours that links only the system's libraries. How it looks at and acts on an app, the engine, is the next pull request.
 
 - **Status:** Proposed, 2026-12-28. Owner-approved in the session, relayed by the leader on 2026-12-28: desktop `src` to 5,200 lines;
-  `helper/` to 2,000. Also on 2026-12-28 the owner decided that no third-party driver is used and the engine is written here
+  `helper/` to 2,000, then to 3,500 with the engine (ADR-0072). Also on 2026-12-28 the owner decided that no third-party driver is used and the engine is written here
   (it replaces the driver of this ADR's first draft). Merging the PR that adds this file accepts it.
 - **Why now:** PR 2 of the `computer` tool's PRs (plan-computer-use rev 4, §15). It comes after ADR-0070, which made Kiso.app hard
   to borrow. The engine, the model's tool and the card that asks the person come next. Until then nothing starts Kiso Computer in a

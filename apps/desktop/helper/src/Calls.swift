@@ -101,7 +101,10 @@ final class Helper {
 			}
 		case "revoke":
 			if let b = req["bundle_id"] as? String {
-				// red: the grant stays until the handler
+				locked {
+					grants[conversation]?[b] = nil
+					for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil }
+				}
 				flights.cancel(conversation: conversation, bundleId: b)
 			}
 		case let c where Helper.actions.contains(c):
@@ -336,8 +339,7 @@ final class Helper {
 		let now = allowed.all(Array(Set(pids + [target])), within: within)
 		let unknown = now.filter { $0.value == nil }.map { $0.key }.sorted()
 		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", unknown) }
-		// red: any app unknown refuses
-		if !unknown.isEmpty || now[target] != .some(true) { return ("keys_unprovable", unknown) }
+		if now[target] != .some(true) { return ("keys_unprovable", unknown) }
 		return (nil, unknown)
 	}
 

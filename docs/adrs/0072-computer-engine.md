@@ -20,7 +20,8 @@
 - **A deadline counts from when the call starts.** A call still queued behind another call of the same app at its deadline answers
   `BUSY` (`app_busy`, naming the call that runs), never runs, and marks nothing hung: a long type is not a hung app.
 - **Gates are registered as calls arrive.** The thread that reads the socket registers each action's gate, in the order of arrival,
-  before any call is dispatched; `stop`, `close` and `revoke` cancel there too. Page and grant are checked again just before the
+  before any call is dispatched; `stop`, `close` and `revoke` cancel there too, and `close` and `revoke` take away the page or
+  grant there first. Sleep and a lost permission take away the state before they cancel. Page and grant are checked again just before the
   engine starts. So an action that arrived before a stop is never sent after it.
 - **Calls are answered as they end.** The lock guards the helper's state only, never an engine call, so the list never waits on an
   app.
@@ -50,10 +51,11 @@
   (`kAXErrorActionUnsupported`, `kAXErrorAPIDisabled`); every other, and a deadline passed, is `uncertain`, and the action is never
   sent again. `kAXErrorInvalidUIElement` is among the others: a press that closes its own window may answer it after acting.
 - **Keys under macOS's per-app grant.** Before a key, every running app is asked afresh, at once, with one wait of at most 0.5 s.
-  Any app turned away refuses keys (`keys_under_per_app_grant`). So does an app that has not answered by then
-  (`keys_unprovable`, naming it): an app left out of the grant answers at once, so an unknown one is likely busy, but it cannot be
-  told from one left out, and a key is the one action whose landing the engine cannot hold to an element it chose. The cost is a
-  key retried later.
+  Any app turned away refuses keys (`keys_under_per_app_grant`): a per-app grant is in use. The app the key goes to must itself
+  answer yes in that ask (`keys_unprovable`). Another app that has not answered by then does not refuse: an app left out of the
+  grant answers no at once, so an unknown one is busy or hung, and the key goes by `postToPid` to the one process whose element and
+  window were just proven focused. The unknown apps are named in the answer, for main to log. So one hung app does not block every
+  key on the Mac. The mini proves both halves: keys in one app go while another is stopped, and an app left out answers no at once.
 - **Grants and pages belong to a conversation** (ADR-0071): a page of one is `NOT_ALLOWED` for another.
 - **Electron apps** build their tree for Accessibility only when asked to, so a look would show an empty window. When `open` makes
   a page of an app that holds `Electron Framework.framework`, the helper reads `AXManualAccessibility` and sets it only if it is not

@@ -34,7 +34,7 @@ for (const file of reach) for (const [, spec] of readFileSync(file, "utf8").matc
 for (const file of reach) if (file.startsWith("src/terminal/") || file.startsWith("src/computer/")) problems.push(`src/host-process.ts reaches ${file}`);
 if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);
 
-// Kiso Computer: its own code, and the bindings it was given, which are what their record says
+// Kiso Computer: its own Swift, every tracked file counted, each under the file cap
 let helperTotal = 0;
 for (const file of tracked(".", "helper").filter((f) => /\.swift$/.test(f))) {
 	const lines = readFileSync(file, "utf8").split("\n").length - 1;
