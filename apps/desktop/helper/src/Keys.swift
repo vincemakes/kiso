@@ -22,7 +22,8 @@ enum Keys {
 		guard let code = codes[key] else { return nil }
 		var flags: CGEventFlags = []
 		for m in mods {
-			if let f = modifiers[m] { flags.insert(f) }   // red: a modifier off the list is dropped, the key still sent
+			guard let f = modifiers[m] else { return nil }
+			flags.insert(f)
 		}
 		return (code, flags)
 	}

@@ -12,17 +12,20 @@ enum Type {
 	/// The text in the pieces it is written in.
 	static func pieces(_ text: String) -> [String] {
 		if text.count <= oneWrite { return [text] }
-		// red: cut every 32 UTF-16 units, wherever that falls
-		let u = Array(text.utf16)
-		return stride(from: 0, to: u.count, by: chunk).map { String(decoding: u[$0..<min($0 + chunk, u.count)], as: UTF16.self) }
+		var out: [String] = [], here = ""
+		for c in text {
+			here.append(c)
+			if here.count == chunk { out.append(here); here = "" }
+		}
+		if !here.isEmpty { out.append(here) }
+		return out
 	}
 
 	/// `value` with `range` (UTF-16, as Accessibility counts) replaced by `with`; nil when the range is not inside the value.
 	static func replaced(_ value: String, _ range: CFRange, with text: String) -> String? {
-		// red: counted in characters
-		guard range.location >= 0, range.location + range.length <= value.count else { return nil }
-		let a = value.index(value.startIndex, offsetBy: range.location), b = value.index(a, offsetBy: range.length)
-		return value.replacingCharacters(in: a..<b, with: text)
+		let ns = value as NSString
+		guard range.location >= 0, range.length >= 0, range.location + range.length <= ns.length else { return nil }
+		return ns.replacingCharacters(in: NSRange(location: range.location, length: range.length), with: text)
 	}
 
 	/// How long a type may take before its deadline: a chunk can take a tenth of a second in a slow app.

@@ -10,7 +10,7 @@ enum Scroll {
 	/// The bar's value after one step: `visible` of `total` is shown, the bar's value runs from 0 to 1.
 	static func next(_ value: Double, way: Way, visible: Double, total: Double) -> Double {
 		let step = total > visible && total > 0 ? visible / (total - visible) : 1
-		return value + ((way == .down || way == .right) ? step : -step)   // red: past either end
+		return min(1, max(0, value + ((way == .down || way == .right) ? step : -step)))
 	}
 
 	/// The held element's scroll area: itself, or the nearest one around it.

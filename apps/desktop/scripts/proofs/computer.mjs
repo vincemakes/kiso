@@ -161,7 +161,7 @@ for (const req of [{ call: "type", page: 1, snapshot: "s", text: "secret" }, { c
 	check(a.error === "NO_TARGET" && /names no control/.test(a.message), `${req.call} with no target: NO_TARGET (${a.message})`);
 }
 a = await k.call({ call: "status" });
-check(a.engine === "e1" && a.pages === 0 && a.apps_not_responding === 0, `and no page was made, nor any app asked (engine ${a.engine})`);
+check(a.engine === "e2" && a.pages === 0 && a.apps_not_responding === 0, `and no page was made, nor any app asked (engine ${a.engine})`);
 
 // ---- the apps: small test apps of the proof's, each a window, told apart by what their bundle says
 

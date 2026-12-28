@@ -56,7 +56,8 @@ coming `computer` tool ([ADR-0071](../../docs/adrs/0071-computer-helper.md)); Ki
 takes one connection, from this Kiso's main as built (it pins every file of the bundle), keeps the apps you grant in its memory only,
 and refuses terminals, editors, browsers, System Settings, password managers and wallets whatever it is told. It is one Swift
 program that links only the system's libraries. Its engine ([ADR-0072](../../docs/adrs/0072-computer-engine.md)) looks at a window
-and clicks, sets values and chooses from menus; typing, keys and scrolling answer `NOT_BUILT` until the next part. Signed ad hoc, each new build of Kiso asks for the two permissions again. Its Swift is in `helper/`; `node scripts/helper.mjs <folder>` builds it alone, and
+and clicks, sets values, chooses from menus, types, presses keys and scrolls; a click at a point answers `NOT_BUILT` until the next
+part. Signed ad hoc, each new build of Kiso asks for the two permissions again. Its Swift is in `helper/`; `node scripts/helper.mjs <folder>` builds it alone, and
 `node scripts/proofs/computer.mjs`, with `KISO_DESKTOP_APP` set, proves it on a built app (it opens windows).
 
 ## How it works

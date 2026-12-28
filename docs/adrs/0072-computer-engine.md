@@ -1,8 +1,8 @@
 # ADR-0072: Kiso Computer's engine, written here
 
 > How Kiso Computer (ADR-0071) looks at an app's window and acts on it: our own Swift, public macOS calls first, inside the helper.
-> This first part (E1) looks, clicks, sets a value and chooses from a menu. Typing, keys and scrolling come in E2; right and
-> double click, clicks at a point and drags in E3.
+> E1 looks, clicks, sets a value and chooses from a menu; E2 types, presses keys and scrolls. Right and double click, clicks at a
+> point and drags come in E3.
 
 - **Status:** Proposed, 2026-12-28. The owner decided on 2026-12-28 that no third-party driver is used and the engine is written
   here, and must do more than the driver it replaces. The design and the line it is judged by were approved by the leader on
@@ -37,7 +37,10 @@
 | `click` | The held element's `AXPress`. A click at a point is `NOT_BUILT` until E3. |
 | `set` | The held element's `kAXValueAttribute`, read back. Never a password field, nor a field that shows a run of mask characters. A value the model was shown cut is refused unless the call says `replace_whole`: a model that writes back a cut value would destroy the rest of the person's text. |
 | `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. **Refused whatever the path or language**, by place and structure, not title: the Apple menu (the menu bar's first item: Restart, Shut Down, Lock Screen, Force Quit, System Settings) and, in the app's own menu (the second), any item with a menu of its own, which is Services (it runs other programs). |
-| `stop` | Every call of the conversation not yet sent is cancelled, and sends nothing. |
+| `type` | Inserted at the held field's selection by setting `kAXSelectedTextAttribute`. **200 characters or fewer go in one write**, so undo is one step. Longer text goes in chunks of 32 characters, cut only between grapheme clusters, so no surrogate pair or combined character is split. After each chunk the field's **whole value** is compared with what it should hold (the selection counted in UTF-16, as Accessibility counts); if the person or the app changed it, the run stops and says what went in. The reply says how many undo steps it took. Never a password field. |
+| `press` | A key event to the app's process, from a short list of keys and shortcuts, sent only with **focus proven just before each key**: the held element reads focused itself, and its window is the app's focused window. The engine may set focus on the element first, then proves it again. Never while Secure Input is on (a password field focused anywhere): macOS would drop the key. |
+| `scroll` | About one view, in the area around the held element: its scroll bar's value; else the first element just past the visible edge scrolled into view (`AXScrollToVisible`, for web content); else a wheel event to the app's process at the area's centre. |
+| `stop` | Every call of the conversation not yet sent is cancelled, and sends nothing. A type stops within one chunk, and says how many characters went in. |
 
 - **Before an action** the held element is read again, in one round trip. It is still the one looked at when its role, name,
   value, enabled state and window are the same. A moved frame alone is not a change; it counts only for an action at a point.
@@ -79,13 +82,18 @@
   - the Apple menu and Services are refused by place;
   - a cut value says its length, and `set` refuses it unless it replaces the whole;
   - a look that stops at its most says so, and rows no one sees are read last;
-  - what the model is shown of a password field, and its frame covered in the picture.
+  - what the model is shown of a password field, and its frame covered in the picture;
+  - type's chunks never start inside a grapheme; the value expected after a chunk is counted in UTF-16; every key on the list has
+    an event and nothing else does; a scroll bar's step is one view and never runs past an end.
 - **`scripts/proofs/computer.mjs`** (Desktop job): every row of ADR-0071, with no page made and no app asked.
 - **`scripts/proofs/computer-mini.mjs`** (the sitting):
   - a look with the Press button and one picture;
   - the password field hidden;
   - a click, judged by the app's own label;
   - Latin and Chinese set into a field;
+  - 250 characters typed in chunks, Chinese and an emoji among them, judged by the field's value;
+  - stop during a type of 2,000 characters: what went in is what the field holds;
+  - type into the password field refused; press with focus proven; with the password field focused, a key refused for Secure Input;
   - set into the password field refused;
   - an old snapshot refused;
   - a button that closes its own window: ok or `uncertain`, never a plain error;

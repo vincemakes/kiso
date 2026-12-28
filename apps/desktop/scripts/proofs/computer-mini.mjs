@@ -2,7 +2,8 @@
 // and this run over ssh. `setup` (before the sitting) builds the copy the person grants and prints its cdhash for the run sheet; `run`
 // goes through the sheet, saying "PERSON:" where the person acts and waiting until macOS shows it was done (Enter goes on where it
 // cannot be read). It never asks macOS for a permission and never resets one: the last step prints the reset for the person's yes.
-// The engine's first part (E1): look, click, set and menu; type, press and scroll answer NOT_BUILT. KISO_DESKTOP_APP: the final build.
+// The engine (E1 and E2): look, click, set, menu, type, press and scroll; a click at a point answers NOT_BUILT. KISO_DESKTOP_APP:
+// the final build.
 // Opens windows: the mini only.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -84,6 +85,32 @@ r = await k.call({ call: "set", page: page.page, snapshot: look.snapshot, target
 check(r.error === "REFUSED" && r.why === "password_field", `set into the password field: refused (${r.why ?? r.error})`);
 r = await k.call({ call: "click", page: page.page, snapshot: "s-old", target: 1 });
 check(r.error === "STALE_SNAPSHOT", `an action on a snapshot that is not the latest: ${r.error}`);
+// type: 250 characters in chunks, Chinese and an emoji among them, judged by the field's value
+look = await k.call({ call: "look", page: page.page, picture: false });
+const long = "Ada \u57fa\u7840 \u{1F468}\u200D\u{1F469} ".repeat(25).slice(0, 250);
+r = await k.call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "" });
+look = await k.call({ call: "look", page: page.page, picture: false });
+r = await k.call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, text: long });
+look = await k.call({ call: "look", page: page.page, picture: false });
+check(r.ok === true && r.undo_steps > 1 && row(look, "Name")?.value === long, `type: 250 characters in ${r.undo_steps} chunks, the field holds them all (${r.error ?? r.route})`);
+// stop while a long type runs: what went in is said, and is what the field holds
+r = await k.call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "" });
+look = await k.call({ call: "look", page: page.page, picture: false });
+const typing = k.call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, text: "x".repeat(2000) });
+await sleep(80);
+const stopped = await k.call({ call: "stop" });
+r = await typing;
+look = await k.call({ call: "look", page: page.page, picture: false });
+const held = (row(look, "Name")?.value ?? "").length;
+check(r.error === "STOPPED" && r.went_in < 2000 && held === r.went_in, `stop during a type of 2,000: ${r.went_in} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
+r = await k.call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, text: "secret" });
+check(r.error === "REFUSED" && r.why === "password_field", `type into the password field: refused (${r.why ?? r.error})`);
+// press: focus proven first; then, with the password field focused, Secure Input refuses every key
+r = await k.call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
+check(r.ok === true && r.focus === "proven", `press Tab in the name field: sent with focus proven (${r.error ?? r.why ?? r.route})`);
+look = await k.call({ call: "look", page: page.page, picture: false });
+r = await k.call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
+check(r.error === "REFUSED" && r.why === "secure_input", `with the password field focused, a key is refused for Secure Input (${r.why ?? r.error})`);
 // a button in a sheet: what is its window, and does a click reach it?
 look = await k.call({ call: "look", page: page.page, picture: false });
 r = await k.call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Sheet")?.element_index });
