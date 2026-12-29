@@ -160,9 +160,10 @@ test("E3 is offered by one constant each: all off, the words are the approved on
 		const one = words({ ...OFFERS, [flag]: true });
 		assert.deepEqual(Object.keys(one.parameters.properties).filter((k) => !(k in off.parameters.properties)), fields, flag);
 		assert.match(one.description, said);
-		assert.equal(one.description.replace(/; `click` also takes [^;]*|; `drag` goes[^;]*/, ""), APPROVED, `${flag} changes its clause alone`);
+		assert.equal(one.description.replace(/; `click` also takes[^;]*|; `drag` goes[^;]*/, ""), APPROVED, `${flag} changes its clause alone`);
 	}
-	assert.match(all.description, /`click` also takes `button: "right"` \(then `item`, a name from the menu it read\) or `count: 2` or a point/);
+	assert.ok(all.description.includes('an entry of its outline; `click` also takes `button: "right"` (then `item`, a name from the menu it read) or `count: 2`, or, for a control the outline lacks, a point `x`, `y` in the picture of the last look; `drag` goes `from` an entry or a point `to` another; `menu` names'), "all on: the owner's words of 2026-12-29");
+	assert.ok(words({ ...OFFERS, point: true }).description.includes("; `click` also takes, for a control the outline lacks, a point `x`, `y` in the picture of the last look; `menu`"), "the point alone");
 	assert.equal(wrongFields({ action: "click", page: "a7", snapshot: "s-1", target: "e1", button: "right" }), "`click` does not take `button`: it takes `page`, `snapshot`, `target`.", "a field not offered is refused");
 	assert.match(wrongFields({ action: "drag", page: "a7", snapshot: "s-1", from: "e1", to: "e2" }), /is not an action/);
 	assert.equal(wrongFields({ action: "click", page: "a7", snapshot: "s-1", x: 3, y: 4 }, { ...OFFERS, point: true }), null, "a point stands for the target");
