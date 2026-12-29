@@ -112,6 +112,7 @@ function helperDouble(answers = {}, state = {}) {
 		click: () => ({ ok: true, effect: "pressed" }),
 		set: () => ({ ok: true, effect: "set" }),
 		press: () => ({ ok: true, effect: "pressed" }),
+		judge: () => ({ ok: false, error: "UNKNOWN_CALL" }), // a helper older than `judge`
 	};
 	const link = { call: async (r) => (calls.push(r), (answers[r.call] ?? fixed[r.call] ?? (() => ({ ok: true })))(r)), close: () => undefined, closed: new Promise(() => undefined) };
 	return { calls, link };
@@ -160,9 +161,10 @@ test("E3 is offered by one constant each: all off, the words are the approved on
 		const one = words({ ...OFFERS, [flag]: true });
 		assert.deepEqual(Object.keys(one.parameters.properties).filter((k) => !(k in off.parameters.properties)), fields, flag);
 		assert.match(one.description, said);
-		assert.equal(one.description.replace(/; `click` also takes [^;]*|; `drag` goes[^;]*/, ""), APPROVED, `${flag} changes its clause alone`);
+		assert.equal(one.description.replace(/; `click` also takes[^;]*|; `drag` goes[^;]*/, ""), APPROVED, `${flag} changes its clause alone`);
 	}
-	assert.match(all.description, /`click` also takes `button: "right"` \(then `item`, a name from the menu it read\) or `count: 2` or a point/);
+	assert.ok(all.description.includes('an entry of its outline; `click` also takes `button: "right"` (then `item`, a name from the menu it read) or `count: 2`, or, for a control the outline lacks, a point `x`, `y` in the picture of the last look; `drag` goes `from` an entry or a point `to` another; `menu` names'), "all on: the owner's words of 2026-12-29");
+	assert.ok(words({ ...OFFERS, point: true }).description.includes("; `click` also takes, for a control the outline lacks, a point `x`, `y` in the picture of the last look; `menu`"), "the point alone");
 	assert.equal(wrongFields({ action: "click", page: "a7", snapshot: "s-1", target: "e1", button: "right" }), "`click` does not take `button`: it takes `page`, `snapshot`, `target`.", "a field not offered is refused");
 	assert.match(wrongFields({ action: "drag", page: "a7", snapshot: "s-1", from: "e1", to: "e2" }), /is not an action/);
 	assert.equal(wrongFields({ action: "click", page: "a7", snapshot: "s-1", x: 3, y: 4 }, { ...OFFERS, point: true }), null, "a point stands for the target");
@@ -191,6 +193,20 @@ test("E3 behind the words: a point and a drag always ask, marked on the card; a 
 	assert.deepEqual(w.helper.calls.at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", x: 120, y: 40 }, "the point as the model gave it: the helper places it");
 	assert.equal((await run({ action: "drag", from: "e1", to: { x: 5, y: 6 } }, drag.seal)).text, "Nothing was done: the person is using the Mac now; try again shortly.");
 	assert.deepEqual(w.helper.calls.at(-1), { call: "drag", conversation: "w", page: 7, snapshot: "s-1", from: 1, to: { x: 5, y: 6 } });
+});
+
+test("an app that does not run is judged from its bundle before it is asked or started; one that is not there is said so", async () => {
+	const w = wired({ answers: { judge: (r) => (r.name === "Safari" ? { ok: true, name: "Safari", bundle_id: "com.apple.Safari", path: "/Applications/Safari.app", at_most: "no", refused: "browser", running: false } : r.name === "Notes" ? { ok: true, name: "Notes", bundle_id: "com.apple.Notes", path: "/System/Applications/Notes.app", at_most: "use", refused: null, running: false } : { ok: false, error: "NOT_FOUND" }) } });
+	const safari = await w.step({ action: "open", app: "Safari" });
+	assert.notEqual(safari.verdict, "ask", "a browser is not asked about");
+	assert.match(safari.result.content, /^Safari is not one Kiso may use: it is a web browser/);
+	assert.deepEqual(w.opened, [], "nor started");
+	assert.match((await w.step({ action: "open", app: "Nowhere" })).result.content, /there is no app named Nowhere/);
+	assert.equal((await w.step({ action: "open", app: "Notes" }, "c-notes")).verdict, "ask", "a plain one is asked, then started");
+	assert.deepEqual(w.told.at(-1).named.at(-1), { call: "c-notes", app: "Notes", bundle: "com.apple.Notes", act: "open", level: "use" });
+	assert.deepEqual(w.helper.calls.find((c) => c.call === "judge"), { call: "judge", name: "Safari" }, "the helper's keys only: no `proof`");
+	assert.match(said({ ok: true, effect: "opened", came_up: { apps: [{ name: "Preview\n" }], windows: 1, followed: false } }).text, /It brought up Preview, which Kiso uses only once allowed/);
+	assert.equal(said({ ok: false, error: "NOT_BUILT", why: "events_not_proven" }).text, "Nothing was done: Kiso does not send that yet.");
 });
 
 test("one question per app: Allow in this conversation grants Use at once, and plain steps then run without a question", async () => {

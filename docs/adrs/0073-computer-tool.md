@@ -5,8 +5,8 @@
 > every request is the same, byte for byte. The person allows each app per conversation, at Look or Use, in every mode, Full access
 > included; a step whose name may send, remove or pay is asked about first, as the browser's on an outside site.
 
-- **Status:** Proposed, 2026-12-29. The owner approved the name `computer` and its description on 2026-12-29, relayed by the leader;
-  any change to those words, E3's included, needs their yes again. Merging the PR that adds this file accepts it.
+- **Status:** Proposed, 2026-12-29. The owner approved the name `computer` and its description on 2026-12-29, relayed by the leader,
+  and E3's words the same day (section 1); any other change to the words needs their yes again. Merging the PR that adds this file accepts it.
 - **Why now:** PR 3 of plan-computer-use rev 4, section 15: the tool, copies of documents, and the steps that always ask. The card, Stop
   and Take over are PR 4 (the UI), which draws from what this sends.
 - **Layer:** `apps/desktop`: `src/computer-tool.ts` (the host's process), `src/computer/use.ts` and `documents.ts` (main), the wiring,
@@ -23,9 +23,13 @@ action does not take, or one it lacks, is answered before anything is asked (`wr
 
 **E3** (ADR-0072: right and double clicks, a click at a point, a drag) is built and **not offered**. `OFFERS` holds one constant
 each, all off, and `words()` makes the description and the schema from it: off, they are the approved ones byte for byte; each on
-adds its own clause and fields alone, and `wrongFields` takes no field that is not offered. Each is turned on only when the sitting
-has proven it in the helper and the owner has said yes to its words (asked on 2026-12-29; the leader's correction: a point is in the
-picture's pixels, which the helper places in the window). Judged: a menu read by a right click is plain, an `item` chosen is judged
+adds its own clause and fields alone, and `wrongFields` takes no field that is not offered. **The owner approved E3's words on
+2026-12-29**, relayed by the leader, with the leader's correction in them: a point `x`, `y` is in the picture of the last look, in
+the picture's pixels, and so are `drag`'s `from` and `to`; the helper places it in the window. All on, the sentence reads
+"`click` also takes `button: "right"` (then `item`, a name from the menu it read) or `count: 2`, or, for a control the outline
+lacks, a point `x`, `y` in the picture of the last look; `drag` goes `from` an entry or a point `to` another". Each stays off until
+the sitting proves it on a real Mac: nothing unproven is offered. A double click is kept behind its own constant too, as it falls back
+to events where a control offers no `AXOpen`. Any other wording needs the owner's yes again. Judged: a menu read by a right click is plain, an `item` chosen is judged
 by its name as a menu item, a double click as a click on its target; a click at a point and a drag always ask. An event posted to
 the app answers "sent; the next look shows whether it took"; the helper's refusals (the person active, a control there, covered,
 outside the window, no picture, the app come to the front) are said in words. A menu's items are the app's text, between marks.
@@ -60,10 +64,11 @@ outside the window, no picture, the app come to the front) are said in words. A 
 - **The helper's refusals are answered before any question:** a refused kind (Kiso, developer tools, browsers, System Settings, password
   managers and money, unsigned) is not asked about. A look-only app (mail, chat, calendar, contacts, App Store, Finder, FaceTime) is
   never asked for Use; its actions are refused.
-- **An app that does not run** is started after the yes, with `/usr/bin/open -g -a` (in the background), and its refusal is read then.
-  So an app of a refused kind may be started in the background before it is refused. A name with a `/` is refused, so that no path is
-  started. **Open:** judging the app before the question needs the helper to judge a bundle on disk; asked of the helper's session on
-  2026-12-29.
+- **An app that does not run** is judged first from its bundle on disk (the helper's `judge`, an Info.plist read, by name in the
+  Applications folders): a refused kind is refused before anything is asked or started, a name that is no app is said so, and the
+  card offers the level the bundle allows. After the yes it is started with `/usr/bin/open -g -a` (in the background) and read again
+  from the running app. From a helper older than `judge`, the refusal is read only once it runs. A name with a `/` is refused, so that
+  no path is started.
 - **Full access does not skip a grant**, nor a step of section 4. Manual asks every step. Plan mode only looks: every action is refused.
 - **Asked only of a person at the Mac.** A new app is asked only while the Mac is in use (no input for less than
   two minutes, the screen not locked) and Kiso's window is shown. Otherwise, as in a run nobody watches or one followed from a phone,
@@ -91,8 +96,8 @@ outside the window, no picture, the app come to the front) are said in words. A 
 - **A click or menu item with no name:** nothing to judge it by.
 - **A harmless name in a harmful sheet** ("Delete the sheet Drafts?", OK): a click, Space or Return on a control in the window's sheet
   is judged by the sheet's words too (its texts and fields with the control's name; the other buttons, Cancel among them, are left
-  out). Which rows a sheet holds is the helper's `dialog` (section 5). From a helper without it, a window that shows a sheet asks for
-  every click and Return.
+  out). Which rows a sheet holds is the helper's `dialog` (section 5). It landed at c1af64ee; from a helper without it, a window that shows a
+  sheet asks for every click and Return.
 - **Save, Close, Quit, Replace, Overwrite, Revert, Erase, Empty, Share and Upload** (and their Chinese) on a document that is not Kiso's
   copy. A menu item is judged by the last item of its path. **A window is Kiso's copy only when it shows that it is:** its
   `AXDocument` is the copy's real path. Never a guess and never a title (two windows can have one); an app that gives no `AXDocument`
@@ -172,6 +177,7 @@ asking in its own window) is sent with `waiting`; a permission found off, with `
 - with both tools on, the Work's one listener reaches both, and a settled run sends `computer-stop`;
 - E3 by one constant each, the words byte for byte the approved ones while off; a point and a drag ask, marked; a menu read, an item
   judged, a double click; the point and the ends sent as given, and in the seal;
+- an app that does not run is judged from its bundle before the question: a browser is refused and not started;
 - every call gets one answer; a sheet's words judge the button in it, and Return presses it; Return in a box of lines asks; an app's
   own name is one line in `list`, a refusal and a page's head.
 
@@ -185,5 +191,5 @@ no catch, no sheet words, Return in a box of lines plain, app names as given): t
 
 ## 9. Budget
 
-`src` grows by 646 lines, to 5,732 (43 of them E3's, not offered), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 658 lines, to 5,744 (43 of them E3's, not offered), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.

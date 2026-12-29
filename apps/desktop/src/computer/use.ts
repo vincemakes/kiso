@@ -62,7 +62,7 @@ export interface UseOptions {
 
 const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu", "drag"]);
 /** E3's refusals in words; the rest are said as the helper names them */
-const WHY: Readonly<Record<string, string>> = { person_active: "the person is using the Mac now; try again shortly", use_element: "a control of the outline is there: act on its entry", covered: "something covers that point", outside_window: "that point is outside the window", no_picture: "a point needs a look with a picture", front_app_changed: "the app came to the front by itself, so Kiso takes no more points in it", password_field: "it is a password field", no_such_item: "the menu has no such item" };
+const WHY: Readonly<Record<string, string>> = { person_active: "the person is using the Mac now; try again shortly", use_element: "a control of the outline is there: act on its entry", covered: "something covers that point", outside_window: "that point is outside the window", no_picture: "a point needs a look with a picture", front_app_changed: "the app came to the front by itself, so Kiso takes no more points in it", password_field: "it is a password field", no_such_item: "the menu has no such item", has_submenu: "that item opens a submenu: name one of its items", unchecked: "Kiso could not see that point to check it", events_not_proven: "Kiso does not send that yet", menus_not_proven: "Kiso does not open menus yet" };
 /** a drag's end, or a point, as the model gave it: an entry, or a point in the picture's pixels (the helper places it) */
 const end = (v: unknown): unknown => (typeof v === "string" ? Number(v.replace(/^e/, "")) : v);
 const REFUSED: Readonly<Record<string, string>> = { kiso: "it is Kiso", developer_tools: "it runs code", browser: "it is a web browser, and the model has `browser`", system: "it changes the Mac's settings", secrets: "it holds passwords or money", unsigned: "nobody we can name signed it", adhoc_not_asked: "it is signed ad hoc" };
@@ -151,6 +151,12 @@ export class ComputerUse {
 		return a.ok ? (a["apps"] as App[]).map((p) => ({ ...p, name: named(p.name) })) : [];
 	}
 
+	/** An app that does not run, from its bundle on disk: undefined when the helper cannot say (one older than `judge`), null when there is none. */
+	async #judge(name: string): Promise<App | null | undefined> {
+		const a = await this.#call({ call: "judge", name });
+		return a.ok ? { name: named(String(a["name"])), bundle_id: String(a["bundle_id"]), at_most: a["at_most"] as App["at_most"], refused: (a["refused"] as string | null) ?? null } : a.error === "NOT_FOUND" ? null : undefined;
+	}
+
 	#say(work: string, named: ComputerNamed): void {
 		const name = plain(named.name);
 		const list = [...(this.#named.get(work) ?? []).filter((n) => n.call !== named.call), { ...named, ...(name !== undefined ? { name } : {}) }].slice(-24);
@@ -171,7 +177,9 @@ export class ComputerUse {
 		const action = String(input["action"]);
 		if (action === "open") {
 			const name = named(String(input["app"]));
-			const app = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
+			// one that does not run is judged from its bundle on disk (the helper's `judge`), so it is refused before it is asked or started
+			const app = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name) ?? (await this.#judge(name));
+			if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
 			if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
 			// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
 			if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
@@ -359,7 +367,9 @@ export function said(a: Answer): BrowserReply {
 	if (a.ok && a["effect"] === "menu_read") return { text: "The menu was read and closed; nothing was chosen. Click again with `item`." };
 	// an event posted to the app (E3): it went, and only the next look shows whether it took
 	if (a.ok && a["result"] === "uncertain") return { text: `Sent${effect}. Whether it took effect shows in the next look: look before you act again.` };
-	if (a.ok) return { text: `Done${effect}. Look to see what changed.` };
+	// a double click may bring up another app or window (`came_up`): said, as Kiso does not use an app the person has not allowed
+	const up = ((a["came_up"] as { apps?: { name: string }[] } | undefined)?.apps ?? []).map((p) => plain(p.name, 60)).filter((n) => n !== undefined);
+	if (a.ok) return { text: `Done${effect}.${up.length > 0 ? ` It brought up ${up.join(", ")}, which Kiso uses only once allowed.` : ""} Look to see what changed.` };
 	const reason = WHY[String(a["why"])], at = typeof a["element_index"] === "number" ? ` (e${a["element_index"]})` : "";
 	const why = reason !== undefined ? `${reason}${at}.` : String(a["message"] ?? `${a.error ?? "it failed"}${a["why"] !== undefined ? `: ${String(a["why"])}` : ""}`);
 	if (a["result"] === "uncertain") return { text: `It may have taken effect (${String(a["cause"] ?? a["why"] ?? a.error)}). Kiso does not repeat it: look before you act again.`, error: "failed" };
