@@ -42,6 +42,11 @@ describe("the browser's own pictures (finding W5)", () => {
 	it("while a picture the model saved itself, with a command or a write, still is one", () => {
 		expect([...oursOf(looked().turns)]).toEqual(["shot.png", "site.png"]);
 	});
+	it("and so are the pictures `computer` took of an app, even one with no look to say so", () => {
+		const state = stateOf([step("computer", [art("c1", "log:1/0")], 1), step("write_file", [art("c2", "file:notes.md", true)], 2)]);
+		expect(outputsOf(state).map((o) => o.focus)).toEqual(["notes.md"]);
+		expect(state.turns.map((turn) => madeIn(turn, oursOf(state.turns)).map((a) => a.uri))).toEqual([["file:notes.md"]]);
+	});
 });
 
 describe("an answer's chips", () => {
