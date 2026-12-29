@@ -216,6 +216,7 @@ export class ComputerUse {
 		// a click at a point is judged by what it hits, read from the snapshot (the helper's `at`): a row is judged as a click on it, and
 		// the act is sent by its index; nothing the outline knows, or no answer, is asked as a point with no name
 		const hit = action === "click" && typeof input["x"] === "number" && input["button"] === undefined ? await this.#hit(work, page, input) : undefined;
+		if (typeof hit === "string") return { refused: hit }; // the helper refuses that point as it would the act: nothing to ask
 		const { x: _x, y: _y, ...rest } = input, given = hit === undefined ? input : { ...rest, target: `e${hit}` };
 		const row = page.rows.find((r) => `e${r.element_index}` === (given["target"] ?? given['from'])), button = page.rows.find((r) => r.element_index === page.button);
 		const pressed = action === "press" && keyName(String(input["key"] ?? "")) === "return" ? button : row;
@@ -269,9 +270,10 @@ export class ComputerUse {
 		return items === undefined ? said(a) : { ...said(a), text: `${said(a).text}\nThe menu:\n${marked(named(page.app), items.map((i) => `${JSON.stringify(i.name)}${i.enabled ? "" : " (off)"}`))}` };
 	}
 
-	/** The row of the snapshot drawn on top at a point of its picture, sending nothing; undefined for none, or no answer. */
-	async #hit(work: string, page: Page, input: Readonly<Record<string, unknown>>): Promise<number | undefined> {
+	/** The row of the snapshot drawn on top at a point of its picture, sending nothing; undefined for none or no answer; the words of a refusal. */
+	async #hit(work: string, page: Page, input: Readonly<Record<string, unknown>>): Promise<number | string | undefined> {
 		const a = await this.#call({ call: "at", conversation: work, page: Number(String(input["page"]).slice(1)), snapshot: input["snapshot"], x: input["x"], y: input["y"] });
+		if (a.error === "REFUSED" && a["why"] !== "unchecked") return said(a).text;
 		const i = a["element_index"];
 		return a.ok && typeof i === "number" && page.rows.some((r) => r.element_index === i) ? i : undefined;
 	}

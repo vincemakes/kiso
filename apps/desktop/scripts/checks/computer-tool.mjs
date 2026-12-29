@@ -241,6 +241,13 @@ test("a point is judged by what it hits: a row as a click on it, sent by its ind
 	const manual = wired({ tier: "manual", answers });
 	await manual.step({ action: "open", app: "Numbers" });
 	assert.equal((await manual.step({ action: "click", page: "a7", snapshot: "s-1", x: 30, y: 30 })).verdict, "ask");
+	// the helper refuses the point as it would the act (a password field, a control the outline missed): refused at once, no card
+	at = () => ({ ok: false, error: "REFUSED", why: "password_field" });
+	const secret = await point(30, {}, "p-secret");
+	assert.notEqual(secret.verdict, "ask");
+	assert.equal(secret.result.content, "Nothing was done: it is a password field.");
+	at = () => ({ ok: false, error: "REFUSED", why: "unchecked" });
+	assert.equal((await point(30)).verdict, "ask", "a point Kiso could not check is asked, as one with no answer");
 	// no answer from the helper (one older than `at`, or a failure): asked as today
 	at = () => ({ ok: false, error: "UNKNOWN_CALL" });
 	assert.equal((await point(30)).verdict, "ask", "a point with no answer asks");
