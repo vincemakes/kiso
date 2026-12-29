@@ -294,7 +294,7 @@ export class ComputerUse {
 		page.ours = page.copy !== undefined && typeof a["document"] === "string" && real(a["document"]) === real(page.copy);
 		page.button = typeof a["default_button"] === "number" ? a["default_button"] : undefined;
 		const shot = (a["images"] as { data: string; width: number; height: number }[] | undefined)?.[0], image = shot?.data;
-		const size = a["window_size"] as [number, number] | undefined;
+		const size = Array.isArray(a["window_size"]) ? (a["window_size"] as [number, number]) : undefined;
 		page.look = shot !== undefined && call !== undefined ? { call, width: shot.width, height: shot.height, ...(size !== undefined ? { window: size } : {}) } : undefined;
 		const missing = a["picture"] as { why?: string } | undefined;
 		const head = `Page ${id} of ${page.app}, snapshot ${page.snapshot}${a["truncated"] === true ? `. ${String(a["truncated_why"])}` : ""}${a["partial"] === true ? ". The app ended the look early: some controls are missing" : ""}${missing !== undefined ? `. No picture (${missing.why ?? "cannot capture"})` : ""}.`;

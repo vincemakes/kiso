@@ -280,6 +280,14 @@ test("steps that always ask: words that send or remove, a control with no name, 
 	assert.match(risk({ action: "type" }, { ...row("AXTextField", "Password"), password: true }, false).never, /password/);
 });
 
+test("the helper's null for a missing window size or document: no ring, and the page is the person's", async () => {
+	const w = wired({ answers: { look: () => ({ ok: true, snapshot: "s-1", rows: [{ element_index: 1, role: "AXButton", label: "Send", value: "", password: false, enabled: true, frame: [1, 2, 3, 4] }], images: [{ data: "", width: 8, height: 6 }], window_size: null, document: null, default_button: null }) } });
+	await w.step({ action: "open", app: "Numbers" });
+	await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" }, "c-send");
+	assert.deepEqual(w.told.at(-1).named.at(-1).picture, { call: "c0", width: 8, height: 6 }, "no `window`, so no ring");
+	assert.equal((await w.step({ action: "press", page: "a7", snapshot: "s-1", target: "e1", key: "Return" })).verdict, "ask", "no default button: Return asks");
+});
+
 test("without the two permissions the guide is shown, and nothing is sent until they are on", async () => {
 	let guided = 0;
 	const w = wired({ permit: async () => (guided++, false), answers: { status: () => ({ ok: true, accessibility: false, screenRecording: true }) } });
