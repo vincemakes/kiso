@@ -95,7 +95,7 @@ final class Helper {
 	func arrive(_ req: [String: Any]) -> Gate? {
 		let call = req["call"] as? String ?? "", conversation = req["conversation"] as? String ?? ""
 		switch call {
-		case "stop": flights.cancel(conversation: conversation); Seam.droppedAll(conversation); ContextMenu.cancelAll()
+		case "stop": flights.cancel(conversation: conversation); Seam.droppedAll(conversation); ContextMenu.cancelAll(conversation: conversation)
 		// close and revoke take away the page or grant here, in the order of arrival, then cancel: an action that arrives after them
 		// finds nothing to act on, and one that arrived before is cancelled
 		case "close":
