@@ -84,6 +84,17 @@ for v in [name, secret, said, button, opens, modal, window2] { w.contentView?.ad
 w.orderFront(nil)
 app.run()
 `;
+	// a SwiftUI one too, for E3's front-app rows: a counter and its button
+	const swiftui = `import SwiftUI
+@main struct S: App {
+	@State var n = 0
+	var body: some Scene { WindowGroup("Kiso Proof S") { VStack(spacing: 12) { Text("pressed \\(n)"); Button("Press") { n += 1 } }.frame(width: 320, height: 220) } }
+}
+`;
+	if (!existsSync(join(lab, "testswiftui"))) {
+		writeFileSync(join(lab, "testswiftui.swift"), swiftui);
+		execFileSync("xcrun", ["swiftc", "-O", "-parse-as-library", "-target", "arm64-apple-macos15", "-o", join(lab, "testswiftui"), join(lab, "testswiftui.swift"), "-module-cache-path", join(lab, "mc")]);
+	}
 	for (const [file, title] of [["testapp", "Test app"], ["testapp2", "Another build"]]) {
 		if (existsSync(join(lab, file))) continue;
 		writeFileSync(join(lab, `${file}.swift`), source(title));

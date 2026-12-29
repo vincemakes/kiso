@@ -14,7 +14,7 @@ import { holds } from "../../dist/computer/hold.js";
 
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
-test("the overlay's words are plain and short, and macOS asking for a password is told apart (a probe that makes no window)", () => {
+test("Take over refuses the page's next action in the helper and cancels what is in flight; given back, it must be looked at; the overlay's words are plain (a probe that makes no window)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-overlay-probe-"));
 	try {
 		const sources = readdirSync(helper).filter((f) => f.endsWith(".swift") && f !== "main.swift").map((f) => join(helper, f));
@@ -27,6 +27,22 @@ expect(Seam.overlay == nil, "until install, the overlay call is unknown")
 Overlay.install()
 expect(Seam.overlay?(["page": 1, "conversation": "w", "show": true])["error"] as? String == "NOT_ALLOWED", "a page it does not hold is not its to show")
 expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
+let o = Overlay.shared
+nonisolated(unsafe) var cancelled = 0
+Seam.cancel = { _ in cancelled += 1 }
+expect(Seam.blocked(1) == nil, "a page never held is not refused here")
+o.track(page: 1)
+expect(Seam.blocked(1) == nil, "held by the model, it acts")
+o.set(1, .human)
+expect(Seam.blocked(1) == "TAKEN_OVER", "taken: its next action is refused at once")
+Thread.sleep(forTimeInterval: 0.2)
+expect(cancelled == 1, "and what is in flight is cancelled")
+o.set(1, .agent)
+expect(Seam.blocked(1) == "LOOK_FIRST", "given back: refused until it looks")
+Seam.looked(1)
+expect(Seam.blocked(1) == nil, "after a look it acts again")
+Seam.dropped(1); o.track(page: 2); Thread.sleep(forTimeInterval: 0.2)
+expect(Seam.blocked(1) == nil && Seam.blocked(2) == nil, "a page dropped is forgotten")
 expect(Overlay.plain("Mail\\u{202E}\\u{0007}\\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\\u{202E}b").contains("\\u{202E}"), "an app's name is plain and short")
 expect(Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "Numbers"]), "macOS asking for a password is told apart")
 exit(failed == 0 ? 0 : 1)
@@ -37,7 +53,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 5, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 12, run.stdout);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

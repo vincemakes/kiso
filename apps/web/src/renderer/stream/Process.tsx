@@ -7,7 +7,7 @@ import { folded, type Item, type Step as StepItem, type Turn } from "../state/mo
 import { Blocks } from "./Answer.js";
 import { Approval } from "./Approval.js";
 import { Busy } from "./Busy.js";
-import { Chevron } from "./Icons.js";
+import { Chevron, I } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
 import { useNamed } from "../state/kisopages.js";
@@ -21,6 +21,7 @@ import { AppNotes } from "./AppAsk.js";
 import { SessionCard } from "./SessionCard.js";
 import { AskCard } from "./AskCard.js";
 import { MessagedRow, PeerGroup, PeerRow } from "./PeerRows.js";
+import type { Notice } from "../state/notice.js";
 import type { Peer } from "../state/peers.js";
 import { Thinking } from "./Thinking.js";
 import { light } from "./beat.js";
@@ -63,6 +64,16 @@ function keep(key: string, kept: Kept): void {
 
 /** How long the live line keeps a step that has ended before it says that the model thinks: a quick one is over before it can be read. */
 const READ_MS = 1_200;
+
+/** A runtime notice's line; with a mark, as a row among a group's steps. */
+const NoticeLine = ({ notice, mark = false }: { readonly notice: Notice; readonly mark?: boolean }): ReactNode => (
+	<div className={`note ${notice.tone}`} data-kind="notice">
+		{mark ? <span className="s-ic"><I.clock /></span> : null}
+		<span className="what">{notice.name === "" ? notice.text : `${notice.text}:`}</span>
+		{notice.name === "" ? null : <span className="name" title={notice.name}>{notice.name}</span>}
+		{notice.code === "" ? null : <span className="code">· {notice.code}</span>}
+	</div>
+);
 
 function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Props, "items"> & { readonly id: string; readonly items: readonly Item[]; readonly interrupted: boolean; readonly live: boolean }): ReactNode {
 	const store = `kiso-fold:${useContext(WorkContext)}:${useContext(RunContext)}:${id}`;
@@ -108,7 +119,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const now1Named = (now1App ?? now1Page)?.name;
 	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
 	const row = (item: Item): ReactNode =>
-		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} items={turn.items} onAnswer={interrupted ? null : onAnswer} /> : null;
+		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} items={turn.items} onAnswer={interrupted ? null : onAnswer} /> : item.kind === "notice" ? <NoticeLine key={item.id} notice={item} mark /> : null;
 	// a long group shows its last 30 rows, the rest behind one button
 	const rows = every ? items : rowsOf(items);
 	const hidden = all || every ? 0 : Math.max(0, rows.length - 30);
@@ -118,7 +129,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{/* the one live indicator of a run sits on its last group line: the mark moves beside what is done now; with every step shown, the label shimmers */}
 				{quiet ? <span className="s-ic"><Busy seed={turn.id} /></span> : null}
 				<span key={live ? "live" : "done"} ref={live && every ? light : null} className={`lab${quiet ? " now" : live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
-					{quiet ? (now1 === undefined ? t.thinking : `${doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed })}
+					{quiet ? (now1 === undefined ? t.thinking : `${doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed, ended: t.didEnded, endedOne: t.didEndedOne }, items.filter((i) => i.kind === "notice"))}
 				</span>
 				<Delta d={groupDelta(steps)} />
 				{quiet ? null : <Chevron />}
@@ -162,7 +173,7 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 	// ADR-0062 § 10c: an ask_user call waiting for its answer is its question card, out of the group, once its questions are in (a
 	// streamed call starts before its input: a card mounted then would hold no questions in its state)
 	const isStart = (i: Item): boolean => i.kind === "step" && (i.name === "start_session" || i.name === "message" || (i.name === "ask_user" && i.input !== null && !interrupted && i.status !== "done" && i.status !== "failed" && i.status !== "denied" && i.status !== "interrupted"));
-	const segments = segmentsOf(items).map((s) => (s.kind === "group" ? { ...s, items: s.items.filter((i) => !isStart(i)), cards: s.items.filter(isStart) as StepItem[] } : s));
+	const segments = segmentsOf(items, !useSteps()).map((s) => (s.kind === "group" ? { ...s, items: s.items.filter((i) => !isStart(i)), cards: s.items.filter(isStart) as StepItem[] } : s));
 	// while it works, the run's live line is its last group: one that is still empty when the run has nothing in a group yet
 	if (live && segments.at(-1)?.kind !== "group") segments.push({ kind: "group", id: "live", items: [], cards: [] });
 	const lines = segments.filter((s) => s.kind === "group" && (s.items.some((i) => i.kind !== "thinking") || (live && s === segments.at(-1))));
@@ -187,11 +198,7 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 							<div className="read">{t.read}</div>
 						</Fragment>
 					) : seg.item.kind === "notice" ? (
-						<div key={seg.item.id} className={`note ${seg.item.tone}`} data-kind="notice">
-							<span className="what">{seg.item.name === "" ? seg.item.text : `${seg.item.text}:`}</span>
-							{seg.item.name === "" ? null : <span className="name" title={seg.item.name}>{seg.item.name}</span>}
-							{seg.item.code === "" ? null : <span className="code">· {seg.item.code}</span>}
-						</div>
+						<NoticeLine key={seg.item.id} notice={seg.item} />
 					) : null;
 				const cards = "cards" in seg ? seg.cards.map((c) => (c.name === "message" ? <MessagedRow key={c.id} step={c} /> : c.name === "ask_user" ? <AskCard key={c.id} step={c} /> : <SessionCard key={c.id} step={c} />)) : null;
 				if (!lines.includes(seg)) return [...seg.items.map((item) => (item.kind === "thinking" ? <Thinking key={item.id} item={item} /> : null)), cards];

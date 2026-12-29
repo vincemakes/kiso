@@ -240,3 +240,17 @@ the chain: an act main cannot read asks in Full access as in Default, plan runs 
 `formmethod` and `formaction` both ways, the rename after a yes refused by the binding and then by the snapshot, a form moved to
 another host after its yes not sent, Pay now and Enter in its form handed over with nothing sent, and a frame's card field and button
 with no id.
+
+## Amendment 1 (2026-12-29): the model is told to use this browser, and refunds are asked
+
+**The words.** The tool's first sentence spoke of local pages only, and `target` was described as an HTML file or an address on this
+computer, though outside sites are allowed (section 2). Nothing said to use the tool before a browser started through a command. The
+owner saw the model drive another copy of Chrome instead. Owner-approved, the description now says after its first sentence:
+
+> Use it for any page you are asked to see or use, an outside site too, and not another browser through a command, unless the person
+> names that browser.
+
+`target` for `open` is "an HTML file of the folder, an address on this computer or an outside https site". That the old words caused
+it is likely, not proved; no paid run has measured the new ones.
+
+**Refunds.** "refund" and its Chinese form join the words of section 9 that are asked first.

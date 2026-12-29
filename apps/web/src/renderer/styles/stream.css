@@ -104,6 +104,8 @@ em.minus { font-style: normal; color: var(--red); }
 .note .no { width: 14px; height: 14px; border-radius: 50%; background: var(--red); flex: none; }
 /* a task's end, in the stream: text only, quieter than the answer, its name a shade stronger; of a failure only the words are red */
 .note[data-kind="notice"] { font-size: 13px; line-height: 1.5; gap: 5px; }
+.pb-in > .note[data-kind="notice"] { min-height: 26px; box-sizing: content-box; }
+.note[data-kind="notice"] .s-ic { margin-right: 4px; }
 .note[data-kind="notice"].fail .what { color: var(--red); }
 .note[data-kind="notice"] :is(.what:not(:last-child), .code) { flex: none; }
 .note[data-kind="notice"] .name { min-width: 0; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

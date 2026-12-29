@@ -62,8 +62,10 @@ await app.click("[data-act=compact-at]");
 check((await text("[data-compact=custom]")) === "Custom… 300k" && (await app.count("[data-compact=custom][aria-checked=true] svg")) === 1, `one's own number is in its row, with the check (${await text("[data-compact=custom]")})`);
 await app.click("[data-act=compact-at]");
 
-await app.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+// touch first: a narrow window without it is no phone yet, and the same key then opens the Workbench, not the sheet
 await app.cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+await waitUntil(() => q(`matchMedia("(pointer: coarse)").matches`), 5_000);
+await app.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await waitUntil(() => q(`document.querySelector(".win").dataset.rail === "0"`), 5_000); // a window that becomes a phone closes what floated: only then is the sheet opened
 await app.click("[data-act=workbench]");
 await waitUntil(() => q(`document.querySelector(".win").dataset.rail === "1"`), 5_000);

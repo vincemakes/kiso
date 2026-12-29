@@ -8,7 +8,7 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 enum Picture {
-	enum Outcome { case png(String, width: Int, height: Int), denied, cannot(String) }
+	enum Outcome { case png(String, width: Int, height: Int, image: CGImage), denied, cannot(String) }
 
 	private final class Box { var value: Outcome = .cannot("timeout") }
 
@@ -29,12 +29,33 @@ enum Picture {
 				config.showsCursor = false
 				let taken = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
 				guard let image = covered(taken, cover, scale: CGFloat(taken.width) / max(1, filter.contentRect.width)) else { box.value = .cannot("cover"); return }
-				box.value = png(image).map { .png($0, width: image.width, height: image.height) } ?? .cannot("encode")
+				box.value = png(image).map { .png($0, width: image.width, height: image.height, image: image) } ?? .cannot("encode")
 			} catch {
 				box.value = (error as NSError).code == SCStreamError.userDeclined.rawValue ? .denied : .cannot("capture_failed")
 			}
 		}
 		return done.wait(timeout: .now() + seconds) == .timedOut ? .cannot("timeout") : box.value
+	}
+
+	private final class Shot { var image: CGImage? }
+
+	/// A part of the window (window points), at `scale` pixels per point, covered as the look's picture was: to compare a point's
+	/// surroundings with what the model was shown. Nil when it cannot be taken.
+	static func region(window id: Int, _ rect: CGRect, scale: CGFloat, cover: [CGRect], within seconds: Double = 1.0) -> CGImage? {
+		let shot = Shot(), done = DispatchSemaphore(value: 0)
+		Task.detached {
+			defer { done.signal() }
+			guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+				let w = content.windows.first(where: { $0.windowID == CGWindowID(id) }) else { return }
+			let config = SCStreamConfiguration()
+			config.sourceRect = rect
+			config.width = max(1, Int((rect.width * scale).rounded()))
+			config.height = max(1, Int((rect.height * scale).rounded()))
+			config.showsCursor = false
+			guard let taken = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: config) else { return }
+			shot.image = covered(taken, cover.map { $0.offsetBy(dx: -rect.minX, dy: -rect.minY) }, scale: scale)
+		}
+		return done.wait(timeout: .now() + seconds) == .timedOut ? nil : shot.image
 	}
 
 	/// `image` with each of `rects` (window points from the top left, times `scale` pixels) filled in grey, a little wider than the

@@ -1,12 +1,14 @@
 import { editDiff, linesOf } from "./diff.js";
 import type { Item, Step, Text } from "./model.js";
+import type { Notice } from "./notice.js";
 
 /**
  * A run's process as the stream draws it: narration and groups of steps
  * taking turns. A group is the run of steps between two narration blocks;
  * thinking goes in the group it precedes, a decided approval in the group of
- * its step. A steer or a notice stands on its own line. Pure: the proofs read
- * the same labels the page draws.
+ * its step. A steer or a notice stands on its own line, but in the quiet form
+ * a background task's end joins a group that has a step. Pure: the proofs
+ * read the same labels the page draws.
  */
 
 export type Segment =
@@ -14,11 +16,12 @@ export type Segment =
 	| { readonly kind: "say"; readonly item: Text }
 	| { readonly kind: "line"; readonly item: Item };
 
-export function segmentsOf(items: readonly Item[]): Segment[] {
+export function segmentsOf(items: readonly Item[], quiet = false): Segment[] {
 	const out: Segment[] = [];
 	let group: Item[] | null = null;
 	for (const item of items) {
-		if (item.kind === "thinking" || item.kind === "step" || item.kind === "ask") {
+		const joins = quiet && item.kind === "notice" && item.ended === true && group?.some((i) => i.kind === "step") === true;
+		if (joins || item.kind === "thinking" || item.kind === "step" || item.kind === "ask") {
 			if (group === null) out.push({ kind: "group", id: item.id, items: (group = []) });
 			group.push(item);
 			continue;
@@ -73,9 +76,9 @@ const verbOf = (step: Step): string => (step.name === "write_file" && step.outpu
 
 /**
  * The group line: counts by verb in the order of first use ("Ran 3 commands, read a file, created a file"), past three verbs
- * "and N more actions", then "(N failed)". `phrases` holds each verb's one and many form; `{tool}` names a tool it has no words for.
+ * "and N more actions", then the background tasks that ended (`ended`), then "(N failed)", theirs with the steps'. `phrases` holds each verb's one and many form; `{tool}` names a tool it has no words for.
  */
-export function groupLabel(steps: readonly Step[], phrases: Phrases, words: { readonly more: string; readonly moreOne: string; readonly failed: string }): string {
+export function groupLabel(steps: readonly Step[], phrases: Phrases, words: { readonly more: string; readonly moreOne: string; readonly failed: string; readonly ended: string; readonly endedOne: string }, ended: readonly Notice[] = []): string {
 	const counts = new Map<string, number>();
 	for (const step of steps) counts.set(verbOf(step), (counts.get(verbOf(step)) ?? 0) + 1);
 	const said = [...counts].slice(0, 3).map(([verb, n]) => {
@@ -85,7 +88,8 @@ export function groupLabel(steps: readonly Step[], phrases: Phrases, words: { re
 	const rest = [...counts].slice(3).reduce((sum, [, n]) => sum + n, 0);
 	let text = said.join(", ");
 	if (rest > 0) text += ` ${(rest === 1 ? words.moreOne : words.more).replace("{n}", String(rest))}`;
-	const failed = steps.filter((s) => s.status === "failed").length;
+	if (ended.length > 0) text += `, ${(ended.length === 1 ? words.endedOne : words.ended).replace("{n}", String(ended.length))}`;
+	const failed = steps.filter((s) => s.status === "failed").length + ended.filter((n) => n.tone === "fail").length;
 	if (failed > 0) text += ` ${words.failed.replace("{n}", String(failed))}`;
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }

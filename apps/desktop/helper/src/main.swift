@@ -116,5 +116,4 @@ center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, obj
 }
 for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
 Overlay.install()
-// the overlay's bar takes clicks, so events are delivered: an application's run loop (LSUIElement keeps it out of the Dock)
-NSApplication.shared.run()
+NSApplication.shared.run()   // not RunLoop.main: the overlay's bar needs an application to take its clicks (LSUIElement: no Dock icon, never active)
