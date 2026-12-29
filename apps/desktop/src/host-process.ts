@@ -37,8 +37,20 @@ function inWords(error: unknown): string {
 const browser = process.env["KISO_DESKTOP_BROWSER"] === "1" ? new BrowserTools(tell) : undefined;
 delete process.env["KISO_DESKTOP_BROWSER"];
 
+/** Main says where to listen and the bearer token by message (host.ts), never in this process's environment. */
+const started = new Promise<{ readonly port: number; readonly token: string }>((resolve) => {
+	const first = ({ data }: { data: ToHost }): void => {
+		if (data.type !== "start") return;
+		parent.off("message", first);
+		resolve(data);
+	};
+	parent.on("message", first);
+	tell({ type: "waiting" });
+});
+
 try {
-	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder, browser: browser?.for });
+	const { port, token } = await started;
+	const host = await startFromEnv({ port, token, pickFolder, browser: browser?.for });
 	const stop = async (): Promise<void> => {
 		// a command that does not end when it is told to holds nobody up
 		await Promise.race([host.stopRuns().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3_000))]);
