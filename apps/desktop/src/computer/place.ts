@@ -61,11 +61,11 @@ export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}
 const PAGE = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
 /** What the bar says besides its step: the sheet macOS shows after the add, the person on another page, the first picture's question. */
 export type Aside = "sheet" | "away" | "picture" | "plus" | "finder";
-/** `en`: the Mac speaks English, so macOS's own button names are the ones the person sees */
-export function asideWords(a: Aside, step: Exclude<Step, "done">, title = "", en = true): [string, string] {
+export function asideWords(a: Aside, step: Exclude<Step, "done">, title = ""): [string, string] {
 	if (a === "plus") return ["Press + under the list", "And choose Kiso Computer in Applications"];
 	if (a === "finder") return ["Press + under the list", "Or drag Kiso Computer in from the Finder window"];
-	if (a === "sheet") return ["Pick what Kiso may use", en ? "Override: every app. Choose apps: only those, and no key presses." : "One: every app. The other: only those you tick, and no key presses."];
+	// one text in every language: macOS names the sheet's buttons in the Mac's own
+	if (a === "sheet") return ["Pick what Kiso may use", "Every app, or only the ones you pick. With picked apps it can't press keys."];
 	if (a === "away") return [`This is ${title.slice(0, 28)}`, `Next: ${PAGE[step]}`];
 	return ["macOS asks once more: Allow", "So Kiso can see the windows it uses"];
 }

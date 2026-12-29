@@ -1,4 +1,4 @@
-import { app as electron, BrowserWindow, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, nativeImage, screen, shell } from "electron";
 import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
@@ -80,7 +80,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	// made only where nothing lies, and only a link to this copy is ever removed
 	const LINK = "/Applications/Kiso Computer.app", unlink = (): void => void ((() => { try { return readlinkSync(LINK) === o.app; } catch { return false; } })() && unlinkSync(LINK));
 	unlink();
-	const en = /^en\b/.test(electron.getPreferredSystemLanguages()[0] ?? "en"), known: Partial<Record<Step, string>> = {};
+	const known: Partial<Record<Step, string>> = {};
 	let plus: Aside | null = null;
 	const end = async (out: Outcome): Promise<Outcome> => {
 		unlink();
@@ -149,7 +149,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			// besides its step the bar says: the sheet after the add, or that the person reads another page (it never turns the page itself)
 			const page = settled ? pageOf(g.page, known) : null, aside: Aside | null = step === "accessibility" && (s.windows ?? 0) > 1 && s.password !== true ? "sheet" : page !== null && page !== step ? "away" : plus;
 			if (aside !== saying) {
-				await say(windows.bar, aside === null ? `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})` : `step("note", ${JSON.stringify(asideWords(aside, step, String(g.page ?? ""), en))})`);
+				await say(windows.bar, aside === null ? `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})` : `step("note", ${JSON.stringify(asideWords(aside, step, String(g.page ?? "")))})`);
 				keyed = keyOf(aside, step, page) !== null;
 				await say(windows.bar, `key(${JSON.stringify(keyOf(aside, step, page))})`);
 				if (saying !== undefined && aside !== null) await shown(`${aside}-${step}`);

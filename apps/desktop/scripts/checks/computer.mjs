@@ -107,8 +107,7 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	assert.deepEqual(asideWords("away", "screenRecording", "Bluetooth"), ["This is Bluetooth", "Next: Screen Recording"]);
 	assert.ok(asideWords("away", "accessibility", "x".repeat(200))[0].length <= 36, "a page's title is cut short");
 	assert.deepEqual([pageOf("Bedienungshilfen", { accessibility: "Bedienungshilfen" }), pageOf("Bildschirmaufnahme", { accessibility: "Bedienungshilfen" })], ["accessibility", "other"], "a title in the Mac's language: known once seen just after the guide opened that page");
-	assert.match(asideWords("sheet", "accessibility", "", true)[1], /Override: every app\. Choose apps: only those, and no key presses/, "macOS's sheet: both buttons by the names an English Mac shows");
-	assert.ok(!/Override|Choose apps/.test(asideWords("sheet", "accessibility", "", false)[1]), "another language: no English button names it would not show");
+	assert.ok(!/Override|Choose apps/.test(asideWords("sheet", "accessibility")[1]), "macOS's sheet: one text in every language, no button names, which macOS gives in the Mac's language");
 	// the drag is Kiso Computer's own: Electron's offers copy alone outside the app, and the list refused it
 	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8"), page = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
 	assert.ok(guideJs.includes("readlinkSync(LINK) === o.app") && /symlinkSync\(o\.app, LINK\)/.test(guideJs), "the + link: made where nothing lies (a symlink never replaces), removed only when it is a link to this copy");
