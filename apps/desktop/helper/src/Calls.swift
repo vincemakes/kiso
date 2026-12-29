@@ -130,7 +130,7 @@ final class Helper {
 		case "hello": return ["ok": true, "helper": "kiso-computer-1", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
 		case "status":
 			var s: [String: Any] = locked { ["ok": true, "grants": grants.values.reduce(0) { $0 + $1.count }, "pages": pages.count, "asleep": asleep, "gone": gone ?? NSNull()] }
-			s["engine"] = "e2"
+			s["engine"] = "e3"
 			s["apps_not_responding"] = workers.hungCount
 			for (k, v) in permissions() { s[k] = v }
 			return s
