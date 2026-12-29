@@ -218,6 +218,43 @@ describe("E3: the project trust gate (project-trust)", () => {
 		expect(res.stdout).not.toContain("extensions:");
 	});
 
+	it("⑧ (#704) past the bound, on a TTY: no question, no record, nothing loads — one line that says why", () => {
+		const { env, dirs } = isolatedEnv();
+		const files: Record<string, string> = { "extensions/lint-rules.mjs": lintExt() };
+		for (let i = 0; i <= 2_000; i++) files[`extensions/node_modules/dep/f${i}.js`] = "";
+		const cwd = projectWorkdir(files);
+		const out = ptyRun(env, cwd, [["▌ ", "\r"]]);
+		expect(out).not.toContain("trust this project");
+		expect(out.replace(/\s+/g, " ")).toContain("holds more than 2,000 files below extensions/ and skills/ — too many to check, so the project is not trusted and nothing in it loads. Move dependencies such as node_modules to the project's own folder, outside .kiso.");
+		expect(out).toContain("[4 extensions: built-in: mcp, skills, subagent, ask]");
+		expect(existsSync(join(dirs.home, "trust.jsonl"))).toBe(false);
+	});
+
+	it("⑩ (#704) a project trusted before, then grown past the bound: no question, nothing loads, nothing recorded", async () => {
+		const { env, dirs } = isolatedEnv();
+		const cwd = projectWorkdir({ "extensions/lint-rules.mjs": lintExt() });
+		await preGrant(dirs.home, cwd);
+		const before = readFileSync(join(dirs.home, "trust.jsonl"), "utf8");
+		const deps = join(cwd, ".kiso", "extensions", "node_modules");
+		mkdirSync(deps);
+		for (let i = 0; i <= 2_000; i++) writeFileSync(join(deps, `f${i}.js`), "");
+		const out = ptyRun(env, cwd, [["▌ ", "\r"]]);
+		expect(out).not.toContain("trust this project");
+		expect(out.replace(/\s+/g, " ")).toContain("too many to check, so the project is not trusted");
+		expect(out).toContain("[4 extensions: built-in: mcp, skills, subagent, ask]");
+		expect(readFileSync(join(dirs.home, "trust.jsonl"), "utf8")).toBe(before);
+	});
+
+	it("⑨ (#704) a file below .kiso/extensions changed after the grant: the gate asks again", async () => {
+		const { env, dirs } = isolatedEnv();
+		const cwd = projectWorkdir({ "extensions/lint-rules.mjs": lintExt(), "extensions/lib/helper.mjs": "export const x = 1;\n" });
+		await preGrant(dirs.home, cwd);
+		writeFileSync(join(cwd, ".kiso", "extensions", "lib", "helper.mjs"), "export const x = 2;\n", "utf8");
+		const res = runCli(["chat"], env, { cwd });
+		expect(res.stderr).toContain("[project .kiso] found 2 artifact(s)");
+		expect(res.stdout).toContain("[3 extensions: built-in: mcp, skills, subagent]");
+	});
+
 	it("⑦ a refused record is sticky — no re-ask, nothing loads", async () => {
 		const { env, dirs } = isolatedEnv();
 		const cwd = projectWorkdir({ "extensions/lint-rules.mjs": lintExt() });

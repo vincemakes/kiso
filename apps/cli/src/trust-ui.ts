@@ -312,6 +312,12 @@ export function fixHintFor(speaker: string, tool: string): string | undefined {
 export async function resolveProjectTrust(input: LineInput): Promise<ProjectArtifacts | null> {
 	const artifacts = await projectArtifacts(process.cwd());
 	if (artifacts === null) return null; // no .kiso artifacts — nothing to gate
+	// #704: what could not all be hashed is not trusted — no question (the
+	// answer could not bind to the files), no record, nothing loads
+	if (artifacts.unchecked !== undefined) {
+		console.error(`[project .kiso] ${artifacts.root} holds ${artifacts.unchecked}, so the project is not trusted and nothing in it loads. Move dependencies such as node_modules to the project's own folder, outside .kiso.`);
+		return null;
+	}
 	// merge round B: projectTrust "never" (user config) — the gate auto-refuses:
 	// no ask, no record, nothing loads. There is deliberately no "always".
 	if (resolveProjectTrustPolicy(loadUserConfig() ?? {}) === "never") {
@@ -330,7 +336,7 @@ export async function resolveProjectTrust(input: LineInput): Promise<ProjectArti
 	// asks, so the project is not loaded, the note says so, and no refusal
 	// is recorded (a later asking session can still decide).
 	if (!process.stdin.isTTY || getDontAsk()) {
-		console.error(`${getDontAsk() ? "[dontAsk] " : ""}${projectUntrustedNote(artifacts.files.length, artifacts.root)}`);
+		console.error(`${getDontAsk() ? "[dontAsk] " : ""}${projectUntrustedNote(artifacts.listing.length, artifacts.root)}`);
 		return null;
 	}
 	// v2c: the shared input (the editor on a TTY) reads the answer.
@@ -343,11 +349,11 @@ export async function resolveProjectTrust(input: LineInput): Promise<ProjectArti
 	// the answer (below). Off a dock the listing is the record, as before.
 	if (!dock.active) {
 		bodyLog(`[project .kiso] ${artifacts.root}`);
-		bodyLog(projectTrustRows(artifacts.files, "  ").join("\n")); // DC-51: one call, one cell
+		bodyLog(projectTrustRows(artifacts.listing, "  ").join("\n")); // DC-51: one call, one cell
 	}
 	const home = homedir();
 	const shownRoot = artifacts.root === home ? "~" : artifacts.root.startsWith(`${home}/`) ? `~${artifacts.root.slice(home.length)}` : artifacts.root;
-	const verdict = await askPanel(input, projectTrustView(artifacts.root, artifacts.files, shownRoot));
+	const verdict = await askPanel(input, projectTrustView(artifacts.root, artifacts.listing, shownRoot));
 	// A cancel is a "no" HERE — refused is sticky, the project does not
 	// load (re-evaluate by deleting the trust line or changing a file).
 	// The non-TTY branch above returned WITHOUT a record so an interactive
@@ -358,7 +364,7 @@ export async function resolveProjectTrust(input: LineInput): Promise<ProjectArti
 	// once the person has answered — `PROJECT  trusted · ~/w/.kiso · <files>`
 	if (dock.active) {
 		const word = granted ? "trusted" : "not trusted";
-		const files = projectTrustRows(artifacts.files, "").map((r) => r.trim().replace(/\s{2,}/g, " ")).join(", ");
+		const files = projectTrustRows(artifacts.listing, "").map((r) => r.trim().replace(/\s{2,}/g, " ")).join(", ");
 		// a long root outside home keeps its last two parts — the folder's
 		// own name — so the row still has room for what was trusted
 		const parts = shownRoot.split("/");
