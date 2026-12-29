@@ -279,6 +279,16 @@ enum Point {
 			if changed > Pixels.most { return .failure(Refusal(Act.fail("STALE_SNAPSHOT", ["why": "content_changed", "changed": (changed * 100).rounded() / 100, "message": "What lies at that point is not what the picture showed: look again."]))) }
 			return .success(c)
 		}
+		// `at` (main's read-only question): what a click at this point would hit, by the same checks, sending nothing. A control with
+		// a route answers its index, for main to judge by its name and send by index; anything else is a point; a refusal is the same
+		if call == "at" {
+			switch place(["x": req["x"] ?? NSNull(), "y": req["y"] ?? NSNull()], drag: false) {
+			case .success: return ["ok": true, "element_index": NSNull(), "sends": "point"]
+			case .failure(let r):
+				if r.answer["why"] as? String == "use_element", let i = r.answer["element_index"] as? Int { return ["ok": true, "element_index": i, "sends": "element"] }
+				return r.answer
+			}
+		}
 		let screen = { (c: CGPoint) in CGPoint(x: window.minX + c.x, y: window.minY + c.y) }
 		if call == "drag" {
 			switch (place(req["from"], drag: true), place(req["to"], drag: true)) {
