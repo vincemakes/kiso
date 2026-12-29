@@ -12,8 +12,16 @@ enum Peer {
 		URL(fileURLWithPath: helper).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
 	}
 
+	/// Kiso.app: the one main names (`--kiso`, for a helper copied out of it, ADR-0071), as its real path; else three folders up. A
+	/// name is only where to look: the peer must still be that app's main, as built, every file pinned.
+	static func kiso(of helper: String, named: String?) -> String? {
+		guard let named else { return kiso(of: helper) }
+		guard named.hasSuffix(".app"), let real = Code.realpath(named), real.hasSuffix(".app") else { return nil }
+		return real
+	}
+
 	/// nil when `token` is Kiso's main process as built; else why not.
-	static func refusal(_ token: audit_token_t, pid: pid_t, helper: String, team: String?, pins: [String: String]) -> String? {
+	static func refusal(_ token: audit_token_t, pid: pid_t, kiso app: String, team: String?, pins: [String: String]) -> String? {
 		guard let code = Code.running(audit: token) else { return "no_code" }
 		let requirement = "identifier \"work.kiso.desktop\"" + (team.map { " and anchor apple generic and certificate leaf[subject.OU] = \"\($0)\"" } ?? "")
 		if !Code.valid(code, requirement) { return "not_kiso" }
@@ -21,7 +29,6 @@ enum Peer {
 		if !Code.hardened(info) { return "not_hardened" }
 		let rights = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any] ?? [:]
 		if rights["com.apple.security.get-task-allow"] != nil || rights["com.apple.security.cs.allow-dyld-environment-variables"] != nil { return "debuggable" }
-		let app = kiso(of: helper)
 		if !Code.startedFrom(code, bundle: app) { return "not_this_kiso" }
 		if pins.isEmpty || self.pins(of: app) != pins { return "pins" }
 		guard let foreign = Code.foreign(pid: pid, bundle: app) else { return "images_unreadable" }

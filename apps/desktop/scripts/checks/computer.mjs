@@ -5,10 +5,10 @@
 // Nothing here asks macOS for a permission or opens a window: the helper's files are compiled with a test program of their own.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +31,45 @@ test("main's client says Kiso Computer is missing from a Kiso without it, before
 	} finally {
 		rmSync(kiso, { recursive: true, force: true });
 	}
+});
+
+test("main keeps its copy of Kiso Computer, outside Kiso.app, file for file the one inside: kept, or replaced whole", async () => {
+	const { placeHelper } = await import("../../dist/computer/helper.js");
+	const root = mkdtempSync(join(tmpdir(), "kiso-place-"));
+	try {
+		const bundled = join(root, "Kiso.app/Contents/Helpers/Kiso Computer.app"), home = join(root, "Support/Kiso/Kiso Computer.app");
+		mkdirSync(join(bundled, "Contents/MacOS"), { recursive: true });
+		writeFileSync(join(bundled, "Contents/MacOS/Kiso Computer"), "code");
+		chmodSync(join(bundled, "Contents/MacOS/Kiso Computer"), 0o755);
+		writeFileSync(join(bundled, "Contents/Info.plist"), "plist");
+		assert.equal(placeHelper(bundled, home), "replaced", "no copy yet: one is made");
+		assert.equal(statSync(join(home, "Contents/MacOS/Kiso Computer")).mode & 0o777, 0o755, "with its modes");
+		const made = statSync(home).ino;
+		assert.equal(placeHelper(bundled, home), "kept", "the same copy is kept");
+		assert.equal(statSync(home).ino, made, "and not touched");
+		writeFileSync(join(home, "Contents/MacOS/Kiso Computer"), "changed");
+		writeFileSync(join(home, "Contents/extra"), "planted");
+		assert.equal(placeHelper(bundled, home), "replaced", "a changed copy is replaced");
+		assert.notEqual(statSync(home).ino, made, "whole, by a fresh copy, not patched in place");
+		assert.equal(readFileSync(join(home, "Contents/MacOS/Kiso Computer"), "utf8"), "code");
+		assert.throws(() => lstatSync(join(home, "Contents/extra")), "what was planted is gone");
+		chmodSync(join(home, "Contents/MacOS/Kiso Computer"), 0o777);
+		assert.equal(placeHelper(bundled, home), "replaced", "a mode changed is a change");
+		rmSync(join(home, "Contents/Info.plist"));
+		symlinkSync("/etc/hosts", join(home, "Contents/Info.plist"));
+		assert.equal(placeHelper(bundled, home), "replaced", "a file made a link is a change");
+		assert.ok(lstatSync(join(home, "Contents/Info.plist")).isFile());
+		assert.deepEqual(readdirSync(dirname(home)), ["Kiso Computer.app"], "no half-made copy is left beside it");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("main refuses a Kiso Computer that is not its own version", async () => {
+	const { helperRefusal } = await import("../../dist/computer/helper.js");
+	assert.equal(helperRefusal({ ok: true, version: "0.2.0" }, "0.2.0"), undefined);
+	assert.match(helperRefusal({ ok: true, version: "0.1.0" }, "0.2.0") ?? "", /Kiso Computer 0\.1\.0 is not this Kiso's \(0\.2\.0\)/);
+	assert.match(helperRefusal({ ok: true }, "0.2.0") ?? "", /is not this Kiso's/, "one that names no version is refused");
 });
 
 /** The helper's files but main.swift, compiled with `probe` as its main; what it prints, one row a line. */
@@ -298,6 +337,14 @@ var answers = [false, true]
 let asking = Allowed(probe: { _ in answers.removeFirst() })
 expect(asking.now(9) == false && asking.now(9) == true, "once allowed, the next ask says yes: nothing of the no is kept")
 
+// Kiso.app: the one main names, for a helper copied out of it, as its real path; else three folders up
+expect(Peer.kiso(of: "/A/Kiso.app/Contents/Helpers/Kiso Computer.app", named: nil) == "/A/Kiso.app", "nested: three folders up")
+expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/Applications") == nil && Peer.kiso(of: "/x/Kiso Computer.app", named: "/nonexistent/Kiso.app") == nil, "a name that is not an app that is there is refused")
+expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/System/Applications/../Applications/Utilities/Terminal.app") == "/System/Applications/Utilities/Terminal.app", "and is read as its real path")
+// a key refused for an app that does not answer names it, so the person can act
+let said = Helper.keysMessage(["Kiso Proof B"])
+expect(said.contains("Kiso Proof B") && said.contains("does not answer"), "the refusal names the app that does not answer")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -323,7 +370,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 23, out);
+	assert.equal(out.trim().split("\n").length, 27, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

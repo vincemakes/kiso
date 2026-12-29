@@ -58,7 +58,8 @@
   (`keys_unprovable`), and the unknown ones are named in the answer. An earlier version let an unknown app other than the target
   through, on the premise that an app left out of the grant answers no at once. The mini disproved it on 2026-12-29: test app B,
   left out and stopped, answered unknown in 256 ms, since the process asked makes the decision. So, as this ADR said beforehand,
-  keys refuse unknown apps again, and one hung app blocks keys on the whole Mac until it answers.
+  keys refuse unknown apps again, and one hung app blocks keys on the whole Mac until it answers. That is the safe answer for now;
+  the refusal's message names the app that does not answer, so the person can wait for it or quit it.
 - **"Ask every time" under the per-app grant.** An app just chosen in System Settings starts undecided: macOS asks the person in a
   window, and until then Accessibility refuses it just as it refuses an app left out. No public call tells the two apart, so
   `NOT_ALLOWED_BY_MACOS` says both (`may_be_asking`: press Allow in macOS's window, or choose the app). Nothing of a no is kept: the

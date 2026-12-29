@@ -127,7 +127,7 @@ final class Helper {
 		let conversation = req["conversation"] as? String ?? ""
 		if conversation.isEmpty && !["hello", "status", "recheck"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
 		switch call {
-		case "hello": return ["ok": true, "helper": "kiso-computer-1"]
+		case "hello": return ["ok": true, "helper": "kiso-computer-1", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
 		case "status":
 			var s: [String: Any] = locked { ["ok": true, "grants": grants.values.reduce(0) { $0 + $1.count }, "pages": pages.count, "asleep": asleep, "gone": gone ?? NSNull()] }
 			s["engine"] = "e2"
@@ -297,7 +297,7 @@ final class Helper {
 			if mods.isEmpty ? !keys.contains(key) : !combos.contains((mods + [key]).joined(separator: "+")) { return err("REFUSED", ["why": "shortcut_not_on_list"]) }
 			let keys = keysCheck(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { $0.processIdentifier }, target: page.pid)
 			unknownApps = keys.unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
-			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps]) }
+			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps, "message": why == "keys_unprovable" ? Helper.keysMessage(unknownApps) : "macOS lets Kiso Computer act only on some apps, and a key could reach one it may not."]) }
 		}
 		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }
 		guard target != nil || call == "menu" else { return err("NOT_BUILT", ["message": "Kiso Computer cannot click at a point yet."]) }
@@ -366,6 +366,12 @@ final class Helper {
 		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", unknown) }
 		if !unknown.isEmpty || now[target] != .some(true) { return ("keys_unprovable", unknown) }
 		return (nil, unknown)
+	}
+
+	/// No key while an app does not answer: it may be one macOS left out. Named, so that the person can act on it.
+	static func keysMessage(_ names: [String]) -> String {
+		let who = names.isEmpty ? "An app" : names.joined(separator: ", ")
+		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
 	}
 
 	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this

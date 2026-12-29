@@ -1,7 +1,7 @@
 # ADR-0071: Kiso Computer, the one program that holds the Mac's permissions for Kiso
 
 > The model's future `computer` tool acts on the person's Mac apps through Accessibility and pictures of their windows. Kiso.app holds
-> neither permission. A small program inside it, Kiso Computer, holds both. It takes one connection, from Kiso's main as built, keeps
+> neither permission. A small program it carries, Kiso Computer, run from a copy outside Kiso.app, is meant to hold both. It takes one connection, from Kiso's main as built, keeps
 > the list of apps the person granted in its memory only, and refuses whole kinds of apps whatever it is told. It is one Swift program
 > of ours that links only the system's libraries. How it looks at and acts on an app, the engine, is the next pull request.
 
@@ -20,10 +20,24 @@
 refusal. It is hardened, has **no entitlement**, links only `/System` and `/usr/lib`, and holds its program, its Info.plist and its pins.
 
 - **Who holds the permissions.** Main starts Kiso Computer through LaunchServices (`open -g -n -a`), so macOS counts it as its own
-  responsible program and its permissions are its own. Started from a shell, it would read the shell's host's permissions instead.
+  responsible program. Started from a shell, it would read the shell's host's permissions instead. That is not enough inside
+  Kiso.app: at the mini sitting of 2026-12-29 macOS checked Accessibility against `work.kiso.desktop.computer`, but Screen
+  Recording against the app that encloses it, `work.kiso.desktop`. So a nested helper does **not** hold both alone: the Screen
+  Recording grant would be Kiso's, and with it every program Kiso starts (the model's shell, MCP servers) could capture windows.
+- **So it runs from a copy outside Kiso.app** (ADR-0072): `~/Library/Application Support/Kiso/Kiso Computer.app`. That macOS then
+  charges Screen Recording to Kiso Computer is **unproven** until the next sitting, which grants the copy and reads its row.
+  - **Who can write there:** any program of the person's account. So before every start, main compares the copy, file by file
+    (path, mode, SHA-256, link target), with the helper inside Kiso.app, which Kiso.app's seal covers. A copy that differs in
+    anything, or has a file more, is removed and replaced whole: a fresh copy is made beside it, checked again, and renamed in. It
+    is never patched in place.
+  - **What a changed copy does:** a change made after main's check, before the start, is the one left. Its signature then differs
+    from the granted one, so macOS gives it no grant (an ad hoc grant is keyed to one build's cdhash; one by our Developer ID to its
+    team and identifier). An older genuine copy would keep a Developer ID grant, so main reads the version in the helper's `hello`
+    and uses no helper that is not its own version. The copy still checks its peer as below: it serves only Kiso's main as built.
+  - Main names Kiso.app to the copy (`--kiso`); the name is only where to look, since every check of the peer still applies.
 - **It never asks.** Its source calls neither `AXIsProcessTrustedWithOptions` nor `CGRequestScreenCaptureAccess` (a check); it only
   reads the two permissions, in a fresh `--check` process of its own. Asking is the person's, in System Settings.
-- **Its arguments** are `--dir <folder>`, `--check` and `--pins <Kiso.app>`. Its environment is not read; a library named in
+- **Its arguments** are `--dir <folder> [--kiso <Kiso.app>]`, `--check` and `--pins <Kiso.app>`. Its environment is not read; a library named in
   `DYLD_INSERT_LIBRARIES` is not loaded (the hardened runtime), and the proof shows what it maps to run is its own and the system's.
 
 ## 2. The channel, and who may use it
@@ -39,7 +53,7 @@ answer, `PEER_REFUSED` with why:
 
 1. valid code with identifier `work.kiso.desktop`, and the same team as Kiso Computer when there is one;
 2. hardened, with no `get-task-allow` and no `allow-dyld-environment-variables`;
-3. started from the Kiso.app that holds this helper, that bundle intact under a strict check, and its cdhash the running one;
+3. started from the Kiso.app that holds this helper (or that main names to its copy), that bundle intact under a strict check, and its cdhash the running one;
 4. **every file of that Kiso.app but the helper and the app's own seal**, by SHA-256, as pinned at build time in the helper's sealed
    `Resources/peer.json` (`--pins`). The main program is read up to its signature, with the two fields that signing again rewrites
    set to zero. The build pins, signs Kiso.app last, and pins again to be sure nothing moved;

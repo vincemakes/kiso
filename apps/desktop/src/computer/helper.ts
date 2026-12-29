@@ -1,13 +1,15 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 
 /**
  * Main's side of Kiso Computer (ADR-0071), the program that holds the person's Accessibility and Screen Recording permissions for Kiso.
- * Started through LaunchServices, so that macOS counts it as its own program and not as part of Kiso, with a folder made here: it
- * listens there, and only there is it looked for. A helper that some other program started first holds the one-instance lock; the
+ * Run from a copy outside Kiso.app, made the same as the one inside before each start, since macOS may count a helper inside an app
+ * as that app for Screen Recording. Started through LaunchServices, with a folder made here: it listens there, and only there is it
+ * looked for. One that is not this Kiso's version is not used. A helper that some other program started first holds the one-instance lock; the
  * helper started here then ends, and this says it could not start, within `within`, without looking for the other one. Nothing calls
  * this in a normal run: the model's tool (a later change) will.
  */
@@ -22,15 +24,59 @@ export interface HelperLink {
 /** Kiso.app around this main process: `.../Kiso.app/Contents/MacOS/Kiso`. */
 export const kisoApp = (exe: string): string => exe.replace(/\/Contents\/MacOS\/[^/]+$/, "");
 export const helperApp = (kiso: string): string => join(kiso, "Contents/Helpers/Kiso Computer.app");
+/** Where the copy lives: the person's own folder, which any program of theirs can write; so it is checked before every start. */
+export const helperHome = (): string => join(homedir(), "Library/Application Support/Kiso/Kiso Computer.app");
 
-export async function startHelper(kiso: string, within = 10_000): Promise<HelperLink | { failed: string }> {
-	const app = helperApp(kiso);
-	if (!existsSync(app)) return { failed: "Kiso Computer is not in this Kiso" };
+/** Every entry of `app` by its path inside: a link by where it points, a file by its mode and SHA-256; undefined when it is not there. */
+function entries(app: string): Map<string, string> | undefined {
+	if (!existsSync(app)) return undefined;
+	const out = new Map<string, string>();
+	for (const e of readdirSync(app, { recursive: true, withFileTypes: true })) {
+		const full = join(e.parentPath, e.name), s = lstatSync(full);
+		out.set(relative(app, full), s.isSymbolicLink() ? `-> ${readlinkSync(full)}` : s.isDirectory() ? `dir ${(s.mode & 0o7777).toString(8)}` : `${(s.mode & 0o7777).toString(8)} ${createHash("sha256").update(readFileSync(full)).digest("hex")}`);
+	}
+	return out;
+}
+const same = (a?: Map<string, string>, b?: Map<string, string>): boolean => a !== undefined && b !== undefined && a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+
+/** The copy at `home` kept when it is file for file the helper in Kiso.app; else replaced whole: a fresh copy, checked, renamed in. */
+export function placeHelper(bundled: string, home: string): "kept" | "replaced" {
+	const want = entries(bundled);
+	if (same(want, entries(home))) return "kept";
+	mkdirSync(dirname(home), { recursive: true, mode: 0o700 });
+	const fresh = mkdtempSync(join(dirname(home), ".kiso-computer-"));
+	try {
+		const app = join(fresh, "Kiso Computer.app");
+		cpSync(bundled, app, { recursive: true, verbatimSymlinks: true });
+		if (!same(want, entries(app))) throw new Error("the copy of Kiso Computer is not the one in Kiso.app");
+		rmSync(home, { recursive: true, force: true });
+		renameSync(app, home);
+	} finally {
+		rmSync(fresh, { recursive: true, force: true });
+	}
+	return "replaced";
+}
+
+/** Why the helper that answered may not be used: it is not the version of the one this Kiso holds (an older copy keeps the grants). */
+export function helperRefusal(hello: Answer, version: string): string | undefined {
+	return hello["version"] === version ? undefined : `Kiso Computer ${String(hello["version"] ?? "(no version)")} is not this Kiso's (${version})`;
+}
+const versionOf = (app: string): string => /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(readFileSync(join(app, "Contents/Info.plist"), "utf8"))?.[1] ?? "";
+
+export async function startHelper(kiso: string, within = 10_000, home = helperHome()): Promise<HelperLink | { failed: string }> {
+	const bundled = helperApp(kiso);
+	if (!existsSync(bundled)) return { failed: "Kiso Computer is not in this Kiso" };
+	const app = home;
+	try {
+		placeHelper(bundled, home);
+	} catch {
+		return { failed: "Kiso Computer could not be put in place" };
+	}
 	const dir = mkdtempSync(join(tmpdir(), "kiso-computer-"));
 	const socket = join(dir, "h.sock");
 	const gone = (why: string): { failed: string } => (rmSync(dir, { recursive: true, force: true }), { failed: why });
 	const opened = await new Promise<number | null>((done) => {
-		const open = spawn("/usr/bin/open", ["-g", "-n", "-a", app, "--args", "--dir", dir], { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } });
+		const open = spawn("/usr/bin/open", ["-g", "-n", "-a", app, "--args", "--dir", dir, "--kiso", kiso], { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } });
 		open.once("error", () => done(null));
 		open.once("exit", (code) => done(code));
 	});
@@ -46,6 +92,11 @@ export async function startHelper(kiso: string, within = 10_000): Promise<Helper
 	if (!hello.ok) {
 		link.close();
 		return gone(`Kiso Computer refused Kiso (${String(hello["why"] ?? hello.error)})`);
+	}
+	const refused = helperRefusal(hello, versionOf(bundled));
+	if (refused !== undefined) {
+		link.close();
+		return gone(refused);
 	}
 	return link;
 }

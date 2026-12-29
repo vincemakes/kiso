@@ -18,6 +18,7 @@ if (PACKED === undefined) throw new Error("KISO_DESKTOP_APP: the final Kiso.app"
 const lab = join(homedir(), "kiso-computer-sitting"); // kept between `setup` and `run`, removed at the end
 const sitting = join(lab, "Kiso.app");
 const apps = join(homedir(), "Applications"); // where System Settings' app picker finds the two test apps
+const COPY = join(homedir(), "Library/Application Support/Kiso/Kiso Computer.app");
 const A = { id: "test.kiso-proof.a", app: join(apps, "Kiso Proof A.app") };
 const B = { id: "test.kiso-proof.b", app: join(apps, "Kiso Proof B.app") };
 
@@ -29,7 +30,7 @@ if (process.argv[2] === "setup") {
 	testApp(lab, apps, "Kiso Proof A", A.id);
 	testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
 	const cd = /CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", helperOf(sitting)]).stderr)?.[1];
-	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
+	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
 	process.exit(0);
 }
 if (process.argv[2] !== "run") throw new Error("computer-mini.mjs setup | run");
@@ -42,7 +43,8 @@ const notRun = [];
 const skip = (label, why) => { console.log(`NOT RUN ${label}: ${why}`); notRun.push(label); };
 const WAIT = Number(process.env.KISO_SITTING_WAIT_MS ?? 60 * 60_000);
 const stamp = () => new Date().toTimeString().slice(0, 8);
-const helper = helperOf(sitting);
+// Kiso runs its helper from a copy outside Kiso.app (ADR-0071), made at the first start, before the person's first step
+const helper = COPY;
 const copies = new Set();
 let k;
 const stopAll = () => {
@@ -326,7 +328,7 @@ stopAll();
 watching = false;
 await watch;
 check(samples > 100 && seenNet.length === 0, `no process of Kiso Computer's had a network connection, in ${samples} samples`);
-console.log(`\nFor the leader to ask the owner, at the end: clear the rows? (tccutil reset Accessibility ${HELPER_ID}; tccutil reset ScreenCapture ${HELPER_ID})\nthen: rm -rf ${lab} "${A.app}" "${B.app}"`);
+console.log(`\nFor the leader to ask the owner, at the end: clear the rows? (tccutil reset Accessibility ${HELPER_ID}; tccutil reset ScreenCapture ${HELPER_ID})\nthen: rm -rf ${lab} "${A.app}" "${B.app}" "${COPY}"`);
 if (notRun.length > 0) console.log(`NOT RUN (${notRun.length}): ${notRun.join("; ")}`);
 verdict();
 if (notRun.length > 0) console.log(`RESULT computer-mini: ${notRun.length} not run`);
