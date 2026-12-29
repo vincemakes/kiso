@@ -37,17 +37,21 @@ enum Scroll {
 			let value = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue {
 			let content = AX.elements(got[kAXChildrenAttribute]).first.flatMap { AX.size(AX.get($0, kAXSizeAttribute).0) } ?? size
 			let to = next(value, way: way, visible: Double(vertical ? size.height : size.width), total: Double(vertical ? content.height : content.width))
-			if to == value { return ["ok": true, "effect": "at_end", "route": "scroll_bar", "from": value, "to": value] }
-			let marks = Marks(area, view: frame)
-			guard gate.claim() else { return Act.notSent }
-			let r = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: to))
-			if r != .success { return Act.sentAnswer(r, [:]) }
-			let now = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue ?? -1
-			// the bar's own value is not the page: a view may take the value and not move (Preview, computer-compare 2026-12-29),
-			// so the page's content is read back; only what moved is "scrolled", and a page that did not move goes on to the wheel
-			if let by = marks.moved() { return ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now, "moved": by] }
-			if marks.empty { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": "scroll_bar", "why": "content_unread", "from": value, "to": now]) }
-			fellFrom = "scroll_bar_did_not_move"
+			// the bar at the limit of this way is a claim to be proven: a wheel step that way must move nothing (CMP SwiftUI's bar read
+			// its top while the list stood at its bottom, computer-compare 2026-12-29)
+			if to == value { fellFrom = "bar_at_limit" }
+			if fellFrom == nil {
+				let marks = Marks(area, view: frame)
+				guard gate.claim() else { return Act.notSent }
+				let r = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: to))
+				if r != .success { return Act.sentAnswer(r, [:]) }
+				let now = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue ?? -1
+				// the bar's own value is not the page: a view may take the value and not move (Preview, computer-compare 2026-12-29),
+				// so the page's content is read back; only what moved is "scrolled", and a page that did not move goes on to the wheel
+				if let by = marks.moved() { return ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now, "moved": by] }
+				if marks.empty { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": "scroll_bar", "why": "content_unread", "from": value, "to": now]) }
+				fellFrom = "scroll_bar_did_not_move"
+			}
 		}
 		// 2. by the page: an element about one view past the visible edge, scrolled into view, and the page read back
 		if fellFrom == nil, way == .up || way == .down, let aim = target(area, view: frame, way: way, read: { e in
@@ -82,7 +86,8 @@ enum Scroll {
 		wheel.postToPid(pid)
 		var answer = marks.empty ? Act.fail("UNCERTAIN", ["result": "uncertain", "route": "wheel_to_pid", "why": "content_unread"])
 			: marks.moved().map { ["ok": true, "effect": "scrolled", "route": "wheel_to_pid", "moved": $0] as [String: Any] }
-			?? Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": "wheel_to_pid", "message": "The scroll was sent and nothing moved: the area may be at its end."])
+			?? (fellFrom == "bar_at_limit" ? ["ok": true, "effect": "at_end", "route": "wheel_to_pid", "proof": "bar_at_limit_and_wheel_moved_nothing"]
+			: Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": "wheel_to_pid", "why": fellFrom ?? "wheel_moved_nothing", "message": "The scroll was sent and nothing moved, and the bar does not stand at its end: look before going on."]))
 		if let f = fellFrom { answer["first"] = f }
 		return answer
 	}
