@@ -99,7 +99,7 @@ enum Scroll {
 				guard r == .success else { continue }
 				let role = got[kAXRoleAttribute] as? String ?? ""
 				if let p = AX.point(got[kAXPositionAttribute]), let z = AX.size(got[kAXSizeAttribute]), CGRect(origin: p, size: z).intersects(view),
-					role != kAXScrollBarRole, z.height < view.height * 2 { out.append((e, p)) }
+					role != kAXScrollBarRole { out.append((e, p)) }   // a long text is one tall element that moves whole (TextEdit)
 				if role != kAXScrollBarRole { queue.append(contentsOf: AX.elements(got[kAXChildrenAttribute]).prefix(60)) }
 			}
 			held = out
