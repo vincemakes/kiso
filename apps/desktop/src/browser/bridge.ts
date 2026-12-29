@@ -25,7 +25,7 @@ const read = <T>(get: () => T): T | undefined => {
 };
 
 /** `view`: the page tab is a real view (unless KISO_DESKTOP_VIEW=0); off, the page keeps its frame and no call is heard. */
-export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContents, origin: () => string | undefined, view: boolean): void {
+export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContents, origin: () => string | undefined, view: boolean, computer?: { revoke(work: string, bundle: string): void }): void {
 	ipcMain.on(OWN, (event) => {
 		const frame = read(() => event.senderFrame) ?? null;
 		const ours = admit({ sender: event.sender, mainUi: page, frame, mainFrame: read(() => event.sender.mainFrame), frameOrigin: read(() => frame?.origin), hostOrigin: origin() }, { op: "open", url: "http://127.0.0.1/" }, () => undefined).ok;
@@ -49,6 +49,8 @@ export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContent
 				return terms.open(call.cwd, call.work);
 			case "terms":
 				return terms.list();
+			case "revoke-app":
+				return computer?.revoke(call.work, call.bundle), {};
 			case "theme":
 				return terms.theme({ dark: call.dark, ground: call.ground, ink: call.ink, mute: call.mute, line: call.line }), {};
 			case "open":

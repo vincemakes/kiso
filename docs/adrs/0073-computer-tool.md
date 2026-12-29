@@ -5,8 +5,8 @@
 > every request is the same, byte for byte. The person allows each app per conversation, at Look or Use, in every mode, Full access
 > included; a step whose name may send, remove or pay is asked about first, as the browser's on an outside site.
 
-- **Status:** Proposed, 2026-12-29. The tool's name, description and schema need the owner's yes, relayed by the leader. Merging the PR
-  that adds this file accepts it.
+- **Status:** Proposed, 2026-12-29. The owner approved the name `computer` and its description on 2026-12-29, relayed by the leader;
+  any change to those words, E3's included, needs their yes again. Merging the PR that adds this file accepts it.
 - **Why now:** PR 3 of plan-computer-use rev 4, section 15: the tool, copies of documents, and the steps that always ask. The card, Stop
   and Take over are PR 4 (the UI), which draws from what this sends.
 - **Layer:** `apps/desktop` only: `src/computer-tool.ts` (the host's process), `src/computer/use.ts` (main), the wiring, a check. No
@@ -46,21 +46,35 @@ point and drags are one row each in its table of fields, and one in main's map t
   So an app of a refused kind may be started in the background before it is refused. A name with a `/` is refused, so that no path is
   started.
 - **Full access does not skip a grant**, nor a step of section 4. Manual asks every step. Plan mode only looks: every action is refused.
-- **A yes is sealed** (as the browser's): for a step, the app's bundle id, the page, the snapshot, the target, its name and the key. A
-  run whose judge differs from its yes sends nothing and says so, and so does a run that needed a yes and has none.
+- **Asked only of a person at the Mac.** A new app, at Look or at Use, is asked only while the Mac is in use (no input for less than
+  two minutes, the screen not locked) and Kiso's window is shown. Otherwise, as in a run nobody watches or one followed from a phone,
+  it is refused at once and the model is told why; it is never left waiting. **What this misses:** a card answered on a phone while
+  someone is at the Mac; the host does not say where an answer came from.
+- **A yes covers one step, once, for two minutes** (as the browser's, it is sealed): the app's bundle id, the page, the snapshot, the
+  target, its name and the key. A run whose judge differs from its yes sends nothing and says so, and so does a run that needed a yes
+  and has none, or whose yes is more than two minutes old. After the yes the helper checks the target against the same snapshot
+  (ADR-0072); a `STALE_SNAPSHOT` spends the yes, and the step is asked again.
+- **Taken back at once:** the card's Stop using (the bridge's `revoke-app`, with the conversation and the bundle id) and the end of the
+  conversation call the helper's `revoke`, which cancels what is in flight and drops the pages.
 
 ## 4. Steps that always ask
 
 `risk` judges a step by its own target, read from the outline as the helper gave it:
 - **`stakes()` of the browser's outside sites** (`browser/stakes.ts`), with its words in English and Chinese, on facts made from the
-  outline entry: its name, and whether it is a field, a box of lines, a search field or a link. An app has no forms, so Return in a
-  field always asks ("Enter in a field outside a form may send what is written"). A name that pays or moves money is refused, and is the
-  person's to do.
+  outline entry: its name, and whether it is a field, a box of lines, a search field or a link. A name that pays or moves money is
+  refused, and is the person's to do.
+- **Keys are judged by what they press, not by the control's name.** Space presses the focused control, so it is judged as a click on
+  it (in a field it is a space). Return presses the window's default button (in a box of lines it is a new line), so it is judged by
+  that button's name; when the outline cannot say which it is, it asks. Delete is plain in a field only. Any other key asks unless it
+  is on a short list: Tab, Shift-Tab, Escape, the arrows, Home, End, Page Up and Down, and Cmd-C, Cmd-A, Cmd-F, Cmd-Z, Cmd-Shift-Z. So
+  Cmd-S, Cmd-W, Cmd-Q and Cmd-Delete always ask (and the helper refuses them beneath that).
 - **A click or menu item with no name:** nothing to judge it by.
 - **Save, Close, Quit, Replace, Overwrite, Revert, Erase, Empty, Share and Upload** (and their Chinese) on a document that is not Kiso's
-  copy. A menu item is judged by the last item of its path.
-- **Text on screen is data.** It reaches the model between marks it cannot know beforehand (`<<app <id> <name>>>`), and a mark in it is
-  broken up. A step is judged only by its target, so text that asks for a step widens nothing.
+  copy. A menu item is judged by the last item of its path. **A window is Kiso's copy only when it shows that it is:** its
+  `AXDocument` is the copy's real path. Never a guess and never a title (two windows can have one); an app that gives no `AXDocument`
+  is the person's document, so these ask.
+- **Text on screen is data.** It reaches the model between marks it cannot know beforehand (`<<app <id> <name>>>`); a mark in it, the
+  end mark and any case of either included, is broken up, and the app's name is cut to one plain line. A step is judged only by its target, so text that asks for a step widens nothing.
 - **What this misses:** a control with a harmless name can still send or delete ("OK", "Done"); an app may save as one types; a synced
   document may reach others at once. The helper keeps its own refusals beneath these (password fields, keys outside its short list, the
   Apple menu and Services).
@@ -70,8 +84,12 @@ point and drags are one row each in its table of fields, and one in main's map t
 `open` with `file` (a whole path) copies the document into `~/Library/Application Support/Kiso/Copies/<conversation>/`, under a free
 name, and opens the copy with `/usr/bin/open -g -b <bundle id>`, after the grant: so no refused app is handed a file. The answer names
 the copy and says the person's own file is not touched, and that the model puts the copy back with a command, which has its own
-approvals. **Unproven:** that the page is the copy's window. The helper's `open` takes the app's focused, else main, else first window.
-A window chosen by its title would close this, and is asked of the helper only if the sitting shows it is needed.
+approvals. The helper's `open` takes the app's focused, else main, else first window, which need not be the copy's; so a page counts as
+the copy only by its `AXDocument` (section 4).
+
+**From the helper:** two read-only facts, agreed by the leader on 2026-12-29 and asked of the helper's PR: `document` (the window's
+`AXDocument`) on `open` and `look`, and `default_button` (the `element_index` of the window's default button) on `look`. Until they
+land, every page is the person's document and every Return asks.
 
 ## 6. Answers
 
@@ -86,7 +104,7 @@ A window chosen by its title would close this, and is asked of the helper only i
 ## 7. What the card is drawn from
 
 Main sends kiso's page one event per conversation, through the bridge's channel: `{type: "computer", work, named}`. `named` holds the
-latest 24 calls that asked, each with the call's id, the app, the step, the level asked for, the target's name or the menu path, why it
+latest 24 calls that asked, each with the call's id, the app and its bundle id, the step, the level asked for, the target's name or the menu path, why it
 asks, and the copy's name. A call that macOS turned away (`NOT_ALLOWED_BY_MACOS`, which may be macOS asking in its own window) is
 sent with `waiting`. Names are cut to one plain line (`live.ts`, `plain`). The app's icon is not sent yet: the UI's PR asks for it.
 
@@ -104,8 +122,13 @@ sent with `waiting`. Names are cut to one plain line (`live.ts`, `plain`). The a
 - the steps that always ask, in English and Chinese;
 - without both permissions the guide is shown and nothing is sent.
 
-With the off path made to build the tool, and with the names not judged, five of these fail.
+- a window is the copy only by its `AXDocument`; keys by what they press; the default button; Space on a button;
+- a yes spent by a stale snapshot, and one more than two minutes old; nobody at the Mac; Stop using; marks in the app's text.
+
+Each guard was broken once in the built files (the tool built while off, names not judged, the copy guessed, every key harmless,
+the end mark let through, a yes that never ages, nobody asked whether someone is there): the checks that cover it failed.
 
 ## 9. Budget
 
-`src` grows by about 420 lines, to about 5,510 of 5,200. Raising it is the owner's; this PR does not raise it.
+`src` grows by 476 lines, to 5,562. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+the tool keeps to about 600.

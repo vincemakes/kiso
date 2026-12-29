@@ -32,6 +32,8 @@ export type Call =
 	/** a terminal (ADR-0068): a new one in `cwd` for the conversation `work`; the living ones, after a reload; it goes, asking when something runs */
 	| { readonly op: "term"; readonly cwd: string; readonly work: string }
 	| { readonly op: "terms" }
+	/** the person takes an app back from the model's `computer` tool in a conversation: its grant and pages end at once */
+	| { readonly op: "revoke-app"; readonly work: string; readonly bundle: string }
 	/** the panel's colours, from kiso's tokens, for the terminals */
 	| { readonly op: "theme"; readonly dark: boolean; readonly ground: string; readonly ink: string; readonly mute: string; readonly line: string };
 
@@ -78,6 +80,7 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	picture: ["op", "tab"],
 	term: ["op", "cwd", "work"],
 	terms: ["op"],
+	"revoke-app": ["op", "work", "bundle"],
 	theme: ["op", "dark", "ground", "ink", "mute", "line"],
 };
 
@@ -102,6 +105,7 @@ export function parseCall(payload: unknown): Call | null {
 	if (op === "go" && (typeof payload["to"] !== "string" || !GO.has(payload["to"]))) return null;
 	if (op === "lift" && typeof payload["on"] !== "boolean") return null;
 	if (op === "theme" && !(typeof payload["dark"] === "boolean" && ["ground", "ink", "mute", "line"].every((k) => typeof payload[k] === "string" && /^#[0-9a-f]{6}$/i.test(payload[k] as string)))) return null;
+	if (op === "revoke-app" && !(typeof payload["work"] === "string" && payload["work"].length <= 512 && typeof payload["bundle"] === "string" && /^[\w.-]{1,255}$/.test(payload["bundle"]))) return null;
 	if (op === "term" && !(typeof payload["cwd"] === "string" && payload["cwd"].startsWith("/") && payload["cwd"].length <= 4_096 && typeof payload["work"] === "string" && payload["work"].length <= 512)) return null;
 	if ((op === "point" || op === "wheel") && !(side(payload["x"], -MAX_SIDE) && side(payload["y"], -MAX_SIDE) && (op === "point" ? typeof payload["keep"] === "boolean" : side(payload["dx"], -MAX_SIDE) && side(payload["dy"], -MAX_SIDE)))) return null;
 	if (op === "pins" && !(Array.isArray(payload["ids"]) && payload["ids"].length <= 50 && payload["ids"].every((id) => typeof id === "string" && /^c\d{1,9}$/.test(id)))) return null;

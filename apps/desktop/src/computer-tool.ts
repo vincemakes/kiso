@@ -55,6 +55,7 @@ export function wrongFields(input: Readonly<Record<string, unknown>>): string | 
 	return missing === undefined ? null : `\`${String(action)}\` needs \`${missing}\`.`;
 }
 
+const YES_MS = 120_000;
 const STOPPED = "Stopped. If it was sent, it may have taken effect; Kiso does not repeat it: look before you act again.";
 
 export class ComputerTools {
@@ -74,8 +75,8 @@ export class ComputerTools {
 
 	/** The tool of one conversation. */
 	readonly for = (work: BrowserWork): Extension => {
-		/** the calls the person was asked about, and what their yes is bound to */
-		const seals = new Map<string, string | undefined>();
+		/** the calls the person was asked about, what their yes is bound to, and when it was asked */
+		const seals = new Map<string, { readonly seal: string | undefined; readonly at: number }>();
 		work.heed((what) => what === "over" && this.#tell({ type: "computer-end", work: work.id }));
 		const ask = (call: ComputerCall): Promise<BrowserReply> =>
 			new Promise((resolve) => {
@@ -93,7 +94,7 @@ export class ComputerTools {
 						const tier = work.tier();
 						const said = await ask({ op: "judge", input, tier, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}) });
 						if (said.ask !== true) return tier === "manual" ? { action: "abstain" } : { action: "allow" };
-						seals.set(ctx.callId ?? "", said.seal);
+						seals.set(ctx.callId ?? "", { seal: said.seal, at: Date.now() });
 						return { action: "ask" };
 					},
 				},
@@ -108,8 +109,11 @@ export class ComputerTools {
 						const wrong = wrongFields(input);
 						if (wrong !== null) return { content: wrong, isError: true, errorKind: "precondition" };
 						const id = ctx.callId ?? "";
-						const seal = seals.get(id);
-						const allowed = seals.delete(id);
+						// a yes covers one step, once, and for two minutes: one that came later is asked again
+						const yes = seals.get(id);
+						seals.delete(id);
+						if (yes !== undefined && Date.now() - yes.at > YES_MS) return { content: "Nothing was done: the person's yes is more than two minutes old. Look again: it is asked again.", isError: true, errorKind: "precondition" };
+						const seal = yes?.seal, allowed = yes !== undefined;
 						const stopped = new Promise<BrowserReply>((resolve) => ctx.signal.addEventListener("abort", () => (this.#tell({ type: "computer-stop", work: work.id }), resolve({ text: STOPPED, error: "failed" }))));
 						const run = { op: "run" as const, input, tier: work.tier(), allowed, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}) };
 						const { text, error, picture } = ctx.signal.aborted ? { text: "Stopped.", error: "refused" as const, picture: undefined } : await Promise.race([ask(run), stopped]);
