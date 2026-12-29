@@ -471,11 +471,13 @@ expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: fr
 let useIt = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .use(4))
 expect(why(useIt) == "use_element" && useIt?["element_index"] as? Int == 4, "a control there is used by its index instead")
 expect(Point.hit(role: "AXButton", subrole: "", actions: [kAXPressAction], settable: false, index: 2) == .use(2) && Point.hit(role: "AXGroup", subrole: "", actions: [kAXShowMenuAction], settable: false, index: nil) == .nothing && Point.hit(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1) == .password, "what counts as a control to use")
-let dbl = Point.events(.left, count: 2, at: CGPoint(x: 150, y: 60), window: 42)
+let dbl = Point.events(.left, count: 2, at: CGPoint(x: 150, y: 60), window: 42, origin: CGPoint(x: 100, y: 20))
 expect(dbl.map { $0.type } == [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp] && dbl.map { $0.getIntegerValueField(.mouseEventClickState) } == [1, 1, 2, 2] && dbl.allSatisfy { $0.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 42 && $0.flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl]).isEmpty && $0.location == CGPoint(x: 150, y: 60) }, "a double click: two clicks, counted, for the page's window, no modifier")
-let rc = Point.events(.right, count: 1, at: .zero, window: 1)
+// built as AppKit builds them: the window's number where AppKit routes by it, and the place in the window beside the place on screen
+expect(dbl.allSatisfy { NSEvent(cgEvent: $0)?.windowNumber == 42 } && (!Behind.ready || dbl.allSatisfy { Behind.windowPoint($0) == CGPoint(x: 50, y: 40) }), "each event carries the window's number and its place in that window")
+let rc = Point.events(.right, count: 1, at: .zero, window: 1, origin: .zero)
 expect(rc.map { $0.type } == [.rightMouseDown, .rightMouseUp], "a right click")
-let dr = Point.events(.left, count: 1, at: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 50), window: 1)
+let dr = Point.events(.left, count: 1, at: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 50), window: 1, origin: .zero)
 expect(dr.first?.type == .leftMouseDown && dr.last?.type == .leftMouseUp && dr.last?.location == CGPoint(x: 100, y: 50) && dr.dropFirst().dropLast().allSatisfy { $0.type == .leftMouseDragged } && dr.count == 12, "a drag: down, ten steps, up at the end")
 
 // E3 as the lead asked: a point in the picture's own pixels; its surroundings checked against the picture; events only for a proof
@@ -506,10 +508,10 @@ expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as?
 expect(ContextMenu.cancel(getpid()), "no menu open: nothing to close")
 
 // the lead's review of E3: every down gets its up; the hit test's errors and parents; only the menus we asked for are ours
-let dragEvents = Point.events(.left, count: 1, at: CGPoint(x: 5, y: 6), to: CGPoint(x: 100, y: 50), window: 7)
+let dragEvents = Point.events(.left, count: 1, at: CGPoint(x: 5, y: 6), to: CGPoint(x: 100, y: 50), window: 7, origin: CGPoint(x: 1, y: 2))
 let upAfter = Point.ending(Array(dragEvents.prefix(4)))
-expect(upAfter?.type == .leftMouseUp && upAfter?.location == CGPoint(x: 5, y: 6) && upAfter?.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 7, "a drag stopped half way: its up where it began, for the same window")
-let clickEvents = Point.events(.right, count: 2, at: CGPoint(x: 9, y: 9), window: 7)
+expect(upAfter?.type == .leftMouseUp && upAfter?.location == CGPoint(x: 5, y: 6) && upAfter?.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 7 && NSEvent(cgEvent: upAfter!)?.windowNumber == 7 && (!Behind.ready || Behind.windowPoint(upAfter!) == CGPoint(x: 4, y: 4)), "a drag stopped half way: its up where it began, for the same window")
+let clickEvents = Point.events(.right, count: 2, at: CGPoint(x: 9, y: 9), window: 7, origin: .zero)
 expect(Point.ending(Array(clickEvents.prefix(3)))?.type == .rightMouseUp && Point.ending(Array(clickEvents.prefix(3)))?.getIntegerValueField(.mouseEventClickState) == 2, "a double click stopped after its second down: that down's up, counted as it")
 expect(Point.ending(dragEvents) == nil && Point.ending(Array(clickEvents.prefix(2))) == nil && Point.ending([]) == nil, "nothing to release after an up, or before anything")
 let label = Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: nil)
@@ -549,7 +551,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 71, out);
+	assert.equal(out.trim().split("\n").length, 72, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
