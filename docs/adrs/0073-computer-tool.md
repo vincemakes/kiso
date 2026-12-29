@@ -64,10 +64,11 @@ outside the window, no picture, the app come to the front) are said in words. A 
 - **The helper's refusals are answered before any question:** a refused kind (Kiso, developer tools, browsers, System Settings, password
   managers and money, unsigned) is not asked about. A look-only app (mail, chat, calendar, contacts, App Store, Finder, FaceTime) is
   never asked for Use; its actions are refused.
-- **An app that does not run** is started after the yes, with `/usr/bin/open -g -a` (in the background), and its refusal is read then.
-  So an app of a refused kind may be started in the background before it is refused. A name with a `/` is refused, so that no path is
-  started. **Open:** judging the app before the question needs the helper to judge a bundle on disk; asked of the helper's session on
-  2026-12-29.
+- **An app that does not run** is judged first from its bundle on disk (the helper's `judge`, an Info.plist read, by name in the
+  Applications folders): a refused kind is refused before anything is asked or started, a name that is no app is said so, and the
+  card offers the level the bundle allows. After the yes it is started with `/usr/bin/open -g -a` (in the background) and read again
+  from the running app. From a helper older than `judge`, the refusal is read only once it runs. A name with a `/` is refused, so that
+  no path is started.
 - **Full access does not skip a grant**, nor a step of section 4. Manual asks every step. Plan mode only looks: every action is refused.
 - **Asked only of a person at the Mac.** A new app is asked only while the Mac is in use (no input for less than
   two minutes, the screen not locked) and Kiso's window is shown. Otherwise, as in a run nobody watches or one followed from a phone,
@@ -95,8 +96,8 @@ outside the window, no picture, the app come to the front) are said in words. A 
 - **A click or menu item with no name:** nothing to judge it by.
 - **A harmless name in a harmful sheet** ("Delete the sheet Drafts?", OK): a click, Space or Return on a control in the window's sheet
   is judged by the sheet's words too (its texts and fields with the control's name; the other buttons, Cancel among them, are left
-  out). Which rows a sheet holds is the helper's `dialog` (section 5). From a helper without it, a window that shows a sheet asks for
-  every click and Return.
+  out). Which rows a sheet holds is the helper's `dialog` (section 5). It landed at c1af64ee; from a helper without it, a window that shows a
+  sheet asks for every click and Return.
 - **Save, Close, Quit, Replace, Overwrite, Revert, Erase, Empty, Share and Upload** (and their Chinese) on a document that is not Kiso's
   copy. A menu item is judged by the last item of its path. **A window is Kiso's copy only when it shows that it is:** its
   `AXDocument` is the copy's real path. Never a guess and never a title (two windows can have one); an app that gives no `AXDocument`
@@ -176,6 +177,7 @@ asking in its own window) is sent with `waiting`; a permission found off, with `
 - with both tools on, the Work's one listener reaches both, and a settled run sends `computer-stop`;
 - E3 by one constant each, the words byte for byte the approved ones while off; a point and a drag ask, marked; a menu read, an item
   judged, a double click; the point and the ends sent as given, and in the seal;
+- an app that does not run is judged from its bundle before the question: a browser is refused and not started;
 - every call gets one answer; a sheet's words judge the button in it, and Return presses it; Return in a box of lines asks; an app's
   own name is one line in `list`, a refusal and a page's head.
 
@@ -189,5 +191,5 @@ no catch, no sheet words, Return in a box of lines plain, app names as given): t
 
 ## 9. Budget
 
-`src` grows by 648 lines, to 5,734 (43 of them E3's, not offered), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 658 lines, to 5,744 (43 of them E3's, not offered), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.
