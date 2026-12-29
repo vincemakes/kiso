@@ -17,7 +17,7 @@ button.next{color:var(--on-next);background:var(--next)}button:focus-visible{out
 #drag{position:absolute;left:12px;top:10px;width:64px;height:64px;filter:drop-shadow(0 6px 10px rgba(22,26,38,.18));-webkit-user-drag:none;transition:transform .45s cubic-bezier(.3,1.5,.5,1),opacity .3s}
 .dragging #drag{opacity:.35}.dragging #slot{opacity:.9}
 .t{position:relative;flex:1;height:40px}.t>div{position:absolute;inset:0;opacity:0;transform:translateY(8px);transition:opacity .3s,transform .3s}.t>div.on{opacity:1;transform:none}
-.t b{display:block;font-size:14px;font-weight:600}.t small{font-size:12.5px;color:var(--mute)}.t b,.t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t small{display:block}
+.t b{display:block;font-size:14px;font-weight:600}.t small{font-size:12.5px;color:var(--mute)}.t b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
 #key{font-size:12.5px;padding:6px 12px;border-radius:10px;margin-right:12px;white-space:nowrap}#key[hidden]{display:none}
 .dots{display:flex;gap:6px;transition:opacity .3s}.dots i{width:7px;height:7px;border-radius:9px;background:var(--dot);transition:background .3s}.dots i.now{background:var(--now)}.dots i.ok{background:#22a45d}
 #ok{position:absolute;left:58px;top:54px;width:22px;height:22px;border-radius:50%;background:#22a45d;display:grid;place-items:center;box-shadow:0 0 0 2.5px var(--card);transform:scale(0);transition:transform .5s cubic-bezier(.3,1.6,.5,1)}

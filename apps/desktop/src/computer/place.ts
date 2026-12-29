@@ -55,12 +55,17 @@ export function barWords(step: Step | "finish", n: number): [string, string] {
 /** Kiso Computer's part (its `guide` call, Drag.swift): its drag from the bar, how one ended, Settings' window title, the first picture. */
 export type GuideState = { ok?: boolean; drag?: string; ended?: string; page?: string | null; picture?: string | null };
 /** Settings' page by its window's title: one of the two, another one, or not known (before Accessibility it cannot be read). */
-export const pageOf = (title: unknown): Step | "other" | null => (typeof title !== "string" || title === "" ? null : /accessibility/i.test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other");
+/** Settings' titles are in the Mac's language: one seen just after the guide opened its page is that page's (`known`). */
+export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}): Step | "other" | null =>
+	typeof title !== "string" || title === "" ? null : ((Object.keys(known) as Step[]).find((k) => known[k] === title) ?? (/accessibility/i.test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other"));
 const PAGE = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
 /** What the bar says besides its step: the sheet macOS shows after the add, the person on another page, the first picture's question. */
-export type Aside = "sheet" | "away" | "picture";
-export function asideWords(a: Aside, step: Exclude<Step, "done">, title = ""): [string, string] {
-	if (a === "sheet") return ['Choose "Choose apps"', "Kiso Computer needs no more than that"];
+export type Aside = "sheet" | "away" | "picture" | "plus" | "finder";
+/** `en`: the Mac speaks English, so macOS's own button names are the ones the person sees */
+export function asideWords(a: Aside, step: Exclude<Step, "done">, title = "", en = true): [string, string] {
+	if (a === "plus") return ["Press + under the list", "And choose Kiso Computer in Applications"];
+	if (a === "finder") return ["Press + under the list", "Or drag Kiso Computer in from the Finder window"];
+	if (a === "sheet") return ["Pick what Kiso may use", en ? "Override: every app. Choose apps: only those, and no key presses." : "One: every app. The other: only those you tick, and no key presses."];
 	if (a === "away") return [`This is ${title.slice(0, 28)}`, `Next: ${PAGE[step]}`];
 	return ["macOS asks once more: Allow", "So Kiso can see the windows it uses"];
 }

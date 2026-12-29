@@ -74,7 +74,7 @@ expect(at(6) == "acts marked", "a look that arrived after the stop puts them bac
 // the guide's call: no conversation needed, no panel when hidden; its drag offers Finder's every operation and says how it ended
 let g = h.handle(["call": "guide", "icon": NSNull()])
 expect(g["ok"] as? Bool == true && g["drag"] as? String == "idle" && g["ended"] == nil && (g["picture"] is NSNull), "the guide's call answers with no conversation, nothing dragged, no picture asked")
-expect(Drag.ops(.every) == "copy|link|generic|private|move|delete" && Drag.ops([]) == "none", "the drag's mask is Finder's, every operation, and a refused drop reads none")
+expect(Drag.ops(Drag.mask) == "copy|link" && Drag.ops([]) == "none", "the drag offers copy and link alone, never a move or a delete of the bundle, and a refused drop reads none")
 Seam.held(5, 1, nil, "w")
 expect(at(5) == "acts unmarked", "a page with no window to mark is not the overlay's")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")

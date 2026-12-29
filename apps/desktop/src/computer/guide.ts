@@ -1,4 +1,5 @@
-import { BrowserWindow, nativeImage, screen, shell } from "electron";
+import { app as electron, BrowserWindow, nativeImage, screen, shell } from "electron";
+import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
@@ -75,7 +76,14 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	};
 	// the drag is Kiso Computer's own, from a see-through panel over the bar's icon (Drag.swift): Electron's offers copy alone
 	const icon = (at: Rect | null, picture?: number): Promise<GuideState> => call({ call: "guide", icon: at && [at.x + 12, at.y + 10, 64, 64], ...(picture !== undefined ? { picture } : {}) }) as Promise<GuideState>;
+	// once a drop was not taken, the bar offers +; its picker opens at Applications, so a link to the copy stands there meanwhile. It is
+	// made only where nothing lies, and only a link to this copy is ever removed
+	const LINK = "/Applications/Kiso Computer.app", unlink = (): void => void ((() => { try { return readlinkSync(LINK) === o.app; } catch { return false; } })() && unlinkSync(LINK));
+	unlink();
+	const en = /^en\b/.test(electron.getPreferredSystemLanguages()[0] ?? "en"), known: Partial<Record<Step, string>> = {};
+	let plus: Aside | null = null;
 	const end = async (out: Outcome): Promise<Outcome> => {
+		unlink();
 		if (!("failed" in link)) await link.call({ call: "guide", icon: null }).catch(() => undefined);
 		for (const w of Object.values(windows)) w.destroy();
 		if (!("failed" in link)) link.close();
@@ -104,7 +112,8 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	if (!(await ask(o.updated === true ? "updated" : "first"))) return end("not_now");
 
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
-		const open = (): Promise<unknown> => (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
+		let opened = 0;
+		const open = (): Promise<unknown> => ((opened = Date.now()), (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`));
 		await open();
 		await say(windows.bar, `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})`);
 		let tick = 0, way = "", watch = fresh(), said: string, dragging = false, keyed = false, saying: Aside | null | undefined;
@@ -129,21 +138,25 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 				windows.bar.showInactive();
 				await shown(`bar-${step}`);
 			}
-			const g = await icon(bar);
+			const g = await icon(plus === null ? bar : null);
+			if (g.ended === "none" && plus === null) plus = (() => { try { return symlinkSync(o.app, LINK), "plus" as const; } catch { return shell.showItemInFolder(o.app), "finder" as const; } })();
+			// a title seen a second after the guide opened the page is that page's, in the Mac's language; until then none is known
+			const settled = Date.now() - opened > 1_200;
+			if (settled && typeof g.page === "string" && g.page !== "" && known[step] === undefined) known[step] = g.page;
 			if (g.drag === "on" && !dragging) (await say(windows.bar, "dragging()"), void o.shown?.("drag", windows));
 			if (typeof g.ended === "string") (await say(windows.bar, "dropped()"), void o.shown?.(`dropped ${g.ended}`, windows), void o.shown?.("dropped", windows));
 			dragging = g.drag === "on";
 			// besides its step the bar says: the sheet after the add, or that the person reads another page (it never turns the page itself)
-			const page = pageOf(g.page), aside: Aside | null = step === "accessibility" && (s.windows ?? 0) > 1 && s.password !== true ? "sheet" : page === "other" || (page !== null && page !== step) ? "away" : null;
+			const page = settled ? pageOf(g.page, known) : null, aside: Aside | null = step === "accessibility" && (s.windows ?? 0) > 1 && s.password !== true ? "sheet" : page !== null && page !== step ? "away" : plus;
 			if (aside !== saying) {
-				await say(windows.bar, aside === null ? `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})` : `step("note", ${JSON.stringify(asideWords(aside, step, String(g.page ?? "")))})`);
+				await say(windows.bar, aside === null ? `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})` : `step("note", ${JSON.stringify(asideWords(aside, step, String(g.page ?? ""), en))})`);
 				keyed = keyOf(aside, step, page) !== null;
 				await say(windows.bar, `key(${JSON.stringify(keyOf(aside, step, page))})`);
 				if (saying !== undefined && aside !== null) await shown(`${aside}-${step}`);
 				saying = aside;
 			}
 			if (heard.includes("again")) (heard.splice(heard.indexOf("again"), 1), await open());
-			if (logoShown(s, dragging)) {
+			if (plus === null && logoShown(s, dragging)) {
 				const to = listPoint(s.window), from = { x: bar.x + 52, y: bar.y + 42 };
 				const box = { x: Math.min(from.x, to.x) - 60, y: Math.min(from.y, to.y) - 60, width: Math.abs(from.x - to.x) + 120, height: Math.abs(from.y - to.y) + 120 };
 				const next = JSON.stringify([from.x - box.x, from.y - box.y, to.x - box.x, to.y - box.y]);
@@ -162,15 +175,15 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 		}
 		windows.ghost.hide();
 		await say(windows.bar, "key(null)");
+		// Screen Recording allowed just now: macOS asks once more at the first picture, so one small picture of the bar is taken here,
+		// the bar saying so beforehand, and its dot turns green only after the answer: one visit to Settings, never in a run
+		const id = Number(/^window:(\d+):/.exec(windows.bar.getMediaSourceId())?.[1]);
+		if (step === "screenRecording" && !pictured && windows.bar.isVisible() && id > 0) {
+			await say(windows.bar, `step("note", ${JSON.stringify(asideWords("picture", step))})`);
+			await shown("picture");
+			for (const until = Date.now() + 120_000; Date.now() < until; await sleep(200)) if (!["pending", undefined, null].includes((await icon(null, id)).picture)) break;
+		}
 		await say(windows.bar, `done(${JSON.stringify(step)})`);
-	}
-	// Screen Recording allowed just now: macOS asks once more at the first picture, so one small picture of the bar is taken here,
-	// with the bar saying so beforehand, and never in a run
-	const id = Number(/^window:(\d+):/.exec(windows.bar.getMediaSourceId())?.[1]);
-	if (!pictured && windows.bar.isVisible() && id > 0) {
-		await say(windows.bar, `step("note", ${JSON.stringify(asideWords("picture", "screenRecording"))})`);
-		await shown("picture");
-		for (const until = Date.now() + 120_000; Date.now() < until; await sleep(200)) if (!["pending", undefined, null].includes((await icon(windows.bar.getBounds(), id)).picture)) break;
 	}
 	await say(windows.bar, `step("finish", ${JSON.stringify(barWords("finish", n))})`);
 	await say(windows.bar, "finish()");

@@ -54,8 +54,10 @@ final class Drag: NSView, NSDraggingSource {
 		Seam.push(["event": "drag", "state": "on"])
 		beginDraggingSession(with: [item], event: event, source: self)
 	}
-	// Finder's: every operation, in the app and outside it
-	func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .every }
+	// copy and link, never move, generic or delete: a drop on the Trash, the desktop or a folder must leave this very bundle in place
+	// (Finder takes generic as a move on one volume)
+	static let mask: NSDragOperation = [.copy, .link]
+	func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { Drag.mask }
 	func draggingSession(_ s: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
 		let said = Drag.ops(operation)
 		Drag.lock.withLock { Drag.on = false; Drag.ended = said }
