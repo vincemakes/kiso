@@ -24,27 +24,33 @@ enum Scroll {
 		return nil
 	}
 
-	static func scroll(_ held: Held, way: Way, window: AXUIElement, pid: pid_t, gate: Gate) -> [String: Any] {
+	static func scroll(_ held: Held, way: Way, window: AXUIElement, windowId: Int?, pid: pid_t, gate: Gate) -> [String: Any] {
 		if let f = Act.fresh(held, window) { return f }
 		guard let area = area(held.element) else { return Act.fail("NO_ROUTE", ["why": "no_scroll_area"]) }
 		let vertical = way == .up || way == .down
 		let (got, _) = AX.batch(area, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute])
 		let origin = AX.point(got[kAXPositionAttribute]) ?? .zero, size = AX.size(got[kAXSizeAttribute]) ?? .zero
 		let frame = CGRect(origin: origin, size: size)
+		var fellFrom: String?
 		// 1. the bar
-		if let bar = AX.element(got[vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute]), AX.settable(bar, kAXValueAttribute),
+		if fellFrom == nil, let bar = AX.element(got[vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute]), AX.settable(bar, kAXValueAttribute),
 			let value = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue {
 			let content = AX.elements(got[kAXChildrenAttribute]).first.flatMap { AX.size(AX.get($0, kAXSizeAttribute).0) } ?? size
 			let to = next(value, way: way, visible: Double(vertical ? size.height : size.width), total: Double(vertical ? content.height : content.width))
 			if to == value { return ["ok": true, "effect": "at_end", "route": "scroll_bar", "from": value, "to": value] }
+			let marks = Marks(area, view: frame)
 			guard gate.claim() else { return Act.notSent }
 			let r = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: to))
 			if r != .success { return Act.sentAnswer(r, [:]) }
 			let now = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue ?? -1
-			return abs(now - to) < 0.001 ? ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now] : Act.fail("UNCERTAIN", ["result": "uncertain", "why": "bar_reads_otherwise"])
+			// the bar's own value is not the page: a view may take the value and not move (Preview, computer-compare 2026-12-29),
+			// so the page's content is read back; only what moved is "scrolled", and a page that did not move goes on to the wheel
+			if let by = marks.moved() { return ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now, "moved": by] }
+			if marks.empty { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": "scroll_bar", "why": "content_unread", "from": value, "to": now]) }
+			fellFrom = "scroll_bar_did_not_move"
 		}
 		// 2. by the page: an element about one view past the visible edge, scrolled into view, and the page read back
-		if way == .up || way == .down, let aim = target(area, view: frame, way: way, read: { e in
+		if fellFrom == nil, way == .up || way == .down, let aim = target(area, view: frame, way: way, read: { e in
 			let (got, r) = AX.batch(e, [kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute])
 			guard r == .success else { return nil }
 			let f = AX.point(got[kAXPositionAttribute]).flatMap { p in AX.size(got[kAXSizeAttribute]).map { CGRect(origin: p, size: $0) } }
@@ -61,11 +67,54 @@ enum Scroll {
 		let amount = Int32((vertical ? size.height : size.width) * 0.9)
 		let delta = (way == .down || way == .right) ? -amount : amount
 		guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: vertical ? delta : 0, wheel2: vertical ? 0 : delta, wheel3: 0) else { return Act.fail("NO_ROUTE", ["why": "no_event"]) }
-		wheel.location = CGPoint(x: frame.midX, y: frame.midY)
-		let marker = AX.elements(got[kAXChildrenAttribute]).first, before = marker.flatMap(position)
+		let at = CGPoint(x: frame.midX, y: frame.midY)
+		wheel.location = at
+		// named to its window, as a point's events are: a wheel event without the window's number reaches no window not in front
+		if let number = windowId {
+			let origin = Point.frame(window).origin
+			wheel.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(number))
+			wheel.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(number))
+			wheel.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(number))
+			_ = Behind.setWindowPoint(wheel, CGPoint(x: at.x - origin.x, y: at.y - origin.y))
+		}
+		let marks = Marks(area, view: frame)
 		guard gate.claim() else { return Act.notSent }
 		wheel.postToPid(pid)
-		return moved(before, settled(before) { marker.flatMap(position) }, "wheel_to_pid")
+		var answer = marks.empty ? Act.fail("UNCERTAIN", ["result": "uncertain", "route": "wheel_to_pid", "why": "content_unread"])
+			: marks.moved().map { ["ok": true, "effect": "scrolled", "route": "wheel_to_pid", "moved": $0] as [String: Any] }
+			?? Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": "wheel_to_pid", "message": "The scroll was sent and nothing moved: the area may be at its end."])
+		if let f = fellFrom { answer["first"] = f }
+		return answer
+	}
+
+	/// Up to 40 elements shown in the view, each with where it was: what the page's content did is read from them, not from a bar.
+	struct Marks {
+		let held: [(AXUIElement, CGPoint)]
+		var empty: Bool { held.isEmpty }
+		init(_ area: AXUIElement, view: CGRect) {
+			var out: [(AXUIElement, CGPoint)] = [], queue = AX.elements(AX.get(area, kAXChildrenAttribute).0), read = 0
+			while !queue.isEmpty, out.count < 40, read < 400 {
+				let e = queue.removeFirst(); read += 1
+				let (got, r) = AX.batch(e, [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute])
+				guard r == .success else { continue }
+				let role = got[kAXRoleAttribute] as? String ?? ""
+				if let p = AX.point(got[kAXPositionAttribute]), let z = AX.size(got[kAXSizeAttribute]), CGRect(origin: p, size: z).intersects(view),
+					role != kAXScrollBarRole, z.height < view.height * 2 { out.append((e, p)) }
+				if role != kAXScrollBarRole { queue.append(contentsOf: AX.elements(got[kAXChildrenAttribute]).prefix(60)) }
+			}
+			held = out
+		}
+		/// How far most of them moved, read until they move or for 0.4 s; nil when none moved.
+		func moved(within: Double = 0.4) -> [Int]? {
+			let end = Date().addingTimeInterval(within)
+			repeat {
+				var counts: [[Int]: Int] = [:]
+				for (e, p) in held { if let q = AX.point(AX.get(e, kAXPositionAttribute).0) { let d = [Int((q.x - p.x).rounded()), Int((q.y - p.y).rounded())]; if d != [0, 0] { counts[d, default: 0] += 1 } } }
+				if let best = counts.max(by: { $0.value < $1.value }) { return best.key }
+				Thread.sleep(forTimeInterval: 0.03)
+			} while Date() < end
+			return nil
+		}
 	}
 
 	private static func position(_ e: AXUIElement) -> CGPoint? { AX.point(AX.get(e, kAXPositionAttribute).0) }

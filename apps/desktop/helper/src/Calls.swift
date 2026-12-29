@@ -361,7 +361,7 @@ final class Helper {
 			return pressed
 		case "scroll":
 			guard let way = (req["direction"] as? String).flatMap(Scroll.Way.init) else { return err("BAD_REQUEST", ["why": "direction"]) }
-			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, windowId: page.windowId, pid: page.pid, gate: gate) }) { $0 }
 		default: break
 		}
 		return engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 }
