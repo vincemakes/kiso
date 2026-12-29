@@ -17,10 +17,19 @@ enum Behind {
 	private static let record = sym(sky, "SLPSPostEventRecordTo", PostRecord.self)
 	private static let slPost = sym(sky, "SLEventPostToPid", PostToPid.self)
 	private static let psnOf = sym(hi, "GetProcessForPID", PsnOf.self)
+	private typealias GetWin = @convention(c) (CGEvent) -> CGPoint
+	private typealias SetWin = @convention(c) (CGEvent, CGPoint) -> Void
+	private static let getWin = sym(sky, "SLEventGetWindowLocation", GetWin.self)
+	private static let setWin = sym(sky, "SLEventSetWindowLocation", SetWin.self)
+
+	/// The event's window-local point (top left), kept apart from its screen place; nil when this macOS has no such call.
+	static func windowPoint(_ e: CGEvent) -> CGPoint? { getWin.map { $0(e) } }
+	/// Sets the event's window-local point (top left); false when this macOS has no such call.
+	static func setWindowPoint(_ e: CGEvent, _ p: CGPoint) -> Bool { guard let setWin else { return false }; setWin(e, p); return true }
 
 	/// The self-test: which of the private calls this macOS has.
 	static var test: [String: Bool] {
-		["focus_record": record != nil && psnOf != nil, "sky_post": slPost != nil, "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess()]
+		["focus_record": record != nil && psnOf != nil, "sky_post": slPost != nil, "window_point": getWin != nil && setWin != nil, "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess()]
 	}
 
 	/// The window server's focus record for one window of one process: 0x01 makes it key in its app's eyes, 0x02 takes that away.

@@ -93,6 +93,14 @@ enum Point {
 				let local = trial.contains("winloc") ? NSPoint(x: at.x - frameNow.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - (at.y - frameNow.minY))
 					: NSPoint(x: at.x - frameNow.minX, y: frameNow.height - (at.y - frameNow.minY))
 				guard let ns = NSEvent.mouseEvent(with: kind, location: local, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window, context: nil, eventNumber: 0, clickCount: n, pressure: [.leftMouseDown, .rightMouseDown, .leftMouseDragged].contains(t) ? 1 : 0), let e = ns.cgEvent else { return nil }
+				if trial.contains("winset") {
+					let was = Behind.windowPoint(e), w = CGPoint(x: at.x - frameNow.minX, y: at.y - frameNow.minY)
+					e.location = at
+					let reset = Behind.windowPoint(e)
+					let set = Behind.setWindowPoint(e, w)
+					seen = ["window_point_built": was.map { [$0.x, $0.y] } as Any, "after_location": reset.map { [$0.x, $0.y] } as Any, "set": set, "now": Behind.windowPoint(e).map { [$0.x, $0.y] } as Any, "location": [e.location.x, e.location.y]]
+					return e
+				}
 				if !trial.contains("keeploc") { e.location = at }
 				return e
 			}
@@ -127,6 +135,7 @@ enum Point {
 	private static let lock = NSLock()
 	nonisolated(unsafe) private static var activates: Set<pid_t> = []
 	nonisolated(unsafe) static var trial: Set<String> = []
+	nonisolated(unsafe) static var seen: [String: Any] = [:]   // what a lab's trial read off its event
 	nonisolated(unsafe) static var frameNow: CGRect = .null   // the page's window frame, for a trial's window-local point
 	static func refused(_ pid: pid_t) -> Bool { lock.lock(); defer { lock.unlock() }; return activates.contains(pid) }
 
@@ -257,7 +266,7 @@ enum Point {
 		guard proof.contains("events") else { return notYet }
 		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
 		let uncovered = proof.contains("uncovered")
-		trial = Set(proof).intersection(["fields", "focus", "sky", "nowin", "nsevent", "keeploc", "winloc"])   // a lab's measure only: which parts a point behind needs
+		trial = Set(proof).intersection(["fields", "focus", "sky", "nowin", "nsevent", "keeploc", "winloc", "winset"])   // a lab's measure only: which parts a point behind needs
 		if proof.contains("selftest") {
 			let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
 			let st = CGEventSourceStateID.hidSystemState
@@ -311,7 +320,8 @@ enum Point {
 			if button == .right { ContextMenu.asked(page.pid, conversation: page.conversation) }
 			let watch = button == .right ? ContextMenu.observe(page.pid) : nil; defer { ContextMenu.unobserve(watch, page.pid) }
 			let opened = Date()
-			let sent = post(events(button, count: count, at: screen(c), window: windowId), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
+			var sent = post(events(button, count: count, at: screen(c), window: windowId), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
+			if !trial.isEmpty { sent["seen"] = seen }
 			// a right click by events may open a menu too: never left open
 			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
 			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
