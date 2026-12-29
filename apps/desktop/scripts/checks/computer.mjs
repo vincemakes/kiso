@@ -281,13 +281,29 @@ let slowApp = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allow
 }))
 var t = Date()
 let hungOther = slowApp.keysCheck([1, 2], target: 1, within: 0.5)
-expect(hungOther.refusal == nil && hungOther.unknown == [2] && Date().timeIntervalSince(t) < 0.8, "another app that does not answer in time does not refuse keys, and is named")
+// the mini (2026-12-29): an app left out of the grant and stopped answers unknown, not no, so an unknown app may be one left out
+expect(hungOther.refusal == "keys_unprovable" && hungOther.unknown == [2] && Date().timeIntervalSince(t) < 0.8, "another app that does not answer in time refuses keys, and is named")
 t = Date()
 expect(slowApp.keysCheck([1, 2], target: 2, within: 0.5).refusal == "keys_unprovable", "the app the key goes to, not answering: refused")
 t = Date()
 expect(slowApp.keysCheck([1, 3, 4, 5], target: 1, within: 0.5).refusal == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 0.3, "an app turned away, never asked before, refuses keys at its first press")
 expect(slowApp.keysCheck([1, 2, 3], target: 1, within: 0.5).refusal == "keys_under_per_app_grant", "a no refuses even with another app unknown")
 expect(Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true })).keysCheck([1, 4, 5], target: 4).refusal == nil, "every app allowed: keys may go")
+
+// an app macOS turns away may be one it is still asking about ("ask every time", undecided): no public call tells the two apart, so
+// the answer says both, and the next call asks afresh, so it recovers once the person presses Allow
+let notYet = Helper.notByMacos("Kiso Proof A")
+expect(notYet["error"] as? String == "NOT_ALLOWED_BY_MACOS" && notYet["may_be_asking"] as? Bool == true && (notYet["message"] as? String ?? "").contains("Allow"), "a refusal by macOS says macOS may be asking, and to press Allow")
+var answers = [false, true]
+let asking = Allowed(probe: { _ in answers.removeFirst() })
+expect(asking.now(9) == false && asking.now(9) == true, "once allowed, the next ask says yes: nothing of the no is kept")
+
+// open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
+var reads = 0
+t = Date()
+expect(Helper.launched({ reads += 1; return reads > 3 }, within: 1) && Date().timeIntervalSince(t) < 0.5, "an app that finishes launching is waited for")
+t = Date()
+expect(!Helper.launched({ false }, within: 0.2) && Date().timeIntervalSince(t) < 0.4, "one that does not finish in time is not waited for longer")
 
 // set refuses what type and press refuse
 expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}", enabled: true), replaceWhole: true) == "password_field", "set refuses a field that shows a run of mask characters")
@@ -307,7 +323,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 19, out);
+	assert.equal(out.trim().split("\n").length, 23, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

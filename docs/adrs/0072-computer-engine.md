@@ -54,11 +54,16 @@
   (`kAXErrorActionUnsupported`, `kAXErrorAPIDisabled`); every other, and a deadline passed, is `uncertain`, and the action is never
   sent again. `kAXErrorInvalidUIElement` is among the others: a press that closes its own window may answer it after acting.
 - **Keys under macOS's per-app grant.** Before a key, every running app is asked afresh, at once, with one wait of at most 0.5 s.
-  Any app turned away refuses keys (`keys_under_per_app_grant`): a per-app grant is in use. The app the key goes to must itself
-  answer yes in that ask (`keys_unprovable`). Another app that has not answered by then does not refuse: an app left out of the
-  grant answers no at once, so an unknown one is busy or hung, and the key goes by `postToPid` to the one process whose element and
-  window were just proven focused. The unknown apps are named in the answer, for main to log. So one hung app does not block every
-  key on the Mac. The mini proves both halves: keys in one app go while another is stopped, and an app left out answers no at once.
+  Any app turned away refuses keys (`keys_under_per_app_grant`): a per-app grant is in use. Every app must answer yes in that ask
+  (`keys_unprovable`), and the unknown ones are named in the answer. An earlier version let an unknown app other than the target
+  through, on the premise that an app left out of the grant answers no at once. The mini disproved it on 2026-12-29: test app B,
+  left out and stopped, answered unknown in 256 ms, since the process asked makes the decision. So, as this ADR said beforehand,
+  keys refuse unknown apps again, and one hung app blocks keys on the whole Mac until it answers.
+- **"Ask every time" under the per-app grant.** An app just chosen in System Settings starts undecided: macOS asks the person in a
+  window, and until then Accessibility refuses it just as it refuses an app left out. No public call tells the two apart, so
+  `NOT_ALLOWED_BY_MACOS` says both (`may_be_asking`: press Allow in macOS's window, or choose the app). Nothing of a no is kept: the
+  next call asks afresh, and works once the person presses Allow. That allowance lasts a while only, so the question comes back.
+- **An app still launching** answers Accessibility only once it has finished: `open` waits for that, at most 1.5 s of its 4 s.
 - **Grants and pages belong to a conversation** (ADR-0071): a page of one is `NOT_ALLOWED` for another.
 - **Electron apps** build their tree for Accessibility only when asked to, so a look would show an empty window. When `open` makes
   a page of an app that holds `Electron Framework.framework`, the helper reads `AXManualAccessibility` and sets it only if it is not
@@ -99,9 +104,7 @@
   - set into the password field refused;
   - an old snapshot refused;
   - a button that closes its own window: ok or `uncertain`, never a plain error;
-  - keys with one hung app (test app B stopped) and no per-app grant in use: every key in A goes over 6 s, and B is named as
-    unknown; under the per-app grant, B left out and stopped is refused by macOS at once (if not, keys go back to refusing unknown
-    apps);
+  - keys with one hung app (test app B stopped): no key in A goes, B is named as unknown, and keys go again once B answers;
   - a button in a sheet: whether its window is the page's, and the click lands or is refused, never sent elsewhere;
   - a press that opens a modal alert: ok or `uncertain`, never `not_sent`, and how long `AXPress` took;
   - how long connecting takes with every pin checked;

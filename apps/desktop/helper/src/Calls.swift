@@ -177,8 +177,10 @@ final class Helper {
 		}
 	}
 
-	private func notByMacos(_ app: NSRunningApplication) -> [String: Any] {
-		err("NOT_ALLOWED_BY_MACOS", ["app": app.localizedName ?? "", "message": "macOS lets Kiso Computer act only on the apps chosen in System Settings, and this one is not among them."])
+	/// Turned away by macOS: the app is not among those chosen, or macOS is asking about it ("ask every time"), which no public call
+	/// tells apart. Nothing of the no is kept, so the next call works once the person presses Allow; that allowance is for a while only.
+	static func notByMacos(_ name: String) -> [String: Any] {
+		["ok": false, "error": "NOT_ALLOWED_BY_MACOS", "app": name, "may_be_asking": true, "message": "macOS does not let Kiso Computer act on \(name) now. If a macOS window asks whether Kiso Computer may use it, press Allow, then try again; otherwise choose it in System Settings."]
 	}
 
 	private func grant(_ req: [String: Any], _ conversation: String) -> [String: Any] {
@@ -193,7 +195,7 @@ final class Helper {
 		}
 		// an app signed ad hoc is granted only when main says so, and then as this build of it only
 		if id.adhoc && req["adhoc"] as? Bool != true { return err("REFUSED", ["why": Apps.Refusal.adhocNotAsked.rawValue, "cdhash": id.cdhash ?? ""]) }
-		if allowed.now(app.processIdentifier) == false { return notByMacos(app) }
+		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
 		let level = want == .use && ceiling == .use ? Apps.Level.use : .look
 		locked { grants[conversation, default: [:]][b] = Grant(level: level, identity: id) }
 		return ["ok": true, "level": level.rawValue, "signed": id.signed, "cdhash": id.cdhash ?? NSNull()]
@@ -203,11 +205,13 @@ final class Helper {
 	private func open(_ req: [String: Any], _ conversation: String) -> [String: Any] {
 		guard let b = req["bundle_id"] as? String, let g = locked({ grants[conversation]?[b] }), let app = running(b) else { return err("NOT_ALLOWED") }
 		guard case .success(let now) = Apps.identity(pid: app.processIdentifier, bundleId: b), now == g.identity else { return err("NOT_ALLOWED", ["why": "not_the_app_granted"]) }
-		if allowed.now(app.processIdentifier) == false { return notByMacos(app) }
+		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
 		if let g = permissionGone() { return g }
 		let pid = app.processIdentifier
 		let electron = Helper.electron(app)
-		return engine(workers.run(pid, "open", within: 2.5) { () -> (Bool, Result<(AXUIElement, Int?)?, AXFailure>) in
+		return engine(workers.run(pid, "open", within: 4) { () -> (Bool, Result<(AXUIElement, Int?)?, AXFailure>) in
+			// an app just started answers Accessibility only once it has finished launching
+			_ = Helper.launched({ NSRunningApplication(processIdentifier: pid)?.isFinishedLaunching ?? true })
 			// an Electron app builds its tree for Accessibility only when asked to: see ADR-0072 §2
 			let a = AX.app(pid), key = "AXManualAccessibility" as CFString
 			let turned = electron && Helper.switchOn(read: { AX.get(a, key as String).0 as? Bool }, set: { AXUIElementSetAttributeValue(a, key, kCFBooleanTrue) })
@@ -231,7 +235,7 @@ final class Helper {
 
 	private func look(_ id: Int, _ conversation: String, picture: Bool) -> [String: Any] {
 		guard let page = checkPage(id, conversation, use: false) else { return err("NOT_ALLOWED") }
-		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return notByMacos(app) }
+		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		return engine(workers.run(page.pid, "look", within: Look.within + 0.5) { Look.take(page.window) }) { taken in
 			let (elements, truncated, e) = taken
 			if let e, e != .cannotComplete || elements.isEmpty { return err(e == .cannotComplete ? "APP_NOT_RESPONDING" : AX.code(e)) }
@@ -287,7 +291,7 @@ final class Helper {
 		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
 		guard let id = req["page"] as? Int, let snapId = req["snapshot"] as? String else { return err("BAD_REQUEST") }
 		guard let page = checkPage(id, conversation, use: true) else { return err("NOT_ALLOWED") }
-		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return notByMacos(app) }
+		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		if call == "press" {
 			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
 			if mods.isEmpty ? !keys.contains(key) : !combos.contains((mods + [key]).joined(separator: "+")) { return err("REFUSED", ["why": "shortcut_not_on_list"]) }
@@ -325,6 +329,16 @@ final class Helper {
 		return engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 }
 	}
 
+	/// Waits, at most `within`, for an app to finish launching: true once it has.
+	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool {
+		let end = Date().addingTimeInterval(within)
+		while !finished() {
+			if Date() >= end { return false }
+			Thread.sleep(forTimeInterval: 0.05)
+		}
+		return true
+	}
+
 	/// An app built on Electron: its tree is empty to Accessibility until AXManualAccessibility is set.
 	static func electron(_ app: NSRunningApplication) -> Bool {
 		guard let url = app.bundleURL else { return false }
@@ -343,15 +357,14 @@ final class Helper {
 	}
 
 	/// Whether a key may go while macOS may grant per app. Every app is asked afresh at once, with one wait. A definite no from any
-	/// app refuses (`keys_under_per_app_grant`): a per-app grant is in use. The app the key goes to must itself answer yes in the same
-	/// ask (`keys_unprovable`). Another app still unknown after the wait does not refuse: an app left out of the grant answers no at
-	/// once, so unknown means busy or hung, and the key goes by postToPid to the one process whose element and window were just
-	/// proven focused. The unknown apps are returned, so that main can log them.
+	/// app refuses (`keys_under_per_app_grant`): a per-app grant is in use. Every app must answer yes in that ask (`keys_unprovable`):
+	/// an app left out of the grant and not answering is unknown, not no (the mini, 2026-12-29), so an unknown app may be one left out.
+	/// The unknown apps are returned, so that main can log them.
 	func keysCheck(_ pids: [pid_t], target: pid_t, within: Double = 0.5) -> (refusal: String?, unknown: [pid_t]) {
 		let now = allowed.all(Array(Set(pids + [target])), within: within)
 		let unknown = now.filter { $0.value == nil }.map { $0.key }.sorted()
 		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", unknown) }
-		if now[target] != .some(true) { return ("keys_unprovable", unknown) }
+		if !unknown.isEmpty || now[target] != .some(true) { return ("keys_unprovable", unknown) }
 		return (nil, unknown)
 	}
 
