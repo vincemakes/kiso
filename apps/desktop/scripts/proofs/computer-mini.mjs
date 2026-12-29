@@ -618,14 +618,20 @@ if (from === 1) {
 			await sleep(1_000);
 			check(r.ok === true && front() === A.id, `Show brings the held app forward (${r.error ?? "ok"}, front ${front()})`);
 			check((await call({ call: "overlay", conversation: "another", page: page.page, show: true })).error === "NOT_ALLOWED", "and only for the conversation that opened the page");
-			// the end of a run is a stop; the page stays, and the next turn on it still has its marks and may act
+			// the end of a run is a stop: a page the model held loses its marks (nobody works there); an act before a look is refused
+			// LOOK_FIRST, and the look puts the marks back before anything is done
+			look = await lookA(false);
+			const held = ours().some(([o]) => o === "Kiso Computer");
 			await call({ call: "stop" });
 			await sleep(800);
-			const ended = ours();
-			look = await lookA(false);
+			const ended = ours().some(([o]) => o === "Kiso Computer");
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+			check(held && !ended && r.error === "LOOK_FIRST", `after a run's stop the marks are gone, and an act before a look is refused (${held} then ${ended}, ${r.error ?? r.effect})`);
+			look = await lookA(false);
 			await sleep(300);
-			check(ended.some(([o]) => o === "Kiso Computer") && r.ok === true && ours().some(([o]) => o === "Kiso Computer"), `a second turn on the same page has its marks, and acts (${ended.length} panels after the stop, then ${r.error ?? r.effect})`);
+			const back = ours().some(([o]) => o === "Kiso Computer");
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+			check(back && r.ok === true, `a look puts the marks back, then the act goes (${back}, ${r.error ?? r.effect})`);
 			quit(aPid);
 			aPid = undefined;
 			await sleep(1_500);
