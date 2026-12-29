@@ -92,6 +92,31 @@ test("the permission guide: the bar's place on any screen, the next step, and wh
 	assert.equal(logoShown({ ok: true, window: null, windows: 0, password: false }, false), false, "nor when Settings is closed");
 });
 
+test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the drags left", async () => {
+	const { follow, fresh, drags, cardWords, barWords } = await import("../../dist/computer/place.js");
+	const here = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false }, none = { ok: true, window: null, windows: 0, password: false };
+	const run = (answers) => { let w = fresh(), said; for (const a of answers) [said, w] = follow(w, a); return said; };
+	assert.equal(run(Array(100).fill(none)), "wait", "a cold start of System Settings: 10 s with no window yet is still waiting, not closed");
+	assert.equal(run(Array(150).fill(none)), "closed", "15 s and no window ever: closed");
+	assert.equal(run([here, ...Array(14).fill(none)]), "wait", "seen, then gone for 1.4 s: waiting");
+	assert.equal(run([here, ...Array(15).fill(none)]), "closed", "seen, then gone for 1.5 s: closed");
+	const failing = { ok: false, error: "HELPER_GONE" };
+	assert.equal(run([here, ...Array(4).fill(failing)]), "wait", "a helper that cannot answer is not a closed window");
+	assert.equal(run([here, ...Array(5).fill(failing)]), "failed", "and after five tries the guide ends, failed");
+	assert.equal(run([here, ...Array(4).fill(failing), here, ...Array(4).fill(failing)]), "wait", "an answer in between starts the count again");
+	assert.equal(drags({ accessibility: false, screenRecording: false }), 2);
+	assert.equal(drags({ accessibility: true, screenRecording: false }), 1);
+	assert.equal(drags({ accessibility: true, screenRecording: true }), 0);
+	assert.deepEqual(cardWords("first", 2), ["Let Kiso use your apps", "macOS asks you to allow it. It takes two drags,\nand Kiso shows you where."]);
+	assert.deepEqual(cardWords("first", 1), ["Let Kiso use your apps", "macOS asks you to allow it. It takes one drag,\nand Kiso shows you where."]);
+	assert.deepEqual(cardWords("updated", 1), ["Kiso was updated", "macOS asks you to allow it again. It takes one drag,\nand Kiso shows you where."]);
+	assert.equal(cardWords("closed", 2)[0], "System Settings was closed");
+	assert.deepEqual(barWords("accessibility", 2), ["Drag Kiso Computer up into the list", "Accessibility, so it can use your apps"]);
+	assert.deepEqual(barWords("screenRecording", 2), ["And once more", "Screen Recording, so it can see their windows"]);
+	assert.deepEqual(barWords("screenRecording", 1), ["Drag Kiso Computer up into the list", "Screen Recording, so it can see their windows"], "the only drag is not 'once more'");
+	assert.deepEqual(barWords("finish", 2), ["Kiso can use your apps", "Back to your task"]);
+});
+
 /** The helper's files but main.swift, compiled with `probe` as its main; what it prints, one row a line. */
 function compiled(probe) {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-helper-probe-"));

@@ -1,7 +1,7 @@
 /** The permission guide's choices that need no window (ADR-0071): where its bar stands, where the logo points, the next step. */
 
 export type Rect = { x: number; y: number; width: number; height: number };
-export type Permissions = { accessibility?: unknown; screenRecording?: unknown };
+export type Permissions = { ok?: unknown; accessibility?: unknown; screenRecording?: unknown };
 /** System Settings as the helper sees it, with no permission: its window, how many it has (a sheet is one more), macOS asking. */
 export type Settings = { ok: boolean; window?: Rect | null; windows?: number; password?: boolean };
 export type Step = "accessibility" | "screenRecording" | "done";
@@ -24,3 +24,28 @@ export const stepOf = (p: Permissions): Step => (p.accessibility !== true ? "acc
 
 /** The logo passes over System Settings only while it has its one window, macOS asks for no password, and no drag is under way. */
 export const logoShown = (s: Settings, dragging: boolean): boolean => !dragging && s.ok && s.window != null && s.windows === 1 && s.password !== true;
+
+/** What the guide knows of System Settings since it opened a page: whether its window was seen, how long gone, how many failures. */
+export type Watch = { seen: boolean; gone: number; failed: number };
+export const fresh = (): Watch => ({ seen: false, gone: 0, failed: 0 });
+/** One answer of `settings`, every 100 ms: closed only after the window was seen and went for 1.5 s, or never came in 15 s (a cold
+ *  start can be slow); a helper that cannot answer is its own case, failed after five tries in a row. */
+export function follow(w: Watch, s: Settings): ["here" | "wait" | "closed" | "failed", Watch] {
+	if (!s.ok) return [w.failed >= 4 ? "failed" : "wait", { ...w, failed: w.failed + 1 }];
+	if (s.window != null) return ["here", { seen: true, gone: 0, failed: 0 }];
+	const gone = w.gone + 1;
+	return [gone >= (w.seen ? 15 : 150) ? "closed" : "wait", { ...w, gone, failed: 0 }];
+}
+
+/** How many drags are left. */
+export const drags = (p: Permissions): number => (p.accessibility === true ? 0 : 1) + (p.screenRecording === true ? 0 : 1);
+const many = (n: number): string => (n === 1 ? "one drag" : "two drags");
+export function cardWords(mode: "first" | "updated" | "closed", n: number): [string, string] {
+	if (mode === "closed") return ["System Settings was closed", "Kiso still needs your permission.\nContinue opens it where you left off."];
+	return mode === "updated" ? ["Kiso was updated", `macOS asks you to allow it again. It takes ${many(n)},\nand Kiso shows you where.`] : ["Let Kiso use your apps", `macOS asks you to allow it. It takes ${many(n)},\nand Kiso shows you where.`];
+}
+export function barWords(step: Step | "finish", n: number): [string, string] {
+	if (step === "finish") return ["Kiso can use your apps", "Back to your task"];
+	if (step === "accessibility") return ["Drag Kiso Computer up into the list", "Accessibility, so it can use your apps"];
+	return [n === 1 ? "Drag Kiso Computer up into the list" : "And once more", "Screen Recording, so it can see their windows"];
+}

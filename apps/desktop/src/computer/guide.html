@@ -9,7 +9,7 @@ body{font:13px/1.45 -apple-system,"SF Pro Text",sans-serif;color:#1b1c20;--card:
 @media (prefers-color-scheme:dark){body{color:#f2f2f5;--card:#232428;--soft:#34353a;--mute:#a3a5ad;--next:linear-gradient(#fafafc,#dcdde2);--on-next:#1b1c20;--dot:#4a4c53;--now:#f2f2f5;--glass:rgba(40,41,46,.86)}}
 section{display:none;position:absolute;inset:0}body.card #card,body.bar #bar,body.ghost #ghost{display:block}
 #card .c{position:absolute;left:30px;top:30px;width:400px;min-height:330px;border-radius:24px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.1),0 18px 40px rgba(22,26,38,.18);text-align:center;padding:30px 34px}
-#card img{width:92px;height:92px}#card h2{font-size:19px;font-weight:600;margin:10px 0 8px}#card p{color:var(--mute);font-size:13.5px;line-height:1.55}
+#card img{width:92px;height:92px}#card h2{font-size:19px;font-weight:600;margin:10px 0 8px}#card p{color:var(--mute);font-size:13.5px;line-height:1.55;white-space:pre-line}
 .btns{display:flex;gap:10px;justify-content:center;margin-top:24px}button{font:inherit;font-size:13.5px;border:0;padding:9px 20px;border-radius:12px;color:inherit;background:var(--soft);cursor:default}
 button.next{color:var(--on-next);background:var(--next)}button:focus-visible{outline:2px solid #2f6bff;outline-offset:2px}
 #bar .b{position:absolute;inset:0;border-radius:22px;background:var(--glass);-webkit-backdrop-filter:blur(24px);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 0 .5px rgba(22,26,38,.12);display:flex;align-items:center;padding:0 22px 0 88px}
@@ -34,9 +34,7 @@ button.next{color:var(--on-next);background:var(--next)}button:focus-visible{out
 	<div id="slot"></div><img id="drag" draggable="true" data-logo alt="Kiso Computer: drag it into the list in System Settings">
 	<div id="ok" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.3 5 8.7 9.6 3.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 	<div class="t">
-		<div id="accessibility"><b>Drag Kiso Computer up into the list</b><small>Accessibility, so it can use your apps</small></div>
-		<div id="screenRecording"><b>And once more</b><small>Screen Recording, so it can see their windows</small></div>
-		<div id="finish"><b>Kiso can use your apps</b><small>Back to your task</small></div>
+		<div id="accessibility"><b></b><small></small></div><div id="screenRecording"><b></b><small></small></div><div id="finish"><b></b><small></small></div>
 	</div>
 	<div class="dots" aria-hidden="true"><i id="d-accessibility"></i><i id="d-screenRecording"></i></div>
 </div></section>
@@ -46,17 +44,15 @@ const view = location.hash.slice(1), $ = (i) => document.getElementById(i);
 document.body.className = view;
 // what the person chose, said by the address alone, then the address set back
 const tell = (what) => { location.hash = what; location.hash = view; };
-const CARD = {
-	first: ["Let Kiso use your apps", "macOS asks you to allow it. It takes two drags,<br>and Kiso shows you where."],
-	updated: ["Kiso was updated", "macOS asks you to allow it again. It takes two drags,<br>and Kiso shows you where."],
-	closed: ["System Settings was closed", "Kiso still needs your permission.<br>Continue opens it where you left off."],
-};
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let path = null, started = 0;
 window.kiso = {
-	logo(data, updated) { for (const i of document.querySelectorAll("[data-logo]")) i.src = data; if (view === "card") kiso.card(updated ? "updated" : "first"); },
-	card(mode) { const [h, p] = CARD[mode]; $("h").textContent = h; $("p").innerHTML = p; },
-	step(s) {
+	// the words are main's (place.ts), set as text
+	logo(data) { for (const i of document.querySelectorAll("[data-logo]")) i.src = data; },
+	card(h, p) { $("h").textContent = h; $("p").textContent = p; },
+	step(s, [b, small]) {
+		$(s).querySelector("b").textContent = b;
+		$(s).querySelector("small").textContent = small;
 		for (const t of document.querySelectorAll(".t>div")) t.classList.toggle("on", t.id === s);
 		// a step comes only after those before it are on: Accessibility first
 		if (s !== "accessibility") $("d-accessibility").classList.replace("now", "ok") || $("d-accessibility").classList.add("ok");
@@ -64,7 +60,7 @@ window.kiso = {
 		$("bar").setAttribute("aria-label", $(s).innerText.replace("\n", ": "));
 	},
 	done(s) { $(`d-${s}`).classList.replace("now", "ok"); document.body.classList.remove("dragging"); },
-	finish() { kiso.step("finish"); document.body.classList.add("finished"); },
+	finish() { document.body.classList.add("finished"); },
 	way(p) { path = p; started = performance.now(); },
 };
 $("go").onclick = () => tell("continue");

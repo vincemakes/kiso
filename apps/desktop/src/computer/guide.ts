@@ -1,7 +1,7 @@
 import { BrowserWindow, nativeImage, screen, shell } from "electron";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
-import { barPlace, listPoint, logoShown, type Permissions, type Settings, type Step, stepOf } from "./place.js";
+import { barPlace, barWords, cardWords, drags, follow, fresh, listPoint, logoShown, type Permissions, type Settings, type Step, stepOf } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
@@ -52,9 +52,10 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			// at once, while the person's button is still down: the real app, the file the permission is for
 			windows.bar.webContents.startDrag({ file: o.app, icon: logo.resize({ width: 64 }) });
 			dragUntil = Date.now() + 6_000;
+			void o.shown?.("drag", windows);
 		});
 		await w.loadFile(page, { hash: name });
-		await w.webContents.executeJavaScript(`kiso.logo(${JSON.stringify(logo.toDataURL())}, ${o.updated === true})`);
+		await w.webContents.executeJavaScript(`kiso.logo(${JSON.stringify(logo.toDataURL())})`);
 	}
 	const say = (w: BrowserWindow, js: string): Promise<unknown> => w.webContents.executeJavaScript(`kiso.${js}`).catch(() => undefined);
 	const shown = async (state: string): Promise<void> => void (await o.shown?.(state, windows));
@@ -81,10 +82,15 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	};
 	if ("failed" in link) return end("failed");
 
-	const ask = async (mode: string): Promise<boolean> => {
+	// read first: with nothing left to allow there is no card at all, and the card and the bar say how many drags are left
+	let perms = (await call({ call: "status" })) as Permissions;
+	if (perms.ok !== true) return end("failed");
+	const n = drags(perms);
+	if (n === 0) return end("done");
+	const ask = async (mode: "first" | "updated" | "closed"): Promise<boolean> => {
 		windows.bar.hide();
 		windows.ghost.hide();
-		await say(windows.card, `card(${JSON.stringify(mode)})`);
+		await say(windows.card, `card(...${JSON.stringify(cardWords(mode, drags(perms)))})`);
 		windows.card.center();
 		windows.card.show();
 		await shown(`card-${mode}`);
@@ -94,25 +100,24 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	};
 	if (!(await ask(o.updated === true ? "updated" : "first"))) return end("not_now");
 
-	let perms = (await call({ call: "status" })) as Permissions;
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
 		await (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
-		await say(windows.bar, `step(${JSON.stringify(step)})`);
-		let tick = 0, gone = 0, way = "";
+		await say(windows.bar, `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})`);
+		let tick = 0, way = "", watch = fresh(), said: string;
 		for (; stepOf(perms) === step; tick++) {
 			const s = (await call({ call: "settings" })) as Settings;
-			if (s.window == null) {
-				// System Settings closed half way: asked again, and opened again on Continue
-				if (++gone < 15) {
-					await sleep(100);
-					continue;
-				}
+			[said, watch] = follow(watch, s);
+			if (said === "failed") return end("failed");
+			if (said === "closed") {
+				// System Settings closed half way: asked again, and opened again on Continue, with a cold start's wait again
 				if (!(await ask("closed"))) return end("not_now");
 				await (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
-				gone = 0;
+				watch = fresh();
+			}
+			if (said !== "here" || s.window == null) {
+				await sleep(100);
 				continue;
 			}
-			gone = 0;
 			const bar = barPlace(s.window, screen.getDisplayMatching(s.window).workArea);
 			windows.bar.setBounds(bar);
 			if (!windows.bar.isVisible()) {
@@ -139,6 +144,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 		windows.ghost.hide();
 		await say(windows.bar, `done(${JSON.stringify(step)})`);
 	}
+	await say(windows.bar, `step("finish", ${JSON.stringify(barWords("finish", n))})`);
 	await say(windows.bar, "finish()");
 	if (windows.bar.isVisible()) await shown("finish");
 	await sleep(1_600);
