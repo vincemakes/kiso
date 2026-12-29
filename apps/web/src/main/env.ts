@@ -31,7 +31,8 @@ import type { Notice } from "./approvals.js";
  *   KISO_WEB_SESSIONS    off: the Works this host opens have no sessions tools (default: on; ADR-0062 Amendment 2; a Work follows the host that opens it)
  *   KISO_WEB_TASK_WAKE   off: a task's end does not wake an idle Work (the proofs; the config's taskWake: false too)
  *   KISO_WEB_PORT        the port (default 4317; 0: the system picks), and KISO_WEB_TOKEN the scripts' bearer
- *                            token (default: a fresh one per launch, never printed) — the crash script restarts
+ *                            token (default: a fresh one per launch, never printed; removed from the environment
+ *                            once read, so nothing the host starts inherits it) — the crash script restarts
  *                            the host where a live client expects it
  *
  */
@@ -91,7 +92,10 @@ function noticeLog(): ((n: Notice) => void) | undefined {
 	return log === undefined || log === "" ? undefined : (n) => appendFileSync(log, `${JSON.stringify(n)}\n`);
 }
 
-export async function startFromEnv(options: { readonly port?: number; readonly remote?: Remote | undefined; readonly pickFolder?: PickFolder; readonly browser?: BrowserFor | undefined } = {}): Promise<Host> {
+export async function startFromEnv(options: { readonly port?: number; readonly token?: string; readonly remote?: Remote | undefined; readonly pickFolder?: PickFolder; readonly browser?: BrowserFor | undefined } = {}): Promise<Host> {
+	// the bearer token is the host's: taken (the caller's, else the environment's) and removed, so that nothing this process starts inherits it
+	const token = options.token ?? process.env["KISO_WEB_TOKEN"];
+	delete process.env["KISO_WEB_TOKEN"];
 	const home = process.env["KISO_WEB_DATA"] ?? kisoHome();
 	// the terminal's configuration and sign-in are read from the one root the terminal uses
 	process.env["KISO_HOME"] ??= home;
@@ -116,7 +120,7 @@ export async function startFromEnv(options: { readonly port?: number; readonly r
 		remote: options.remote,
 		...(options.pickFolder !== undefined ? { pickFolder: options.pickFolder } : {}),
 		...(options.browser !== undefined ? { browser: options.browser } : {}),
-		...(process.env["KISO_WEB_TOKEN"] !== undefined ? { token: process.env["KISO_WEB_TOKEN"] } : {}),
+		...(token !== undefined ? { token } : {}),
 		sanitizer: process.env["KISO_WEB_SANITIZER"] === "default" ? "default" : "web",
 		followUps: process.env["KISO_WEB_FOLLOWUP"] !== "off",
 		// as the terminal: `taskWake: false` in the shared configuration turns wakes off; KISO_WEB_TASK_WAKE=off too (the proofs)

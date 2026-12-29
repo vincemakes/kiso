@@ -27,5 +27,5 @@ declare module "@vincemakes/kiso-web/dist/main/env.js" {
 		readonly approvals: readonly { readonly decide: (call: { readonly name: string; readonly input: Readonly<Record<string, unknown>> }, ctx: ToolContext) => Promise<{ readonly action: "allow" | "ask" | "abstain" }> }[];
 		readonly tools: readonly { readonly name: string; readonly description: string; readonly parameters: object; readonly execute: (input: unknown, ctx: ToolContext) => Promise<ToolResult> }[];
 	}
-	export function startFromEnv(options: { readonly port?: number; readonly pickFolder?: () => Promise<string | null>; readonly browser?: ((work: BrowserWork) => Extension) | undefined }): Promise<Host>;
+	export function startFromEnv(options: { readonly port?: number; readonly token?: string; readonly pickFolder?: () => Promise<string | null>; readonly browser?: ((work: BrowserWork) => Extension) | undefined }): Promise<Host>;
 }

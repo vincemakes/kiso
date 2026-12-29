@@ -239,6 +239,7 @@
   "packages/tools-node/tests/dc54-search-budget.test.ts",
   "packages/tools-node/tests/edit-fields.test.ts",
   "packages/tools-node/tests/hardening.test.ts",
+  "packages/tools-node/tests/host-token-strip.test.ts",
   "packages/tools-node/tests/list-dir-glob-0472.test.ts",
   "packages/tools-node/tests/note-reach.test.ts",
   "packages/tools-node/tests/process.test.ts",

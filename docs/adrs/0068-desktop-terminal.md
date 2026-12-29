@@ -112,7 +112,7 @@ The shell starts as the person's login shell (`$SHELL -l`, `/bin/zsh` when unset
 
 | Removed | Why |
 |---|---|
-| every `KISO_*` (KISO_HOME, KISO_DESKTOP_*, KISO_WEB_*, KISO_NO_UPDATE_CHECK) | Kiso's own; `KISO_WEB_TOKEN` and `KISO_WEB_PORT` are set only on the host child (host.ts), never on main, but the rule removes the whole family anyway |
+| every `KISO_*` (KISO_HOME, KISO_DESKTOP_*, KISO_WEB_*, KISO_NO_UPDATE_CHECK) | Kiso's own; `KISO_WEB_TOKEN` and `KISO_WEB_PORT` are told to the host child by message (host.ts), in no environment, but the rule removes the whole family anyway |
 | every `ELECTRON_*` (ELECTRON_RUN_AS_NODE, ELECTRON_NO_ATTACH_CONSOLE, ELECTRON_ENABLE_LOGGING …) | Electron's switches; `ELECTRON_RUN_AS_NODE` would turn any Electron app the person starts into Node |
 | every `npm_*` (npm_config_*, npm_package_*, npm_lifecycle_*) | set when the app is started by `npm run`; `npm_config_*` can carry a registry auth token |
 | `__CFBundleIdentifier` | names Kiso as the launching app (`__CF_USER_TEXT_ENCODING`, the person's text encoding, is kept) |
