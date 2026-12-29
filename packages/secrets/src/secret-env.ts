@@ -30,6 +30,8 @@ export const SHELL_STRIP_EXACT: ReadonlySet<string> = new Set([
 	"OPENAI_BASE_URL",
 	"ANTHROPIC_MODEL",
 	"OPENAI_MODEL",
+	// the web host's bearer token is the host's own: no child it starts gets it
+	"KISO_WEB_TOKEN",
 ]);
 
 /** The environment a child process may see: `env` minus the exact list,

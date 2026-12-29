@@ -8,6 +8,8 @@ import type { FromComputer } from "./computer-tool.js";
  */
 
 export type ToHost =
+	/** where to listen and the bearer token, the answer to "waiting": by message, so that neither is in the host's environment */
+	| { readonly type: "start"; readonly port: number; readonly token: string }
 	| { readonly type: "stop" }
 	/** asks how many runs are going, or for a one-time connect code; the answer carries the same id */
 	| { readonly type: "running" | "code"; readonly id: number }
@@ -16,6 +18,8 @@ export type ToHost =
 	| { readonly type: "browser" | "computer"; readonly id: number; readonly reply: BrowserReply };
 
 export type FromHost =
+	/** the host listens for messages and waits for "start" */
+	| { readonly type: "waiting" }
 	| { readonly type: "ready"; readonly origin: string; readonly port: number }
 	| { readonly type: "failed"; readonly message: string }
 	| { readonly type: "answer"; readonly id: number; readonly value: number | string }

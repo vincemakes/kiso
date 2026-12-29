@@ -125,5 +125,7 @@ describe("the moved rules are unchanged", () => {
 	});
 	it("the child-environment strip", () => {
 		expect(strippedShellEnv({ OPENAI_API_KEY: "a", FOO_AUTH_TOKEN: "b", MINE: "c", PATH: "/bin" }, ["MINE"])).toEqual({ PATH: "/bin" });
+		// the host's bearer token is the host's: no child gets it
+		expect(strippedShellEnv({ KISO_WEB_TOKEN: "t", KISO_WEB_PORT: "4377", PATH: "/bin" })).toEqual({ KISO_WEB_PORT: "4377", PATH: "/bin" });
 	});
 });

@@ -174,6 +174,17 @@ describe("③ MCP bridge: environment", () => {
 		}
 	}, 30_000);
 
+	it("④d the host's token (KISO_WEB_TOKEN) is stripped from the stdio child", async () => {
+		process.env.KISO_WEB_TOKEN = "host-token-not-for-children";
+		try {
+			const ext = await extWith({ mcpServers: { fake: fakeConfig() } });
+			const probe = tool(ext, "mcp__fake__env_probe");
+			expect(String((await probe.execute({ name: "KISO_WEB_TOKEN" }, ctx)).content)).toBe("");
+		} finally {
+			delete process.env.KISO_WEB_TOKEN;
+		}
+	}, 30_000);
+
 	it("④c declaring nothing is exactly the pre-F7 behaviour — a standalone load is not weakened", async () => {
 		process.env.OPENAI_API_KEY = "sk-suffix";
 		process.env.REVIEW_PROVIDER_TOKEN = "sk-SECRET-CUSTOM-NAME";

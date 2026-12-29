@@ -16,6 +16,12 @@ const MAX_ENDS = 5;
 /** the host's own orderly stop takes 7 s at most */
 const STOP_MS = 8_000;
 
+/** The environment without the two names the host is told by message: one a person set by hand is not handed on either. */
+const withoutHostNames = (env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> => {
+	const { KISO_WEB_TOKEN: _token, KISO_WEB_PORT: _port, ...rest } = env;
+	return rest;
+};
+
 /** The wanted port, or 0 (any) when another program has it. */
 const freePort = (port: number): Promise<number> =>
 	new Promise((resolve) => {
@@ -76,7 +82,8 @@ export class HostProcess {
 			stdio: "pipe",
 			// an upgrade of the npm package is not an upgrade of the app
 			// the packaged app's own Node runs the background tasks' runner (ADR-0070): its Electron cannot run as Node
-			env: { ...this.#env, ...(app.isPackaged ? { KISO_TASK_NODE: join(process.resourcesPath, "../Helpers/kiso-node"), KISO_TASK_RUNNER: join(process.resourcesPath, "app.asar.unpacked/node_modules/@vincemakes/kiso-tools-node/dist/task-runner.js") } : {}), KISO_WEB_PORT: String(this.#port), KISO_WEB_TOKEN: this.#token, KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0", KISO_DESKTOP_COMPUTER: this.#computer ? "1" : "0" } as Record<string, string>,
+			// the port and the token go by message ("start"), not in the environment, which every command the host starts would inherit
+			env: { ...withoutHostNames(this.#env), ...(app.isPackaged ? { KISO_TASK_NODE: join(process.resourcesPath, "../Helpers/kiso-node"), KISO_TASK_RUNNER: join(process.resourcesPath, "app.asar.unpacked/node_modules/@vincemakes/kiso-tools-node/dist/task-runner.js") } : {}), KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0", KISO_DESKTOP_COMPUTER: this.#computer ? "1" : "0" } as Record<string, string>,
 		});
 		this.#child = child;
 		let why = "";
@@ -86,7 +93,8 @@ export class HostProcess {
 		child.stdout?.pipe(log, { end: false });
 		child.stderr?.on("data", (text: Buffer) => (log.write(text), (why = `${why}${text}`.slice(-600))));
 		child.on("message", (message: FromHost) => {
-			if (message.type === "ready") {
+			if (message.type === "waiting") this.#child === child && this.#tell({ type: "start", port: this.#port ?? 0, token: this.#token });
+			else if (message.type === "ready") {
 				ready = true;
 				this.#port = message.port;
 				this.#events.ready(message.origin);

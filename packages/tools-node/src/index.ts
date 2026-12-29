@@ -1821,6 +1821,12 @@ function ownerIdentity(): { readonly pid: number; readonly startedAt: string } {
 	return selfIdentity;
 }
 
+/** The environment as it is, but for the web host's bearer token (SHELL_STRIP_EXACT has it too): `shellEnv: "inherit"` keeps the rest. */
+function withoutHostToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	const { KISO_WEB_TOKEN: _hostToken, ...rest } = env;
+	return rest;
+}
+
 export function shellTool(opts: WorkspaceToolsOptions): Tool<ShellInput> {
 	// ADR-0058 (3b): the task-aware contract exists only where tasks are
 	// wired; a host without them keeps today's schema byte for byte.
@@ -1891,7 +1897,8 @@ export function shellTool(opts: WorkspaceToolsOptions): Tool<ShellInput> {
 			// provider credentials by default — only the explicit
 			// shellEnv: "inherit" opt-in keeps them. A record (ADR-0031
 			// Amendment 1) rides on the STRIPPED base and wins per key.
-			const env = opts.shellEnv === "inherit" ? process.env : { ...strippedShellEnv(process.env, opts.secretEnvNames), ...(opts.shellEnv ?? {}) };
+			// The host's bearer token is never inherited, not even under "inherit".
+			const env = opts.shellEnv === "inherit" ? withoutHostToken(process.env) : { ...strippedShellEnv(process.env, opts.secretEnvNames), ...(opts.shellEnv ?? {}) };
 			if (background === true) {
 				if (tasks === undefined) return { content: "background tasks are not available here — run the command in the foreground", isError: true, errorKind: "precondition" };
 				const settle = tasks.awaitSettled?.bind(tasks);

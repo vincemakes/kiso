@@ -18,8 +18,6 @@ export interface Holds {
 }
 
 const BUNDLE = /^[\w.-]{1,255}$/;
-/** the last lines Kiso Computer said unasked, for the sitting's rows (computer-mini.mjs reads it in main); in memory only */
-export const heardLately: Record<string, unknown>[] = [];
 
 /** `icon`: the app's own icon as a data URL (apps.ts), asked once per app; `on`: the tool is on in this run of Kiso. No Electron here. */
 export function holds(send: (event: TabEvent) => void, stop: (work: string) => void, on: boolean, iconOf: (bundle: string) => Promise<string | undefined>, next: () => boolean): Holds {
@@ -41,7 +39,6 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		send({ ...event, icons: Object.fromEntries(pairs.filter((p): p is readonly [string, string] => p[1] !== undefined)), held: held.get(event.work) ?? {}, stops: stops.get(event.work) ?? 0 });
 	}
 	const heard = (e: Record<string, unknown>): void => {
-		heardLately.push(e), heardLately.splice(0, heardLately.length - 32);
 		const work = String(e["conversation"] ?? ""), page = `a${String(e["page"])}`;
 		const of = { ...held.get(work) };
 		if (e["event"] === "gone") delete of[page];

@@ -41,8 +41,20 @@ delete process.env["KISO_DESKTOP_BROWSER"];
 const computer = process.env["KISO_DESKTOP_COMPUTER"] === "1" ? new ComputerTools(tell) : undefined;
 delete process.env["KISO_DESKTOP_COMPUTER"];
 
+/** Main says where to listen and the bearer token by message (host.ts), never in this process's environment. */
+const started = new Promise<{ readonly port: number; readonly token: string }>((resolve) => {
+	const first = ({ data }: { data: ToHost }): void => {
+		if (data.type !== "start") return;
+		parent.off("message", first);
+		resolve(data);
+	};
+	parent.on("message", first);
+	tell({ type: "waiting" });
+});
+
 try {
-	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder, browser: desktopTools(browser?.for, computer) });
+	const { port, token } = await started;
+	const host = await startFromEnv({ port, token, pickFolder, browser: desktopTools(browser?.for, computer) });
 	const stop = async (): Promise<void> => {
 		// a command that does not end when it is told to holds nobody up
 		await Promise.race([host.stopRuns().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3_000))]);

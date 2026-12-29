@@ -54,8 +54,7 @@ export function barWords(step: Step | "finish", n: number): [string, string] {
 
 /** Kiso Computer's part (its `guide` call, Drag.swift): its drag from the bar, how one ended, Settings' window title, the first picture. */
 export type GuideState = { ok?: boolean; drag?: string; ended?: string; page?: string | null; picture?: string | null };
-/** Settings' page by its window's title: one of the two, another one, or not known (before Accessibility it cannot be read). */
-/** Settings' titles are in the Mac's language: one seen just after the guide opened its page is that page's (`known`). */
+/** Settings' page by its title, in the Mac's language (one seen just after the guide opened a page is that page's); null before Accessibility. */
 export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}): Step | "other" | null =>
 	typeof title !== "string" || title === "" ? null : ((Object.keys(known) as Step[]).find((k) => known[k] === title) ?? (/accessibility/i.test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other"));
 const PAGE = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
