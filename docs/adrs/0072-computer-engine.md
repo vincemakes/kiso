@@ -1,8 +1,8 @@
 # ADR-0072: Kiso Computer's engine, written here
 
 > How Kiso Computer (ADR-0071) looks at an app's window and acts on it: our own Swift, public macOS calls first, inside the helper.
-> E1 looks, clicks, sets a value and chooses from a menu; E2 types, presses keys and scrolls. Right and double click, clicks at a
-> point and drags come in E3.
+> E1 looks, clicks, sets a value and chooses from a menu; E2 types, presses keys and scrolls; E3 right and double clicks, clicks
+> at a point and drags.
 
 - **Status:** Proposed, 2026-12-28. The owner decided on 2026-12-28 that no third-party driver is used and the engine is written
   here, and must do more than the driver it replaces. The design and the line it is judged by were approved by the leader on
@@ -32,9 +32,11 @@
 | Call | How |
 |---|---|
 | `open` | The app's focused, else main, else first window, from `kAXWindowsAttribute`, shown or not. Its window-server number is taken where exactly one window of the app has its frame and title. It says the window's `document` (`kAXDocumentAttribute`, a file URL, or null). |
-| `look` | One walk of the window's tree. Each element is read in one round trip (`AXUIElementCopyMultipleAttributeValues`), and **the elements themselves are held** for the snapshot; at most 800, 40 deep. A table, outline or list that names its visible rows (`kAXVisibleRowsAttribute`) has the others read last, once everything that can be seen has been read, so that 800 is not spent on rows no one sees. A look that stops at 800 says `truncated`. A value longer than 500 characters is shown cut, with `value_cut` and its whole `value_length`. The model is never shown a password field's value or a run of mask characters. Read-only facts for the model's tool: `document` as for `open`; `default_button`, the `element_index` of `kAXDefaultButtonAttribute` in this outline, or null; and, with a picture, `window_size` in points, `[width, height]`. |
+| `look` | One walk of the window's tree. Each element is read in one round trip (`AXUIElementCopyMultipleAttributeValues`), and **the elements themselves are held** for the snapshot; at most 800, 40 deep. A table, outline or list that names its visible rows (`kAXVisibleRowsAttribute`) has the others read last, once everything that can be seen has been read, so that 800 is not spent on rows no one sees. A look that stops at 800 says `truncated`. A value longer than 500 characters is shown cut, with `value_cut` and its whole `value_length`. The model is never shown a password field's value or a run of mask characters. Read-only facts for the model's tool: `document` as for `open`; `default_button`, the `element_index` of `kAXDefaultButtonAttribute` in this outline, or null; `dialog`, the indices `[first, last]` of the window's frontmost sheet or dialog (`AXSheet`, or subrole `AXDialog` or `AXSystemDialog`) and everything in it, or null, so that an "OK" is judged by the sheet's words; and, with a picture, `window_size` in points, `[width, height]`. |
 | picture | ScreenCaptureKit, a filter of that window alone, at most 1,600 pixels wide. Every password field's frame, and every field showing a run of mask characters, is covered in grey a little wider than the field, so that not even its dots show the length. The frames are read again after the picture: if one moved, the picture is taken once more, then `CANNOT_CAPTURE` (`fields_moved`). A picture that cannot be covered does not leave, and a look the app ended early gives no picture. **What stays uncovered:** a password shown in plain text (a "show password" box), which no field marks; and fields past the 800 a look reads. There is no second route: the window-list call is unavailable to our target, so a refusal is `CANNOT_CAPTURE`, or `PERMISSION_GONE` when Screen Recording is missing. |
-| `click` | The held element's `AXPress`. A click at a point is `NOT_BUILT` until E3. |
+| `click` | The held element's `AXPress`. `button: "right"`, `count: 2`, or a point (`x`, `y` in **the picture's own pixels**, as the model sees it; the helper turns them into window points) go by §2a. |
+| `drag` | From and to, each an element's index or a point (`{x, y}` in the picture's pixels), by §2a. |
+| `judge` | An app judged before Kiso starts it, from its bundle on disk (`bundle_id`, a `path` to an `.app`, or a `name` in the Applications folders): `name`, `bundle_id`, `at_most` and `refused` as `list` says them. Needs no conversation. Its signature is checked only at the grant. |
 | `set` | The held element's `kAXValueAttribute`, read back. Never a password field, nor a field that shows a run of mask characters. A value the model was shown cut is refused unless the call says `replace_whole`: a model that writes back a cut value would destroy the rest of the person's text. |
 | `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. **Refused whatever the path or language**, by place and structure, not title: the Apple menu (the menu bar's first item: Restart, Shut Down, Lock Screen, Force Quit, System Settings) and, in the app's own menu (the second), any item with a menu of its own, which is Services (it runs other programs). |
 | `type` | Inserted at the held field's selection by setting `kAXSelectedTextAttribute`. **200 characters or fewer go in one write**, so undo is one step. Longer text goes in chunks of 32 characters, cut only between grapheme clusters, so no surrogate pair or combined character is split. After each chunk the field's **whole value** is compared with what it should hold (the selection counted in UTF-16, as Accessibility counts); if the person or the app changed it (an app that corrects or formats text does), the run stops and says how many characters are confirmed and that the last piece written may be in too; it never says nothing went in after a write that succeeded. The reply says how many undo steps it took. One call takes at most 10,000 characters, so its deadline has an upper bound. Never a password field. |
@@ -74,6 +76,71 @@
   screen reader; nothing on screen changes.
 - **AX turned off** answers `kAXErrorAPIDisabled`. A fresh `--check` then names the permission (`PERMISSION_GONE`). A look with
   no element is never an empty window.
+
+## 2a. Right and double click, a point, a drag (E3)
+
+Accessibility first: a right click is the element's `AXShowMenu`, a double click its `AXOpen`. Only where the element has no such
+action, or for a point or a drag, mouse events are posted **to the app's process** (`CGEvent.postToPid`, the public call E2's keys
+use), never to the system: the pointer never moves. The events name the page's window (the public window fields), carry the click
+count, and no modifier. **No private call** is used: a reference implementation focuses a window without raising it through
+private window-server calls, and this engine does not. Where public events do not reach a background window, the answer says so.
+
+**Strict until measured.** A point, a drag, and any click sent as events answer `NOT_BUILT` (`events_not_proven`), and every
+right click `NOT_BUILT` (`menus_not_proven`), unless the call names them in `proof` (`["events"]`, `["menu"]`): only the sitting's
+script does, never the model's tool. They are turned on after the sitting's rows (§3): 0 front-app changes in all five kinds of
+app turns points on, with detect-and-undo as the net; one or more, only for the kinds that had none. A double click by `AXOpen`
+goes now.
+
+- **Coordinates** are the picture's own pixels, as the model was shown it; the helper divides by the picture's pixels per point.
+  The model never does that sum.
+- **A point is allowed only** against the look that carried the picture, in a window whose frame has not moved since (else
+  `STALE_SNAPSHOT moved`), inside it, where the window in front at that point is the page's (the helper's own overlay left out;
+  else `covered`), and where Accessibility's hit test finds no control to use instead (`use_element`, with its index when the
+  outline holds it) and no password field. The hit test reads the element and at most four parents, stopping at the window, so
+  that a label or a picture inside a button is the button. A hit test that does not answer is `unchecked`, never "nothing there". A drag may start on an item (a file, a row), but not on a control whose value can be
+  set, such as a slider: that is `set`'s.
+- **A point checks what it hits.** A frame that did not move says nothing of the contents. Just before the events, a square of 32
+  points around the point is taken again (covered as the look's picture was) and compared with the same square of the snapshot's
+  picture; more than 4% of its pixels changed by more than 32 of 255 in a channel is `STALE_SNAPSHOT content_changed`. The same at
+  both ends of a drag. A square that cannot be taken refuses (`unchecked`). **A blinking caret** is about 1 by 16 points of 32 by
+  32, under 2%: it passes, whichever phase each picture caught. **An animation** (a spinner, a progress bar, a video) in the
+  square changes more than that: a point there is refused until it stops, which is the safe side, and the model is told to look
+  again. A change under the threshold (a 1-pixel border's colour, a few letters) passes: the check is against a moved or redrawn
+  layout, not against every change.
+- **The person's input** is never mixed with ours: nothing goes while they hold a key, a modifier or a mouse button, or within
+  0.5 s of their last input. The call waits inside itself for such a pause, up to 3 s, then answers `person_active`, so that
+  steady typing cannot hold a point off for ever. The pointer is read after each event: if it moved, the engine stops.
+- **No button is left down.** A click or drag stopped part way (the person, the front app, or the gate, read between events: a
+  stop, a take over, the deadline) sends the up its last down is owed, where that down was: a click's at its point, a drag's
+  where it began. Then it answers as it would.
+- **The front app.** An event posted to a process skips the window server's click-to-front, so no activation is expected; an app
+  may still bring itself forward on a mouse-down. The front app is read after every event; if it changed, the engine stops, puts
+  the person's app back in front, answers `FRONT_APP_CHANGED` with `away_ms` (from the event to their app's return, since putting
+  it back is itself an activation), and refuses events to that app while the helper runs. This finds and undoes such a change; it
+  cannot prevent the first.
+- **A context menu is never left open.** While a context menu is open the app's main thread is inside its tracking: the call that
+  opened it does not return until it closes, and the main queue and default-mode timers stand still (the mini, 2026-12-29: 2.25 s
+  for a menu shut after 2 s, 0 default-mode firings, 22 common-mode ones). So `AXShowMenu` may answer only at Accessibility's
+  1-second timeout; that is taken as "maybe open", never as hung, and the menu is looked for, at most for one second more. An open
+  menu would take the person's next click or key. A right click is refused while the app shows a menu already (`menu_open`: it may
+  be the person's). The app is remembered as ours just before we ask, by conversation, and only then is a menu cancelled: a stop
+  closes its own conversation's, a take over its page's, and nothing else is ever pressed or closed. It is read from the app's tree, and the item named `item` pressed: an exact
+  title among the menu's own items, enabled, with **no menu of its own**, so that Services, Share and the like are refused by
+  place whatever the language (`has_submenu`). Otherwise it is cancelled (`AXCancel`) and read back closed (`menu_closed`). A
+  stop, a take over, sleep, a lost permission and a deadline cancel it too. A menu that cannot be closed is said, with Escape as
+  the person's way out. Whether Accessibility answers inside the tracking at all is for the sitting; if it does not, right click
+  stays off, which is a fine answer.
+- **`AXOpen` may start another app or open another window or file.** After it, the answer says what came up (`came_up`: new apps
+  by name and bundle id, new windows of the app), and `followed: false`: Kiso Computer acts in none of it, and an app with no grant
+  is never followed. An app that took the front is put back, with `away_ms`.
+- **Uncertain by nature.** A posted event has no answer from the app: every such action is `result: "uncertain"`,
+  `route: "event_to_pid"`, judged by the next look.
+- **Unproven until a sitting:** whether background windows take posted clicks and drags (rows: plain views with no
+  Accessibility action, in AppKit (one that takes the first click in a window not in front and one that does not), SwiftUI and
+  Electron test apps, that say in their own label what reached them; and a cell of Numbers clicked by a point, its selection read
+  back); whether any app brings itself forward
+  on one (rows: an AppKit, a SwiftUI and an Electron test app, Numbers and Preview, at least 20 posted events each, with another
+  app in front); whether Accessibility answers inside a context menu's tracking, and how long `AXShowMenu` holds.
 
 ## 3. Proofs
 

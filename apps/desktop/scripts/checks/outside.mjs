@@ -78,6 +78,9 @@ test("a step that cannot be taken back is asked, a plain one is not, and the per
 	assert.equal(asked(click, at({ form: post, words: "Show more" })), undefined);
 	assert.equal(asked(click, at({ words: "Delete account" })), 'its name says "Delete"');
 	assert.equal(asked(click, at({ words: "\u53d1\u9001" })), 'its name says "\u53d1\u9001"');
+	// money going back is asked too
+	assert.equal(asked(click, at({ words: "Refund $20" })), 'its name says "Refund"');
+	assert.equal(asked(click, at({ words: "\u7533\u8bf7\u9000\u6b3e" })), 'its name says "\u9000\u6b3e"');
 	for (const words of ["Read more", "Posts", "Settings", "Sign in"]) assert.equal(asked(click, at({ words })), undefined, words);
 	assert.equal(asked(enter, at({ form: post, field: true, words: "Delete" })), "it sends a form");
 	assert.equal(asked(enter, at({ form: get, field: true, search: true })), undefined);

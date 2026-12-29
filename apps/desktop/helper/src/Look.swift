@@ -42,9 +42,15 @@ struct Fields: Equatable {
 	var shown: String { masked ? "<hidden>" : String(value.prefix(Fields.shownMost)) }
 }
 
-struct Held { let element: AXUIElement; let fields: Fields; let frame: CGRect }
+/// A held element, its fields, its frame in window points, and its depth in the walk (a sheet's contents lie deeper than it).
+struct Held { let element: AXUIElement; let fields: Fields; let frame: CGRect; var depth = 0 }
 
-struct Snapshot { let id: String; let elements: [Int: Held]; let picture: Bool }
+/// A look: its elements, whether a picture was asked and whether one came, and the window's frame on screen when it was taken.
+struct Snapshot {
+	let id: String; let elements: [Int: Held]; let picture: Bool; var pictured = false; var window = CGRect.null
+	/// The picture as the model was shown it, and its pixels per window point: a point is given in its pixels and checked against it.
+	var image: CGImage?; var scale = 1.0
+}
 
 /// One element as the walk reads it: its fields and frame, its children, and which of them (by place) no one sees: read last.
 struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let unseen: Set<Int> }
@@ -52,7 +58,7 @@ struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let u
 enum Look {
 	static let most = 800, deepest = 40, within = 2.0
 
-	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var truncated = false; var error: AXError? }
+	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var depths: [Int] = []; var truncated = false; var error: AXError? }
 
 	/// The tree from `root` in reading order, at most `most` elements below it; what no one sees after everything that can be seen.
 	/// `read` gives an element, or an error: one that ends the walk (AX off, the app not answering), or nil to skip the element.
@@ -67,7 +73,7 @@ enum Look {
 			case nil: continue
 			case .failure(let f)?: out.error = f.code; return out
 			case .success(let node)?:
-				if !isRoot { out.elements.append((e, node.fields, node.frame)) }
+				if !isRoot { out.elements.append((e, node.fields, node.frame)); out.depths.append(depth) }
 				guard depth < deepest else { continue }
 				// the rows on screen, in order; the others once every row that can be seen has been read, in order too
 				let kids = node.children.enumerated()
@@ -95,7 +101,7 @@ enum Look {
 			return .success(Node(fields: Fields(got), frame: CGRect(x: p.x - origin.x, y: p.y - origin.y, width: s.width, height: s.height), children: children, unseen: unseen))
 		}
 		var out: [Int: Held] = [:]
-		for (i, (e, f, frame)) in walked.elements.enumerated() { out[i + 1] = Held(element: e, fields: f, frame: frame) }
+		for (i, (e, f, frame)) in walked.elements.enumerated() { out[i + 1] = Held(element: e, fields: f, frame: frame, depth: walked.depths[i]) }
 		return (out, walked.truncated, walked.error)
 	}
 

@@ -25,13 +25,16 @@ final class Helper {
 	private var manual: Set<pid_t> = []   // Electron apps whose tree this helper switched on
 	let allowed: Allowed
 
-	init(kiso: String, own: String, allowed: Allowed = Allowed()) { self.kiso = kiso; self.own = own; self.allowed = allowed }
+	init(kiso: String, own: String, allowed: Allowed = Allowed()) {
+		self.kiso = kiso; self.own = own; self.allowed = allowed
+		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let pid = self?.locked({ self?.pages[p]?.pid }) { ContextMenu.cancelAll(pid) } }
+	}
 
 	private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 	private func err(_ code: String, _ extra: [String: Any] = [:]) -> [String: Any] { var o = extra; o["ok"] = false; o["error"] = code; return o }
 
 	// the state first, then the flights: an action that arrives between the two finds the state already gone
-	func willSleep() { locked { asleep = true; pages.removeAll() }; flights.cancel(); restoreManual() }
+	func willSleep() { locked { asleep = true; pages.removeAll() }; Seam.droppedAll(nil); flights.cancel(); ContextMenu.cancelAll(); restoreManual() }
 	func didWake() { locked { asleep = false } }
 	func ended(_ pid: pid_t) { allowed.forget(pid); workers.forget(pid); _ = locked { manual.remove(pid) } }
 
@@ -53,8 +56,8 @@ final class Helper {
 	private func permissionGone() -> [String: Any]? {
 		let now = permissions()
 		for name in ["accessibility", "screenRecording"] where now[name] != true {
-			locked { gone = name; pages.removeAll() }
-			flights.cancel()
+			locked { gone = name; pages.removeAll() }; Seam.droppedAll(nil)
+			flights.cancel(); ContextMenu.cancelAll()
 			return err("PERMISSION_GONE", ["permission": name, "message": "macOS took away Kiso Computer's \(name == "accessibility" ? "Accessibility" : "Screen Recording") permission."])
 		}
 		return nil
@@ -92,19 +95,19 @@ final class Helper {
 	func arrive(_ req: [String: Any]) -> Gate? {
 		let call = req["call"] as? String ?? "", conversation = req["conversation"] as? String ?? ""
 		switch call {
-		case "stop": flights.cancel(conversation: conversation)
+		case "stop": flights.cancel(conversation: conversation); Seam.droppedAll(conversation); ContextMenu.cancelAll(conversation: conversation)
 		// close and revoke take away the page or grant here, in the order of arrival, then cancel: an action that arrives after them
 		// finds nothing to act on, and one that arrived before is cancelled
 		case "close":
 			if let p = req["page"] as? Int {
-				locked { if pages[p]?.conversation == conversation { pages[p] = nil } }
+				locked { if pages[p]?.conversation == conversation { pages[p] = nil; Seam.dropped(p) } }
 				flights.cancel(page: p, conversation: conversation)
 			}
 		case "revoke":
 			if let b = req["bundle_id"] as? String {
 				locked {
 					grants[conversation]?[b] = nil
-					for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil }
+					for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil; Seam.dropped(k) }
 				}
 				flights.cancel(conversation: conversation, bundleId: b)
 			}
@@ -125,12 +128,12 @@ final class Helper {
 		if sleeping && !["hello", "status", "settings"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
 		if let g = lost, !["hello", "status", "recheck", "list", "revoke", "settings"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
 		let conversation = req["conversation"] as? String ?? ""
-		if conversation.isEmpty && !["hello", "status", "recheck", "settings"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
+		if conversation.isEmpty && !["hello", "status", "recheck", "settings", "judge"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
 		switch call {
 		case "hello": return ["ok": true, "helper": "kiso-computer-1", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
 		case "status":
 			var s: [String: Any] = locked { ["ok": true, "grants": grants.values.reduce(0) { $0 + $1.count }, "pages": pages.count, "asleep": asleep, "gone": gone ?? NSNull()] }
-			s["engine"] = "e2"
+			s["engine"] = "e3"
 			s["apps_not_responding"] = workers.hungCount
 			for (k, v) in permissions() { s[k] = v }
 			return s
@@ -144,6 +147,7 @@ final class Helper {
 			let pid = { (b: String) in NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.processIdentifier }
 			return Helper.settings(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
 				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"), buttons: NSEvent.pressedMouseButtons)
+		case "judge": return Helper.judge(req, kiso: kiso)
 		case "list":
 			let granted = locked { grants[conversation] ?? [:] }
 			return ["ok": true, "apps": NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { app -> [String: Any] in
@@ -159,7 +163,7 @@ final class Helper {
 			guard let b = req["bundle_id"] as? String else { return err("BAD_REQUEST") }
 			locked {
 				grants[conversation]?[b] = nil
-				for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil }
+				for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil; Seam.dropped(k) }
 			}
 			restoreManual()
 			return ["ok": true]
@@ -172,11 +176,12 @@ final class Helper {
 			return look(p, conversation, picture: req["picture"] as? Bool ?? true)
 		case "close":
 			if let p = req["page"] as? Int, locked({ pages[p]?.conversation == conversation }) {
-				locked { pages[p] = nil }
+				locked { pages[p] = nil }; Seam.dropped(p)
 				restoreManual()
 			}
 			return ["ok": true]
-		case "click", "type", "press", "scroll", "menu", "set": return act(call, req, conversation, gate ?? Gate())
+		case "click", "type", "press", "scroll", "menu", "set", "drag": return act(call, req, conversation, gate ?? Gate())
+		case "overlay": return Seam.overlay?(req) ?? err("UNKNOWN_CALL")
 		default: return err("UNKNOWN_CALL")
 		}
 	}
@@ -232,6 +237,7 @@ final class Helper {
 					pages[id] = Page(conversation: conversation, bundleId: b, pid: pid, window: w.0, windowId: w.1, snapshot: nil)
 					return id
 				}
+				Seam.held(id, pid, w.1, conversation)
 				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)]
 			}
 		}
@@ -240,6 +246,7 @@ final class Helper {
 	private func look(_ id: Int, _ conversation: String, picture: Bool) -> [String: Any] {
 		guard let page = checkPage(id, conversation, use: false) else { return err("NOT_ALLOWED") }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
+		var shot: CGImage?
 		return engine(workers.run(page.pid, "look", within: Look.within + 0.5) { Look.take(page.window) }) { taken in
 			let (elements, truncated, e) = taken
 			if let e, e != .cannotComplete || elements.isEmpty { return err(e == .cannotComplete ? "APP_NOT_RESPONDING" : AX.code(e)) }
@@ -249,7 +256,7 @@ final class Helper {
 			if picture && e != nil { out["picture"] = ["error": "CANNOT_CAPTURE", "why": "partial_look"] }
 			else if picture {
 				switch pictured(page, elements) {
-				case .png(let data, let w, let h): out["images"] = [["type": "png", "width": w, "height": h, "data": data]]
+				case .png(let data, let w, let h, let image): out["images"] = [["type": "png", "width": w, "height": h, "data": data]]; shot = image
 				case .denied:
 					if let g = permissionGone() { return g }
 					out["picture"] = ["error": "CANNOT_CAPTURE", "why": "declined"]
@@ -257,13 +264,16 @@ final class Helper {
 				}
 			}
 			out.merge(Look.facts(page.window, elements, pictured: out["images"] != nil)) { $1 }
-			let snap = Snapshot(id: "s-\(UUID().uuidString.prefix(8).lowercased())", elements: elements, picture: picture)
+			let frame = Point.frame(page.window)
+			let snap = Snapshot(id: "s-\(UUID().uuidString.prefix(8).lowercased())", elements: elements, picture: picture, pictured: shot != nil, window: frame,
+				image: shot, scale: shot.map { Double($0.width) / max(1, frame.width) } ?? 1)
 			let kept = locked { () -> Bool in
 				guard pages[id] != nil else { return false }
 				pages[id]!.snapshot = snap
 				return true
 			}
 			if !kept { return err("NOT_ALLOWED") }
+			Seam.looked(id)
 			out["snapshot"] = snap.id
 			return out
 		}
@@ -292,10 +302,11 @@ final class Helper {
 		var unknownApps: [String] = []
 		let target = req["target"] as? Int
 		let point = (req["x"] as? Double).flatMap { x in (req["y"] as? Double).map { (x, $0) } }
-		// every action names a control of the outline (a menu, its path); a point only for a click
-		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
+		// every action names a control of the outline (a menu, its path); a point only for a click; a drag both its ends
+		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : call == "drag" ? req["from"] == nil || req["to"] == nil : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
 		guard let id = req["page"] as? Int, let snapId = req["snapshot"] as? String else { return err("BAD_REQUEST") }
 		guard let page = checkPage(id, conversation, use: true) else { return err("NOT_ALLOWED") }
+		if let why = Seam.blocked(id) { return err(why) }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		if call == "press" {
 			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
@@ -305,15 +316,22 @@ final class Helper {
 			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps, "message": why == "keys_unprovable" ? Helper.keysMessage(unknownApps) : "macOS lets Kiso Computer act only on some apps, and a key could reach one it may not."]) }
 		}
 		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }
-		guard target != nil || call == "menu" else { return err("NOT_BUILT", ["message": "Kiso Computer cannot click at a point yet."]) }
 		// checked again just before the engine: a close, revoke or stop that came meanwhile has cancelled the gate, or taken the page
 		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED") }
 		if gate.isCancelled { return Act.notSent }
+		// right and double click, a point, a drag (E3): Accessibility first, else events to the app's process
+		if call == "drag" || (call == "click" && (target == nil || req["button"] as? String == "right" || req["count"] as? Int == 2)) {
+			let cover = snap.elements.values.filter { $0.fields.masked }.map { $0.frame }
+			let out = engine(workers.run(page.pid, call, within: 6.0, gate: gate) { Point.act(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover) }) { $0 }
+			if out["error"] as? String == "UNCERTAIN" || out["error"] as? String == "APP_NOT_RESPONDING" { ContextMenu.cancelAll(page.pid) }   // a deadline: no menu left open
+			return out
+		}
 		if call == "menu" {
 			let path = req["path"] as? [String] ?? []
 			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, path: path, gate: gate) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
+		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))
 		switch call {
 		case "set":
 			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false
@@ -332,22 +350,6 @@ final class Helper {
 		default: break
 		}
 		return engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 }
-	}
-
-	/// Waits, at most `within`, for an app to finish launching: true once it has.
-	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool {
-		let end = Date().addingTimeInterval(within)
-		while !finished() {
-			if Date() >= end { return false }
-			Thread.sleep(forTimeInterval: 0.05)
-		}
-		return true
-	}
-
-	/// An app built on Electron: its tree is empty to Accessibility until AXManualAccessibility is set.
-	static func electron(_ app: NSRunningApplication) -> Bool {
-		guard let url = app.bundleURL else { return false }
-		return FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
 	}
 
 	/// Each Electron app this helper switched on and no page holds any more is switched back off.
@@ -371,20 +373,6 @@ final class Helper {
 		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", unknown) }
 		if !unknown.isEmpty || now[target] != .some(true) { return ("keys_unprovable", unknown) }
 		return (nil, unknown)
-	}
-
-	/// No key while an app does not answer: it may be one macOS left out. Named, so that the person can act on it.
-	static func keysMessage(_ names: [String]) -> String {
-		let who = names.isEmpty ? "An app" : names.joined(separator: ", ")
-		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
-	}
-
-	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this
-	/// helper turned it on, and so may turn it off again.
-	static func switchOn(read: () -> Bool?, set: () -> Void) -> Bool {
-		if read() == true { return false }
-		set()
-		return true
 	}
 
 	private let keys: Set<String> = ["return", "tab", "escape", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "forwarddelete"]

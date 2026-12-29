@@ -64,7 +64,7 @@ const PAYS = /\b(pay now|buy now|place (your )?order|complete (the |your )?(purc
 /** a name that is such a command and nothing more: a plain link is handed over only then */
 const COMMAND = new RegExp(`^(?:${PAYS.source})$`, "i");
 /** words of a step that sends, publishes or removes, or leads towards paying */
-const WORDS = /\b(send|submit|publish|post|reply|delete|remove|buy|order|checkout|check out|add to (cart|bag|basket)|confirm|cancel|unsubscribe|merge|deploy|sign out|log out)\b|\u52a0\u5165\u8d2d\u7269\u8f66|\u53d1\u9001|\u63d0\u4ea4|\u53d1\u5e03|\u56de\u590d|\u5220\u9664|\u79fb\u9664|\u8d2d\u4e70|\u4e0b\u5355|\u7ed3\u8d26|\u7ed3\u7b97|\u786e\u8ba4|\u53d6\u6d88|\u9000\u8ba2|\u5408\u5e76|\u90e8\u7f72|\u9000\u51fa/i;
+const WORDS = /\b(send|submit|publish|post|reply|delete|remove|buy|order|checkout|check out|add to (cart|bag|basket)|confirm|cancel|refund|unsubscribe|merge|deploy|sign out|log out)\b|\u52a0\u5165\u8d2d\u7269\u8f66|\u53d1\u9001|\u63d0\u4ea4|\u53d1\u5e03|\u56de\u590d|\u5220\u9664|\u79fb\u9664|\u8d2d\u4e70|\u4e0b\u5355|\u7ed3\u8d26|\u7ed3\u7b97|\u786e\u8ba4|\u53d6\u6d88|\u9000\u8ba2|\u9000\u6b3e|\u5408\u5e76|\u90e8\u7f72|\u9000\u51fa/i;
 
 /** Why a step on an outside page is asked about first (`ask`), or is the person's alone (`never`); neither when it is plain. `facts`
  *  null: the target could not be read, which is asked. `host`: the page's own. Keys as acts.ts `keyOf` reads them. */

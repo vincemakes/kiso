@@ -70,6 +70,7 @@ let writing = NSLock()
 func answer(_ fd: Int32, _ o: [String: Any]) { writing.lock(); writeLine(fd, o); writing.unlock() }
 
 func serve(_ fd: Int32) -> Never {
+	Seam.push = { answer(fd, $0) }
 	var buffer = Data(), chunk = [UInt8](repeating: 0, count: 65536)
 	while true {
 		let n = read(fd, &chunk, chunk.count)
@@ -114,4 +115,4 @@ center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, obj
 	if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { helper.ended(app.processIdentifier) }
 }
 for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
-RunLoop.main.run()
+NSApplication.shared.run()   // not RunLoop.main: the overlay's bar needs an application to take its clicks (LSUIElement: no Dock icon, never active)

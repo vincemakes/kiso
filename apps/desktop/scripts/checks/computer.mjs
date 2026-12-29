@@ -412,6 +412,75 @@ expect(facts["default_button"] as? Int == 2 && (facts["window_size"] as? [Double
 let noFacts = Look.facts([1: held(11)], default: AXUIElementCreateApplication(13), size: nil)
 expect(noFacts["default_button"] is NSNull && noFacts["window_size"] is NSNull, "null when the button is not in the outline, and with no picture")
 
+// E3: the window in front at a point, the helper's own overlay left out; a point refused unless all holds; the events themselves
+let wl = { (pid: Int32, id: Int, x: Double, y: Double, wd: Double, ht: Double) -> [String: Any] in [kCGWindowOwnerPID as String: pid, kCGWindowNumber as String: id, kCGWindowOwnerName as String: "x", kCGWindowBounds as String: ["X": x, "Y": y, "Width": wd, "Height": ht]] }
+let stack = [wl(getpid(), 1, 0, 0, 500, 500), wl(7, 2, 300, 300, 200, 200), wl(8, 3, 0, 0, 800, 800)]
+expect(Point.top(at: CGPoint(x: 100, y: 100), in: stack, ignoring: getpid())?.id == 3 && Point.top(at: CGPoint(x: 350, y: 350), in: stack, ignoring: getpid())?.id == 2, "the window in front at a point, our overlay not counted")
+let frame = CGRect(x: 100, y: 50, width: 600, height: 400)
+let allowed = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)
+expect(allowed == nil, "a point in an unmoved, uncovered window with nothing to use there may go")
+let why = { (r: [String: Any]?) in r?["why"] as? String ?? r?["error"] as? String ?? "" }
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: false, top: 9, page: 9, hit: .nothing)) == "no_picture", "not without the picture's look")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame.offsetBy(dx: 5, dy: 0), looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)) == "moved", "not after the window moved")
+expect(why(Point.refusal(point: CGPoint(x: 700, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)) == "outside_window", "not outside the window")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 4, page: 9, hit: .nothing)) == "covered", "not where something covers it")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .password)) == "password_field", "never into a password field")
+let useIt = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .use(4))
+expect(why(useIt) == "use_element" && useIt?["element_index"] as? Int == 4, "a control there is used by its index instead")
+expect(Point.hit(role: "AXButton", subrole: "", actions: [kAXPressAction], settable: false, index: 2) == .use(2) && Point.hit(role: "AXGroup", subrole: "", actions: [kAXShowMenuAction], settable: false, index: nil) == .nothing && Point.hit(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1) == .password, "what counts as a control to use")
+let dbl = Point.events(.left, count: 2, at: CGPoint(x: 150, y: 60), window: 42)
+expect(dbl.map { $0.type } == [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp] && dbl.map { $0.getIntegerValueField(.mouseEventClickState) } == [1, 1, 2, 2] && dbl.allSatisfy { $0.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 42 && $0.flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl]).isEmpty && $0.location == CGPoint(x: 150, y: 60) }, "a double click: two clicks, counted, for the page's window, no modifier")
+let rc = Point.events(.right, count: 1, at: .zero, window: 1)
+expect(rc.map { $0.type } == [.rightMouseDown, .rightMouseUp], "a right click")
+let dr = Point.events(.left, count: 1, at: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 50), window: 1)
+expect(dr.first?.type == .leftMouseDown && dr.last?.type == .leftMouseUp && dr.last?.location == CGPoint(x: 100, y: 50) && dr.dropFirst().dropLast().allSatisfy { $0.type == .leftMouseDragged } && dr.count == 12, "a drag: down, ten steps, up at the end")
+
+// E3 as the lead asked: a point in the picture's own pixels; its surroundings checked against the picture; events only for a proof
+let p2 = Point.points(["x": 200, "y": 90], scale: 2)
+expect(p2 == CGPoint(x: 100, y: 45) && Point.points(["x": 200], scale: 2) == nil, "a point in the picture's pixels is turned into window points by the helper")
+expect(Pixels.around(CGPoint(x: 4, y: 100), in: CGSize(width: 600, height: 400)) == CGRect(x: 0, y: 84, width: 20, height: 32), "the square around a point stays inside the window")
+let paint = { (marks: [CGRect]) -> CGImage in
+	let ctx = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+	ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+	ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)); for m in marks { ctx.fill(m) }
+	return ctx.makeImage()!
+}
+let plain = paint([])
+expect(Pixels.changed(plain, paint([])) == 0, "the same square: nothing changed")
+expect(Pixels.changed(plain, paint([CGRect(x: 30, y: 16, width: 2, height: 32)])) <= Pixels.most, "a caret blinking in it (2 by 32 pixels at 2x) passes as noise")
+expect(Pixels.changed(plain, paint([CGRect(x: 8, y: 8, width: 48, height: 24)])) > Pixels.most && Pixels.changed(plain, paint([]).cropping(to: CGRect(x: 0, y: 0, width: 32, height: 32))!) == 1, "a changed control is not, and squares that do not match in size cannot be compared")
+let page = Page(conversation: "c", bundleId: "b", pid: getpid(), window: AXUIElementCreateApplication(getpid()), windowId: 1, snapshot: nil)
+let snap = Snapshot(id: "s", elements: [:], picture: true, pictured: true, window: .zero)
+expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "events_not_proven" && Point.act("drag", ["from": 1, "to": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String == "NOT_BUILT", "a point and a drag answer NOT_BUILT until a sitting has shown them")
+expect(Point.act("click", ["target": 1, "button": "right", "proof": ["events"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "menus_not_proven", "and a right click, even with events proven, until menus are")
+// the window's frontmost sheet, by the outline's indices: the sheet and everything deeper after it
+let at = { (role: String, sub: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: role, subrole: sub, name: "", value: "", enabled: true), frame: .zero, depth: d) }
+let withSheet = [1: at("AXButton", "", 1), 2: at("AXSheet", "", 1), 3: at("AXStaticText", "", 2), 4: at("AXButton", "", 3), 5: at("AXButton", "", 1)]
+expect(Look.dialog(withSheet) == 2...4 && Look.dialog([1: at("AXButton", "", 1), 2: at("AXWindow", "AXDialog", 1)]) == 2...2 && Look.dialog([1: at("AXButton", "", 1)]) == nil, "the sheet and what it holds; a dialog alone; none")
+// an app judged from its bundle on disk, before Kiso starts it
+expect(Helper.judge(["bundle_id": "com.apple.Terminal"], kiso: "/nowhere")["refused"] as? String == "developer_tools" && Helper.judge(["name": "Safari"], kiso: "/nowhere")["refused"] as? String == "browser", "Terminal and a browser are refused before they are started")
+expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND" && Helper.judge(["name": "../Safari"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND", "an app not found, and a name that is a path, are not judged")
+expect(ContextMenu.cancel(getpid()), "no menu open: nothing to close")
+
+// the lead's review of E3: every down gets its up; the hit test's errors and parents; only the menus we asked for are ours
+let dragEvents = Point.events(.left, count: 1, at: CGPoint(x: 5, y: 6), to: CGPoint(x: 100, y: 50), window: 7)
+let upAfter = Point.ending(Array(dragEvents.prefix(4)))
+expect(upAfter?.type == .leftMouseUp && upAfter?.location == CGPoint(x: 5, y: 6) && upAfter?.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 7, "a drag stopped half way: its up where it began, for the same window")
+let clickEvents = Point.events(.right, count: 2, at: CGPoint(x: 9, y: 9), window: 7)
+expect(Point.ending(Array(clickEvents.prefix(3)))?.type == .rightMouseUp && Point.ending(Array(clickEvents.prefix(3)))?.getIntegerValueField(.mouseEventClickState) == 2, "a double click stopped after its second down: that down's up, counted as it")
+expect(Point.ending(dragEvents) == nil && Point.ending(Array(clickEvents.prefix(2))) == nil && Point.ending([]) == nil, "nothing to release after an up, or before anything")
+let label = Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: nil)
+let pressable = Point.Facts(role: "AXButton", subrole: "", actions: [kAXPressAction], settable: false, index: 3)
+let window = Point.Facts(role: "AXWindow", subrole: "", actions: [kAXRaiseAction], settable: false, index: nil)
+expect(Point.hit([label, pressable]) == .use(3), "a label inside a button: the button is used by its index")
+expect(Point.hit([label, Point.Facts(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1)]) == .password, "inside a password field: refused")
+expect(Point.hit([label, window, pressable]) == .nothing && Point.hit([label, label, label, label, label, pressable]) == .nothing, "the parents stop at the window, and after four")
+expect(Point.probed(.success) == nil && Point.probed(.noValue) == .nothing && Point.probed(.cannotComplete) == .unchecked && Point.probed(.apiDisabled) == .unchecked, "the hit test: no value is nothing there, an error is unchecked")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .unchecked)) == "unchecked", "and a point that could not be checked is refused")
+ContextMenu.asked(41, conversation: "c1"); ContextMenu.asked(42, conversation: "c2")
+expect(ContextMenu.ours(conversation: "c1") == [41] && ContextMenu.ours(conversation: nil).sorted() == [41, 42] && ContextMenu.ours(conversation: "c3").isEmpty, "a menu is ours only where we asked for one, by conversation")
+expect(ContextMenu.cancel(43) && ContextMenu.ours(conversation: nil).count == 2, "an app we asked nothing of: its menu is not touched")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -437,7 +506,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 32, out);
+	assert.equal(out.trim().split("\n").length, 65, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

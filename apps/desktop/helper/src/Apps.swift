@@ -31,8 +31,11 @@ enum Apps {
 
 	/// What an app may be granted at most: nil (refused, and why), look, or use.
 	static func ceiling(_ app: NSRunningApplication, kiso: String) -> (Level?, Refusal?) {
-		let id = app.bundleIdentifier ?? ""
-		let url = app.bundleURL ?? URL(fileURLWithPath: "/")
+		ceiling(id: app.bundleIdentifier ?? "", url: app.bundleURL ?? URL(fileURLWithPath: "/"), kiso: kiso)
+	}
+
+	/// The same from the bundle on disk, so that an app may be judged before it is started.
+	static func ceiling(id: String, url: URL, kiso: String) -> (Level?, Refusal?) {
 		if id.hasPrefix("work.kiso.") || url.path.hasPrefix(kiso + "/") || url.path == kiso { return (nil, .kiso) }
 		let plist = Bundle(url: url)?.infoDictionary ?? [:]
 		let category = plist["LSApplicationCategoryType"] as? String ?? ""
@@ -67,4 +70,55 @@ enum Apps {
 	/// Well-known password managers and wallets, by bundle id: no signal finds them reliably. What this misses is listed in ADR-0071.
 	static let secretKeepers = ["com.1password.", "com.agilebits.", "com.bitwarden.", "com.lastpass.", "org.keepassxc.", "com.dashlane.", "in.sinew.Enpass",
 		"com.keepersecurity.", "me.proton.pass", "com.nordpass.", "com.ledger.live", "io.trezor.", "org.electrum.", "com.exodus."]
+}
+
+// Helper's own small rules, kept apart so that Calls.swift holds the calls
+extension Helper {
+	/// Waits, at most `within`, for an app to finish launching: true once it has.
+	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool {
+		let end = Date().addingTimeInterval(within)
+		while !finished() {
+			if Date() >= end { return false }
+			Thread.sleep(forTimeInterval: 0.05)
+		}
+		return true
+	}
+
+	/// An app built on Electron: its tree is empty to Accessibility until AXManualAccessibility is set.
+	static func electron(_ app: NSRunningApplication) -> Bool {
+		guard let url = app.bundleURL else { return false }
+		return FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
+	}
+
+	/// No key while an app does not answer: it may be one macOS left out. Named, so that the person can act on it.
+	static func keysMessage(_ names: [String]) -> String {
+		let who = names.isEmpty ? "An app" : names.joined(separator: ", ")
+		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
+	}
+
+	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this
+	/// helper turned it on, and so may turn it off again.
+	static func switchOn(read: () -> Bool?, set: () -> Void) -> Bool {
+		if read() == true { return false }
+		set()
+		return true
+	}
+
+	/// An app judged before Kiso starts it, from its bundle on disk, by bundle id, path or name: what it may be granted at most, as
+	/// list says it. Its signature is checked only when it is granted, since that is when its running code is known.
+	static func judge(_ req: [String: Any], kiso: String) -> [String: Any] {
+		let fm = FileManager.default
+		var url: URL?
+		if let b = req["bundle_id"] as? String { url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) }
+		else if let p = req["path"] as? String, p.hasSuffix(".app"), fm.fileExists(atPath: p) { url = URL(fileURLWithPath: p) }
+		else if let n = req["name"] as? String, !n.contains("/") {
+			url = ["/Applications", "/System/Applications", "/System/Applications/Utilities", fm.homeDirectoryForCurrentUser.path + "/Applications"]
+				.map { URL(fileURLWithPath: $0).appendingPathComponent(n + ".app") }.first { fm.fileExists(atPath: $0.path) }
+		}
+		guard let url, let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return ["ok": false, "error": "NOT_FOUND"] }
+		let (top, why) = Apps.ceiling(id: id, url: url.resolvingSymlinksInPath(), kiso: kiso)
+		let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? url.deletingPathExtension().lastPathComponent
+		return ["ok": true, "name": name, "bundle_id": id, "path": url.path, "at_most": top?.rawValue ?? "no", "refused": why?.rawValue ?? NSNull(),
+			"running": !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty]
+	}
 }
