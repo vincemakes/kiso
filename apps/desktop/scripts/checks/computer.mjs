@@ -458,6 +458,10 @@ expect(Point.top(at: CGPoint(x: 900, y: 900), in: dock, of: 8) == nil, "outside 
 let frame = CGRect(x: 100, y: 50, width: 600, height: 400)
 let allowed = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)
 expect(allowed == nil, "a point in an unmoved, uncovered window with nothing to use there may go")
+expect(!Point.active(flags: [.maskNonCoalesced], buttons: 0, keyHeld: true, sinceAny: 665, sinceKey: 665), "a key state left down with no key event for minutes is no person (the mini's key 0)")
+expect(Point.active(flags: [], buttons: 0, keyHeld: true, sinceAny: 1, sinceKey: 0.04), "a key held and repeating is the person")
+expect(Point.active(flags: [.maskShift], buttons: 0, keyHeld: false, sinceAny: 30, sinceKey: 30) && Point.active(flags: [], buttons: 1, keyHeld: false, sinceAny: 30, sinceKey: 30), "a modifier or a button held is the person, however long ago it went down")
+expect(Point.active(flags: [], buttons: 0, keyHeld: false, sinceAny: 0.2, sinceKey: 99) && !Point.active(flags: [], buttons: 0, keyHeld: false, sinceAny: 0.6, sinceKey: 99), "any input in the last half second is the person; none, and nothing held, is not")
 let why = { (r: [String: Any]?) in r?["why"] as? String ?? r?["error"] as? String ?? "" }
 expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: false, top: 9, page: 9, hit: .nothing)) == "no_picture", "not without the picture's look")
 expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame.offsetBy(dx: 5, dy: 0), looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)) == "moved", "not after the window moved")
@@ -545,7 +549,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 67, out);
+	assert.equal(out.trim().split("\n").length, 71, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

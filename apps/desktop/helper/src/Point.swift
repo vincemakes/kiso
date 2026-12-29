@@ -69,10 +69,16 @@ enum Point {
 	/// The person at the keyboard or mouse: a key, a modifier or a button held, or any input in the last half second.
 	static func personActive() -> Bool {
 		let s = CGEventSourceStateID.hidSystemState
-		if !CGEventSource.flagsState(s).intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]).isEmpty { return true }
-		if NSEvent.pressedMouseButtons != 0 { return true }
-		if (0..<128).contains(where: { CGEventSource.keyState(s, key: CGKeyCode($0)) }) { return true }
-		return CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!) < 0.5
+		return active(flags: CGEventSource.flagsState(s), buttons: NSEvent.pressedMouseButtons, keyHeld: (0..<128).contains { CGEventSource.keyState(s, key: CGKeyCode($0)) },
+			sinceAny: CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!), sinceKey: CGEventSource.secondsSinceLastEventType(s, eventType: .keyDown))
+	}
+	/// A key reads held only with a key down in the last 2 s: a held key repeats, while a key state left down without its up (the mini,
+	/// 2026-12-29: key 0 read held 11 minutes after the last input) is no hand on the keyboard. Modifiers and buttons count as they read.
+	static func active(flags: CGEventFlags, buttons: Int, keyHeld: Bool, sinceAny: Double, sinceKey: Double) -> Bool {
+		if !flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]).isEmpty { return true }
+		if buttons != 0 { return true }
+		if keyHeld && sinceKey < 2 { return true }
+		return sinceAny < 0.5
 	}
 
 	enum Button: String { case left, right }
@@ -241,7 +247,12 @@ enum Point {
 		trial = Set(proof).intersection(["fields", "focus", "sky"])   // a lab's measure only: which parts a point behind needs
 		if proof.contains("selftest") {
 			let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
-			return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any])
+			let st = CGEventSourceStateID.hidSystemState
+			let person: [String: Any] = ["flags": CGEventSource.flagsState(st).rawValue, "buttons": NSEvent.pressedMouseButtons,
+				"cg_buttons": (0..<5).filter { CGEventSource.buttonState(st, button: CGMouseButton(rawValue: UInt32($0))!) },
+				"keys": (0..<128).filter { CGEventSource.keyState(st, key: CGKeyCode($0)) },
+				"since": CGEventSource.secondsSinceLastEventType(st, eventType: CGEventType(rawValue: ~0)!), "active": personActive()]
+			return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any, "person": person])
 		}
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
