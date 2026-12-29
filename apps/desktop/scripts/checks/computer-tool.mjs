@@ -207,6 +207,7 @@ test("an app that does not run is judged from its bundle before it is asked or s
 	assert.deepEqual(w.helper.calls.find((c) => c.call === "judge"), { call: "judge", name: "Safari" }, "the helper's keys only: no `proof`");
 	assert.match(said({ ok: true, effect: "opened", came_up: { apps: [{ name: "Preview\n" }], windows: 1, followed: false } }).text, /It brought up Preview, which Kiso uses only once allowed/);
 	assert.equal(said({ ok: false, error: "NOT_BUILT", why: "events_not_proven" }).text, "Nothing was done: Kiso does not send that yet.");
+	assert.equal(said({ ok: false, error: "REFUSED", why: "menu_open" }).text, "Nothing was done: the app already shows a menu, perhaps the person's: nothing was sent.");
 });
 
 test("one question per app: Allow in this conversation grants Use at once, and plain steps then run without a question", async () => {
