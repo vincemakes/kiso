@@ -4,10 +4,10 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { TabEvent } from "../browser/calls.js";
 import { plain } from "../browser/live.js";
-import { stakes, type Facts } from "../browser/stakes.js";
 import type { BrowserReply } from "../browser/steps.js";
 import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf, notDocument } from "./documents.js";
+import { keyName, risk, type Row } from "./risk.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -40,8 +40,10 @@ export interface ComputerNamed {
 	 *  the target's frame in the window's points from its top left; `window`, the window's size in points, when the helper gives it */
 	readonly picture?: { readonly call: string; readonly width: number; readonly height: number; readonly window?: readonly [number, number] };
 	readonly frame?: readonly [number, number, number, number];
+	/** E3: a click's point, in the picture's pixels (a small ring); a drag's two ends, each a frame or a point */
+	readonly at?: readonly [number, number];
+	readonly ends?: readonly ({ readonly frame: readonly [number, number, number, number] } | { readonly at: readonly [number, number] })[];
 }
-type Row = { element_index: number; role: string; label: string; value: string; password: boolean; enabled: boolean; value_cut?: boolean; value_length?: number; frame?: [number, number, number, number] };
 type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; refused: string | null };
 /** `copy`: the path of Kiso's copy it was opened for; `ours`: its window shows that document (AXDocument), never guessed; `button`: the
  *  window's default button in the last look */
@@ -58,10 +60,11 @@ export interface UseOptions {
 	readonly present?: () => boolean;
 }
 
-const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu"]);
-const FIELD = /^AX(TextField|TextArea|ComboBox|SearchField)$/;
-/** on a document that is not our copy: steps that may write over it or share it, the Chinese as escapes */
-const DOCUMENT = /\b(save|close|quit|replace|overwrite|revert|erase|empty|share|upload)\b|\u4fdd\u5b58|\u5173\u95ed|\u66ff\u6362|\u8986\u76d6|\u8fd8\u539f|\u6e05\u7a7a|\u5171\u4eab|\u5206\u4eab|\u4e0a\u4f20/i;
+const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu", "drag"]);
+/** E3's refusals in words; the rest are said as the helper names them */
+const WHY: Readonly<Record<string, string>> = { person_active: "the person is using the Mac now; try again shortly", use_element: "a control of the outline is there: act on its entry", covered: "something covers that point", outside_window: "that point is outside the window", no_picture: "a point needs a look with a picture", front_app_changed: "the app came to the front by itself, so Kiso takes no more points in it", password_field: "it is a password field", no_such_item: "the menu has no such item" };
+/** a drag's end, or a point, as the model gave it: an entry, or a point in the picture's pixels (the helper places it) */
+const end = (v: unknown): unknown => (typeof v === "string" ? Number(v.replace(/^e/, "")) : v);
 const REFUSED: Readonly<Record<string, string>> = { kiso: "it is Kiso", developer_tools: "it runs code", browser: "it is a web browser, and the model has `browser`", system: "it changes the Mac's settings", secrets: "it holds passwords or money", unsigned: "nobody we can name signed it", adhoc_not_asked: "it is signed ad hoc" };
 const run = (args: readonly string[]): Promise<void> => new Promise((done) => execFile("/usr/bin/open", [...args], { env: { PATH: "/usr/bin:/bin" } }, () => done()));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -85,44 +88,6 @@ function marked(app: string, lines: readonly string[]): string {
 }
 const line = (r: Row): string => `e${r.element_index} ${r.role.replace(/^AX/, "").toLowerCase()} ${JSON.stringify(r.label)}${r.password ? " (password)" : r.value !== "" ? ` = ${JSON.stringify(r.value)}${r.value_cut === true ? ` (cut: ${r.value_length} characters)` : ""}` : ""}${r.enabled ? "" : " (off)"}`;
 
-/** What stakes.ts reads of a target, from its outline entry: an app has no forms, so nothing submits one. */
-export const factsOf = (r: Row | undefined, words = r?.label ?? ""): Facts => ({ form: null, submits: false, words, field: FIELD.test(r?.role ?? ""), multi: r?.role === "AXTextArea", link: r?.role === "AXLink", search: r?.role === "AXSearchField", filled: r?.password === true ? "password" : "", sends: "", card: false });
-
-/** A key as the helper names it: lower case, modifiers first and sorted, as `cmd+shift+z`. */
-export const keyName = (key: string): string => ((p) => [...p.slice(0, -1).sort(), ...p.slice(-1)].join("+"))(key.toLowerCase().split("+").map((k) => k.trim().replace(/^(command|meta)$/, "cmd").replace(/^enter$/, "return")));
-/** keys pressed without a question: moving, and the helper's shortcuts that copy, select, find and undo */
-const HARMLESS = /^(tab|shift\+tab|escape|up|down|left|right|home|end|pageup|pagedown|cmd\+[acfz]|cmd\+shift\+z)$/;
-
-/** A step's own risk, whatever was granted: never (the person's), ask (and why), or nothing. `copy`: the window is shown to be Kiso's
- *  copy; `button`: the window's default button, which Return presses; `dialog`: the words of the sheet that holds what is pressed, or
- *  null when a sheet is open and Kiso cannot tell what it holds. */
-export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefined, copy: boolean, button?: Row, dialog?: string | null): { ask?: string; never?: string } {
-	const action = String(input["action"]);
-	if (action === "scroll") return {};
-	if (action === "press") {
-		const key = keyName(String(input["key"] ?? "")), field = FIELD.test(row?.role ?? "");
-		// Space presses what has the focus, except in a field; Return the window's default button, except in a box of lines
-		if (key === "space") return field ? {} : risk({ action: "click" }, row, copy, undefined, dialog);
-		// in a box of lines Return often sends what is in it (web apps above all): `type` puts a line break in without a key
-		if (key === "return" && row?.role === "AXTextArea") return { ask: "Return in a box of lines may send it; `type` puts a line break in without a key" };
-		if (key === "return") return button === undefined ? { ask: "Return presses the window's default button, and Kiso cannot tell which it is" } : ((r) => (r.ask !== undefined ? { ask: `Return presses "${button.label}": ${r.ask}` } : r))(risk({ action: "click" }, button, copy, undefined, dialog));
-		if ((key === "delete" || key === "forwarddelete") && field) return {};
-		return HARMLESS.test(key) ? {} : { ask: `${String(input["key"])} is not a key Kiso presses without asking` };
-	}
-	const path = Array.isArray(input["path"]) ? input["path"].map(String) : [];
-	const words = action === "menu" ? (path.at(-1) ?? "") : (row?.label ?? "");
-	const said = stakes({ act: action === "set" || action === "type" ? "type" : "click" }, factsOf(row, words), "");
-	if (said.never !== undefined || said.ask !== undefined) return said;
-	if ((action === "click" || action === "menu") && words.trim() === "") return { ask: "it has no name to judge it by" };
-	// a harmless name in a harmful sheet ("Delete the sheet Drafts?", OK): the sheet's words are judged too
-	if (action === "click" && dialog === null) return { ask: "a sheet is open, and Kiso cannot tell which controls are in it" };
-	if (action === "click" && typeof dialog === "string") {
-		const around = risk({ action: "click" }, { ...(row ?? { element_index: 0, role: "AXButton", value: "", password: false, enabled: true }), label: dialog }, copy);
-		if (around.never !== undefined || around.ask !== undefined) return { ...around, ...(around.ask !== undefined ? { ask: `the sheet it is in: ${around.ask}` } : {}) };
-	}
-	return !copy && (action === "click" || action === "menu") && DOCUMENT.test(words) ? { ask: `its name says "${DOCUMENT.exec(words)![0]}", on a document that is not Kiso's copy` } : {};
-}
-
 /** The words of the sheet that holds `row` (the helper's `dialog`, its rows' first and last) and `row`'s own, undefined when it is in none; null when
  *  the helper does not say (one older than the fact) and the window shows a sheet. */
 function sheet(page: Page, row: Row | undefined): string | null | undefined {
@@ -139,6 +104,8 @@ export const answerOf = (use: ComputerUse | undefined, work: string, call: Compu
 		? Promise.resolve(no("Nothing was done: Kiso Computer is off in this app."))
 		: use.answer(work, call).catch((e: unknown): BrowserReply =>
 				call.op === "judge" ? { text: "Kiso could not judge this step", ask: true } : { text: `Kiso Computer failed (${plain(e instanceof Error ? e.message : String(e), 200) ?? "no reason"}). If it was sent it may have taken effect; Kiso does not repeat it: look before you act again.`, error: "failed" });
+
+export { factsOf, keyName, risk } from "./risk.js";
 
 export class ComputerUse {
 	readonly #o: UseOptions;
@@ -223,14 +190,17 @@ export class ComputerUse {
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
 		// one question per app: after Look only (or for an app that can only be looked at) a step is refused, and nothing is asked
 		if (this.#grants.get(work)?.get(page.bundle) !== "use") return { refused: `Nothing was done: ${page.app} ${page.lookOnly ? "can only be looked at" : "was allowed to be looked at only"}. Say so to the person rather than asking again.` };
-		const row = page.rows.find((r) => `e${r.element_index}` === input["target"]), button = page.rows.find((r) => r.element_index === page.button);
+		const row = page.rows.find((r) => `e${r.element_index}` === (input["target"] ?? input['from'])), button = page.rows.find((r) => r.element_index === page.button);
 		const pressed = action === "press" && keyName(String(input["key"] ?? "")) === "return" ? button : row;
 		const { ask, never } = risk(input, row, page.ours, button, sheet(page, pressed));
 		if (never !== undefined) return { never };
 		const why = ask ?? (tier === "manual" ? "every step is asked in Manual" : undefined);
-		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : row?.label;
-		const seal = JSON.stringify([page.bundle, input["page"], input["snapshot"], input["target"], name, input["key"]]);
-		return why === undefined ? {} : { ask: why, seal, named: { app: page.app, bundle: page.bundle, act: action, ...(name ? { name } : {}), ...(ask !== undefined ? { why: ask } : {}), ...(page.look !== undefined ? { picture: page.look } : {}), ...(row?.frame !== undefined ? { frame: row.frame } : {}) } };
+		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : typeof input["item"] === "string" ? input["item"] : row?.label;
+		const seal = JSON.stringify([page.bundle, input["page"], input["snapshot"], input["target"], name, input["key"], ...["button", "count", "x", "y", 'from', "to"].map((f) => input[f])]);
+		// the card's marks: a control's frame (window points), a point (the picture's pixels), a drag's two ends
+		const mark = (v: unknown): NonNullable<ComputerNamed["ends"]>[number] | undefined => ((r) => (r?.frame !== undefined ? { frame: r.frame } : typeof v === "object" && v !== null ? { at: [Number((v as { x: unknown }).x), Number((v as { y: unknown }).y)] as const } : undefined))(page.rows.find((r) => `e${r.element_index}` === v));
+		const marks = action === "drag" ? { ends: [mark(input['from']), mark(input["to"])].filter((m) => m !== undefined) } : typeof input["x"] === "number" ? { at: [input["x"], Number(input["y"])] as const } : row?.frame !== undefined ? { frame: row.frame } : {};
+		return why === undefined ? {} : { ask: why, seal, named: { app: page.app, bundle: page.bundle, act: action, ...(name ? { name } : {}), ...(ask !== undefined ? { why: ask } : {}), ...(page.look !== undefined ? { picture: page.look } : {}), ...marks } };
 	}
 
 	/** One call of the tool, from the host. */
@@ -260,11 +230,13 @@ export class ComputerUse {
 		}
 		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call);
 		if (call.tier === "plan") return no("Nothing was done: plan mode only looks.");
-		const { target, text, key, direction, path, replace_whole } = call.input as Record<string, unknown>;
+		const { target, text, key, direction, path, replace_whole, button, item, count, x, y, from, to } = call.input as Record<string, unknown>;
 		const keys = keyName(String(key ?? "")).split("+"), last = keys.pop();
-		const a = await this.#call({ call: action, conversation: work, page: helperPage, snapshot: call.input["snapshot"], ...(target !== undefined ? { target: Number(String(target).replace(/^e/, "")) } : {}), ...(action === "set" ? { value: text, replace_whole: replace_whole === true } : text !== undefined ? { text } : {}), ...(key !== undefined ? { key: last, modifiers: keys } : {}), ...(direction !== undefined ? { direction } : {}), ...(path !== undefined ? { path } : {}) });
+		const a = await this.#call({ call: action, conversation: work, page: helperPage, snapshot: call.input["snapshot"], ...(target !== undefined ? { target: Number(String(target).replace(/^e/, "")) } : {}), ...(action === "set" ? { value: text, replace_whole: replace_whole === true } : text !== undefined ? { text } : {}), ...(key !== undefined ? { key: last, modifiers: keys } : {}), ...(direction !== undefined ? { direction } : {}), ...(path !== undefined ? { path } : {}), ...Object.fromEntries(Object.entries({ button, item, count, x, y, from: end(from), to: end(to) }).filter(([, v]) => v !== undefined)) });
 		if (a.error === "NOT_ALLOWED_BY_MACOS" && call.call !== undefined) this.#say(work, { call: call.call, app: page.app, act: action, waiting: true });
-		return said(a);
+		// a right click's menu is the app's text: its items between marks, for an `item` to name
+		const items = a["menu_items"] as { name: string; enabled: boolean }[] | undefined;
+		return items === undefined ? said(a) : { ...said(a), text: `${said(a).text}\nThe menu:\n${marked(named(page.app), items.map((i) => `${JSON.stringify(i.name)}${i.enabled ? "" : " (off)"}`))}` };
 	}
 
 	async #grant(work: string, bundle: string, level: "look" | "use"): Promise<boolean> {
@@ -383,8 +355,13 @@ export class ComputerUse {
 
 /** The helper's answer in words: done, nothing done (and why), or perhaps done, which Kiso never sends again. */
 export function said(a: Answer): BrowserReply {
-	if (a.ok) return { text: `Done${a["effect"] !== undefined ? ` (${String(a["effect"])})` : ""}. Look to see what changed.` };
-	const why = String(a["message"] ?? `${a.error ?? "it failed"}${a["why"] !== undefined ? `: ${String(a["why"])}` : ""}`);
+	const effect = a["effect"] !== undefined ? ` (${String(a["effect"])})` : "";
+	if (a.ok && a["effect"] === "menu_read") return { text: "The menu was read and closed; nothing was chosen. Click again with `item`." };
+	// an event posted to the app (E3): it went, and only the next look shows whether it took
+	if (a.ok && a["result"] === "uncertain") return { text: `Sent${effect}. Whether it took effect shows in the next look: look before you act again.` };
+	if (a.ok) return { text: `Done${effect}. Look to see what changed.` };
+	const reason = WHY[String(a["why"])], at = typeof a["element_index"] === "number" ? ` (e${a["element_index"]})` : "";
+	const why = reason !== undefined ? `${reason}${at}.` : String(a["message"] ?? `${a.error ?? "it failed"}${a["why"] !== undefined ? `: ${String(a["why"])}` : ""}`);
 	if (a["result"] === "uncertain") return { text: `It may have taken effect (${String(a["cause"] ?? a["why"] ?? a.error)}). Kiso does not repeat it: look before you act again.`, error: "failed" };
 	if (a.error === "STALE_SNAPSHOT") return no("Nothing was done: the window changed since that snapshot. Look again.");
 	return no(`Nothing was done: ${why}`);

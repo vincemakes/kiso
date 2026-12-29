@@ -19,8 +19,16 @@
 Name `computer`. Its words are in `src/computer-tool.ts` (`DESCRIPTION`, `PARAMETERS`): one flat object, as `browser`'s, since every
 provider takes one. Actions: `list`, `open` (`app`, optional `file`), `look` (`page`, optional `picture`), `click`, `set`, `type`, `press`,
 `scroll` (each `page`, `snapshot`, `target`, and `text`, `key` or `direction`), `menu` (`page`, `snapshot`, `path`), `close`. A field an
-action does not take, or one it lacks, is answered before anything is asked (`wrongFields`). E3's right and double clicks, clicks at a
-point and drags are one row each in its table of fields, and one in main's map to the helper's calls.
+action does not take, or one it lacks, is answered before anything is asked (`wrongFields`).
+
+**E3** (ADR-0072: right and double clicks, a click at a point, a drag) is built and **not offered**. `OFFERS` holds one constant
+each, all off, and `words()` makes the description and the schema from it: off, they are the approved ones byte for byte; each on
+adds its own clause and fields alone, and `wrongFields` takes no field that is not offered. Each is turned on only when the sitting
+has proven it in the helper and the owner has said yes to its words (asked on 2026-12-29; the leader's correction: a point is in the
+picture's pixels, which the helper places in the window). Judged: a menu read by a right click is plain, an `item` chosen is judged
+by its name as a menu item, a double click as a click on its target; a click at a point and a drag always ask. An event posted to
+the app answers "sent; the next look shows whether it took"; the helper's refusals (the person active, a control there, covered,
+outside the window, no picture, the app come to the front) are said in words. A menu's items are the app's text, between marks.
 
 ## 2. The way of a call
 
@@ -135,7 +143,8 @@ with a picture), lets the card ring the control; without it no ring is drawn. Al
 ## 7. What the card is drawn from
 
 Main sends kiso's page one event per conversation, through the bridge's channel: `{type: "computer", work, named, gone?}` (the type
-`ComputerNamed`, `src/computer/use.ts`). `named` holds the latest 24 calls that asked, each with the call's id, the app and its bundle
+`ComputerNamed`, `src/computer/use.ts`; E3's marks: `at`, a point in the picture's pixels, a small ring; `ends`, a drag's two ends,
+each a frame or a point). `named` holds the latest 24 calls that asked, each with the call's id, the app and its bundle
 id, the step, the level the card offers (`use`: three answers; `look`: two), the target's name or the menu path, why it asks, and the
 document's whole path, with `outside` when it is outside the conversation's folder (a card then with no level: a yes or a no for that
 file alone). An `open` of a refused app is sent with `refused`, for the stream's one line, though nothing is asked. A step that always
@@ -161,6 +170,8 @@ asking in its own window) is sent with `waiting`; a permission found off, with `
 - a file outside the folder, or a link to one, is asked though the app is allowed, by its real path; a secret place is refused;
 - a package is copied whole; a folder, a pipe, a package holding a link and a file over 100 MB are refused;
 - with both tools on, the Work's one listener reaches both, and a settled run sends `computer-stop`;
+- E3 by one constant each, the words byte for byte the approved ones while off; a point and a drag ask, marked; a menu read, an item
+  judged, a double click; the point and the ends sent as given, and in the seal;
 - every call gets one answer; a sheet's words judge the button in it, and Return presses it; Return in a box of lines asks; an app's
   own name is one line in `list`, a refusal and a page's head.
 
@@ -174,5 +185,5 @@ no catch, no sheet words, Return in a box of lines plain, app names as given): t
 
 ## 9. Budget
 
-`src` grows by 603 lines, to 5,689, and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 646 lines, to 5,732 (43 of them E3's, not offered), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.
