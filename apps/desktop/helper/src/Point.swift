@@ -68,6 +68,7 @@ enum Point {
 
 	/// The person at the keyboard or mouse: a key, a modifier or a button held, or any input in the last half second.
 	static func personActive() -> Bool {
+		if labNoCheck { return false }
 		let s = CGEventSourceStateID.hidSystemState
 		return active(flags: CGEventSource.flagsState(s), buttons: NSEvent.pressedMouseButtons, keyHeld: (0..<128).contains { CGEventSource.keyState(s, key: CGKeyCode($0)) },
 			sinceAny: CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!), sinceKey: CGEventSource.secondsSinceLastEventType(s, eventType: .keyDown))
@@ -81,6 +82,7 @@ enum Point {
 		return sinceAny < 0.5
 	}
 
+	nonisolated(unsafe) static var labNoCheck = false
 	enum Button: String { case left, right }
 	/// The events of one click (count 1 or 2) or a drag, at screen points, for the page's window whose top left is `origin`; the
 	/// flags empty. Built as AppKit builds them, so they carry the window's number; each has its screen place and its window place.
@@ -241,6 +243,8 @@ enum Point {
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
 		guard proof.contains("events") else { return notYet }
+		labNoCheck = proof.contains("nocheck")   // a lab's measure only: the bare window of risk with the person check off
+		if proof.contains("typist") { return LabTypist.start() }
 		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
 		let uncovered = proof.contains("uncovered")
 		if proof.contains("selftest") {
@@ -305,4 +309,22 @@ enum Point {
 		}
 	}
 	struct Refusal: Error { let answer: [String: Any]; init(_ a: [String: Any]) { answer = a } }
+}
+
+/// The lab's typing check only (the lead's narrow leave, 2026-12-29): 200 plain letters by the HID tap, one each 100 ms, while the
+/// receiver is the front app; anything else in front stops it at once. Never named by the model's tool.
+enum LabTypist {
+	static let keys: [(Character, CGKeyCode)] = [("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8), ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46)]
+	static func start() -> [String: Any] {
+		let sent = keys.map { String($0.0) }
+		Thread.detachNewThread {
+			for i in 0..<200 {
+				guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "test.kiso-lab.receiver" else { NSLog("typist stopped at %d", i); return }
+				let k = keys[i % keys.count].1
+				for down in [true, false] { if let e = CGEvent(keyboardEventSource: nil, virtualKey: k, keyDown: down) { e.flags = []; e.post(tap: .cghidEventTap) } }
+				Thread.sleep(forTimeInterval: 0.1)
+			}
+		}
+		return ["ok": true, "typist": "started", "letters": sent.joined()]
+	}
 }
