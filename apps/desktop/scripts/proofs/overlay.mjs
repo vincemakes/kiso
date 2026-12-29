@@ -2,7 +2,8 @@
 // opens a test window of its own (a sheet of made-up figures) and holds it through the seam as Calls.swift does. The edge and the bar
 // go just above that window, follow it moved and resized, stay under a window that covers it, sit over its bottom edge when the screen
 // has no room below; they never become key and are left out of pictures; Take over refuses the next action at once and cancels what
-// is in flight, Return control asks for a look first, Stop is told to main, and a window that went takes its overlay along. Pictures,
+// is in flight, Return control asks for a look first, Stop is told to main, a settled run takes the model's marks until the next look
+// and leaves the person's bar, and a window that went takes its overlay along. Pictures,
 // light and dark, are drawn from the probe's own windows in their order on screen, which needs no Screen Recording. macOS asking for
 // a password: no process but macOS can make that window, so the list of windows the overlay reads has one added over the window.
 // Opens windows: the mini or the Desktop job only. KISO_OVERLAY_SHOTS: where the pictures go (else a temporary folder).
@@ -127,6 +128,18 @@ Seam.looked(1)
 expect(Seam.blocked(1) == nil, "after a look it acts again")
 press("Stop")
 expect(pushed.last == "bar/stop", "Stop is told to main")
+// across runs: the helper's stop when a run settles
+Seam.droppedAll("w"); wait(0.4)
+expect(panels().isEmpty && Seam.blocked(1) == "LOOK_FIRST", "a run settles: the model's page loses its marks, and nothing is done on it unseen")
+Seam.looked(1); wait(0.4)
+expect(panels().count == 2 && placed() && Seam.blocked(1) == nil, "the next turn's look: the marks are back before it acts")
+press("Take over"); Seam.droppedAll("w"); wait(0.4)
+let waiting = bar?.contentView?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Kiso is waiting" }
+expect(panels().count == 2 && Seam.blocked(1) == "TAKEN_OVER" && waiting?.isHidden == true, "the person's page keeps its bar and holder when the run settles, without \"Kiso is waiting\"")
+both("5b-taken-no-run")
+press("Return control"); wait(0.3)
+expect(panels().isEmpty && Seam.blocked(1) == "LOOK_FIRST", "Return control with no run going: no marks until the next look")
+Seam.looked(1); wait(0.4)
 cover.orderOut(nil); wait(0.4)
 // macOS asking for a password over the window: only macOS can make that window, so the list the overlay reads has it added
 let real = Overlay.onScreen
@@ -157,8 +170,8 @@ try {
 	const said = readFileSync(log, "utf8");
 	const lines = said.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
 	for (const l of lines) check(l.startsWith("ok "), l.replace(/^(ok|FAIL) /, ""));
-	check(lines.length === 18, `every row ran (${lines.length} of 18)${lines.length === 18 ? "" : `\n${said}`}`);
-	check(readdirSync(shots).filter((f) => f.startsWith("overlay-")).length === 10, `ten pictures in ${shots}`);
+	check(lines.length === 22, `every row ran (${lines.length} of 22)${lines.length === 22 ? "" : `\n${said}`}`);
+	check(readdirSync(shots).filter((f) => f.startsWith("overlay-")).length === 12, `twelve pictures in ${shots}`);
 } finally {
 	if (process.env.KISO_OVERLAY_SHOTS === undefined) rmSync(lab, { recursive: true, force: true });
 	else rmSync(join(lab, "mc"), { recursive: true, force: true });
