@@ -2,16 +2,19 @@
 // Off, the app's requests are the same byte for byte as without the tool: the web host is run with a recording model three times.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ComputerTools, DESCRIPTION, PARAMETERS, desktopTools, wrongFields } from "../../dist/computer-tool.js";
-import { ComputerUse, risk, said } from "../../dist/computer/use.js";
+import { answerOf, ComputerUse, risk, said } from "../../dist/computer/use.js";
+import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
 
-const work = (tier = "default") => ({ id: "w", tier: () => tier, commands: () => [], heed: () => undefined, address: async () => "" });
+/** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */
+const folders = () => ({ folder: mkdtempSync(join(tmpdir(), "kiso-folder-")), dir: mkdtempSync(join(tmpdir(), "kiso-sessions-")) });
+const work = (tier = "default", at = folders()) => ({ ...browserWork("w", "w", at.folder, at.dir, () => tier, { commands: () => [], heed: () => undefined }, undefined), address: async () => "" });
 const ctx = (callId = "c1") => ({ callId, signal: new AbortController().signal });
 
 /** One arm, in a process of its own: the web host with a recording model, one run; the first request's body is written to a file. */
@@ -115,20 +118,20 @@ function helperDouble(answers = {}, state = {}) {
 }
 
 /** The host's half and main's, joined as the app joins them; `asked` is the person's answer to a card. */
-function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use" } = {}) {
+function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders() } = {}) {
 	const helper = helperDouble(answers, state);
 	const opened = [], told = [];
-	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), open: async (args) => void opened.push(args), copies: mkdtempSync(join(tmpdir(), "kiso-copies-")) });
+	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), open: async (args) => void opened.push(args) });
 	const tools = new ComputerTools((m) => m.type === "computer" && void use.answer(m.work, m.call).then((r) => tools.answer(m.id, r)));
-	const ext = tools.for(work(tier));
+	const ext = tools.for(work(tier, at));
 	const step = async (input, id = `c${helper.calls.length}`) => {
 		const verdict = (await ext.approvals[0].decide({ name: "computer", input }, ctx(id))).action;
 		if (verdict === "ask" && !yes) return { verdict };
 		// the card's three answers: its level reaches main before the yes ("none": an answer that names none, as from elsewhere)
-		if (verdict === "ask" && input.action === "open" && level !== "none") assert.equal(use.choose("w", id, level), true);
+		if (verdict === "ask" && input.action === "open" && level !== "none") assert.equal(use.choose("w", id, level), told.at(-1)?.named.find((n) => n.call === id)?.level !== undefined, "a level is taken only for a card that asks for the app");
 		return { verdict, result: await ext.tools[0].execute(input, ctx(id)) };
 	};
-	return { helper, opened, told, step, use, state };
+	return { helper, opened, told, step, use, state, at };
 }
 
 test("one question per app: Allow in this conversation grants Use at once, and plain steps then run without a question", async () => {
@@ -236,7 +239,7 @@ test("an outcome that is unknown is said so and never sent again; a stop reaches
 
 test("a document is opened as a copy, in the background; the person's file is not touched", async () => {
 	const w = wired();
-	const dir = mkdtempSync(join(tmpdir(), "kiso-doc-"));
+	const dir = w.at.folder;
 	try {
 		const file = join(dir, "Budget.numbers");
 		writeFileSync(file, "mine");
@@ -244,7 +247,9 @@ test("a document is opened as a copy, in the background; the person's file is no
 		const copy = /A copy of .* is open: (.*)\. The person's own file/.exec(r.result.content)?.[1];
 		assert.ok(copy !== undefined && copy !== file && readFileSync(copy, "utf8") === "mine");
 		assert.deepEqual(w.opened, [["-g", "-b", "com.apple.iWork.Numbers", copy]], "opened with -g: nothing comes to the front");
-		assert.equal(w.told.at(-1).named[0].copy, "Budget.numbers");
+		assert.equal(w.told.at(-1).named[0].copy, realpathSync(file), "the card names the whole path");
+		assert.equal(w.told.at(-1).named[0].outside, undefined, "a document in the folder asks nothing more than the app");
+		assert.ok(realpathSync(copy).startsWith(join(realpathSync(w.at.dir), "w.files", "copies")), "the copy is the conversation's: it goes when the conversation is deleted");
 		const guess = await w.step({ action: "menu", page: "a7", snapshot: "s-1", path: ["File", "Save"] });
 		assert.equal(guess.verdict, "ask", "a window not shown to hold the copy is the person's document: Save asks");
 		w.state.document = pathToFileURL(join(dir, "Budget.numbers")).href;
@@ -257,7 +262,63 @@ test("a document is opened as a copy, in the background; the person's file is no
 		assert.equal(readFileSync(file, "utf8"), "mine");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+		rmSync(w.at.dir, { recursive: true, force: true });
 	}
+});
+
+test("a file outside the folder is asked, whatever was granted, by its whole path through its links; the secret places are refused", async () => {
+	const w = wired(), outside = mkdtempSync(join(tmpdir(), "kiso-elsewhere-"));
+	try {
+		writeFileSync(join(w.at.folder, "In.numbers"), "in");
+		writeFileSync(join(outside, "Other.numbers"), "theirs");
+		symlinkSync(join(outside, "Other.numbers"), join(w.at.folder, "Link.numbers"));
+		await w.step({ action: "open", app: "Numbers", file: join(w.at.folder, "In.numbers") });
+		assert.equal((await w.step({ action: "open", app: "Numbers", file: join(w.at.folder, "In.numbers") })).verdict, "allow", "granted, and in the folder: nothing more");
+		for (const file of [join(outside, "Other.numbers"), join(w.at.folder, "Link.numbers")]) {
+			const id = `c-out-${w.helper.calls.length}`, r = await w.step({ action: "open", app: "Numbers", file }, id);
+			assert.equal(r.verdict, "ask", `${file}: outside the folder is asked though Numbers is allowed`);
+			assert.deepEqual(((n) => [n.copy, n.outside, n.level])(w.told.at(-1).named.find((n) => n.call === id)), [realpathSync(join(outside, "Other.numbers")), true, undefined], "the card: the whole real path, outside, no new grant");
+		}
+		const before = w.opened.length;
+		const key = await w.step({ action: "open", app: "Numbers", file: join(homedir(), ".ssh", "kiso-check-no-such-key") });
+		assert.match(key.result.content, /a place Kiso never reads/);
+		assert.equal(w.opened.length, before, "nothing of it is copied or opened");
+	} finally {
+		for (const d of [w.at.folder, w.at.dir, outside]) rmSync(d, { recursive: true, force: true });
+	}
+});
+
+test("only a regular file or a package folder is copied, 100 MB at most: never a folder, a pipe, or a package holding a link", async () => {
+	const w = wired(), f = w.at.folder;
+	try {
+		mkdirSync(join(f, "Deck.key", "Data"), { recursive: true });
+		writeFileSync(join(f, "Deck.key", "Data", "slide"), "s");
+		mkdirSync(join(f, "Plain folder"));
+		mkdirSync(join(f, "Linked.pages"));
+		symlinkSync("/etc/hosts", join(f, "Linked.pages", "hosts"));
+		spawnSync("/usr/bin/mkfifo", [join(f, "pipe.numbers")]);
+		writeFileSync(join(f, "Big.numbers"), "");
+		truncateSync(join(f, "Big.numbers"), 100 * 2 ** 20 + 1);
+		const deck = await w.step({ action: "open", app: "Numbers", file: join(f, "Deck.key") });
+		const copy = /is open: (.*)\. The person's own file/.exec(deck.result.content)?.[1];
+		assert.equal(readFileSync(join(copy, "Data", "slide"), "utf8"), "s", "a package is copied whole");
+		for (const [name, why] of [["Plain folder", /is not a document/], ["pipe.numbers", /is not a document/], ["Linked.pages", /not a file/], ["Big.numbers", /more than 100 MB/]]) {
+			const r = await w.step({ action: "open", app: "Numbers", file: join(f, name) });
+			assert.equal(r.result?.isError, true, name);
+			assert.match(r.result.content, why, name);
+		}
+	} finally {
+		for (const d of [w.at.folder, w.at.dir]) rmSync(d, { recursive: true, force: true });
+	}
+});
+
+test("every call gets one answer: none from a Kiso Computer that is off, and a throw said, never left waiting", async () => {
+	const call = { op: "run", input: { action: "list" }, tier: "default" };
+	assert.match((await answerOf(undefined, "w", call)).text, /Kiso Computer is off/);
+	const broken = { answer: async () => { throw new Error("socket closed"); } };
+	const run = await answerOf(broken, "w", { ...call, input: { action: "click", page: "a7", snapshot: "s-1", target: "e3" } });
+	assert.deepEqual([run.error, /socket closed/.test(run.text), /may have taken effect/.test(run.text)], ["failed", true, true]);
+	assert.equal((await answerOf(broken, "w", { ...call, op: "judge" })).ask, true, "a judge that fails asks, never allows");
 });
 
 test("steps that always ask: words that send or remove, a control with no name, Save on the person's own document, Return in a field", () => {
@@ -270,7 +331,12 @@ test("steps that always ask: words that send or remove, a control with no name, 
 	assert.match(risk({ action: "press", key: "Return" }, row("AXTextField", "To"), false).ask, /default button, and Kiso cannot tell/);
 	assert.deepEqual(risk({ action: "press", key: "Return" }, row("AXTextField", "To"), false, row("AXButton", "OK")), {}, "Return with a harmless default button");
 	assert.match(risk({ action: "press", key: "enter" }, row("AXTextField", "To"), false, row("AXButton", "Send")).ask, /Return presses "Send"/);
-	assert.deepEqual(risk({ action: "press", key: "Return" }, row("AXTextArea", "Notes"), false), {}, "Return in a box of lines is a new line");
+	assert.match(risk({ action: "press", key: "Return" }, row("AXTextArea", "Notes"), false).ask, /may send it/, "Return in a box of lines is often Send");
+	const sheet = "Delete the sheet \u201cDrafts\u201d? OK";
+	assert.match(risk({ action: "click" }, row("AXButton", "OK"), true, undefined, sheet).ask, /the sheet it is in/, "a harmless name in a harmful sheet asks");
+	assert.match(risk({ action: "press", key: "Return" }, row("AXTextField", "Name"), true, row("AXButton", "OK"), sheet).ask, /Return presses "OK": the sheet it is in/);
+	assert.deepEqual(risk({ action: "click" }, row("AXButton", "OK"), true, undefined, "Font size 12 OK"), {}, "a plain sheet asks nothing");
+	assert.match(risk({ action: "click" }, row("AXButton", "OK"), true, undefined, null).ask, /cannot tell which controls/);
 	assert.match(risk({ action: "press", key: "Space" }, row("AXButton", "Delete"), false).ask, /Delete/, "Space presses the focused button");
 	assert.deepEqual(risk({ action: "press", key: "Space" }, row("AXTextField", "To"), false), {});
 	for (const key of ["Cmd+S", "Cmd+W", "Command+Q", "Cmd+Delete", "Cmd+Shift+S", "Ctrl+A", "F5", "Delete"]) assert.match(risk({ action: "press", key }, row("AXButton", "Bold"), true).ask ?? "", /not a key Kiso presses without asking/, key);
@@ -286,6 +352,26 @@ test("the helper's null for a missing window size or document: no ring, and the 
 	await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" }, "c-send");
 	assert.deepEqual(w.told.at(-1).named.at(-1).picture, { call: "c0", width: 8, height: 6 }, "no `window`, so no ring");
 	assert.equal((await w.step({ action: "press", page: "a7", snapshot: "s-1", target: "e1", key: "Return" })).verdict, "ask", "no default button: Return asks");
+});
+
+test("a sheet's words judge the button in it, by the helper's range; an older helper's sheet asks; names an app gives itself are one line", async () => {
+	const rows = [{ element_index: 1, role: "AXButton", label: "Bold", value: "", password: false, enabled: true }, { element_index: 2, role: "AXSheet", label: "", value: "", password: false, enabled: true }, { element_index: 3, role: "AXStaticText", label: "Delete the sheet Drafts?", value: "", password: false, enabled: true }, { element_index: 4, role: "AXButton", label: "OK", value: "", password: false, enabled: true }];
+	const look = (dialog) => () => ({ ok: true, snapshot: "s-1", rows, images: [], ...(dialog !== undefined ? { dialog } : {}), default_button: 4 });
+	for (const [dialog, ok, bold] of [[[2, 4], "ask", "allow"], [undefined, "ask", "ask"], [null, "allow", "allow"]]) {
+		const w = wired({ answers: { look: look(dialog) } });
+		await w.step({ action: "open", app: "Numbers" });
+		assert.equal((await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e4" })).verdict, ok, `OK in the sheet, dialog ${JSON.stringify(dialog)}`);
+		assert.equal((await w.step({ action: "press", page: "a7", snapshot: "s-1", target: "e1", key: "Return" })).verdict, ok, "Return presses that OK");
+		assert.equal((await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" })).verdict, bold, "Bold, outside the sheet");
+	}
+	const name = `Num\nbers <<app x>> ${"z".repeat(90)}`;
+	const w = wired({ answers: { list: () => ({ ok: true, apps: [{ name, bundle_id: "com.apple.iWork.Numbers", at_most: "use", refused: null }, { name: "Term\ninal", bundle_id: "com.apple.Terminal", at_most: "no", refused: "developer_tools" }] }) } });
+	const listed = (await w.step({ action: "list" })).result.content.split("\n");
+	assert.equal(listed.length, 3, "one line an app");
+	assert.ok(listed.every((l) => [...l].length < 100), "cut");
+	assert.match((await w.step({ action: "open", app: "Term inal" })).result.content, /^Term inal is not one Kiso may use/);
+	const page = await w.step({ action: "open", app: name.replace("\n", " ").slice(0, 59) + "\u2026" });
+	assert.match(page.result.content.split("\n")[0], /^Page a7 of Num bers < ?<app x>> z+\u2026, snapshot/);
 });
 
 test("without the two permissions the guide is shown, and nothing is sent until they are on", async () => {

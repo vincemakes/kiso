@@ -9,8 +9,9 @@
   any change to those words, E3's included, needs their yes again. Merging the PR that adds this file accepts it.
 - **Why now:** PR 3 of plan-computer-use rev 4, section 15: the tool, copies of documents, and the steps that always ask. The card, Stop
   and Take over are PR 4 (the UI), which draws from what this sends.
-- **Layer:** `apps/desktop` only: `src/computer-tool.ts` (the host's process), `src/computer/use.ts` (main), the wiring, a check. No
-  kernel change, no new dependency, no system-prompt byte. `helper/` is not touched.
+- **Layer:** `apps/desktop`: `src/computer-tool.ts` (the host's process), `src/computer/use.ts` and `documents.ts` (main), the wiring,
+  a check; and in `apps/web/src/main`, one field of `BrowserWork` (`document`, section 5), which only the desktop app calls. No kernel
+  change, no new dependency, no system-prompt byte. `helper/` is not touched.
 
 ## 1. The tool
 
@@ -28,6 +29,8 @@ point and drags are one row each in its table of fields, and one in main's map t
   `run` (from the tool). Main answers as for `browser` (`BrowserReply`: words, `ask`, a `seal`, a picture).
 - Main (`ComputerUse`) starts Kiso Computer when first needed (`startHelper`, ADR-0071), with the conversation's id as the helper's
   `conversation`. A helper that ends takes its grants and pages along, here and there.
+- **Every call gets one answer** (`answerOf`): a Kiso Computer that is off answers that it is off, and a throw is said. A judge that
+  throws asks, never allows; a step a throw cut off is said as one that may have taken effect.
 - Stopped calls: on abort the host sends `computer-stop`, and main sends the helper `stop` for the conversation. What was not sent is not
   sent (ADR-0072). A conversation that is over sends `computer-end`, and main revokes its grants.
 - **Off:** `desktopTools(browser, undefined)` returns the browser's own function (or none), the very one as before, and main makes no
@@ -48,7 +51,8 @@ point and drags are one row each in its table of fields, and one in main's map t
   never asked for Use; its actions are refused.
 - **An app that does not run** is started after the yes, with `/usr/bin/open -g -a` (in the background), and its refusal is read then.
   So an app of a refused kind may be started in the background before it is refused. A name with a `/` is refused, so that no path is
-  started.
+  started. **Open:** judging the app before the question needs the helper to judge a bundle on disk; asked of the helper's session on
+  2026-12-29.
 - **Full access does not skip a grant**, nor a step of section 4. Manual asks every step. Plan mode only looks: every action is refused.
 - **Asked only of a person at the Mac.** A new app is asked only while the Mac is in use (no input for less than
   two minutes, the screen not locked) and Kiso's window is shown. Otherwise, as in a run nobody watches or one followed from a phone,
@@ -68,33 +72,52 @@ point and drags are one row each in its table of fields, and one in main's map t
   outline entry: its name, and whether it is a field, a box of lines, a search field or a link. A name that pays or moves money is
   refused, and is the person's to do.
 - **Keys are judged by what they press, not by the control's name.** Space presses the focused control, so it is judged as a click on
-  it (in a field it is a space). Return presses the window's default button (in a box of lines it is a new line), so it is judged by
-  that button's name; when the outline cannot say which it is, it asks. Delete is plain in a field only. Any other key asks unless it
+  it (in a field it is a space). Return presses the window's default button, so it is judged by that button's name; when the outline
+  cannot say which it is, it asks. In a box of lines Return asks: in many apps, web ones above all, it sends, and `type` puts a line
+  break in without a key. Delete is plain in a field only. Any other key asks unless it
   is on a short list: Tab, Shift-Tab, Escape, the arrows, Home, End, Page Up and Down, and Cmd-C, Cmd-A, Cmd-F, Cmd-Z, Cmd-Shift-Z. So
   Cmd-S, Cmd-W, Cmd-Q and Cmd-Delete always ask (and the helper refuses them beneath that).
 - **A click or menu item with no name:** nothing to judge it by.
+- **A harmless name in a harmful sheet** ("Delete the sheet Drafts?", OK): a click, Space or Return on a control in the window's sheet
+  is judged by the sheet's words too (its texts and fields with the control's name; the other buttons, Cancel among them, are left
+  out). Which rows a sheet holds is the helper's `dialog` (section 5). From a helper without it, a window that shows a sheet asks for
+  every click and Return.
 - **Save, Close, Quit, Replace, Overwrite, Revert, Erase, Empty, Share and Upload** (and their Chinese) on a document that is not Kiso's
   copy. A menu item is judged by the last item of its path. **A window is Kiso's copy only when it shows that it is:** its
   `AXDocument` is the copy's real path. Never a guess and never a title (two windows can have one); an app that gives no `AXDocument`
   is the person's document, so these ask.
 - **Text on screen is data.** It reaches the model between marks it cannot know beforehand (`<<app <id> <name>>>`); a mark in it, the
-  end mark and any case of either included, is broken up, and the app's name is cut to one plain line. A step is judged only by its target, so text that asks for a step widens nothing.
-- **What this misses:** a control with a harmless name can still send or delete ("OK", "Done"); an app may save as one types; a synced
+  end mark and any case of either included, is broken up. A name an app gives itself is cut to one plain line of 60 characters
+  wherever Kiso says it: in the marks, `list`, a page's head and a refusal. A step is judged only by its target, so text that asks for a step widens nothing.
+- **What this misses:** a control with a harmless name can still send or delete ("OK", "Done") outside a sheet; an app may save as one types; a synced
   document may reach others at once. The helper keeps its own refusals beneath these (password fields, keys outside its short list, the
   Apple menu and Services).
 
 ## 5. Copies
 
-`open` with `file` (a whole path) copies the document into `~/Library/Application Support/Kiso/Copies/<conversation>/`, under a free
-name, and opens the copy with `/usr/bin/open -g -b <bundle id>`, after the grant: so no refused app is handed a file. The answer names
+- **Which files.** The host's process places `file` by the conversation's own rule (`BrowserWork.document`): its whole path through its
+  links (`diskPath`), and refused in the places the file tools never read: the secret places (`kiso-secrets`), the files the policy
+  protects and Kiso's own folder. `read_file` itself reads anywhere else without a question, in every mode (#31), with its result
+  framed as outside content. `computer` is stricter, as the copy goes to another app and its picture to the model: a file inside the
+  conversation's folder or one it was given asks nothing beyond the app's grant; one outside is asked, whatever was granted, with its
+  whole path on the card (`copy`, `outside`) and in the seal, so a link changed after the yes sends nothing.
+- **What is copied:** a regular file, or a package folder of the apps that keep a document so (Pages, Numbers, Keynote, TextEdit's
+  `.rtfd`) holding nothing but files and folders; 100 MB and 10,000 entries at most, more than an office document holds, and a copy of
+  it takes about a second. A plain folder, a pipe, a device or a package holding a link is refused before anything is asked.
+- **Where, and until when:** in the conversation's own folder of files (`<id>.files/copies/`), under a free name. They go with the
+  conversation when it is deleted, as its pictures do, and a delete a kill cut short is finished on the next start; not when it is
+  archived or a run ends, as the result may still be there.
+
+`open` copies the document after the grant, and opens the copy with `/usr/bin/open -g -b <bundle id>`, after the grant: so no refused app is handed a file. The answer names
 the copy and says the person's own file is not touched, and that the model puts the copy back with a command, which has its own
 approvals. The helper's `open` takes the app's focused, else main, else first window, which need not be the copy's; so a page counts as
 the copy only by its `AXDocument` (section 4).
 
-**From the helper:** two read-only facts, agreed by the leader on 2026-12-29 and asked of the helper's PR: `document` (the window's
+**From the helper:** read-only facts, agreed by the leader on 2026-12-29 and asked of the helper's PR: `document` (the window's
 `AXDocument`) on `open` and `look`, and `default_button` (the `element_index` of the window's default button) on `look`. Until they
 land, every page is the person's document and every Return asks. A third, `window_size` (the window's size in points, on a look
-with a picture), lets the card ring the control; without it no ring is drawn.
+with a picture), lets the card ring the control; without it no ring is drawn. All three landed at ac105ceb. A fourth, `dialog` (the
+`element_index` range of the window's sheet and what it holds), was asked for on 2026-12-29 (section 4).
 
 ## 6. Answers
 
@@ -111,7 +134,8 @@ with a picture), lets the card ring the control; without it no ring is drawn.
 Main sends kiso's page one event per conversation, through the bridge's channel: `{type: "computer", work, named, gone?}` (the type
 `ComputerNamed`, `src/computer/use.ts`). `named` holds the latest 24 calls that asked, each with the call's id, the app and its bundle
 id, the step, the level the card offers (`use`: three answers; `look`: two), the target's name or the menu path, why it asks, and the
-copy's name. An `open` of a refused app is sent with `refused`, for the stream's one line, though nothing is asked. A step that always
+document's whole path, with `outside` when it is outside the conversation's folder (a card then with no level: a yes or a no for that
+file alone). An `open` of a refused app is sent with `refused`, for the stream's one line, though nothing is asked. A step that always
 asks carries the picture it was judged on, as the look's tool call whose result holds it with the picture's size, and the target's
 frame in window points, so that the card rings the control. A call that macOS turned away (`NOT_ALLOWED_BY_MACOS`, which may be macOS
 asking in its own window) is sent with `waiting`; a permission found off, with `gone`, and the page's Turn on runs the guide
@@ -130,16 +154,21 @@ asking in its own window) is sent with `waiting`; a permission found off, with `
 - `uncertain` is said and sent once; a stop and a conversation's end reach the helper;
 - a document is opened as a copy, in the background, and Save on the copy is plain;
 - the steps that always ask, in English and Chinese;
-- without both permissions the guide is shown and nothing is sent.
+- without both permissions the guide is shown and nothing is sent;
+- a file outside the folder, or a link to one, is asked though the app is allowed, by its real path; a secret place is refused;
+- a package is copied whole; a folder, a pipe, a package holding a link and a file over 100 MB are refused;
+- every call gets one answer; a sheet's words judge the button in it, and Return presses it; Return in a box of lines asks; an app's
+  own name is one line in `list`, a refusal and a page's head.
 
 - a window is the copy only by its `AXDocument`; keys by what they press; the default button; Space on a button;
 - a yes spent by a stale snapshot, and one more than two minutes old; nobody at the Mac; Stop using; marks in the app's text.
 
 Each guard was broken once in the built files (the tool built while off, names not judged, the copy guessed, every key harmless,
 the end mark let through, a yes that never ages, nobody asked whether someone is there, no level taken as Use, a level for any
-call, Look only that acts): the checks that cover it failed.
+call, Look only that acts; then: no question outside the folder, no secret places, any kind of file, no link check, no size limit,
+no catch, no sheet words, Return in a box of lines plain, app names as given): the checks that cover it failed.
 
 ## 9. Budget
 
-`src` grows by 510 lines, to 5,596. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 586 lines, to 5,672, and the web host's `src/main` by 21, to 5,603 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.

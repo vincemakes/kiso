@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import type { BrowserWork, Extension, ToolResult } from "@vincemakes/kiso-web/dist/main/env.js";
 import type { BrowserReply } from "./browser/steps.js";
 
@@ -31,8 +32,9 @@ export const PARAMETERS = {
 } as const;
 
 export type Tier = ReturnType<BrowserWork["tier"]>;
-/** `judge`: may it run, or must the person be asked first; `run`: do it, `allowed` when the person said yes, to what `seal` names. */
-export type ComputerCall = { readonly op: "judge" | "run"; readonly input: Readonly<Record<string, unknown>>; readonly tier: Tier; readonly call?: string; readonly allowed?: boolean; readonly seal?: string };
+/** `judge`: may it run, or must the person be asked first; `run`: do it, `allowed` when the person said yes, to what `seal` names.
+ *  `document`: `open`'s file as the conversation's own rules place it (BrowserWork.document), judged afresh for each. */
+export type ComputerCall = { readonly op: "judge" | "run"; readonly input: Readonly<Record<string, unknown>>; readonly tier: Tier; readonly call?: string; readonly allowed?: boolean; readonly seal?: string; readonly document?: ReturnType<BrowserWork["document"]> };
 export type FromComputer =
 	| { readonly type: "computer"; readonly id: number; readonly work: string; readonly call: ComputerCall }
 	/** what the conversation asked and was not yet sent is not sent; or the conversation is over */
@@ -78,6 +80,7 @@ export class ComputerTools {
 		/** the calls the person was asked about, what their yes is bound to, and when it was asked */
 		const seals = new Map<string, { readonly seal: string | undefined; readonly at: number }>();
 		work.heed((what) => what === "over" && this.#tell({ type: "computer-end", work: work.id }));
+		const document = (input: Readonly<Record<string, unknown>>): Pick<ComputerCall, "document"> => (typeof input["file"] === "string" ? { document: work.document(input["file"].replace(/^~(?=\/)/, homedir())) } : {});
 		const ask = (call: ComputerCall): Promise<BrowserReply> =>
 			new Promise((resolve) => {
 				const id = this.#nextId++;
@@ -92,7 +95,7 @@ export class ComputerTools {
 					decide: async ({ name, input }, ctx) => {
 						if (name !== "computer" || wrongFields(input) !== null) return { action: "abstain" };
 						const tier = work.tier();
-						const said = await ask({ op: "judge", input, tier, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}) });
+						const said = await ask({ op: "judge", input, tier, ...document(input), ...(ctx.callId !== undefined ? { call: ctx.callId } : {}) });
 						if (said.ask !== true) return tier === "manual" ? { action: "abstain" } : { action: "allow" };
 						seals.set(ctx.callId ?? "", { seal: said.seal, at: Date.now() });
 						return { action: "ask" };
@@ -115,7 +118,7 @@ export class ComputerTools {
 						if (yes !== undefined && Date.now() - yes.at > YES_MS) return { content: "Nothing was done: the person's yes is more than two minutes old. Look again: it is asked again.", isError: true, errorKind: "precondition" };
 						const seal = yes?.seal, allowed = yes !== undefined;
 						const stopped = new Promise<BrowserReply>((resolve) => ctx.signal.addEventListener("abort", () => (this.#tell({ type: "computer-stop", work: work.id }), resolve({ text: STOPPED, error: "failed" }))));
-						const run = { op: "run" as const, input, tier: work.tier(), allowed, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}) };
+						const run = { op: "run" as const, input, tier: work.tier(), allowed, ...document(input), ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}) };
 						const { text, error, picture } = ctx.signal.aborted ? { text: "Stopped.", error: "refused" as const, picture: undefined } : await Promise.race([ask(run), stopped]);
 						return error !== undefined ? { content: text, isError: true, ...(error === "refused" ? { errorKind: "precondition" } : {}) } : { content: text, isError: false, ...(picture !== undefined ? { pictures: [{ bytes: picture }] } : {}) };
 					},

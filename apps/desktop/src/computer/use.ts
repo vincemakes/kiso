@@ -1,14 +1,13 @@
 import { execFile } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { TabEvent } from "../browser/calls.js";
 import { plain } from "../browser/live.js";
 import { stakes, type Facts } from "../browser/stakes.js";
 import type { BrowserReply } from "../browser/steps.js";
 import type { ComputerCall, Tier } from "../computer-tool.js";
+import { copyOf, notDocument } from "./documents.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -28,7 +27,9 @@ export interface ComputerNamed {
 	readonly level?: "look" | "use";
 	readonly name?: string;
 	readonly why?: string;
+	/** `open` with a file: the document's whole path, through its links; `outside`, when it is outside the conversation's folder */
 	readonly copy?: string;
+	readonly outside?: true;
 	/** `open` of an app Kiso may not use: why, shown as one line; nothing is asked */
 	readonly refused?: string;
 	/** macOS asks the person in a window of its own (NOT_ALLOWED_BY_MACOS) */
@@ -42,7 +43,7 @@ type Row = { element_index: number; role: string; label: string; value: string; 
 type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; refused: string | null };
 /** `copy`: the path of Kiso's copy it was opened for; `ours`: its window shows that document (AXDocument), never guessed; `button`: the
  *  window's default button in the last look */
-interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; ours: boolean; button: number | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
+interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
 interface Need { readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
 export interface UseOptions {
 	readonly connect: () => Promise<HelperLink | { failed: string }>;
@@ -51,7 +52,6 @@ export interface UseOptions {
 	readonly tell: (event: TabEvent) => void;
 	/** `/usr/bin/open` with these arguments; resolves when it ends */
 	readonly open?: (args: readonly string[]) => Promise<void>;
-	readonly copies?: string;
 	/** someone is at the Mac now: a new app is asked only then (not from a phone, nor in a run nobody watches) */
 	readonly present?: () => boolean;
 }
@@ -64,6 +64,8 @@ const REFUSED: Readonly<Record<string, string>> = { kiso: "it is Kiso", develope
 const run = (args: readonly string[]): Promise<void> => new Promise((done) => execFile("/usr/bin/open", [...args], { env: { PATH: "/usr/bin:/bin" } }, () => done()));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const no = (text: string): BrowserReply => ({ text, error: "refused" });
+/** a name an app gives itself, or the model gives it: one line, 60 characters at most */
+const named = (name: string): string => plain(name, 60) ?? "the app";
 const away = (app: string): string => `Nothing was done: ${app} is not allowed yet, and only a person at this Mac can allow it. Nobody is at it now, or the run is followed from elsewhere: do it another way, or ask the person to allow ${app} at the Mac.`;
 /** a path, or a file: URL, as the disk has it; "" when it is not there */
 function real(path: string): string {
@@ -90,15 +92,18 @@ export const keyName = (key: string): string => ((p) => [...p.slice(0, -1).sort(
 const HARMLESS = /^(tab|shift\+tab|escape|up|down|left|right|home|end|pageup|pagedown|cmd\+[acfz]|cmd\+shift\+z)$/;
 
 /** A step's own risk, whatever was granted: never (the person's), ask (and why), or nothing. `copy`: the window is shown to be Kiso's
- *  copy; `button`: the window's default button, which Return presses. */
-export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefined, copy: boolean, button?: Row): { ask?: string; never?: string } {
+ *  copy; `button`: the window's default button, which Return presses; `dialog`: the words of the sheet that holds what is pressed, or
+ *  null when a sheet is open and Kiso cannot tell what it holds. */
+export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefined, copy: boolean, button?: Row, dialog?: string | null): { ask?: string; never?: string } {
 	const action = String(input["action"]);
 	if (action === "scroll") return {};
 	if (action === "press") {
 		const key = keyName(String(input["key"] ?? "")), field = FIELD.test(row?.role ?? "");
 		// Space presses what has the focus, except in a field; Return the window's default button, except in a box of lines
-		if (key === "space") return field ? {} : risk({ action: "click" }, row, copy);
-		if (key === "return") return row?.role === "AXTextArea" ? {} : button === undefined ? { ask: "Return presses the window's default button, and Kiso cannot tell which it is" } : ((r) => (r.ask !== undefined ? { ask: `Return presses "${button.label}": ${r.ask}` } : r))(risk({ action: "click" }, button, copy));
+		if (key === "space") return field ? {} : risk({ action: "click" }, row, copy, undefined, dialog);
+		// in a box of lines Return often sends what is in it (web apps above all): `type` puts a line break in without a key
+		if (key === "return" && row?.role === "AXTextArea") return { ask: "Return in a box of lines may send it; `type` puts a line break in without a key" };
+		if (key === "return") return button === undefined ? { ask: "Return presses the window's default button, and Kiso cannot tell which it is" } : ((r) => (r.ask !== undefined ? { ask: `Return presses "${button.label}": ${r.ask}` } : r))(risk({ action: "click" }, button, copy, undefined, dialog));
 		if ((key === "delete" || key === "forwarddelete") && field) return {};
 		return HARMLESS.test(key) ? {} : { ask: `${String(input["key"])} is not a key Kiso presses without asking` };
 	}
@@ -107,8 +112,31 @@ export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefi
 	const said = stakes({ act: action === "set" || action === "type" ? "type" : "click" }, factsOf(row, words), "");
 	if (said.never !== undefined || said.ask !== undefined) return said;
 	if ((action === "click" || action === "menu") && words.trim() === "") return { ask: "it has no name to judge it by" };
+	// a harmless name in a harmful sheet ("Delete the sheet Drafts?", OK): the sheet's words are judged too
+	if (action === "click" && dialog === null) return { ask: "a sheet is open, and Kiso cannot tell which controls are in it" };
+	if (action === "click" && typeof dialog === "string") {
+		const around = risk({ action: "click" }, { ...(row ?? { element_index: 0, role: "AXButton", value: "", password: false, enabled: true }), label: dialog }, copy);
+		if (around.never !== undefined || around.ask !== undefined) return { ...around, ...(around.ask !== undefined ? { ask: `the sheet it is in: ${around.ask}` } : {}) };
+	}
 	return !copy && (action === "click" || action === "menu") && DOCUMENT.test(words) ? { ask: `its name says "${DOCUMENT.exec(words)![0]}", on a document that is not Kiso's copy` } : {};
 }
+
+/** The words of the sheet that holds `row` (the helper's `dialog`, its rows' first and last) and `row`'s own, undefined when it is in none; null when
+ *  the helper does not say (one older than the fact) and the window shows a sheet. */
+function sheet(page: Page, row: Row | undefined): string | null | undefined {
+	if (page.dialog === undefined) return page.rows.some((r) => r.role === "AXSheet") ? null : undefined;
+	const d = page.dialog;
+	if (d === null || row === undefined || row.element_index < d[0] || row.element_index > d[1]) return undefined;
+	// its words and the control pressed, not the other buttons beside it (Cancel is in every sheet)
+	return page.rows.filter((r) => r.element_index >= d[0] && r.element_index <= d[1] && (r.role !== "AXButton" || r === row)).map((r) => `${r.label} ${r.password ? "" : r.value}`.trim()).join(" ");
+}
+
+/** Every call gets one answer: none from a Kiso Computer that is off, and a throw said; a step a throw cut off may have taken effect. */
+export const answerOf = (use: ComputerUse | undefined, work: string, call: ComputerCall): Promise<BrowserReply> =>
+	use === undefined
+		? Promise.resolve(no("Nothing was done: Kiso Computer is off in this app."))
+		: use.answer(work, call).catch((e: unknown): BrowserReply =>
+				call.op === "judge" ? { text: "Kiso could not judge this step", ask: true } : { text: `Kiso Computer failed (${plain(e instanceof Error ? e.message : String(e), 200) ?? "no reason"}). If it was sent it may have taken effect; Kiso does not repeat it: look before you act again.`, error: "failed" });
 
 export class ComputerUse {
 	readonly #o: UseOptions;
@@ -150,7 +178,8 @@ export class ComputerUse {
 
 	async #apps(work: string): Promise<App[]> {
 		const a = await this.#call({ call: "list", conversation: work });
-		return a.ok ? (a["apps"] as App[]) : [];
+		// a name an app gives itself is one line, cut, wherever Kiso says it (the list, a page's head, a refusal)
+		return a.ok ? (a["apps"] as App[]).map((p) => ({ ...p, name: named(p.name) })) : [];
 	}
 
 	#say(work: string, named: ComputerNamed): void {
@@ -168,23 +197,33 @@ export class ComputerUse {
 	readonly #present = (): boolean => this.#o.present?.() ?? true;
 
 	/** What a call needs of the person, judged the same way before it is asked and again as it runs. */
-	async #need(work: string, input: Readonly<Record<string, unknown>>, tier: Tier): Promise<Need> {
+	async #need(work: string, call: ComputerCall): Promise<Need> {
+		const { input, tier, document: doc } = call;
 		const action = String(input["action"]);
 		if (action === "open") {
-			const name = String(input["app"]).trim();
+			const name = named(String(input["app"]));
 			const app = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
 			if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
-			if (this.#grants.get(work)?.has(app?.bundle_id ?? "") === true) return {};
-			const copy = typeof input["file"] === "string" ? basename(input["file"]) : undefined;
-			if (!this.#present()) return { refused: away(app?.name ?? name) };
-			return { ask: `Kiso would use ${app?.name ?? name}`, grant: "use", seal: JSON.stringify(["open", name.toLowerCase(), copy]), named: { app: app?.name ?? name, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", level: app?.at_most === "look" ? "look" : "use", ...(copy !== undefined ? { copy } : {}) } };
+			// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
+			if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
+			const bad = doc === undefined ? undefined : notDocument(doc.full);
+			if (doc !== undefined && bad !== undefined) return { refused: `Nothing was done: ${doc.full} ${bad}.` };
+			const granted = this.#grants.get(work)?.has(app?.bundle_id ?? "") === true, outside = doc !== undefined && !doc.inside;
+			if (granted && !outside) return {};
+			const who = app?.name ?? name, where = doc === undefined ? "" : `a copy of ${doc.full}, outside this conversation's folder`;
+			if (!this.#present()) return { refused: granted ? `Nothing was done: ${where.replace(/^a copy of /, "")} is asked first, and only a person at this Mac can allow it. Nobody is at it now: do it another way.` : away(who) };
+			const seal = JSON.stringify(["open", name.toLowerCase(), doc?.full]);
+			const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
+			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, named: card };
+			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", seal, named: { ...card, level: app?.at_most === "look" ? "look" : "use" } };
 		}
 		const page = this.#pages.get(String(input["page"]));
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
 		// one question per app: after Look only (or for an app that can only be looked at) a step is refused, and nothing is asked
 		if (this.#grants.get(work)?.get(page.bundle) !== "use") return { refused: `Nothing was done: ${page.app} ${page.lookOnly ? "can only be looked at" : "was allowed to be looked at only"}. Say so to the person rather than asking again.` };
-		const row = page.rows.find((r) => `e${r.element_index}` === input["target"]);
-		const { ask, never } = risk(input, row, page.ours, page.rows.find((r) => r.element_index === page.button));
+		const row = page.rows.find((r) => `e${r.element_index}` === input["target"]), button = page.rows.find((r) => r.element_index === page.button);
+		const pressed = action === "press" && keyName(String(input["key"] ?? "")) === "return" ? button : row;
+		const { ask, never } = risk(input, row, page.ours, button, sheet(page, pressed));
 		if (never !== undefined) return { never };
 		const why = ask ?? (tier === "manual" ? "every step is asked in Manual" : undefined);
 		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : row?.label;
@@ -194,7 +233,7 @@ export class ComputerUse {
 
 	/** One call of the tool, from the host. */
 	async answer(work: string, call: ComputerCall): Promise<BrowserReply> {
-		const need = await this.#need(work, call.input, call.tier);
+		const need = await this.#need(work, call);
 		if (call.op === "judge") {
 			if (need.named !== undefined && call.call !== undefined) this.#say(work, { call: call.call, ...need.named });
 			if (need.ask !== undefined && need.grant !== undefined && call.call !== undefined) this.#asked.add(`${work}\n${call.call}`);
@@ -242,7 +281,7 @@ export class ComputerUse {
 
 	/** The app, started in the background after the person's yes when it does not run; its refusal read from it; a copy; its window. */
 	async #open(work: string, call: ComputerCall, need: Need): Promise<BrowserReply> {
-		const name = String(call.input["app"]).trim();
+		const name = named(String(call.input["app"]));
 		if (name.includes("/")) return no("Name the app, not a path.");
 		const open = this.#o.open ?? run;
 		const find = async (): Promise<App | undefined> => (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
@@ -259,17 +298,14 @@ export class ComputerUse {
 		this.#chosen.delete(key);
 		if (need.grant !== undefined && !(await this.#grant(work, app.bundle_id, level)) && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer refused it.`);
 		if (!this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} is not allowed in this conversation.`);
-		const file = call.input["file"];
+		const doc = call.document;
 		let copy: string | undefined;
-		if (typeof file === "string") {
-			const from = file.replace(/^~(?=\/)/, homedir());
-			if (!isAbsolute(from) || !existsSync(from)) return no(`${file} was not found: name the document by its whole path.`);
-			const dir = join(this.#o.copies ?? join(homedir(), "Library/Application Support/Kiso/Copies"), createHash("sha256").update(work).digest("hex").slice(0, 16));
-			mkdirSync(dir, { recursive: true, mode: 0o700 });
-			const stem = basename(from, extname(from));
-			copy = join(dir, basename(from));
-			for (let n = 2; existsSync(copy); n++) copy = join(dir, `${stem} ${n}${extname(from)}`);
-			copyFileSync(from, copy);
+		if (doc !== undefined && !("refused" in doc)) {
+			try {
+				copy = await copyOf(doc.full, doc.copies);
+			} catch (e) {
+				return no(`Nothing was done: ${doc.full} could not be copied (${plain(e instanceof Error ? e.message : String(e), 200) ?? "it failed"}).`);
+			}
 			await open(["-g", "-b", app.bundle_id, copy]);
 		}
 		let a: Answer = { ok: false };
@@ -282,7 +318,7 @@ export class ComputerUse {
 		const id = `a${String(a["page"])}`;
 		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
 		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call);
-		return copy === undefined ? looked : { ...looked, text: `A copy of ${file} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
+		return copy === undefined || doc === undefined || "refused" in doc ? looked : { ...looked, text: `A copy of ${doc.full} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
 	}
 
 	async #look(work: string, id: string, picture: boolean, call?: string): Promise<BrowserReply> {
@@ -293,12 +329,13 @@ export class ComputerUse {
 		page.snapshot = String(a["snapshot"]);
 		page.ours = page.copy !== undefined && typeof a["document"] === "string" && real(a["document"]) === real(page.copy);
 		page.button = typeof a["default_button"] === "number" ? a["default_button"] : undefined;
+		page.dialog = Array.isArray(a["dialog"]) ? (a["dialog"] as [number, number]) : a["dialog"] === null ? null : undefined;
 		const shot = (a["images"] as { data: string; width: number; height: number }[] | undefined)?.[0], image = shot?.data;
 		const size = Array.isArray(a["window_size"]) ? (a["window_size"] as [number, number]) : undefined;
 		page.look = shot !== undefined && call !== undefined ? { call, width: shot.width, height: shot.height, ...(size !== undefined ? { window: size } : {}) } : undefined;
 		const missing = a["picture"] as { why?: string } | undefined;
-		const head = `Page ${id} of ${page.app}, snapshot ${page.snapshot}${a["truncated"] === true ? `. ${String(a["truncated_why"])}` : ""}${a["partial"] === true ? ". The app ended the look early: some controls are missing" : ""}${missing !== undefined ? `. No picture (${missing.why ?? "cannot capture"})` : ""}.`;
-		return { text: `${head}\n${marked(plain(page.app) ?? "", page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
+		const head = `Page ${id} of ${named(page.app)}, snapshot ${page.snapshot}${a["truncated"] === true ? `. ${String(a["truncated_why"])}` : ""}${a["partial"] === true ? ". The app ended the look early: some controls are missing" : ""}${missing !== undefined ? `. No picture (${missing.why ?? "cannot capture"})` : ""}.`;
+		return { text: `${head}\n${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
 	}
 
 	/** The conversation's steps not yet sent are not sent. */

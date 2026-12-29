@@ -7,7 +7,7 @@ import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guide } from "./computer/guide.js";
 import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
-import { ComputerUse } from "./computer/use.js";
+import { answerOf, ComputerUse } from "./computer/use.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
 import { setMenus } from "./menu.js";
@@ -79,7 +79,7 @@ const host = new HostProcess({
 	failed: (why) => void hostFailed(why),
 	pickFolder,
 	tools: (message, reply) => {
-		if (message.type === "computer") void computer?.answer(message.work, message.call).then(reply);
+		if (message.type === "computer") void answerOf(computer, message.work, message.call).then(reply);
 		else if (message.type === "computer-stop") computer?.stop(message.work);
 		else if (message.type === "computer-end") computer?.end(message.work);
 		else if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
