@@ -433,6 +433,15 @@ if (from === 1) {
 		// lsappinfo says it (no permission), before and after
 		// by bundle id, not name: names are localized (the mini's Preview is not called Preview)
 		const front = () => /bundleID="([^"]*)"/.exec(sh("lsappinfo", ["info", sh("lsappinfo", ["front"]).stdout.trim()]).stdout)?.[1] ?? "unread";
+		// a macOS message in front (UserNotificationCenter) covers the test windows, so every point would be refused as covered and
+		// prove nothing: no point row starts until the person has closed it, and the screen says so
+		const clear = async () => {
+			if (front() !== "com.apple.UserNotificationCenter") return;
+			await person(1, "A macOS message is in front of the test windows: read it to us, then close it.", async () => front() !== "com.apple.UserNotificationCenter");
+			await say(1, "Hands off the mouse and keyboard again, please.");
+			await sleep(1_000);
+		};
+		await clear();
 		await part("right and double click, a point, a drag", async () => {
 			const pressed = (l) => Number(/pressed (\d+)/.exec((l?.rows ?? []).map((x) => `${x.label} ${x.value}`).join(" "))?.[1] ?? -1);
 			const was = front();
@@ -494,6 +503,7 @@ if (from === 1) {
 		];
 		for (const [kind, app, spots] of pads) {
 			await part(`points land, ${kind}`, async () => {
+				await clear();
 				const p = await bring(app.id, () => sh("open", ["-g", app.app]));
 				if (p.ok !== true) return skip(`points land, ${kind}`, "the page did not open");
 				const was = front();
@@ -560,6 +570,7 @@ if (from === 1) {
 		];
 		for (const [kind, id, name, start] of kinds) {
 			await part(`the front app, ${kind}`, async () => {
+				await clear();
 				start();
 				await sleep(4_000);
 				if (front() === id) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
