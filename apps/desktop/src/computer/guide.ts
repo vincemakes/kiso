@@ -13,7 +13,8 @@ import { barPlace, barWords, cardWords, dragOn, drags, follow, fresh, listPoint,
  */
 export type Outcome = "done" | "not_now" | "failed";
 export interface GuideOptions {
-	/** Kiso Computer started, and started again if it ends (macOS's "Quit & Reopen" after Screen Recording ends it). */
+	/** main's own link to Kiso Computer, started again if it ended (macOS's "Quit & Reopen" after Screen Recording ends it). Only one
+	 *  Kiso Computer runs for a user (it holds a lock), so this is never a second one; closing it is the guide's end, not main's. */
 	connect: () => Promise<HelperLink | { failed: string }>;
 	/** The copy the person drags in: the very app the permissions are for. */
 	app: string;
@@ -128,6 +129,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			if (!dragging && dragSince > 0) {
 				dragSince = 0;
 				await say(windows.bar, "dropped()");
+				void o.shown?.("dropped", windows);
 			}
 			if (logoShown(s, dragging)) {
 				const to = listPoint(s.window), from = { x: bar.x + 52, y: bar.y + 42 };
