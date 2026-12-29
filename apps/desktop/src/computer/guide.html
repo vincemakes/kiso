@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Kiso Computer</title>
+<!-- The permission guide's page (guide.ts): the card, the bar under System Settings, or the see-through logo, by its address. No preload. -->
+<style>
+*{box-sizing:border-box;margin:0}html,body{height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
+body{font:13px/1.45 -apple-system,"SF Pro Text",sans-serif;color:#1b1c20;--card:#fff;--soft:#f0f1f4;--mute:#62656f;--next:linear-gradient(#3b3d45,#1b1c20);--on-next:#fff;--dot:#d3d5dc;--now:#1b1c20;--glass:rgba(255,255,255,.86)}
+@media (prefers-color-scheme:dark){body{color:#f2f2f5;--card:#232428;--soft:#34353a;--mute:#a3a5ad;--next:linear-gradient(#fafafc,#dcdde2);--on-next:#1b1c20;--dot:#4a4c53;--now:#f2f2f5;--glass:rgba(40,41,46,.86)}}
+section{display:none;position:absolute;inset:0}body.card #card,body.bar #bar,body.ghost #ghost{display:block}
+#card .c{position:absolute;left:30px;top:30px;width:400px;min-height:330px;border-radius:24px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.1),0 18px 40px rgba(22,26,38,.18);text-align:center;padding:30px 34px}
+#card img{width:92px;height:92px}#card h2{font-size:19px;font-weight:600;margin:10px 0 8px}#card p{color:var(--mute);font-size:13.5px;line-height:1.55;white-space:pre-line}
+.btns{display:flex;gap:10px;justify-content:center;margin-top:24px}button{font:inherit;font-size:13.5px;border:0;padding:9px 20px;border-radius:12px;color:inherit;background:var(--soft);cursor:default}
+button.next{color:var(--on-next);background:var(--next)}button:focus-visible{outline:2px solid #2f6bff;outline-offset:2px}
+#bar .b{position:absolute;inset:0;border-radius:22px;background:var(--glass);-webkit-backdrop-filter:blur(24px);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 0 .5px rgba(22,26,38,.12);display:flex;align-items:center;padding:0 22px 0 88px}
+#slot{position:absolute;left:16px;top:14px;width:56px;height:56px;border-radius:15px;border:1.5px dashed rgba(98,101,111,.35);opacity:0}
+#drag{position:absolute;left:12px;top:10px;width:64px;height:64px;filter:drop-shadow(0 6px 10px rgba(22,26,38,.18));-webkit-user-drag:element;transition:transform .45s cubic-bezier(.3,1.5,.5,1),opacity .3s}
+.dragging #drag{opacity:.35}.dragging #slot{opacity:.9}
+.t{position:relative;flex:1;height:40px}.t>div{position:absolute;inset:0;opacity:0;transform:translateY(8px);transition:opacity .3s,transform .3s}.t>div.on{opacity:1;transform:none}
+.t b{display:block;font-size:14px;font-weight:600}.t small{font-size:12.5px;color:var(--mute)}
+.dots{display:flex;gap:6px;transition:opacity .3s}.dots i{width:7px;height:7px;border-radius:9px;background:var(--dot);transition:background .3s}.dots i.now{background:var(--now)}.dots i.ok{background:#22a45d}
+#ok{position:absolute;left:58px;top:54px;width:22px;height:22px;border-radius:50%;background:#22a45d;display:grid;place-items:center;box-shadow:0 0 0 2.5px var(--card);transform:scale(0);transition:transform .5s cubic-bezier(.3,1.6,.5,1)}
+.finished #ok{transform:scale(1)}.finished .dots{opacity:0}
+#way{position:absolute;left:0;top:0;width:64px;height:64px;opacity:0;filter:drop-shadow(0 8px 14px rgba(22,26,38,.18))}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<section id="card" role="dialog" aria-labelledby="h" aria-describedby="p"><div class="c">
+	<img alt="Kiso" data-logo>
+	<h2 id="h"></h2><p id="p"></p>
+	<div class="btns"><button id="later">Not now</button><button id="go" class="next">Continue</button></div>
+</div></section>
+<section id="bar" role="status" aria-live="polite"><div class="b">
+	<div id="slot"></div><img id="drag" draggable="true" data-logo alt="Kiso Computer: drag it into the list in System Settings">
+	<div id="ok" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.3 5 8.7 9.6 3.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+	<div class="t">
+		<div id="accessibility"><b></b><small></small></div><div id="screenRecording"><b></b><small></small></div><div id="finish"><b></b><small></small></div>
+	</div>
+	<div class="dots" aria-hidden="true"><i id="d-accessibility"></i><i id="d-screenRecording"></i></div>
+</div></section>
+<section id="ghost" aria-hidden="true"><img id="way" data-logo alt=""></section>
+<script>
+const view = location.hash.slice(1), $ = (i) => document.getElementById(i);
+document.body.className = view;
+// what the person chose, said by the address alone, then the address set back
+const tell = (what) => { location.hash = what; location.hash = view; };
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let path = null, started = 0;
+window.kiso = {
+	// the words are main's (place.ts), set as text
+	logo(data) { for (const i of document.querySelectorAll("[data-logo]")) i.src = data; },
+	card(h, p) { $("h").textContent = h; $("p").textContent = p; },
+	step(s, [b, small]) {
+		$(s).querySelector("b").textContent = b;
+		$(s).querySelector("small").textContent = small;
+		for (const t of document.querySelectorAll(".t>div")) t.classList.toggle("on", t.id === s);
+		// a step comes only after those before it are on: Accessibility first
+		if (s !== "accessibility") $("d-accessibility").classList.replace("now", "ok") || $("d-accessibility").classList.add("ok");
+		if (s !== "finish") $(`d-${s}`).classList.add("now");
+		$("bar").setAttribute("aria-label", $(s).innerText.replace("\n", ": "));
+	},
+	done(s) { $(`d-${s}`).classList.replace("now", "ok"); document.body.classList.remove("dragging"); },
+	dropped() { document.body.classList.remove("dragging"); },
+	finish() { document.body.classList.add("finished"); },
+	way(p) { path = p; started = performance.now(); },
+};
+$("go").onclick = () => tell("continue");
+$("later").onclick = () => tell("not-now");
+addEventListener("keydown", (e) => { if (view === "card" && e.key === "Escape") tell("not-now"); });
+$("drag").addEventListener("dragstart", (e) => { e.preventDefault(); document.body.classList.add("dragging"); tell("drag"); });
+// the see-through logo: from the bar up into the list along a curve, twice, then a rest; held still at the list when motion is reduced
+const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+const frame = (now) => {
+	requestAnimationFrame(frame);
+	if (view !== "ghost" || path === null) return;
+	const [fx, fy, tx, ty] = path, cx = fx + (tx - fx) * 0.35 + 150, cy = fy - 90;
+	const t = ((now - started) / 1000) % 4.4, h = t < 1.6 ? (t % 0.8) / 0.8 : -1, k = still.matches ? 1 : ease(Math.max(0, h)), u = 1 - k;
+	const x = u * u * fx + 2 * u * k * cx + k * k * tx - 32, y = u * u * fy + 2 * u * k * cy + k * k * ty - 32;
+	const w = $("way");
+	w.style.transform = `translate(${x}px,${y}px) scale(${1 - 0.22 * k})`;
+	w.style.opacity = still.matches ? (t < 2.4 ? 0.3 : 0) : h < 0 ? 0 : 0.38 * Math.sin(h * Math.PI);
+};
+requestAnimationFrame(frame);
+</script>
+</body>

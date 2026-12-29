@@ -38,20 +38,49 @@ export function repinned(from, name, change = () => undefined, to = join(scratch
 	return to;
 }
 
-/** The test app: a window with a name field, a password field and a button that counts its presses; `another` is a second build. */
+/**
+ * The test app: a window with a name field, a password field, a button that counts its presses, a button that opens a sheet (whose
+ * own button says so), one that runs a modal alert, which ends itself after 3 s, and one that opens a second window whose button
+ * closes that window. `testapp2` is a second build.
+ */
 export function testBinaries(lab) {
 	const source = (title) => `import AppKit
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 320, height: 180), styleMask: [.titled], backing: .buffered, defer: false)
+let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 320, height: 220), styleMask: [.titled], backing: .buffered, defer: false)
 w.title = "${title}"
 let name = NSTextField(frame: NSRect(x: 20, y: 120, width: 280, height: 24)); name.placeholderString = "Name"
 let secret = NSSecureTextField(frame: NSRect(x: 20, y: 84, width: 280, height: 24)); secret.placeholderString = "Password"
 let said = NSTextField(labelWithString: "pressed 0"); said.frame = NSRect(x: 20, y: 20, width: 280, height: 20)
-final class Counter: NSObject { var n = 0; @objc func press() { n += 1; said.stringValue = "pressed \\(n)" } }
+let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+final class Counter: NSObject {
+	var n = 0
+	@objc func press() { n += 1; said.stringValue = "pressed \\(n)" }
+	@objc func openSheet() { w.beginSheet(sheet) }
+	@objc func inSheet() { w.endSheet(sheet); said.stringValue = "sheet pressed" }
+	@objc func second() {
+		let s = NSWindow(contentRect: NSRect(x: 420, y: 60, width: 240, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+		s.title = "Closing"; s.isReleasedWhenClosed = false
+		let close = NSButton(title: "Close", target: s, action: #selector(NSWindow.close)); close.frame = NSRect(x: 20, y: 20, width: 100, height: 28)
+		s.contentView?.addSubview(close)
+		s.makeKeyAndOrderFront(nil)
+	}
+	@objc func modal() {
+		let alert = NSAlert(); alert.messageText = "A modal alert"
+		let end = Timer(timeInterval: 3, repeats: false) { _ in NSApp.abortModal() }
+		RunLoop.main.add(end, forMode: .modalPanel)
+		alert.runModal()
+		said.stringValue = "modal ended"
+	}
+}
 let counter = Counter()
 let button = NSButton(title: "Press", target: counter, action: #selector(Counter.press)); button.frame = NSRect(x: 20, y: 48, width: 100, height: 28)
-for v in [name, secret, said, button] { w.contentView?.addSubview(v) }
+let opens = NSButton(title: "Sheet", target: counter, action: #selector(Counter.openSheet)); opens.frame = NSRect(x: 130, y: 48, width: 80, height: 28)
+let modal = NSButton(title: "Modal", target: counter, action: #selector(Counter.modal)); modal.frame = NSRect(x: 220, y: 48, width: 80, height: 28)
+let window2 = NSButton(title: "Window", target: counter, action: #selector(Counter.second)); window2.frame = NSRect(x: 20, y: 160, width: 100, height: 28)
+let inSheet = NSButton(title: "In sheet", target: counter, action: #selector(Counter.inSheet)); inSheet.frame = NSRect(x: 20, y: 20, width: 100, height: 28)
+sheet.contentView?.addSubview(inSheet)
+for v in [name, secret, said, button, opens, modal, window2] { w.contentView?.addSubview(v) }
 w.orderFront(nil)
 app.run()
 `;

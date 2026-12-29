@@ -1,6 +1,7 @@
 // Kiso Computer: the one program that holds Accessibility and Screen Recording for Kiso (ADR-0071). Kiso's main starts it through
 // LaunchServices with a folder of its own making; it listens there on a Unix socket, takes one connection, from Kiso's main as built,
-// and ends with it. One instance at a time. Its arguments are `--dir <folder>`, `--check` (the two permissions, read afresh, never
+// and ends with it. One instance at a time. Its arguments are `--dir <folder> [--kiso <Kiso.app>]` (the app, when this is the copy
+// main keeps outside it), `--check` (the two permissions, read afresh, never
 // asked for) and `--pins <Kiso.app>` (what peer.json holds, for the build); its environment is not read.
 import AppKit
 import Darwin
@@ -15,7 +16,7 @@ if args.count == 2, args[1] == "--check" {
 	exit(0)
 }
 if args.count == 3, args[1] == "--pins" { say(Peer.pins(of: args[2])); exit(0) }
-guard args.count == 3, args[1] == "--dir" else { exit(64) }
+guard args.count == 3 || (args.count == 5 && args[3] == "--kiso"), args[1] == "--dir" else { exit(64) }
 
 // this program's own bundle, whole as signed: its seal holds peer.json
 guard let own = Bundle.main.executablePath.flatMap(Code.realpath), let bundle = Code.realpath(Bundle.main.bundlePath), Code.intact(bundle) != nil else { exit(70) }
@@ -36,7 +37,8 @@ var st = stat()
 guard lstat(dir, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(), st.st_mode & 0o077 == 0,
 	(try? FileManager.default.contentsOfDirectory(atPath: dir))?.isEmpty == true else { exit(73) }
 
-let helper = Helper(kiso: Peer.kiso(of: bundle), own: own)
+guard let kiso = Peer.kiso(of: bundle, named: args.count == 5 ? args[4] : nil) else { exit(64) }
+let helper = Helper(kiso: kiso, own: own)
 
 let socketPath = dir + "/h.sock"
 let server = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -64,6 +66,9 @@ func peer(_ fd: Int32) -> (audit_token_t, pid_t)? {
 	return (token, pid)
 }
 
+let writing = NSLock()
+func answer(_ fd: Int32, _ o: [String: Any]) { writing.lock(); writeLine(fd, o); writing.unlock() }
+
 func serve(_ fd: Int32) -> Never {
 	var buffer = Data(), chunk = [UInt8](repeating: 0, count: 65536)
 	while true {
@@ -73,10 +78,15 @@ func serve(_ fd: Int32) -> Never {
 		while let nl = buffer.firstIndex(of: 0x0a) {
 			let line = buffer.subdata(in: buffer.startIndex..<nl)
 			buffer.removeSubrange(buffer.startIndex...nl)
-			guard let req = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { writeLine(fd, ["ok": false, "error": "BAD_REQUEST"]); continue }
-			var out = helper.handle(req)
-			out["id"] = req["id"] ?? NSNull()
-			writeLine(fd, out)
+			guard let req = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { answer(fd, ["ok": false, "error": "BAD_REQUEST"]); continue }
+			// each call is answered as it ends, so that a call on an app that does not answer holds up no other; its gate is registered
+			// here first, in the order calls arrive, so that a stop cancels every action that came before it
+			let gate = helper.arrive(req)
+			DispatchQueue.global().async {
+				var out = helper.handle(req, gate: gate)
+				out["id"] = req["id"] ?? NSNull()
+				answer(fd, out)
+			}
 		}
 	}
 }
@@ -87,7 +97,7 @@ Thread.detachNewThread {
 		let fd = accept(server, nil, nil)
 		if fd < 0 { continue }
 		if accepted { writeLine(fd, ["ok": false, "error": "ONE_CONNECTION"]); close(fd); continue }
-		let why = peer(fd).map { Peer.refusal($0.0, pid: $0.1, helper: bundle, team: team, pins: pins) } ?? "no_peer"
+		let why = peer(fd).map { Peer.refusal($0.0, pid: $0.1, kiso: kiso, team: team, pins: pins) } ?? "no_peer"
 		if let w = why { writeLine(fd, ["ok": false, "error": "PEER_REFUSED", "why": w]); close(fd); continue }
 		accepted = true
 		Thread.detachNewThread { serve(fd) }

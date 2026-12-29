@@ -1,13 +1,14 @@
 // Kiso Computer's pieces that can be checked without the app (ADR-0071): its source never calls the two functions that could make
 // macOS prompt; asking whether macOS allows an app never waits on one that does not answer; an answer is written whole; grants belong
-// to a conversation; main's client reads lines whole, fast, and with every character; and it finds no helper in a Kiso without one.
+// to a conversation; main's client reads lines whole, fast, and with every character; it finds no helper in a Kiso without one; and
+// the engine's workers, what decides that an element is still the one looked at, and what the model is shown of a password field.
 // Nothing here asks macOS for a permission or opens a window: the helper's files are compiled with a test program of their own.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +31,96 @@ test("main's client says Kiso Computer is missing from a Kiso without it, before
 	} finally {
 		rmSync(kiso, { recursive: true, force: true });
 	}
+});
+
+test("main keeps its copy of Kiso Computer, outside Kiso.app, file for file the one inside: kept, or replaced whole", async () => {
+	const { placeHelper } = await import("../../dist/computer/helper.js");
+	const root = mkdtempSync(join(tmpdir(), "kiso-place-"));
+	try {
+		const bundled = join(root, "Kiso.app/Contents/Helpers/Kiso Computer.app"), home = join(root, "Support/Kiso/Kiso Computer.app");
+		mkdirSync(join(bundled, "Contents/MacOS"), { recursive: true });
+		writeFileSync(join(bundled, "Contents/MacOS/Kiso Computer"), "code");
+		chmodSync(join(bundled, "Contents/MacOS/Kiso Computer"), 0o755);
+		writeFileSync(join(bundled, "Contents/Info.plist"), "plist");
+		assert.equal(placeHelper(bundled, home), "replaced", "no copy yet: one is made");
+		assert.equal(statSync(join(home, "Contents/MacOS/Kiso Computer")).mode & 0o777, 0o755, "with its modes");
+		const made = statSync(home).ino;
+		assert.equal(placeHelper(bundled, home), "kept", "the same copy is kept");
+		assert.equal(statSync(home).ino, made, "and not touched");
+		writeFileSync(join(home, "Contents/MacOS/Kiso Computer"), "changed");
+		writeFileSync(join(home, "Contents/extra"), "planted");
+		assert.equal(placeHelper(bundled, home), "replaced", "a changed copy is replaced");
+		assert.notEqual(statSync(home).ino, made, "whole, by a fresh copy, not patched in place");
+		assert.equal(readFileSync(join(home, "Contents/MacOS/Kiso Computer"), "utf8"), "code");
+		assert.throws(() => lstatSync(join(home, "Contents/extra")), "what was planted is gone");
+		chmodSync(join(home, "Contents/MacOS/Kiso Computer"), 0o777);
+		assert.equal(placeHelper(bundled, home), "replaced", "a mode changed is a change");
+		rmSync(join(home, "Contents/Info.plist"));
+		symlinkSync("/etc/hosts", join(home, "Contents/Info.plist"));
+		assert.equal(placeHelper(bundled, home), "replaced", "a file made a link is a change");
+		assert.ok(lstatSync(join(home, "Contents/Info.plist")).isFile());
+		assert.deepEqual(readdirSync(dirname(home)), ["Kiso Computer.app"], "no half-made copy is left beside it");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("main refuses a Kiso Computer that is not its own version", async () => {
+	const { helperRefusal } = await import("../../dist/computer/helper.js");
+	assert.equal(helperRefusal({ ok: true, version: "0.2.0" }, "0.2.0"), undefined);
+	assert.match(helperRefusal({ ok: true, version: "0.1.0" }, "0.2.0") ?? "", /Kiso Computer 0\.1\.0 is not this Kiso's \(0\.2\.0\)/);
+	assert.match(helperRefusal({ ok: true }, "0.2.0") ?? "", /is not this Kiso's/, "one that names no version is refused");
+});
+
+test("the permission guide: the bar's place on any screen, the next step, and when the see-through logo may show", async () => {
+	const { barPlace, listPoint, stepOf, logoShown } = await import("../../dist/computer/place.js");
+	const area = { x: 0, y: 25, width: 1920, height: 1055 };
+	assert.deepEqual(barPlace({ x: 600, y: 100, width: 720, height: 600 }, area), { x: 750, y: 714, width: 420, height: 84 }, "under the window, centred, when there is room");
+	assert.deepEqual(barPlace({ x: 973, y: 30, width: 740, height: 960 }, area), { x: 1133, y: 888, width: 420, height: 84 }, "the mini's window, 60 points above the Dock: over its own bottom edge");
+	assert.equal(barPlace({ x: 1700, y: 100, width: 400, height: 600 }, area).x, 1492, "kept on the display at its right edge");
+	assert.deepEqual(barPlace({ x: 2000, y: 0, width: 700, height: 500 }, { x: 1920, y: 0, width: 1280, height: 800 }), { x: 2140, y: 514, width: 420, height: 84 }, "on a second display, by its own area");
+	assert.deepEqual(listPoint({ x: 973, y: 30, width: 740, height: 960 }), { x: 1417, y: 290 }, "the logo points into the list, in the window's right pane");
+	assert.equal(stepOf({ accessibility: false, screenRecording: false }), "accessibility");
+	assert.equal(stepOf({ accessibility: true, screenRecording: false }), "screenRecording", "one already on: the guide starts at the other");
+	assert.equal(stepOf({ accessibility: false, screenRecording: true }), "accessibility");
+	assert.equal(stepOf({ accessibility: true, screenRecording: true }), "done");
+	const open = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false };
+	assert.equal(logoShown(open, false), true, "Settings open with its one window, no drag: the logo shows the way");
+	assert.equal(logoShown(open, true), false, "never during a drag");
+	assert.equal(logoShown({ ...open, windows: 2 }, false), false, "never while Settings has a sheet (it may be asking for the password)");
+	assert.equal(logoShown({ ...open, password: true }, false), false, "never while macOS's password window is on screen");
+	assert.equal(logoShown({ ok: true, window: null, windows: 0, password: false }, false), false, "nor when Settings is closed");
+});
+
+test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the drags left", async () => {
+	const { follow, fresh, drags, cardWords, barWords } = await import("../../dist/computer/place.js");
+	const here = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false }, none = { ok: true, window: null, windows: 0, password: false };
+	const run = (answers) => { let w = fresh(), said; for (const a of answers) [said, w] = follow(w, a); return said; };
+	const { dragOn } = await import("../../dist/computer/place.js");
+	assert.equal(dragOn(0, 5_000, true), false, "no drag started");
+	assert.equal(dragOn(1_000, 1_200, false), true, "just started: the helper may not see the button yet");
+	assert.equal(dragOn(1_000, 1_600, false), false, "a drop refused, or let go elsewhere: over at once, not after 6 s");
+	assert.equal(dragOn(1_000, 20_000, true), true, "a long drag, the button still down");
+	assert.equal(dragOn(1_000, 70_000, true), false, "but not forever");
+	assert.equal(run(Array(100).fill(none)), "wait", "a cold start of System Settings: 10 s with no window yet is still waiting, not closed");
+	assert.equal(run(Array(150).fill(none)), "closed", "15 s and no window ever: closed");
+	assert.equal(run([here, ...Array(14).fill(none)]), "wait", "seen, then gone for 1.4 s: waiting");
+	assert.equal(run([here, ...Array(15).fill(none)]), "closed", "seen, then gone for 1.5 s: closed");
+	const failing = { ok: false, error: "HELPER_GONE" };
+	assert.equal(run([here, ...Array(4).fill(failing)]), "wait", "a helper that cannot answer is not a closed window");
+	assert.equal(run([here, ...Array(5).fill(failing)]), "failed", "and after five tries the guide ends, failed");
+	assert.equal(run([here, ...Array(4).fill(failing), here, ...Array(4).fill(failing)]), "wait", "an answer in between starts the count again");
+	assert.equal(drags({ accessibility: false, screenRecording: false }), 2);
+	assert.equal(drags({ accessibility: true, screenRecording: false }), 1);
+	assert.equal(drags({ accessibility: true, screenRecording: true }), 0);
+	assert.deepEqual(cardWords("first", 2), ["Let Kiso use your apps", "macOS asks you to allow it. It takes two drags,\nand Kiso shows you where."]);
+	assert.deepEqual(cardWords("first", 1), ["Let Kiso use your apps", "macOS asks you to allow it. It takes one drag,\nand Kiso shows you where."]);
+	assert.deepEqual(cardWords("updated", 1), ["Kiso was updated", "macOS asks you to allow it again. It takes one drag,\nand Kiso shows you where."]);
+	assert.equal(cardWords("closed", 2)[0], "System Settings was closed");
+	assert.deepEqual(barWords("accessibility", 2), ["Drag Kiso Computer up into the list", "Accessibility, so it can use your apps"]);
+	assert.deepEqual(barWords("screenRecording", 2), ["And once more", "Screen Recording, so it can see their windows"]);
+	assert.deepEqual(barWords("screenRecording", 1), ["Drag Kiso Computer up into the list", "Screen Recording, so it can see their windows"], "the only drag is not 'once more'");
+	assert.deepEqual(barWords("finish", 2), ["Kiso can use your apps", "Back to your task"]);
 });
 
 /** The helper's files but main.swift, compiled with `probe` as its main; what it prints, one row a line. */
@@ -107,11 +198,13 @@ expect(granted("a") != "no" && granted("b") == "no", "the list of conversation b
 expect(h.handle(["call": "open", "bundle_id": b, "conversation": "b"])["error"] as? String == "NOT_ALLOWED", "conversation b cannot open a page of a's app")
 expect(h.handle(["call": "revoke", "bundle_id": b, "conversation": "b"])["ok"] as? Bool == true && granted("a") != "no", "a revoke in b leaves a's grant")
 expect(h.handle(["call": "open", "bundle_id": b, "conversation": "a"])["error"] as? String == "PERMISSION_GONE", "conversation a gets past the grant to the permissions")
+_ = h.arrive(["call": "revoke", "bundle_id": b, "conversation": "a"])
+expect(granted("a") == "no", "a revoke takes the grant away as it arrives, before its own handling")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.ok(out.trim().split("\n").length === 7 || out.startsWith("ok no app"), out);
+	assert.ok(out.trim().split("\n").length === 8 || out.startsWith("ok no app"), out);
 });
 
 test("main's client reads a line split anywhere, Chinese included, and a 5 MB line in small pieces fast", async () => {
@@ -138,4 +231,265 @@ test("main's client reads a line split anywhere, Chinese included, and a 5 MB li
 	assert.equal(got.length, 1);
 	assert.equal(got[0].length, 5 * 1024 * 1024);
 	assert.ok(took < 500, `a 5 MB line in 1 KB pieces took ${Math.round(took)} ms`);
+});
+
+test("the engine: deadlines, the send gate, what is answered after a send, menus refused, cut values, long lists, covered pictures", () => {
+	const { out, status } = compiled(`${expectations}
+// a hung app: its call ends late, its next one answers at once, and another app's call goes on
+let w = Workers(maxHung: 2)
+var t = Date()
+if case .late = w.run(1, within: 0.2, { Thread.sleep(forTimeInterval: 1.5); return 1 }) { expect(Date().timeIntervalSince(t) < 0.5, "a call past its deadline ends at the deadline") } else { expect(false, "a call past its deadline ends late") }
+t = Date()
+if case .hung = w.run(1, within: 1, { 2 }) { expect(Date().timeIntervalSince(t) < 0.05, "the hung app's next call answers at once") } else { expect(false, "the hung app's next call answers hung") }
+t = Date()
+if case .done(let v) = w.run(2, within: 1, { 3 }) { expect(v == 3 && Date().timeIntervalSince(t) < 0.3, "another app's call goes on") } else { expect(false, "another app's call goes on") }
+_ = w.run(3, within: 0.1, { Thread.sleep(forTimeInterval: 1.5); return 4 })
+if case .busy = w.run(4, within: 1, { 5 }) { expect(true, "past the most hung apps, a new app is refused") } else { expect(false, "past the most hung apps, a new app is refused") }
+w.forget(3)
+if case .done = w.run(3, within: 1, { 6 }) { expect(true, "an app that ended leaves no hung worker to a new process with its pid") } else { expect(false, "an app that ended leaves no hung worker to a new process with its pid") }
+Thread.sleep(forTimeInterval: 1.6)
+if case .done(let v) = w.run(1, within: 1, { 7 }) { expect(v == 7, "once its call returns, the app is answered again") } else { expect(false, "once its call returns, the app is answered again") }
+
+// the gate: a call that was still checking at its deadline sends nothing; one that had sent is uncertain
+final class Flag { var value = false }
+let late = Gate(), wouldSend = Flag()
+if case .late(let sent) = w.run(5, within: 0.2, gate: late, { Thread.sleep(forTimeInterval: 0.5); if late.claim() { wouldSend.value = true }; return 0 }) { expect(!sent, "past its deadline before sending: not sent") } else { expect(false, "past its deadline before sending: not sent") }
+Thread.sleep(forTimeInterval: 0.5)
+expect(!wouldSend.value, "and when it goes on, it sends nothing")
+let early = Gate()
+if case .late(let sent) = w.run(6, within: 0.2, gate: early, { _ = early.claim(); Thread.sleep(forTimeInterval: 0.5); return 0 }) { expect(sent, "past its deadline after sending: uncertain") } else { expect(false, "past its deadline after sending: uncertain") }
+// a call queued behind a slow one on the same app
+let slow = Workers()
+let started = DispatchSemaphore(value: 0)
+_ = DispatchQueue.global().async { _ = slow.run(7, within: 5, { started.signal(); Thread.sleep(forTimeInterval: 0.6); return 0 }) }
+started.wait()
+let queued = Gate(), queuedSent = Flag()
+if case .queued = slow.run(7, within: 0.2, gate: queued, { if queued.claim() { queuedSent.value = true }; return 0 }) { expect(queued.isCancelled, "a call queued behind a slow one, past its deadline: busy, and cancelled") } else { expect(false, "a call queued behind a slow one, past its deadline: busy") }
+Thread.sleep(forTimeInterval: 0.7)
+expect(!queuedSent.value, "and when its turn comes, it sends nothing")
+// what ends a page ends its calls
+let f = Flights(), a = Gate(), b = Gate(), c = Gate()
+f.begin(a, page: 1, conversation: "x", bundleId: "p"); f.begin(b, page: 2, conversation: "x", bundleId: "q"); f.begin(c, page: 3, conversation: "y", bundleId: "p")
+expect(f.cancel(page: 1) == 1 && !a.claim() && b.claim(), "closing a page cancels its calls only")
+f.end(a)   // as each call does when it returns
+expect(f.cancel(conversation: "y", bundleId: "p") == 1 && !c.claim(), "a revoke cancels the conversation's calls on that app")
+f.end(c)
+let d = Gate(); f.begin(d, page: 4, conversation: "x", bundleId: "r")
+expect(f.cancel(conversation: "x") == 2 && !d.claim(), "stop cancels the conversation's calls")
+let e = Gate(); f.begin(e, page: 5, conversation: "z", bundleId: "r")
+expect(f.cancel() >= 1 && !e.claim(), "sleep and a lost permission cancel every call")
+
+// after a claimed send, only an error that proves nothing was done is plain
+let none: [String: Any] = [:]
+expect(Act.sentAnswer(.failure, none)["result"] as? String == "uncertain", "kAXErrorFailure after sending: uncertain")
+expect(Act.sentAnswer(.illegalArgument, none)["result"] as? String == "uncertain", "any other error after sending: uncertain")
+expect(Act.sentAnswer(.actionUnsupported, none)["error"] as? String == "NO_ROUTE" && Act.sentAnswer(.apiDisabled, none)["error"] as? String == "AX_PERMISSION", "unsupported and AX off: plain errors")
+expect(Act.sentAnswer(.invalidUIElement, none)["result"] as? String == "uncertain", "an element gone after sending (a button that closed its window): uncertain")
+
+// menus no path reaches, by place and structure
+expect(Act.menuRefusal(barIndex: 0, depth: 0, hasMenu: true) == "apple_menu", "the Apple menu, whatever its name")
+expect(Act.menuRefusal(barIndex: 1, depth: 1, hasMenu: true) == "services_menu", "a menu inside the app's own menu: Services")
+expect(Act.menuRefusal(barIndex: 1, depth: 1, hasMenu: false) == nil && Act.menuRefusal(barIndex: 2, depth: 1, hasMenu: true) == nil, "Hide, Quit, and File's Open Recent are not")
+
+// a value shown cut is never written back unless the call replaces the whole
+let long = Fields(role: "AXTextArea", subrole: "", name: "Notes", value: String(repeating: "a", count: 600), enabled: true)
+expect(long.shown.count == 500 && long.cut && long.length == 600, "a value of 600 characters is shown cut, and says its length")
+expect(Look.rows([1: Held(element: AXUIElementCreateApplication(1), fields: long, frame: .zero)]).first?["value_length"] as? Int == 600, "the outline says it was cut, and how long it is")
+expect(Act.setRefusal(long, replaceWhole: false) == "value_shown_cut" && Act.setRefusal(long, replaceWhole: true) == nil, "set refuses it, unless it replaces the whole")
+expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), replaceWhole: true) == "password_field", "set never writes a password field")
+
+// a look that stops at its most says so; a list's rows no one sees are read after everything that can be seen
+struct Tree { let kids: [Int: [Int]]; let unseen: [Int: Set<Int>] }
+let rows = Array(1...1000), table = Tree(kids: [0: [5000, 6000], 5000: rows, 6000: [6001]], unseen: [5000: Set(20..<1000)])
+let walked = Look.walk(0, most: 100) { (n: Int) -> Result<Node<Int>, AXFailure>? in
+	.success(Node(fields: Fields(role: "AXRow", subrole: "", name: "\\(n)", value: "", enabled: true), frame: .zero, children: table.kids[n] ?? [], unseen: table.unseen[n] ?? []))
+}
+let names = walked.elements.map { $0.0 }
+expect(walked.truncated && names.count == 100, "a look that stops at its most says truncated")
+expect(Array(names.prefix(21)) == [5000] + Array(1...20) && names.contains(6000) && names.contains(6001), "the rows on screen first, then what follows the list, before any row no one sees")
+expect(Array(names.suffix(77)) == Array(20..<97).map { rows[$0] }, "then the unseen rows, in order")
+expect(!Look.walk(0, most: 2000) { (n: Int) -> Result<Node<Int>, AXFailure>? in .success(Node(fields: long, frame: .zero, children: table.kids[n] ?? [], unseen: [])) }.truncated, "a look that reads everything is not truncated")
+
+// what the model is shown, and the picture covered where a password field is
+expect(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "Password", value: "hunter2", enabled: true).shown == "<hidden>", "a password field's value is hidden")
+expect(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}\\u{2022}", enabled: true).shown == "<hidden>", "a run of mask characters is hidden")
+expect(Fields(role: "AXTextField", subrole: "", name: "Name", value: "Ada", enabled: true).shown == "Ada", "a plain value is shown")
+let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fill(CGRect(x: 40, y: 70, width: 40, height: 10))   // the dots, near the top
+let white = ctx.makeImage()!
+let pw = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: CGRect(x: 15, y: 8, width: 30, height: 10))
+let shot = Picture.covered(white, Look.covered([1: pw]), scale: 2)!
+func pixel(_ i: CGImage, _ x: Int, _ y: Int) -> UInt8 {
+	let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+	c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+	return c.data!.assumingMemoryBound(to: UInt8.self)[(y * i.width + x) * 4]
+}
+expect(pixel(shot, 60, 25) == 128 && pixel(shot, 30, 16) == 128, "the password field's frame, scaled and from the top, is covered: no dot shows")
+expect(pixel(shot, 150, 50) == 255 && pixel(shot, 60, 60) == 255, "the rest of the picture is as taken")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 35, out);
+});
+
+test("the engine's order of calls: gates on arrival, deadlines from the start, keys asked afresh, a cover that holds", () => {
+	const { out, status } = compiled(`${expectations}
+// a stop, or a close of the page, cancels every action that arrived before it, whatever the actions are still checking
+let h = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true }))
+let first = h.arrive(["call": "click", "page": 1, "conversation": "a", "snapshot": "s", "target": 1])!
+let other = h.arrive(["call": "click", "page": 9, "conversation": "b", "snapshot": "s", "target": 1])!
+_ = h.arrive(["call": "stop", "conversation": "a"])
+expect(!first.claim(), "an action that arrived before a stop sends nothing")
+expect(other.claim(), "a stop cancels its own conversation's actions only")
+let second = h.arrive(["call": "set", "page": 2, "conversation": "a", "snapshot": "s", "target": 1, "value": "x"])!
+_ = h.arrive(["call": "close", "page": 2, "conversation": "a"])
+expect(!second.claim(), "an action that arrived before its page's close sends nothing")
+expect(h.arrive(["call": "look", "page": 2, "conversation": "a"]) == nil, "a look has no gate")
+
+// a call queued behind a long one of the same app is busy, not hung; a deadline counts from when the call starts
+let w = Workers()
+let longOne = DispatchSemaphore(value: 0)
+DispatchQueue.global().async { _ = w.run(1, "type", within: 5, { longOne.signal(); Thread.sleep(forTimeInterval: 1.0); return 0 }); }
+longOne.wait()
+final class Ran { var value = false }
+let ran = Ran()
+if case .queued(let behind) = w.run(1, "look", within: 0.3, { ran.value = true; return 0 }) { expect(behind == "type", "a look queued behind a type at its deadline: busy with the type") } else { expect(false, "a look queued behind a type at its deadline: busy with the type") }
+expect(w.hungCount == 0, "and the app is not marked hung")
+Thread.sleep(forTimeInterval: 1.0)
+expect(!ran.value, "the queued look never runs")
+let shortOne = DispatchSemaphore(value: 0)
+DispatchQueue.global().async { _ = w.run(2, "click", within: 5, { shortOne.signal(); Thread.sleep(forTimeInterval: 0.5); return 0 }); }
+shortOne.wait()
+if case .done = w.run(2, "look", within: 0.8, { Thread.sleep(forTimeInterval: 0.6); return 0 }) { expect(true, "a call that waited 0.5 s to start still has its 0.8 s") } else { expect(false, "a call that waited 0.5 s to start still has its 0.8 s") }
+
+// a key under macOS's per-app grant: every app asked afresh at once, one wait
+let slowApp = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { pid in
+	if pid == 2 { Thread.sleep(forTimeInterval: 2) }
+	return pid == 3 ? false : true
+}))
+var t = Date()
+let hungOther = slowApp.keysCheck([1, 2], target: 1, within: 0.5)
+// the mini (2026-12-29): an app left out of the grant and stopped answers unknown, not no, so an unknown app may be one left out
+expect(hungOther.refusal == "keys_unprovable" && hungOther.unknown == [2] && Date().timeIntervalSince(t) < 0.8, "another app that does not answer in time refuses keys, and is named")
+t = Date()
+expect(slowApp.keysCheck([1, 2], target: 2, within: 0.5).refusal == "keys_unprovable", "the app the key goes to, not answering: refused")
+t = Date()
+expect(slowApp.keysCheck([1, 3, 4, 5], target: 1, within: 0.5).refusal == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 0.3, "an app turned away, never asked before, refuses keys at its first press")
+expect(slowApp.keysCheck([1, 2, 3], target: 1, within: 0.5).refusal == "keys_under_per_app_grant", "a no refuses even with another app unknown")
+expect(Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true })).keysCheck([1, 4, 5], target: 4).refusal == nil, "every app allowed: keys may go")
+
+// an app macOS turns away may be one it is still asking about ("ask every time", undecided): no public call tells the two apart, so
+// the answer says both, and the next call asks afresh, so it recovers once the person presses Allow
+let notYet = Helper.notByMacos("Kiso Proof A")
+expect(notYet["error"] as? String == "NOT_ALLOWED_BY_MACOS" && notYet["may_be_asking"] as? Bool == true && (notYet["message"] as? String ?? "").contains("Allow"), "a refusal by macOS says macOS may be asking, and to press Allow")
+var answers = [false, true]
+let asking = Allowed(probe: { _ in answers.removeFirst() })
+expect(asking.now(9) == false && asking.now(9) == true, "once allowed, the next ask says yes: nothing of the no is kept")
+
+// Kiso.app: the one main names, for a helper copied out of it, as its real path; else three folders up
+expect(Peer.kiso(of: "/A/Kiso.app/Contents/Helpers/Kiso Computer.app", named: nil) == "/A/Kiso.app", "nested: three folders up")
+expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/Applications") == nil && Peer.kiso(of: "/x/Kiso Computer.app", named: "/nonexistent/Kiso.app") == nil, "a name that is not an app that is there is refused")
+expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/System/Applications/../Applications/Utilities/Terminal.app") == "/System/Applications/Utilities/Terminal.app", "and is read as its real path")
+// a key refused for an app that does not answer names it, so the person can act
+let said = Helper.keysMessage(["Kiso Proof B"])
+expect(said.contains("Kiso Proof B") && said.contains("does not answer"), "the refusal names the app that does not answer")
+
+// System Settings' windows as any program sees them, for the permission guide: the largest is its window, any other a sheet;
+// macOS's password window is SecurityAgent's
+let win = { (pid: Int32, layer: Int, x: Double, wd: Double) -> [String: Any] in [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowBounds as String: ["X": x, "Y": 30.0, "Width": wd, "Height": 500.0]] }
+let seen = Helper.settings(in: [win(7, 0, 900, 740), win(7, 0, 950, 400), win(9, 1000, 0, 434), win(3, 0, 0, 1000)], settings: 7, agent: 9, buttons: 1)
+expect((seen["window"] as? [String: Int])?["width"] == 740 && seen["windows"] as? Int == 2 && seen["password"] as? Bool == true && seen["down"] as? Bool == true, "the guide sees Settings' window, its sheet, macOS asking for the password, and the button still down")
+let none = Helper.settings(in: [win(3, 0, 0, 1000)], settings: nil, agent: nil, buttons: 0)
+expect(none["down"] as? Bool == false, "and the button up: the drag is over")
+expect(none["window"] is NSNull && none["windows"] as? Int == 0 && none["password"] as? Bool == false, "and Settings closed")
+
+// the window's default button, by its index in the outline, and its size only with a picture
+let held = { (pid: Int32) in Held(element: AXUIElementCreateApplication(pid), fields: Fields(role: "AXButton", subrole: "", name: "OK", value: "", enabled: true), frame: .zero) }
+let facts = Look.facts([1: held(11), 2: held(12)], default: AXUIElementCreateApplication(12), size: CGSize(width: 640, height: 480))
+expect(facts["default_button"] as? Int == 2 && (facts["window_size"] as? [Double]) == [640, 480], "the default button is the outline's, and the size is the window's")
+let noFacts = Look.facts([1: held(11)], default: AXUIElementCreateApplication(13), size: nil)
+expect(noFacts["default_button"] is NSNull && noFacts["window_size"] is NSNull, "null when the button is not in the outline, and with no picture")
+
+// open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
+var reads = 0
+t = Date()
+expect(Helper.launched({ reads += 1; return reads > 3 }, within: 1) && Date().timeIntervalSince(t) < 0.5, "an app that finishes launching is waited for")
+t = Date()
+expect(!Helper.launched({ false }, within: 0.2) && Date().timeIntervalSince(t) < 0.4, "one that does not finish in time is not waited for longer")
+
+// set refuses what type and press refuse
+expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}", enabled: true), replaceWhole: true) == "password_field", "set refuses a field that shows a run of mask characters")
+
+// Electron's switch: read first, and turned off later only if this helper turned it on
+final class Count { var n = 0 }
+let sets = Count()
+expect(!Helper.switchOn(read: { true }, set: { sets.n += 1 }) && sets.n == 0, "on already (a screen reader's): left alone, and never turned off by us")
+expect(Helper.switchOn(read: { false }, set: { sets.n += 1 }) && sets.n == 1, "off: turned on, and ours to turn off")
+expect(Helper.switchOn(read: { nil }, set: { sets.n += 1 }) && sets.n == 2, "unread: turned on")
+
+// the cover must still lie where the password fields are when the picture is taken
+let drawn = [CGRect(x: 10, y: 10, width: 100, height: 20)]
+expect(Look.coverHolds(drawn, [CGRect(x: 10.2, y: 10, width: 100, height: 20)]), "a field where it was: the cover holds")
+expect(!Look.coverHolds(drawn, [CGRect(x: 10, y: 40, width: 100, height: 20)]) && !Look.coverHolds(drawn, [nil]), "a field moved, or unread: it does not")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 32, out);
+});
+
+test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
+	const { out, status } = compiled(`${expectations}
+// 200 characters or fewer go in one write; longer text in chunks of 32, never inside a grapheme
+expect(Type.pieces(String(repeating: "a", count: 200)).count == 1, "200 characters: one write, one undo step")
+let mixed = String(repeating: "\\u{57fa}\\u{1F468}\\u{200D}\\u{1F469}\\u{200D}\\u{1F467}e\\u{0301}", count: 70)   // Chinese, a family emoji, e with an accent
+let parts = Type.pieces(mixed)
+expect(parts.count == 7 && parts.dropLast().allSatisfy { $0.count == 32 }, "210 graphemes: 32 a chunk")
+expect(parts.joined() == mixed && parts.allSatisfy { $0.unicodeScalars.first != "\\u{200D}" && $0.unicodeScalars.first != "\\u{0301}" }, "no chunk starts inside a grapheme, and together they are the text")
+// what the field should hold, counted as Accessibility counts (UTF-16)
+expect(Type.replaced("Ada \\u{1F600} x", CFRange(location: 7, length: 0), with: "\\u{57fa}") == "Ada \\u{1F600} \\u{57fa}x", "inserted after an emoji, counted in UTF-16")
+expect(Type.replaced("abc", CFRange(location: 1, length: 1), with: "Z") == "aZc", "the selection replaced")
+expect(Type.replaced("abc", CFRange(location: 2, length: 5), with: "Z") == nil, "a selection past the end is no selection")
+expect(Type.within(String(repeating: "a", count: 2000)) > 15, "2,000 characters get time for 63 chunks")
+// every key on the helper's list has an event; nothing else does
+for k in ["return", "tab", "escape", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "forwarddelete"] where Keys.event(k, []) == nil { expect(false, "no event for \\(k)") }
+expect(Keys.event("return", [])?.0 == 36 && Keys.event("c", ["cmd"])?.1 == .maskCommand && Keys.event("z", ["cmd", "shift"])?.1 == [.maskCommand, .maskShift], "keys and shortcuts as the system's codes and flags")
+expect(Keys.event("q", ["cmd"]) == nil && Keys.event("c", ["ctrl"]) == nil, "a key or a modifier off the list has no event")
+// what is said of a run that stopped: never "nothing went in" after a write that succeeded
+let formatted = Type.partial("", String(repeating: "a", count: 40), String(repeating: "a", count: 40), "field_reads_otherwise")
+expect(formatted["result"] as? String == "uncertain" && formatted["maybe_in"] as? Int == 40 && !((formatted["message"] as? String) ?? "").contains("0 of 40"), "a field that formats the text: the 40 written may be in, not 0 went in")
+let later = Type.partial(String(repeating: "a", count: 64), String(repeating: "b", count: 32), String(repeating: "x", count: 300), "field_reads_otherwise")
+expect(later["confirmed"] as? Int == 64 && later["maybe_in"] as? Int == 32, "after two chunks: 64 confirmed, the next 32 may be in")
+expect(Type.partial(String(repeating: "a", count: 64), nil, String(repeating: "x", count: 300), "stopped")["result"] as? String == "partial", "a stop between chunks: exactly what is confirmed")
+expect(Type.within(String(repeating: "a", count: 50_000)) < 90, "one call's deadline has an upper bound")
+let plainField = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextArea", subrole: "", name: "Notes", value: "", enabled: true), frame: .zero)
+expect(Type.type(plainField, text: String(repeating: "a", count: 10_001), window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "too_long", "one type takes at most 10,000 characters, refused before anything is read")
+// a key not sent after focus was set is known, not uncertain
+expect(Keys.keyNotSent("focus_unproven")["error"] as? String == "KEY_NOT_SENT" && Keys.keyNotSent("focus_unproven")["result"] as? String == "not_sent", "focus set, no key sent: a plain answer")
+// scroll by the page: about one view, in both directions, far down a long page
+struct LongPage { let rows: Int; let at: Int }   // rows of 20 points; row \\(at) at the view's top
+let view = CGRect(x: 0, y: 0, width: 400, height: 500), long = LongPage(rows: 5000, at: 4000)
+func readPage(_ n: Int) -> (CGRect?, [Int])? {
+	if n == 0 { return (CGRect(x: 0, y: CGFloat(-long.at * 20), width: 400, height: CGFloat(long.rows * 20)), Array(1...long.rows)) }
+	return (CGRect(x: 0, y: CGFloat((n - long.at) * 20), width: 400, height: 20), [])
+}
+expect(Scroll.target(0, view: view, way: .down, read: readPage) == 4049, "down: the row about one view below, not the next line")
+expect(Scroll.target(0, view: view, way: .up, read: readPage) == 3975, "up: the row about one view above, not near the top")
+expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: 100), "wheel_to_pid")["error"] as? String == "NO_EFFECT", "nothing moved is not scrolled")
+let smoothFrom = Date()
+let smooth = Scroll.settled(CGPoint(x: 0, y: 100)) { Date().timeIntervalSince(smoothFrom) < 0.12 ? CGPoint(x: 0, y: 100) : CGPoint(x: 0, y: -300) }
+expect(Scroll.moved(CGPoint(x: 0, y: 100), smooth, "scroll_to_visible")["ok"] as? Bool == true, "a page that scrolls smoothly, moving 120 ms later: scrolled, not NO_EFFECT")
+let stillFrom = Date()
+expect(Scroll.settled(CGPoint(x: 0, y: 100)) { CGPoint(x: 0, y: 100) } == CGPoint(x: 0, y: 100) && Date().timeIntervalSince(stillFrom) < 0.4, "a page that never moves is read for at most about 300 ms")
+expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: -380), "scroll_to_visible")["ok"] as? Bool == true, "the page read back where it moved")
+// one step of a scroll bar is one view
+expect(abs(Scroll.next(0, way: .down, visible: 100, total: 500) - 0.25) < 1e-9, "100 of 500 shown: a quarter of the bar a step")
+expect(Scroll.next(0.9, way: .down, visible: 100, total: 500) == 1 && Scroll.next(0.1, way: .up, visible: 100, total: 500) == 0, "never past either end")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 23, out);
 });

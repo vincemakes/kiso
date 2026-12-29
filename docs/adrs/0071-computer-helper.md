@@ -1,12 +1,12 @@
 # ADR-0071: Kiso Computer, the one program that holds the Mac's permissions for Kiso
 
 > The model's future `computer` tool acts on the person's Mac apps through Accessibility and pictures of their windows. Kiso.app holds
-> neither permission. A small program inside it, Kiso Computer, holds both. It takes one connection, from Kiso's main as built, keeps
+> neither permission. A small program it carries, Kiso Computer, run from a copy outside Kiso.app, is meant to hold both. It takes one connection, from Kiso's main as built, keeps
 > the list of apps the person granted in its memory only, and refuses whole kinds of apps whatever it is told. It is one Swift program
 > of ours that links only the system's libraries. How it looks at and acts on an app, the engine, is the next pull request.
 
 - **Status:** Proposed, 2026-12-28. Owner-approved in the session, relayed by the leader on 2026-12-28: desktop `src` to 5,200 lines;
-  `helper/` to 2,000. Also on 2026-12-28 the owner decided that no third-party driver is used and the engine is written here
+  `helper/` to 2,000, then to 3,500 with the engine (ADR-0072). Also on 2026-12-28 the owner decided that no third-party driver is used and the engine is written here
   (it replaces the driver of this ADR's first draft). Merging the PR that adds this file accepts it.
 - **Why now:** PR 2 of the `computer` tool's PRs (plan-computer-use rev 4, §15). It comes after ADR-0070, which made Kiso.app hard
   to borrow. The engine, the model's tool and the card that asks the person come next. Until then nothing starts Kiso Computer in a
@@ -17,13 +17,29 @@
 ## 1. One program
 
 `Contents/Helpers/Kiso Computer.app` (`work.kiso.desktop.computer`, `LSUIElement`) holds the socket, the peer check, the list and every
-refusal. It is hardened, has **no entitlement**, links only `/System` and `/usr/lib`, and holds its program, its Info.plist and its pins.
+refusal. It is hardened, has **no entitlement**, links only `/System` and `/usr/lib`, and holds its program, its Info.plist, its pins
+and Kiso's icon. The icon is there so that the person can find it in System Settings' lists (at the sitting they could not). Any change
+to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made before the change no longer applies.
 
 - **Who holds the permissions.** Main starts Kiso Computer through LaunchServices (`open -g -n -a`), so macOS counts it as its own
-  responsible program and its permissions are its own. Started from a shell, it would read the shell's host's permissions instead.
+  responsible program. Started from a shell, it would read the shell's host's permissions instead. That is not enough inside
+  Kiso.app: at the mini sitting of 2026-12-29 macOS checked Accessibility against `work.kiso.desktop.computer`, but Screen
+  Recording against the app that encloses it, `work.kiso.desktop`. So a nested helper does **not** hold both alone: the Screen
+  Recording grant would be Kiso's, and with it every program Kiso starts (the model's shell, MCP servers) could capture windows.
+- **So it runs from a copy outside Kiso.app** (ADR-0072): `~/Library/Application Support/Kiso/Kiso Computer.app`. That macOS then
+  charges Screen Recording to Kiso Computer is **unproven** until the next sitting, which grants the copy and reads its row.
+  - **Who can write there:** any program of the person's account. So before every start, main compares the copy, file by file
+    (path, mode, SHA-256, link target), with the helper inside Kiso.app, which Kiso.app's seal covers. A copy that differs in
+    anything, or has a file more, is removed and replaced whole: a fresh copy is made beside it, checked again, and renamed in. It
+    is never patched in place.
+  - **What a changed copy does:** a change made after main's check, before the start, is the one left. Its signature then differs
+    from the granted one, so macOS gives it no grant (an ad hoc grant is keyed to one build's cdhash; one by our Developer ID to its
+    team and identifier). An older genuine copy would keep a Developer ID grant, so main reads the version in the helper's `hello`
+    and uses no helper that is not its own version. The copy still checks its peer as below: it serves only Kiso's main as built.
+  - Main names Kiso.app to the copy (`--kiso`); the name is only where to look, since every check of the peer still applies.
 - **It never asks.** Its source calls neither `AXIsProcessTrustedWithOptions` nor `CGRequestScreenCaptureAccess` (a check); it only
   reads the two permissions, in a fresh `--check` process of its own. Asking is the person's, in System Settings.
-- **Its arguments** are `--dir <folder>`, `--check` and `--pins <Kiso.app>`. Its environment is not read; a library named in
+- **Its arguments** are `--dir <folder> [--kiso <Kiso.app>]`, `--check` and `--pins <Kiso.app>`. Its environment is not read; a library named in
   `DYLD_INSERT_LIBRARIES` is not loaded (the hardened runtime), and the proof shows what it maps to run is its own and the system's.
 
 ## 2. The channel, and who may use it
@@ -39,7 +55,7 @@ answer, `PEER_REFUSED` with why:
 
 1. valid code with identifier `work.kiso.desktop`, and the same team as Kiso Computer when there is one;
 2. hardened, with no `get-task-allow` and no `allow-dyld-environment-variables`;
-3. started from the Kiso.app that holds this helper, that bundle intact under a strict check, and its cdhash the running one;
+3. started from the Kiso.app that holds this helper (or that main names to its copy), that bundle intact under a strict check, and its cdhash the running one;
 4. **every file of that Kiso.app but the helper and the app's own seal**, by SHA-256, as pinned at build time in the helper's sealed
    `Resources/peer.json` (`--pins`). The main program is read up to its signature, with the two fields that signing again rewrites
    set to zero. The build pins, signs Kiso.app last, and pins again to be sure nothing moved;
@@ -95,6 +111,26 @@ answer, `PEER_REFUSED` with why:
   permission is never an empty window.
 - **Sleep:** on sleep every page is dropped and calls answer `ASLEEP`, `uncertain`, until wake.
 - Then the engine. Until it lands: `NOT_BUILT`.
+
+## 3a. The permission guide (owner-approved 2026-12-29)
+
+On the model's first real use of an app, or when macOS asks again after an update, Kiso shows a card (Not now / Continue).
+Continue opens System Settings at Accessibility, and a small Kiso bar stands under its window. A see-through logo shows the way
+into the list, and the person drags the real app in from the bar: the copy above, the very file the grant is for. Kiso sees the
+grant by itself, turns to Screen Recording for one more drag, then shows a tick, and the task goes on.
+
+- **Where the window is:** the helper's `settings` call reads System Settings' windows from the window list, which needs no
+  permission. It gives their places, a second window (a sheet), and whether macOS's password window is up. The bar follows the
+  window, stands on its display, and goes over the window's own bottom edge when there is no room under it.
+- **Nothing in System Settings but the passing logo.** Its window takes no clicks and is never key, at floating level, so it is
+  always below macOS's password window. It shows only while Settings has its one window and macOS asks for no password, and never
+  during a drag.
+- **Grants are seen by `status`,** which reads both afresh in a new process and never asks macOS to prompt. If macOS ends the
+  helper ("Quit & Reopen" after Screen Recording), the guide starts it again.
+- **The page has no preload.** It tells main what the person chose only through its address (`#continue`, `#not-now`, `#drag`);
+  main then starts the drag of the file itself.
+- **Unproven until the sitting:** that both pages take the drop on macOS 27.3. No macOS 26 machine has been tried. If a page
+  refuses the drop, the fallback is the + button with the copy shown in Finder, and nothing else is built until then.
 
 ## 4. What stays open
 

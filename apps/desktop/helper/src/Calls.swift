@@ -1,31 +1,39 @@
-// What main may ask of the helper (ADR-0071), and every check made before a call reaches the engine. The engine is the next pull
-// request: until it lands, a look or an action that passes every check answers NOT_BUILT. The list lives in this process's memory
-// only: it is gone when the helper ends. Grants and pages belong to a conversation: every call but hello, status and recheck names
-// one, and a page or a grant of one conversation is NOT_ALLOWED for another.
+// What main may ask of the helper (ADR-0071), and every check made before a call reaches the engine. Calls are answered as they come
+// (main matches answers by id): the lock guards the helper's state only, never an engine call, and each app's calls run on its own
+// worker (Workers.swift), so a hung app never holds up the list. The engine (ADR-0072) looks, clicks, sets, chooses from menus,
+// types, presses keys and scrolls; a click at a point answers NOT_BUILT until E3. The list lives in this process's memory only: it
+// is gone when it ends.
+// Grants and pages belong to a conversation: every call but hello, status and recheck names one, and a page or a grant of one
+// conversation is NOT_ALLOWED for another.
 import AppKit
 import ApplicationServices
 import Foundation
 
 struct Grant { let level: Apps.Level; let identity: Identity }
-struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let windowId: Int }
+struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let window: AXUIElement; let windowId: Int?; var snapshot: Snapshot? }
 
 final class Helper {
 	let kiso: String, own: String
 	private var grants: [String: [String: Grant]] = [:]   // by conversation, then bundle id
 	private var pages: [Int: Page] = [:]
+	private var nextPage = 1
 	private var gone: String?   // the permission found gone, until main asks again and it is back
 	private var asleep = false
 	private let lock = NSLock()
+	private let workers = Workers()
+	private let flights = Flights()
+	private var manual: Set<pid_t> = []   // Electron apps whose tree this helper switched on
 	let allowed: Allowed
 
 	init(kiso: String, own: String, allowed: Allowed = Allowed()) { self.kiso = kiso; self.own = own; self.allowed = allowed }
 
-
+	private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 	private func err(_ code: String, _ extra: [String: Any] = [:]) -> [String: Any] { var o = extra; o["ok"] = false; o["error"] = code; return o }
 
-	func willSleep() { lock.lock(); asleep = true; pages.removeAll(); lock.unlock() }
-	func didWake() { lock.lock(); asleep = false; lock.unlock() }
-	func ended(_ pid: pid_t) { allowed.forget(pid) }
+	// the state first, then the flights: an action that arrives between the two finds the state already gone
+	func willSleep() { locked { asleep = true; pages.removeAll() }; flights.cancel(); restoreManual() }
+	func didWake() { locked { asleep = false } }
+	func ended(_ pid: pid_t) { allowed.forget(pid); workers.forget(pid); _ = locked { manual.remove(pid) } }
 
 	/// A fresh process of this helper reads the two permissions: what this one reads of itself can stay true after they are taken away.
 	func permissions() -> [String: Bool] {
@@ -41,90 +49,142 @@ final class Helper {
 		return ((try? JSONSerialization.jsonObject(with: out.fileHandleForReading.readDataToEndOfFile())) as? [String: Bool]) ?? [:]
 	}
 
-	/// Before the engine is asked anything: a permission taken away is named, never answered with an empty window.
+	/// A permission taken away is named, every page dropped, never answered with an empty window.
 	private func permissionGone() -> [String: Any]? {
 		let now = permissions()
 		for name in ["accessibility", "screenRecording"] where now[name] != true {
-			gone = name
-			pages.removeAll()
+			locked { gone = name; pages.removeAll() }
+			flights.cancel()
 			return err("PERMISSION_GONE", ["permission": name, "message": "macOS took away Kiso Computer's \(name == "accessibility" ? "Accessibility" : "Screen Recording") permission."])
 		}
 		return nil
 	}
 
-	private func notBuilt() -> [String: Any] { err("NOT_BUILT", ["message": "Kiso Computer cannot look at or act on apps yet."]) }
+	/// What the engine's answer means here: AX turned off is named; a call that did not answer in time is the app's, and `uncertain`
+	/// once something was sent.
+	private func engine<T>(_ outcome: Workers.Outcome<T>, _ then: (T) -> [String: Any]) -> [String: Any] {
+		switch outcome {
+		case .done(let v):
+			let out = then(v)
+			if out["error"] as? String == "AX_PERMISSION" { return permissionGone() ?? err("CANNOT_READ") }
+			return out
+		case .late(let sent) where sent: return err("UNCERTAIN", ["result": "uncertain", "cause": "APP_NOT_RESPONDING"])
+		case .late, .hung: return err("APP_NOT_RESPONDING", ["result": "not_sent", "message": "The app did not answer in time, and nothing was sent."])
+		case .busy: return err("BUSY", ["why": "too_many_apps_not_answering", "message": "Too many apps are not answering."])
+		case .queued(let behind): return err("BUSY", ["why": "app_busy", "running": behind, "result": "not_sent",
+			"message": "The app is still busy with an earlier \(behind) call; nothing was sent. Try again when it ends."])
+		}
+	}
 
 	private func running(_ bundleId: String) -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first }
 
 	/// The page's app is still the one granted: same process, same identity.
 	private func checkPage(_ id: Int, _ conversation: String, use: Bool) -> Page? {
-		guard let page = pages[id], page.conversation == conversation, let g = grants[conversation]?[page.bundleId], !use || g.level == .use else { return nil }
+		guard let page = locked({ pages[id] }), page.conversation == conversation, let g = locked({ grants[conversation]?[page.bundleId] }), !use || g.level == .use else { return nil }
 		guard case .success(let now) = Apps.identity(pid: page.pid, bundleId: page.bundleId), now == g.identity else { return nil }
 		return NSRunningApplication(processIdentifier: page.pid)?.bundleIdentifier == page.bundleId ? page : nil
 	}
 
-	func handle(_ req: [String: Any]) -> [String: Any] {
-		lock.lock(); defer { lock.unlock() }
-		let call = req["call"] as? String ?? ""
-		if asleep && !["hello", "status"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
-		if let g = gone, !["hello", "status", "recheck", "list", "revoke"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
-		let conversation = req["conversation"] as? String ?? ""
-		if conversation.isEmpty && !["hello", "status", "recheck"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
-		let mine = grants[conversation] ?? [:]
+	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set"]
+
+	/// On the thread that reads the socket, in the order calls arrive, before any call is dispatched: an action's gate is registered
+	/// first, and stop, close and revoke cancel what is in flight at once. So no action that arrived before a stop is sent after it.
+	func arrive(_ req: [String: Any]) -> Gate? {
+		let call = req["call"] as? String ?? "", conversation = req["conversation"] as? String ?? ""
 		switch call {
-		case "hello": return ["ok": true, "helper": "kiso-computer-1"]
+		case "stop": flights.cancel(conversation: conversation)
+		// close and revoke take away the page or grant here, in the order of arrival, then cancel: an action that arrives after them
+		// finds nothing to act on, and one that arrived before is cancelled
+		case "close":
+			if let p = req["page"] as? Int {
+				locked { if pages[p]?.conversation == conversation { pages[p] = nil } }
+				flights.cancel(page: p, conversation: conversation)
+			}
+		case "revoke":
+			if let b = req["bundle_id"] as? String {
+				locked {
+					grants[conversation]?[b] = nil
+					for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil }
+				}
+				flights.cancel(conversation: conversation, bundleId: b)
+			}
+		case let c where Helper.actions.contains(c):
+			let gate = Gate(), page = req["page"] as? Int ?? -1
+			flights.begin(gate, page: page, conversation: conversation, bundleId: locked { pages[page]?.bundleId } ?? "")
+			return gate
+		default: break
+		}
+		return nil
+	}
+
+	func handle(_ req: [String: Any], gate given: Gate? = nil) -> [String: Any] {
+		let call = req["call"] as? String ?? ""
+		let gate = given ?? (Helper.actions.contains(call) ? arrive(req) : nil)
+		defer { if let gate { flights.end(gate) } }
+		let (sleeping, lost) = locked { (asleep, gone) }
+		if sleeping && !["hello", "status", "settings"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
+		if let g = lost, !["hello", "status", "recheck", "list", "revoke", "settings"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
+		let conversation = req["conversation"] as? String ?? ""
+		if conversation.isEmpty && !["hello", "status", "recheck", "settings"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
+		switch call {
+		case "hello": return ["ok": true, "helper": "kiso-computer-1", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
 		case "status":
-			var s: [String: Any] = ["ok": true, "grants": grants.values.reduce(0) { $0 + $1.count }, "pages": pages.count, "asleep": asleep, "gone": gone ?? NSNull(), "engine": "not_built"]
+			var s: [String: Any] = locked { ["ok": true, "grants": grants.values.reduce(0) { $0 + $1.count }, "pages": pages.count, "asleep": asleep, "gone": gone ?? NSNull()] }
+			s["engine"] = "e2"
+			s["apps_not_responding"] = workers.hungCount
 			for (k, v) in permissions() { s[k] = v }
 			return s
 		case "recheck":
 			let now = permissions()
-			if now["accessibility"] == true && now["screenRecording"] == true { gone = nil }
-			return ["ok": gone == nil, "permissions": now]
+			return locked {
+				if now["accessibility"] == true && now["screenRecording"] == true { gone = nil }
+				return ["ok": gone == nil, "permissions": now]
+			}
+		case "settings":
+			let pid = { (b: String) in NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.processIdentifier }
+			return Helper.settings(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
+				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"), buttons: NSEvent.pressedMouseButtons)
 		case "list":
+			let granted = locked { grants[conversation] ?? [:] }
 			return ["ok": true, "apps": NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { app -> [String: Any] in
 				let b = app.bundleIdentifier ?? ""
 				let (top, why) = Apps.ceiling(app, kiso: kiso)
 				// what is known now: the list never waits on an app
 				let macos = allowed.known(app.processIdentifier).map { $0 ? "yes" : "no" } ?? "unknown"
-				return ["name": app.localizedName ?? "", "bundle_id": b, "granted": mine[b]?.level.rawValue ?? "no", "at_most": top?.rawValue ?? "no",
-					"refused": why?.rawValue ?? NSNull(), "macos": macos, "signed": mine[b]?.identity.signed ?? NSNull()]
+				return ["name": app.localizedName ?? "", "bundle_id": b, "granted": granted[b]?.level.rawValue ?? "no", "at_most": top?.rawValue ?? "no",
+					"refused": why?.rawValue ?? NSNull(), "macos": macos, "signed": granted[b]?.identity.signed ?? NSNull()]
 			}]
 		case "grant": return grant(req, conversation)
 		case "revoke":
 			guard let b = req["bundle_id"] as? String else { return err("BAD_REQUEST") }
-			grants[conversation]?[b] = nil
-			for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil }
+			locked {
+				grants[conversation]?[b] = nil
+				for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil }
+			}
+			restoreManual()
 			return ["ok": true]
-		case "open":
-			guard let b = req["bundle_id"] as? String, let g = mine[b], let app = running(b) else { return err("NOT_ALLOWED") }
-			guard case .success(let now) = Apps.identity(pid: app.processIdentifier, bundleId: b), now == g.identity else { return err("NOT_ALLOWED", ["why": "not_the_app_granted"]) }
-			if allowed.now(app.processIdentifier) == false { return notByMacos(app) }
-			if let g = permissionGone() { return g }
-			guard let id = frontWindow(of: app.processIdentifier) else { return err("NO_WINDOW") }
-			pages[id] = Page(conversation: conversation, bundleId: b, pid: app.processIdentifier, windowId: id)
-			return ["ok": true, "page": id]
+		case "stop":
+			// what the conversation asked of any app and has not yet sent, is not sent
+			return ["ok": true]   // cancelled on arrival
+		case "open": return open(req, conversation)
 		case "look":
 			guard let p = req["page"] as? Int else { return err("BAD_REQUEST") }
-			guard let page = checkPage(p, conversation, use: false) else { return err("NOT_ALLOWED") }
-			if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return notByMacos(app) }
-			return permissionGone() ?? notBuilt()
+			return look(p, conversation, picture: req["picture"] as? Bool ?? true)
 		case "close":
-			if let p = req["page"] as? Int, pages[p]?.conversation == conversation { pages[p] = nil }
+			if let p = req["page"] as? Int, locked({ pages[p]?.conversation == conversation }) {
+				locked { pages[p] = nil }
+				restoreManual()
+			}
 			return ["ok": true]
-		case "click", "type", "press", "scroll", "menu", "set": return act(call, req, conversation)
+		case "click", "type", "press", "scroll", "menu", "set": return act(call, req, conversation, gate ?? Gate())
 		default: return err("UNKNOWN_CALL")
 		}
 	}
 
-	/// The app's front window on screen, from the window server: its number needs no permission.
-	private func frontWindow(of pid: pid_t) -> Int? {
-		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-		return list.first { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }?[kCGWindowNumber as String] as? Int
-	}
-
-	private func notByMacos(_ app: NSRunningApplication) -> [String: Any] {
-		err("NOT_ALLOWED_BY_MACOS", ["app": app.localizedName ?? "", "message": "macOS lets Kiso Computer act only on the apps chosen in System Settings, and this one is not among them."])
+	/// Turned away by macOS: the app is not among those chosen, or macOS is asking about it ("ask every time"), which no public call
+	/// tells apart. Nothing of the no is kept, so the next call works once the person presses Allow; that allowance is for a while only.
+	static func notByMacos(_ name: String) -> [String: Any] {
+		["ok": false, "error": "NOT_ALLOWED_BY_MACOS", "app": name, "may_be_asking": true, "message": "macOS does not let Kiso Computer act on \(name) now. If a macOS window asks whether Kiso Computer may use it, press Allow, then try again; otherwise choose it in System Settings."]
 	}
 
 	private func grant(_ req: [String: Any], _ conversation: String) -> [String: Any] {
@@ -139,31 +199,192 @@ final class Helper {
 		}
 		// an app signed ad hoc is granted only when main says so, and then as this build of it only
 		if id.adhoc && req["adhoc"] as? Bool != true { return err("REFUSED", ["why": Apps.Refusal.adhocNotAsked.rawValue, "cdhash": id.cdhash ?? ""]) }
-		if allowed.now(app.processIdentifier) == false { return notByMacos(app) }
+		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
 		let level = want == .use && ceiling == .use ? Apps.Level.use : .look
-		grants[conversation, default: [:]][b] = Grant(level: level, identity: id)
+		locked { grants[conversation, default: [:]][b] = Grant(level: level, identity: id) }
 		return ["ok": true, "level": level.rawValue, "signed": id.signed, "cdhash": id.cdhash ?? NSNull()]
+	}
+
+	/// A page of the granted app's window: its focused one, else its main one, else its first, shown or not.
+	private func open(_ req: [String: Any], _ conversation: String) -> [String: Any] {
+		guard let b = req["bundle_id"] as? String, let g = locked({ grants[conversation]?[b] }), let app = running(b) else { return err("NOT_ALLOWED") }
+		guard case .success(let now) = Apps.identity(pid: app.processIdentifier, bundleId: b), now == g.identity else { return err("NOT_ALLOWED", ["why": "not_the_app_granted"]) }
+		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
+		if let g = permissionGone() { return g }
+		let pid = app.processIdentifier
+		let electron = Helper.electron(app)
+		return engine(workers.run(pid, "open", within: 4) { () -> (Bool, Result<(AXUIElement, Int?)?, AXFailure>) in
+			// an app just started answers Accessibility only once it has finished launching
+			_ = Helper.launched({ NSRunningApplication(processIdentifier: pid)?.isFinishedLaunching ?? true })
+			// an Electron app builds its tree for Accessibility only when asked to: see ADR-0072 §2
+			let a = AX.app(pid), key = "AXManualAccessibility" as CFString
+			let turned = electron && Helper.switchOn(read: { AX.get(a, key as String).0 as? Bool }, set: { AXUIElementSetAttributeValue(a, key, kCFBooleanTrue) })
+			return (turned, AX.window(pid))
+		}) { (turned, found) in
+			switch found {
+			case .failure(let f): return err(AX.code(f.code) == "NOT_RESPONDING" ? "APP_NOT_RESPONDING" : AX.code(f.code))
+			case .success(nil): return err("NO_WINDOW")
+			case .success(let w?):
+				let id = locked { () -> Int in
+					if turned { manual.insert(pid) }
+					let id = nextPage
+					nextPage += 1
+					pages[id] = Page(conversation: conversation, bundleId: b, pid: pid, window: w.0, windowId: w.1, snapshot: nil)
+					return id
+				}
+				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)]
+			}
+		}
+	}
+
+	private func look(_ id: Int, _ conversation: String, picture: Bool) -> [String: Any] {
+		guard let page = checkPage(id, conversation, use: false) else { return err("NOT_ALLOWED") }
+		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
+		return engine(workers.run(page.pid, "look", within: Look.within + 0.5) { Look.take(page.window) }) { taken in
+			let (elements, truncated, e) = taken
+			if let e, e != .cannotComplete || elements.isEmpty { return err(e == .cannotComplete ? "APP_NOT_RESPONDING" : AX.code(e)) }
+			if elements.isEmpty { return permissionGone() ?? err("CANNOT_READ", ["message": "The window has no readable controls."]) }
+			var out: [String: Any] = ["ok": true, "page": id, "elements": elements.count, "rows": Look.rows(elements), "partial": e != nil, "truncated": truncated]
+			if truncated { out["truncated_why"] = "The window has more than \(Look.most) controls: those on screen were read first." }
+			if picture && e != nil { out["picture"] = ["error": "CANNOT_CAPTURE", "why": "partial_look"] }
+			else if picture {
+				switch pictured(page, elements) {
+				case .png(let data, let w, let h): out["images"] = [["type": "png", "width": w, "height": h, "data": data]]
+				case .denied:
+					if let g = permissionGone() { return g }
+					out["picture"] = ["error": "CANNOT_CAPTURE", "why": "declined"]
+				case .cannot(let why): out["picture"] = ["error": "CANNOT_CAPTURE", "why": why]
+				}
+			}
+			out.merge(Look.facts(page.window, elements, pictured: out["images"] != nil)) { $1 }
+			let snap = Snapshot(id: "s-\(UUID().uuidString.prefix(8).lowercased())", elements: elements, picture: picture)
+			let kept = locked { () -> Bool in
+				guard pages[id] != nil else { return false }
+				pages[id]!.snapshot = snap
+				return true
+			}
+			if !kept { return err("NOT_ALLOWED") }
+			out["snapshot"] = snap.id
+			return out
+		}
+	}
+
+	/// The window's picture with every password field covered, its frames read again after the picture: one that moved meanwhile
+	/// means a second picture; one that moved again, none.
+	private func pictured(_ page: Page, _ elements: [Int: Held]) -> Picture.Outcome {
+		guard let number = page.windowId else { return .cannot("no_window_number") }
+		let fields = elements.values.filter { $0.fields.masked }
+		var cover = fields.map { $0.frame }
+		for _ in 0..<2 {
+			let shot = Picture.of(window: number, cover: cover)
+			guard case .png = shot else { return shot }
+			if fields.isEmpty { return shot }
+			guard case .done(let after) = workers.run(page.pid, "look", within: 1.0, { Look.frames(fields, page.window) }) else { return .cannot("fields_unread") }
+			if Look.coverHolds(cover, after) { return shot }
+			cover = after.map { $0 ?? .zero }
+		}
+		return .cannot("fields_moved")
 	}
 
 	private let noTarget = "This names no control of the window. Look at it, then name one of its controls from the outline."
 
-	private func act(_ call: String, _ req: [String: Any], _ conversation: String) -> [String: Any] {
+	private func act(_ call: String, _ req: [String: Any], _ conversation: String, _ gate: Gate) -> [String: Any] {
+		var unknownApps: [String] = []
 		let target = req["target"] as? Int
 		let point = (req["x"] as? Double).flatMap { x in (req["y"] as? Double).map { (x, $0) } }
 		// every action names a control of the outline (a menu, its path); a point only for a click
 		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
-		guard let id = req["page"] as? Int, req["snapshot"] is String else { return err("BAD_REQUEST") }
+		guard let id = req["page"] as? Int, let snapId = req["snapshot"] as? String else { return err("BAD_REQUEST") }
 		guard let page = checkPage(id, conversation, use: true) else { return err("NOT_ALLOWED") }
-		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return notByMacos(app) }
+		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		if call == "press" {
 			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
 			if mods.isEmpty ? !keys.contains(key) : !combos.contains((mods + [key]).joined(separator: "+")) { return err("REFUSED", ["why": "shortcut_not_on_list"]) }
-			// under macOS's per-app grant a key may reach an app not chosen: refused until the engine shows how keys behave there
-			if NSWorkspace.shared.runningApplications.contains(where: { $0.activationPolicy == .regular && allowed.known($0.processIdentifier) == false }) {
-				return err("REFUSED", ["why": "keys_under_per_app_grant"])
-			}
+			let keys = keysCheck(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { $0.processIdentifier }, target: page.pid)
+			unknownApps = keys.unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
+			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps, "message": why == "keys_unprovable" ? Helper.keysMessage(unknownApps) : "macOS lets Kiso Computer act only on some apps, and a key could reach one it may not."]) }
 		}
-		return permissionGone() ?? notBuilt()
+		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }
+		guard target != nil || call == "menu" else { return err("NOT_BUILT", ["message": "Kiso Computer cannot click at a point yet."]) }
+		// checked again just before the engine: a close, revoke or stop that came meanwhile has cancelled the gate, or taken the page
+		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED") }
+		if gate.isCancelled { return Act.notSent }
+		if call == "menu" {
+			let path = req["path"] as? [String] ?? []
+			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, path: path, gate: gate) }) { $0 }
+		}
+		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
+		switch call {
+		case "set":
+			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false
+			return engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate) }) { $0 }
+		case "type":
+			let text = req["text"] as? String ?? ""
+			return engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate) }) { $0 }
+		case "press":
+			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
+			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+			if !unknownApps.isEmpty { pressed["apps_unknown"] = unknownApps }   // for main to log
+			return pressed
+		case "scroll":
+			guard let way = (req["direction"] as? String).flatMap(Scroll.Way.init) else { return err("BAD_REQUEST", ["why": "direction"]) }
+			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+		default: break
+		}
+		return engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 }
+	}
+
+	/// Waits, at most `within`, for an app to finish launching: true once it has.
+	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool {
+		let end = Date().addingTimeInterval(within)
+		while !finished() {
+			if Date() >= end { return false }
+			Thread.sleep(forTimeInterval: 0.05)
+		}
+		return true
+	}
+
+	/// An app built on Electron: its tree is empty to Accessibility until AXManualAccessibility is set.
+	static func electron(_ app: NSRunningApplication) -> Bool {
+		guard let url = app.bundleURL else { return false }
+		return FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
+	}
+
+	/// Each Electron app this helper switched on and no page holds any more is switched back off.
+	private func restoreManual() {
+		let idle = locked { () -> [pid_t] in
+			let held = Set(pages.values.map { $0.pid })
+			let idle = manual.subtracting(held)
+			manual.subtract(idle)
+			return Array(idle)
+		}
+		for pid in idle { _ = workers.run(pid, within: 0.5) { AXUIElementSetAttributeValue(AX.app(pid), "AXManualAccessibility" as CFString, kCFBooleanFalse) } }
+	}
+
+	/// Whether a key may go while macOS may grant per app. Every app is asked afresh at once, with one wait. A definite no from any
+	/// app refuses (`keys_under_per_app_grant`): a per-app grant is in use. Every app must answer yes in that ask (`keys_unprovable`):
+	/// an app left out of the grant and not answering is unknown, not no (the mini, 2026-12-29), so an unknown app may be one left out.
+	/// The unknown apps are returned, so that main can log them.
+	func keysCheck(_ pids: [pid_t], target: pid_t, within: Double = 0.5) -> (refusal: String?, unknown: [pid_t]) {
+		let now = allowed.all(Array(Set(pids + [target])), within: within)
+		let unknown = now.filter { $0.value == nil }.map { $0.key }.sorted()
+		if now.values.contains(where: { $0 == false }) { return ("keys_under_per_app_grant", unknown) }
+		if !unknown.isEmpty || now[target] != .some(true) { return ("keys_unprovable", unknown) }
+		return (nil, unknown)
+	}
+
+	/// No key while an app does not answer: it may be one macOS left out. Named, so that the person can act on it.
+	static func keysMessage(_ names: [String]) -> String {
+		let who = names.isEmpty ? "An app" : names.joined(separator: ", ")
+		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
+	}
+
+	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this
+	/// helper turned it on, and so may turn it off again.
+	static func switchOn(read: () -> Bool?, set: () -> Void) -> Bool {
+		if read() == true { return false }
+		set()
+		return true
 	}
 
 	private let keys: Set<String> = ["return", "tab", "escape", "delete", "space", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "forwarddelete"]
