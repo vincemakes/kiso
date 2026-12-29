@@ -618,6 +618,14 @@ if (from === 1) {
 			await sleep(1_000);
 			check(r.ok === true && front() === A.id, `Show brings the held app forward (${r.error ?? "ok"}, front ${front()})`);
 			check((await call({ call: "overlay", conversation: "another", page: page.page, show: true })).error === "NOT_ALLOWED", "and only for the conversation that opened the page");
+			// the end of a run is a stop; the page stays, and the next turn on it still has its marks and may act
+			await call({ call: "stop" });
+			await sleep(800);
+			const ended = ours();
+			look = await lookA(false);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+			await sleep(300);
+			check(ended.some(([o]) => o === "Kiso Computer") && r.ok === true && ours().some(([o]) => o === "Kiso Computer"), `a second turn on the same page has its marks, and acts (${ended.length} panels after the stop, then ${r.error ?? r.effect})`);
 			quit(aPid);
 			aPid = undefined;
 			await sleep(1_500);
