@@ -135,7 +135,8 @@ Seam.looked(1) { false }; wait(0.4)
 expect(panels().count == 2 && placed() && Seam.blocked(1) == nil, "the next turn's look: the marks are back before it acts")
 press("Take over"); Seam.droppedAll("w"); wait(0.4)
 let waiting = bar?.contentView?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Kiso is waiting" }
-expect(panels().count == 2 && Seam.blocked(1) == "TAKEN_OVER" && waiting?.isHidden == true, "the person's page keeps its bar and holder when the run settles, without \"Kiso is waiting\"")
+let keys = bar?.contentView?.subviews.filter { String(describing: type(of: $0)) == "Key" && !$0.isHidden }.count
+expect(panels().count == 2 && Seam.blocked(1) == "TAKEN_OVER" && waiting?.isHidden == true && keys == 1, "the person's page keeps its bar and holder when the run settles, without \"Kiso is waiting\" and without Stop, which would stop nothing")
 both("5b-taken-no-run")
 press("Return control"); wait(0.3)
 expect(panels().isEmpty && Seam.blocked(1) == "LOOK_FIRST", "Return control with no run going: no marks until the next look")
@@ -151,8 +152,10 @@ expect(panels().count == 2 && placed(), "and come back when it has gone")
 app.setFrame(NSRect(x: app.frame.minX, y: screen.minY + 8, width: 500, height: 240), display: true); wait(0.5)
 expect(bar.map { $0.frame.minY == app.frame.minY + 10 && $0.frame.maxY <= app.frame.maxY } ?? false, "with no room below the window, the bar sits over its bottom edge")
 both("6-bottom")
+// after the run settled, as at the sitting (its quit row failed on f59b2310: no "gone", as an unmarked page was no longer watched)
+Seam.droppedAll("w"); wait(0.3)
 app.close(); wait(0.5)
-expect(panels().isEmpty && pushed.last == "gone/", "the window went: its overlay goes, and main is told")
+expect(panels().isEmpty && pushed.last == "gone/", "the window went after the run settled: main is told")
 exit(0)
 `;
 

@@ -105,7 +105,8 @@ final class Overlay {
 		guard Overlay.draws else { return }
 		DispatchQueue.main.async { [self] in
 			lock.lock(); let s = states[page]; lock.unlock()
-			guard let s, s.marked else { held[page]?.close(); held[page] = nil; if held.isEmpty { timer?.invalidate(); timer = nil }; return }
+			// unmarked, a page is still watched: its window going is told to main whether or not it is drawn
+			guard let s, s.marked else { held[page]?.close(); held[page] = nil; if s == nil { stopIfEmpty() } else { startTimer() }; return }
 			let m = held[page] ?? Mark(page: page, conversation: s.conversation, windowId: s.windowId, app: Overlay.plain(NSRunningApplication(processIdentifier: s.pid)?.localizedName ?? "this app"), press: { [weak self] in self?.pressed(page, $0) })
 			held[page] = m
 			m.holder = s.holder; m.idle = s.idle
@@ -113,6 +114,7 @@ final class Overlay {
 		}
 	}
 
+	private func stopIfEmpty() { lock.lock(); let none = states.isEmpty; lock.unlock(); if none { timer?.invalidate(); timer = nil } }
 	private func startTimer() {
 		guard timer == nil else { return }
 		timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.follow() }
@@ -124,15 +126,16 @@ final class Overlay {
 	private func follow() {
 		let list = Overlay.onScreen()
 		let asking = list.filter { Overlay.asks($0) }.compactMap(Overlay.bounds)
-		for (k, h) in held {
-			guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(h.windowId)) as? [[String: Any]])?.first, let frame = Overlay.bounds(info) else {
+		lock.lock(); let watched = states.mapValues { ($0.windowId, $0.conversation) }; lock.unlock()
+		for (k, (id, conversation)) in watched {
+			guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id)) as? [[String: Any]])?.first, let frame = Overlay.bounds(info) else {
 				drop { p, _ in p == k }
-				Seam.push(["event": "gone", "page": k, "conversation": h.conversation])
+				Seam.push(["event": "gone", "page": k, "conversation": conversation])
 				continue
 			}
-			let shown = info[kCGWindowIsOnscreen as String] as? Bool ?? false
-			h.place(frame, shown: shown, covered: { r in asking.contains { $0.intersects(r) } })
+			held[k]?.place(frame, shown: info[kCGWindowIsOnscreen as String] as? Bool ?? false, covered: { r in asking.contains { $0.intersects(r) } })
 		}
+		stopIfEmpty()
 	}
 
 	/// macOS asking for a password or a permission: its security agent, its authentication sheet, its alerts about access
@@ -305,7 +308,9 @@ private final class BarView: NSView {
 		stop.dark = dark; main.dark = dark
 		var x: CGFloat = 14
 		dot.frame = CGRect(x: x, y: 15.5, width: 7, height: 7); x += 17
-		for v in ([who] + (human && !idle ? [note] : []) + [stop, main]) as [NSView] {
+		// with no run going, Stop stops nothing: a taken bar leaves it out
+		stop.isHidden = human && idle
+		for v in ([who] + (human && !idle ? [note] : []) + (human && idle ? [] : [stop]) + [main]) as [NSView] {
 			let w = v is Key ? (v as! Key).width : ceil(v.fittingSize.width)
 			v.frame = CGRect(x: x, y: v is Key ? 5 : 10, width: w, height: v is Key ? 28 : 18)
 			x += w + (v is Key ? 6 : 10)
