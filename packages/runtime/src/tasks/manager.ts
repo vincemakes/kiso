@@ -454,6 +454,13 @@ export class TaskManager {
 		return true;
 	}
 
+	/** 0.49.0 B: a writer's collection ended — its `collected` record,
+	 *  written through the journal's own append (ADR-0058 Amendment 23: a
+	 *  torn tail is sealed first), by the collector the host gave. */
+	recordCollected(id: string, outcome: CollectionOutcome, reason?: string): void {
+		appendRecord(join(this.root, id, JOURNAL), { type: "collected", ts: Date.now(), outcome, ...(reason !== undefined ? { reason } : {}) });
+	}
+
 	/** 3e: a running foreground command that can become a task now —
 	 *  registered by its owner while it runs; returns the unregister. Every
 	 *  detach goes through here (ADR-0058 §6): the person's key, a steer. */

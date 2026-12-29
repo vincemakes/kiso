@@ -86,7 +86,7 @@ await build({
 		// one archive, checked as it is read; out of it only what another program reads by path: the terminal's native code, and the
 		// tasks' runner, which the app's Node starts
 		asar: true,
-		asarUnpack: ["node_modules/node-pty/prebuilds/darwin-arm64/**", `${runner}/package.json`, `${runner}/dist/task-runner.js`, `${runner}/dist/process.js`],
+		asarUnpack: ["node_modules/node-pty/prebuilds/darwin-arm64/**", `${runner}/package.json`, `${runner}/dist/task-runner.js`, `${runner}/dist/process.js`, `${runner}/dist/journal-frame.js`],
 		electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true },
 		npmRebuild: false,
 		electronVersion: json(electron).version,
@@ -108,6 +108,8 @@ for (const name of Object.keys(own.dependencies)) if (!inArchive(join("node_modu
 if (!said("plutil", ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", join(app, "Contents/Info.plist")]).includes("app.asar")) throw new Error("Info.plist holds no hash of the archive");
 const unpacked = join(resources, "app.asar.unpacked");
 for (const file of ["node_modules/node-pty/prebuilds/darwin-arm64/pty.node", `${runner}/dist/task-runner.js`]) if (!existsSync(join(unpacked, file))) throw new Error(`${file} is not out of the archive`);
+// the runner runs out of the archive, so every file it imports must be out too
+for (const [, file] of readFileSync(join(unpacked, runner, "dist/task-runner.js"), "utf8").matchAll(/from "\.\/([^"]+)"/g)) if (!existsSync(join(unpacked, runner, "dist", file))) throw new Error(`${runner}/dist/${file}, which the runner imports, is not out of the archive`);
 // node-pty's tarball holds spawn-helper without its executable bit, and nothing of node-pty's sets it (ADR-0068, 3.1): set here, before
 // the bundle is signed, and checked
 const helper = join(unpacked, "node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper");

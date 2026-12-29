@@ -30,8 +30,9 @@
  * and is handed to the command, never recorded.
  */
 
-import { closeSync, fsyncSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { appendFramed, classify, linesOf } from "./journal-frame.js";
 import { killTree, processStartTime, RotatingOutput, startCommand, startExec } from "./process.js";
 
 const OUTPUT_CAP_DEFAULT = 64 * 1024 * 1024;
@@ -39,23 +40,9 @@ const STOP_GRACE_MS = 5_000;
 /** How often the runner looks for a `stop_requested` in its journal. */
 const STOP_POLL_MS = 250;
 
+/** Append one record, sealing a torn tail first (journal-frame.ts). */
 function append(journal: string, record: Record<string, unknown>): void {
-	const fd = openSync(journal, "a");
-	try {
-		writeSync(fd, `${JSON.stringify(record)}\n`);
-		// Windows: an append handle cannot be flushed; the flush goes
-		// through a read-write handle (the runtime journal's syncFile)
-		if (process.platform === "win32") {
-			const sync = openSync(journal, "r+");
-			try {
-				fsyncSync(sync);
-			} finally {
-				closeSync(sync);
-			}
-		} else fsyncSync(fd);
-	} finally {
-		closeSync(fd);
-	}
+	appendFramed(journal, record);
 }
 
 interface Planned {
@@ -66,13 +53,25 @@ interface Planned {
 	readonly launch?: { readonly kind: "exec"; readonly file: string; readonly args: readonly string[] };
 }
 
+/** The first planned record. A torn or sealed line is not a record, and
+ *  never stops the search (#705). */
 function plannedOf(journal: string): Planned {
-	for (const line of readFileSync(journal, "utf8").split("\n")) {
-		if (line.trim() === "") continue;
-		const record = JSON.parse(line) as { type?: string } & Planned;
-		if (record.type === "planned") return record;
+	const buf = readFileSync(journal);
+	for (const l of linesOf(buf)) {
+		const c = classify(buf, l);
+		if (c.kind === "record" && (c.value as { type?: string }).type === "planned") return c.value as Planned;
 	}
 	throw new Error(`no planned record in ${journal}`);
+}
+
+/** Has a RECORD asked for a stop? A torn or sealed line is not a record,
+ *  so a stop cut by a crash is not a request (#705). */
+function stopAsked(journal: string): boolean {
+	const buf = readFileSync(journal);
+	return linesOf(buf).some((l) => {
+		const c = classify(buf, l);
+		return c.kind === "record" && (c.value as { type?: string }).type === "stop_requested";
+	});
 }
 
 function main(dir: string): void {
@@ -199,7 +198,7 @@ function main(dir: string): void {
 			const size = statSync(journal).size;
 			if (size === journalSize) return;
 			journalSize = size;
-			if (readFileSync(journal, "utf8").includes('"type":"stop_requested"')) stop();
+			if (stopAsked(journal)) stop();
 		} catch {
 			// a transient read failure is retried on the next tick
 		}

@@ -28,6 +28,10 @@ export interface SubagentTasks {
 		opts?: { readonly executionId?: string; readonly signal?: AbortSignal; readonly agentJoin?: boolean },
 	): Promise<{ readonly info: { readonly outputPath: string; readonly state: { readonly kind: string; readonly exitCode?: number | null } }; readonly settled: boolean; readonly claimed: boolean }>;
 	registerDetachable?(executionId: string, detachable: { readonly startedAt: number; detach(by: "person" | "steer"): void }): () => void;
+	/** #705: write the writer's `collected` record through the journal's own
+	 *  append, which seals a torn tail first. Absent on an older host: the
+	 *  record is appended directly, as before. */
+	recordCollected?(id: string, outcome: "collected" | "unchanged" | "stopped" | "failed", reason?: string): void;
 }
 
 export interface SubagentHost {
