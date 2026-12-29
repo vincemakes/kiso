@@ -36,7 +36,8 @@ hits**: the helper's `at` reads, from the same snapshot and sending nothing, the
 judged exactly as a click on it (never, ask, the sheet's words, a document that is not Kiso's copy, a control with no name); the
 card names it and marks its frame; and the act is sent by its index, which the helper checks against the snapshot. Nothing the
 outline knows (a canvas), an index the snapshot lacks, or no answer is asked as a point with no name, ringed where it is, and sent
-as the point. The row is in the seal even when nothing is asked, so a yes given for one control never presses another, even one of
+as the point. A point that `at` refuses as it would the act (a password field, covered, outside the window, a control the outline
+did not reach) is refused at once with that reason, and nothing is asked; `unchecked` is asked. The row is in the seal even when nothing is asked, so a yes given for one control never presses another, even one of
 the same name. The same holds for `count: 2` at a point. An event posted to
 the app answers "sent; the next look shows whether it took"; the helper's refusals (the person active, a control there, covered,
 outside the window, no picture, the app come to the front) are said in words. A menu's items are the app's text, between marks.
