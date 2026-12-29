@@ -339,6 +339,7 @@ expect(Act.menuRefusal(barIndex: 1, depth: 1, hasMenu: false) == nil && Act.menu
 let long = Fields(role: "AXTextArea", subrole: "", name: "Notes", value: String(repeating: "a", count: 600), enabled: true)
 expect(long.shown.count == 500 && long.cut && long.length == 600, "a value of 600 characters is shown cut, and says its length")
 expect(Look.rows([1: Held(element: AXUIElementCreateApplication(1), fields: long, frame: .zero)]).first?["value_length"] as? Int == 600, "the outline says it was cut, and how long it is")
+expect(Look.rows([1: Held(element: AXUIElementCreateApplication(1), fields: long, frame: .null), 2: Held(element: AXUIElementCreateApplication(1), fields: long, frame: CGRect(x: CGFloat.nan, y: 0, width: CGFloat.infinity, height: 2))]).allSatisfy { $0["frame"] is NSNull }, "an element with no frame, or one not finite, has no frame in its row, and the look does not stop")
 expect(Act.setRefusal(long, replaceWhole: false) == "value_shown_cut" && Act.setRefusal(long, replaceWhole: true) == nil, "set refuses it, unless it replaces the whole")
 expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), replaceWhole: true) == "password_field", "set never writes a password field")
 
@@ -375,7 +376,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 35, out);
+	assert.equal(out.trim().split("\n").length, 36, out);
 });
 
 test("the engine's order of calls: gates on arrival, deadlines from the start, keys asked afresh, a cover that holds", () => {

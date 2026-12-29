@@ -124,7 +124,7 @@ enum Look {
 		elements.keys.sorted().map { k in
 			let h = elements[k]!
 			var row: [String: Any] = ["element_index": k, "role": h.fields.role, "label": h.fields.name, "value": h.fields.shown, "password": h.fields.masked,
-				"enabled": h.fields.enabled, "frame": [h.frame.minX, h.frame.minY, h.frame.width, h.frame.height].map { Int($0.rounded()) }]
+				"enabled": h.fields.enabled, "frame": AX.whole(h.frame) ?? NSNull()]
 			if h.fields.cut && !h.fields.masked { row["value_cut"] = true; row["value_length"] = h.fields.length }
 			return row
 		}

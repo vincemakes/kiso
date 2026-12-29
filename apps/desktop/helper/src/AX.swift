@@ -7,6 +7,16 @@ import ApplicationServices
 struct AXFailure: Error { let code: AXError }
 
 enum AX {
+	/// A frame as whole points, or nil when it has none or is not finite: Int() of an infinite or NaN value stops the process
+	/// (a SwiftUI list on the mini, 2026-12-29: CGRect.null for an element without a position).
+	static func whole(_ r: CGRect) -> [Int]? {
+		let v = [r.minX, r.minY, r.width, r.height]
+		guard !r.isNull, v.allSatisfy({ $0.isFinite && abs($0) < 1e9 }) else { return nil }
+		return v.map { Int($0.rounded()) }
+	}
+	/// A distance as whole points; 0 when not finite.
+	static func whole(_ d: CGFloat) -> Int { d.isFinite && abs(d) < 1e9 ? Int(d.rounded()) : 0 }
+
 	/// Each AX message to an app waits at most this long: a hung app answers kAXErrorCannotComplete instead of blocking.
 	static let timeout: Float = 1.0
 

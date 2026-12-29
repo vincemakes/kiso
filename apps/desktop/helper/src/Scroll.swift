@@ -109,7 +109,7 @@ enum Scroll {
 			let end = Date().addingTimeInterval(within)
 			repeat {
 				var counts: [[Int]: Int] = [:]
-				for (e, p) in held { if let q = AX.point(AX.get(e, kAXPositionAttribute).0) { let d = [Int((q.x - p.x).rounded()), Int((q.y - p.y).rounded())]; if d != [0, 0] { counts[d, default: 0] += 1 } } }
+				for (e, p) in held { if let q = AX.point(AX.get(e, kAXPositionAttribute).0) { let d = [AX.whole(q.x - p.x), AX.whole(q.y - p.y)]; if d != [0, 0] { counts[d, default: 0] += 1 } } }
 				if let best = counts.max(by: { $0.value < $1.value }) { return best.key }
 				Thread.sleep(forTimeInterval: 0.03)
 			} while Date() < end
@@ -134,7 +134,7 @@ enum Scroll {
 	/// Whether the page moved, read back: nothing moved is not "scrolled".
 	static func moved(_ before: CGPoint?, _ after: CGPoint?, _ route: String) -> [String: Any] {
 		guard let b = before, let a = after else { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": route, "why": "position_unread"]) }
-		let by = Int((a.y - b.y).rounded()), across = Int((a.x - b.x).rounded())
+		let by = AX.whole(a.y - b.y), across = AX.whole(a.x - b.x)
 		if by == 0 && across == 0 { return Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": route, "message": "The scroll was sent and nothing moved: the area may be at its end."]) }
 		return ["ok": true, "effect": "scrolled", "route": route, "moved": [across, by]]
 	}
