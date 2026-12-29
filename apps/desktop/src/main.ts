@@ -193,7 +193,7 @@ async function main(): Promise<void> {
 	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);
-	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup() }, { settings: held.settings, turn: async (on) => (choose(on), held.settings()) });
+	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup() }, { settings: () => held.settings(() => computer?.grants()), turn: async (on) => (choose(on), held.settings(() => computer?.grants())) });
 	// a page loaded again no longer knows its tabs
 	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && (tabs.closeAll(["person", "output"], "the page loaded again"), terms?.detach()));
 	page.on("did-finish-load", () => terms?.loaded());

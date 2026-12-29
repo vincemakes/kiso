@@ -11,45 +11,53 @@ import QuartzCore
 
 final class Overlay {
 	static let shared = Overlay()
+	/// false in the checks: the rules run with no panel made
+	nonisolated(unsafe) static var draws = true
 
 	/// Each closure returns at once: Calls.swift may hold its lock. The work goes to the main queue, where every panel lives.
 	static func install() {
 		let o = shared
 		Seam.held = { o.hold(page: $0, pid: $1, windowId: $2, conversation: $3) }
 		Seam.acting = { page, at in if let at { o.act(page: page, at: at) } }
-		Seam.dropped = { o.drop(page: $0) }
-		Seam.droppedAll = { c in if let c { o.drop(conversation: c) } else { o.dropAll() } }
+		Seam.dropped = { page in o.drop { p, _ in p == page } }
+		Seam.droppedAll = { c in if let c { o.settle(conversation: c) } else { o.drop { _, _ in true } } }
 		Seam.overlay = { o.call($0, conversation: $0["conversation"] as? String ?? "") }
 		Seam.blocked = { o.refusal(page: $0) }
 		Seam.looked = { o.looked(page: $0) }
 	}
 
 	enum Holder: String { case agent, human }
-	private struct State { var holder: Holder = .agent; var mustLook = false }
+	/// One page, the helper's only word on who has it. `marked`: its edge, cursor and bar are up (the model acts only on a page
+	/// marked); `idle`: no run of its conversation is going.
+	private struct State { let pid: pid_t, windowId: Int, conversation: String; var holder = Holder.agent, mustLook = false, marked = true, idle = false }
 	private var states: [Int: State] = [:]   // any thread, under its own lock: never the helper's
 	private let lock = NSLock()
 	private var held: [Int: Mark] = [:]      // the main thread only
+	private var timer: Timer?
+	private func with(_ page: Int, _ f: (inout State) -> Void) { lock.lock(); if var s = states[page] { f(&s); states[page] = s }; lock.unlock(); sync(page) }
 
-	/// nil while the model may act on the page; else why not, as an error code
+	/// nil while the model may act on the page; else why not, as an error code: the person has it, or it is to be looked at first
 	func refusal(page: Int) -> String? {
 		lock.lock(); defer { lock.unlock() }
 		guard let s = states[page] else { return nil }
-		return s.holder == .human ? "TAKEN_OVER" : s.mustLook ? "LOOK_FIRST" : nil
+		return s.holder == .human ? "TAKEN_OVER" : s.mustLook || !s.marked ? "LOOK_FIRST" : nil
 	}
-	func looked(page: Int) { lock.lock(); states[page]?.mustLook = false; lock.unlock() }
-	/// the page is held, and the model has it (the checks use this alone, with no window)
-	func track(page: Int) { lock.lock(); states[page] = State(); lock.unlock() }
-	private var timer: Timer?
 
+	/// its edge, cursor and bar are up (or would be, with no panels in the checks)
+	func marked(page: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return states[page]?.marked == true }
 	func hold(page: Int, pid: pid_t, windowId: Int?, conversation: String) {
 		guard let windowId else { return }
-		track(page: page)
-		let name = Overlay.plain(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "this app")
-		DispatchQueue.main.async { [self] in
-			held[page] = Mark(page: page, conversation: conversation, windowId: windowId, app: name, press: { [weak self] in self?.pressed(page, $0) })
-			follow()
-			startTimer()
-		}
+		lock.lock(); states[page] = State(pid: pid, windowId: windowId, conversation: conversation); lock.unlock()
+		sync(page)
+	}
+	/// a look (or an open) of the page: a run goes on, and its marks are back before any action
+	func looked(page: Int) { with(page) { $0.mustLook = false; $0.idle = false; $0.marked = true } }
+
+	/// a run of the conversation settled (the helper's `stop`): what the model holds loses its marks until it is looked at again;
+	/// what the person holds keeps its bar and its holder
+	func settle(conversation: String) {
+		lock.lock(); let pages = states.filter { $0.value.conversation == conversation }.map(\.key); lock.unlock()
+		for p in pages { with(p) { $0.idle = true; if $0.holder == .agent { $0.marked = false } } }
 	}
 
 	/// where the model acts now, in screen points from the main screen's top left (the element's centre, or E3's point)
@@ -61,42 +69,46 @@ final class Overlay {
 		}
 	}
 
-	func drop(page: Int) { forget { $0 == page } }
-	func drop(conversation: String) { DispatchQueue.main.async { [self] in let pages = held.filter { $0.value.conversation == conversation }.map { $0.key }; forget { pages.contains($0) } } }
-	func dropAll() { forget { _ in true } }
-
-	/// main's `{call: "overlay", conversation, page, holder | show}`: Take over or Return control from Kiso's page, or Show
+	/// main's `{call: "overlay", conversation, page, show}`: Show, from Kiso's page
 	func call(_ req: [String: Any], conversation: String) -> [String: Any] {
-		guard let page = req["page"] as? Int else { return ["ok": false, "error": "BAD_REQUEST"] }
-		let mine = DispatchQueue.main.sync { held[page]?.conversation == conversation }
-		guard mine else { return ["ok": false, "error": "NOT_ALLOWED"] }
-		if req["show"] as? Bool == true { DispatchQueue.main.async { [self] in held[page]?.show() }; return ["ok": true] }
-		guard let h = (req["holder"] as? String).flatMap(Holder.init) else { return ["ok": false, "error": "BAD_REQUEST"] }
-		set(page, h)
-		return ["ok": true, "holder": h.rawValue]
+		guard let page = req["page"] as? Int, req["show"] as? Bool == true else { return ["ok": false, "error": "BAD_REQUEST"] }
+		lock.lock(); let s = states[page]; lock.unlock()
+		guard let s, s.conversation == conversation else { return ["ok": false, "error": "NOT_ALLOWED"] }
+		DispatchQueue.main.async { NSRunningApplication(processIdentifier: s.pid)?.activate() }
+		return ["ok": true]
 	}
 
-	// MARK: inside
-
-	/// who has the page: taken, its next action is refused and what is in flight cancelled, before main hears of it
+	/// who has the page, from its bar: taken, its next action is refused and what is in flight cancelled, before main hears of it;
+	/// given back, it is looked at first, and with no run going its marks wait for that look
 	func set(_ page: Int, _ h: Holder) {
-		lock.lock()
-		if var s = states[page] { s.mustLook = s.mustLook || (s.holder == .human && h == .agent); s.holder = h; states[page] = s }
-		lock.unlock()
+		with(page) { s in
+			if h == .agent && s.holder == .human { s.mustLook = true; if s.idle { s.marked = false } }
+			s.holder = h
+		}
 		if h == .human { DispatchQueue.global().async { Seam.cancel(page) } }
-		DispatchQueue.main.async { [self] in held[page]?.holder = h }
 	}
 
 	private func pressed(_ page: Int, _ what: String) {
 		if what == "take" { set(page, .human) } else if what == "give" { set(page, .agent) }
-		Seam.push(["event": "bar", "page": page, "conversation": held[page]?.conversation ?? "", "press": what])
+		lock.lock(); let c = states[page]?.conversation ?? ""; lock.unlock()
+		Seam.push(["event": "bar", "page": page, "conversation": c, "press": what])
 	}
 
-	private func forget(_ which: @escaping (Int) -> Bool) {
-		lock.lock(); states = states.filter { !which($0.key) }; lock.unlock()
+	func drop(_ which: (Int, String) -> Bool) {
+		lock.lock(); let pages = states.filter { which($0.key, $0.value.conversation) }.map(\.key); pages.forEach { states[$0] = nil }; lock.unlock()
+		pages.forEach(sync)
+	}
+
+	/// the panels as the page's state says: made, changed or closed on the main queue
+	private func sync(_ page: Int) {
+		guard Overlay.draws else { return }
 		DispatchQueue.main.async { [self] in
-			for (k, h) in held where which(k) { h.close(); held[k] = nil }
-			if held.isEmpty { timer?.invalidate(); timer = nil }
+			lock.lock(); let s = states[page]; lock.unlock()
+			guard let s, s.marked else { held[page]?.close(); held[page] = nil; if held.isEmpty { timer?.invalidate(); timer = nil }; return }
+			let m = held[page] ?? Mark(page: page, conversation: s.conversation, windowId: s.windowId, app: Overlay.plain(NSRunningApplication(processIdentifier: s.pid)?.localizedName ?? "this app"), press: { [weak self] in self?.pressed(page, $0) })
+			held[page] = m
+			m.holder = s.holder; m.idle = s.idle
+			follow(); startTimer()
 		}
 	}
 
@@ -113,7 +125,7 @@ final class Overlay {
 		let asking = list.filter { Overlay.asks($0) }.compactMap(Overlay.bounds)
 		for (k, h) in held {
 			guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(h.windowId)) as? [[String: Any]])?.first, let frame = Overlay.bounds(info) else {
-				drop(page: k)
+				drop { p, _ in p == k }
 				Seam.push(["event": "gone", "page": k, "conversation": h.conversation])
 				continue
 			}
@@ -163,6 +175,7 @@ private final class Mark {
 	private(set) var window: CGRect = .zero
 	private var at: CGPoint?
 	var holder: Overlay.Holder = .agent { didSet { view.holder = holder; edge.contentView?.isHidden = holder == .human } }
+	var idle = false { didSet { view.idle = idle } }
 
 	init(page: Int, conversation: String, windowId: Int, app: String, press: @escaping (String) -> Void) {
 		self.page = page; self.conversation = conversation; self.windowId = windowId
@@ -238,13 +251,6 @@ private final class Mark {
 		at = p
 	}
 
-	/// Show, from Kiso's page: the app's window comes forward. The person asked for it, so this is the one time it raises an app.
-	func show() {
-		guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(windowId)) as? [[String: Any]])?.first,
-			let pid = info[kCGWindowOwnerPID as String] as? pid_t, let app = NSRunningApplication(processIdentifier: pid) else { return }
-		app.activate()
-	}
-
 	func close() { edge.orderOut(nil); bar.orderOut(nil); edge.close(); bar.close() }
 
 	/// Kiso's cursor, as drawn on 2026-12-25: the arrow in the colours of Kiso's icon, with a white edge, 26 points, its tip at (3.2, 3.2) of 28.
@@ -258,6 +264,8 @@ private final class BarView: NSView {
 	private let stop: Key, main: Key
 	private let app: String
 	var holder: Overlay.Holder = .agent { didSet { lay() } }
+	/// no run is going: nothing is waiting, so the note is left out
+	var idle = false { didSet { lay() } }
 
 	init(app: String, press: @escaping (String) -> Void) {
 		self.app = app
@@ -291,12 +299,12 @@ private final class BarView: NSView {
 		who.stringValue = human ? "You have control" : "Kiso is using \(app)"
 		who.textColor = dark ? NSColor(srgbRed: 0.925, green: 0.925, blue: 0.94, alpha: 1) : NSColor(srgbRed: 0.106, green: 0.11, blue: 0.125, alpha: 1)
 		note.textColor = dark ? NSColor(srgbRed: 0.635, green: 0.647, blue: 0.69, alpha: 1) : NSColor(srgbRed: 0.384, green: 0.396, blue: 0.435, alpha: 1)
-		note.isHidden = !human
+		note.isHidden = !human || idle
 		main.title = human ? "Return control" : "Take over"
 		stop.dark = dark; main.dark = dark
 		var x: CGFloat = 14
 		dot.frame = CGRect(x: x, y: 15.5, width: 7, height: 7); x += 17
-		for v in ([who] + (human ? [note] : []) + [stop, main]) as [NSView] {
+		for v in ([who] + (human && !idle ? [note] : []) + [stop, main]) as [NSView] {
 			let w = v is Key ? (v as! Key).width : ceil(v.fittingSize.width)
 			v.frame = CGRect(x: x, y: v is Key ? 5 : 10, width: w, height: v is Key ? 28 : 18)
 			x += w + (v is Key ? 6 : 10)
