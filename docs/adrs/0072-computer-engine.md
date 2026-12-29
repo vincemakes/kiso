@@ -177,5 +177,13 @@ goes now.
   - a press that opens a modal alert: ok or `uncertain`, never `not_sent`, and how long `AXPress` took;
   - how long connecting takes with every pin checked;
   - a click with a target from before Accessibility was taken away is `PERMISSION_GONE`.
+  - E3: right click read and closed; points, drags and double clicks with the proof flag; whether a point lands, read from plain
+    views in AppKit, SwiftUI and Electron test apps and a Numbers cell; at least 20 posted events into each of five kinds of app,
+    with another app in front;
+  - the overlay over a held page, hands-off (the lead's ruling of 2026-12-29: no extra step for the person, no prompt of our own,
+    no whole-screen picture): its panels in the window list, the look's picture kept for review, Show brings the held app forward
+    and never Kiso Computer, the held app quit takes the overlay away and main hears `gone`. Take over is pressed by the overlay's
+    own proof, not here. **Unproven on a real password prompt:** the overlay standing aside is shown by a check with a
+    SecurityAgent window in the list; at the sitting it is recorded only if macOS asks by itself.
 - **The comparison with the driver it replaces** is the engine design's frozen suite, run at the mini when the leader says it is
   free. It is not part of this PR.
