@@ -546,6 +546,11 @@ expect(Point.hit([f("AXButton", [], false, 4)]) == .nothing, "a control with no 
 expect(Point.hit([label, window, pressable]) == .nothing && Point.hit([label, label, label, label, label, pressable]) == .nothing, "the parents stop at the window, and after four")
 expect(Point.probed(.success) == nil && Point.probed(.noValue) == .nothing && Point.probed(.cannotComplete) == .unchecked && Point.probed(.apiDisabled) == .unchecked, "the hit test: no value is nothing there, an error is unchecked")
 expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .unchecked)) == "unchecked", "and a point that could not be checked is refused")
+// one rule for editable text, whichever way it is named (the lead, 2026-12-30): a web text field or an editable group (its selected
+// text can be set) is a control at a point; by index it is focused through Accessibility only, and double, right and drag refused
+expect(Point.hit([Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 6, text: true)]) == .use(6) && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 2, text: true), f("AXGroup", [], false, 1)]) == .use(2), "editable text at a point is a control, whatever its role says (a web field, an editable group)")
+expect(Point.editable(role: "AXTextField", text: false) && Point.editable(role: "AXTextArea", text: false) && Point.editable(role: "AXComboBox", text: false) && Point.editable(role: "AXGroup", text: true) && !Point.editable(role: "AXStaticText", text: false) && !Point.editable(role: "AXButton", text: false) && !Point.editable(role: "AXCell", text: false), "editable text: the text roles, and anything whose selected text can be set (a cell in edit, a web field)")
+expect(why(Point.useElement(4)) == "use_element" && (Point.useElement(4)["element_index"] as? Int) == 4 && Point.useElement(4)["message"] as? String == (Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .use(4)))?["message"] as? String, "by index on editable text: the same refusal, in the same words, as at a point")
 ContextMenu.asked(41, conversation: "c1"); ContextMenu.asked(42, conversation: "c2")
 expect(ContextMenu.ours(conversation: "c1") == [41] && ContextMenu.ours(conversation: nil).sorted() == [41, 42] && ContextMenu.ours(conversation: "c3").isEmpty, "a menu is ours only where we asked for one, by conversation")
 expect(ContextMenu.cancel(43) && ContextMenu.ours(conversation: nil).count == 2, "an app we asked nothing of: its menu is not touched")
@@ -575,7 +580,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 80, out);
+	assert.equal(out.trim().split("\n").length, 83, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

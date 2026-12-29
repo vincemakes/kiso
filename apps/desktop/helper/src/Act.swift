@@ -31,6 +31,15 @@ enum Act {
 
 	static func click(_ held: Held, window: AXUIElement, gate: Gate) -> [String: Any] {
 		if let f = fresh(held, window) { return f }
+		// editable text is never pressed and never sent events: a click only gives it the focus, read back (the lead, 2026-12-30)
+		if Point.editable(held) {
+			guard AX.settable(held.element, kAXFocusedAttribute) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
+			guard gate.claim() else { return notSent }
+			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+			if r != .success { return sentAnswer(r, [:]) }
+			return AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true ? ["ok": true, "effect": "focused", "route": "ax_focus"]
+				: fail("UNCERTAIN", ["result": "uncertain", "why": "nothing_changed"])
+		}
 		guard AX.actions(held.element).contains(kAXPressAction) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 		guard gate.claim() else { return notSent }
 		return sentAnswer(AXUIElementPerformAction(held.element, kAXPressAction as CFString), ["effect": "pressed", "route": "ax_press"])

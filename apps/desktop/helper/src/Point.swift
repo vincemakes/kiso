@@ -37,20 +37,29 @@ enum Point {
 	/// marks a whole drawing area pressable (the lab 2026-12-29). Editable text is a control: it is set, never clicked into.
 	static let controls: Set<String> = ["AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField", "AXTextArea", "AXComboBox",
 		"AXSlider", "AXIncrementor", "AXTab", "AXMenuItem", "AXMenuBarItem", "AXRow", "AXDisclosureTriangle", "AXColorWell", "AXDateField", "AXSegmentedControl"]
-	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?) -> Hit {
+	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?, text: Bool = false) -> Hit {
 		if subrole == (kAXSecureTextFieldSubrole as String) { return .password }
+		if text { return .use(index) }   // editable text, whatever its role says (a web field, an editable group)
 		guard controls.contains(role) else { return .nothing }
 		if settable || actions.contains(where: usable.contains) { return .use(index) }
 		return .nothing
 	}
 
 	/// What is known of an element at the point and of its parents, from the element up.
-	struct Facts { let role: String, subrole: String, actions: [String], settable: Bool, index: Int? }
+	struct Facts { let role: String, subrole: String, actions: [String], settable: Bool, index: Int?; var text = false }
+
+	/// Editable text: one rule for it, whichever way it is named (the lead, 2026-12-30). At a point it is a control; by index a click
+	/// only focuses it through Accessibility, and a double, a right click or a drag is refused in the words a point gets.
+	static func editable(role: String, text: Bool) -> Bool { text || ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) }
+	static func editable(_ held: Held) -> Bool { editable(role: held.fields.role, text: AX.settable(held.element, kAXSelectedTextAttribute)) }
+	static func useElement(_ i: Int?) -> [String: Any] {
+		Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
+	}
 	/// The element at the point and at most four parents, stopping at the window: a label or a picture inside a button is the button.
 	static func hit(_ chain: [Facts]) -> Hit {
 		for f in chain.prefix(5) {
 			if f.role == (kAXWindowRole as String) { break }
-			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index)
+			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index, text: f.text)
 			if h != .nothing { return h }
 		}
 		return .nothing
@@ -67,7 +76,7 @@ enum Point {
 		switch hit {
 		case .password: return Act.fail("REFUSED", ["why": "password_field"])
 		case .unchecked: return Act.fail("REFUSED", ["why": "unchecked", "message": "Accessibility did not say what lies at that point, so nothing was sent."])
-		case .use(let i): return Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
+		case .use(let i): return useElement(i)
 		case .nothing: return nil
 		}
 	}
@@ -225,7 +234,7 @@ enum Point {
 			let (got, _) = AX.batch(e, [kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute])
 			let index = snap.elements.keys.sorted().first { CFEqual(snap.elements[$0]!.element, e) }
 			// a drag may start on an item (a file, a row); only a control whose value can be set (a slider) is used by set instead
-			chain.append(Facts(role: got[kAXRoleAttribute] as? String ?? "", subrole: got[kAXSubroleAttribute] as? String ?? "", actions: drag ? [] : AX.actions(e), settable: AX.settable(e, kAXValueAttribute), index: index))
+			chain.append(Facts(role: got[kAXRoleAttribute] as? String ?? "", subrole: got[kAXSubroleAttribute] as? String ?? "", actions: drag ? [] : AX.actions(e), settable: AX.settable(e, kAXValueAttribute), index: index, text: AX.settable(e, kAXSelectedTextAttribute)))
 			guard let parent = AX.element(got[kAXParentAttribute]) else { break }
 			e = parent
 		}
@@ -248,6 +257,7 @@ enum Point {
 		let proof = Set(req["proof"] as? [String] ?? [])
 		if button == .right && !proof.contains("menu") { return noMenus }
 		if call == "click", let t = req["target"] as? Int, let held = snap.elements[t] {
+			if editable(held) { return useElement(t) }   // a double or a right click into editable text, as at a point
 			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, conversation: page.conversation, item: item, gate: gate) { return done }
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
@@ -268,6 +278,7 @@ enum Point {
 				guard let held = snap.elements[t] else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 				if let why = Look.stale(held, window: page.window, byPoint: true) { return .failure(Refusal(Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]))) }
 				if held.fields.masked { return .failure(Refusal(Act.fail("REFUSED", ["why": "password_field"]))) }
+				if editable(held) { return .failure(Refusal(useElement(t))) }   // a drag from or to editable text, as at a point
 				let c = CGPoint(x: held.frame.midX, y: held.frame.midY)
 				let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
 				return uncovered || top(at: on, in: list, of: page.pid)?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
