@@ -51,5 +51,28 @@ const kinds = (await lines()).join("|");
 check(kinds === "Background agent finished: reviewer|Background agent failed: writer|Background task stopped|Lost track of background task|Background task ready", `an agent by its role, stopped, lost and ready each say so, and a tag inside an agent's answer is not a notice (${kinds})`);
 await app.shotBoth("notice-kinds");
 await app.close();
+// ended while steps go on: the quiet form folds the ends in with the steps, counted on the group's line, a failure too; with every step shown they stay lines
+const sh = (callId, command) => ({ events: [{ type: "tool_call_end", callId, name: "shell", input: { command } }, stop("tool_use")] });
+const fold = await launchApp({ steps: "off", data: scratch("tn-fold"), workspace: scratch("tn-fold-ws"), env: { KISO_WEB_SESSION: "fold", KISO_WEB_MODE: "full-access", KISO_WEB_MIN_FG_MS: "0" }, fauxScript: [
+	{ events: [bg("a", "sleep 0.3", "Build the site"), bg("b", "sleep 0.3; exit 2", "Run the tests"), stop("tool_use")] }, sh("c", "sleep 4"), sh("d", "echo ok"), say("Built; the tests fail."),
+] });
+const drawn = async () => JSON.parse(await fold.evaluate(`JSON.stringify({ order: [...document.querySelector("[data-kind=process]").children].map((e) => e.dataset.kind).join(), label: document.querySelector("[data-kind=group] .lab").textContent, rows: [...document.querySelectorAll("[data-kind=group] .pb-in > *")].map((r) => r.dataset.kind === "notice" ? [...r.children].map((c) => c.textContent).join(" ").trim() : "step"), marks: document.querySelectorAll("[data-kind=notice] .s-ic svg").length })`));
+await fold.evaluate(`window.__kiso.send("Build and test it.")`);
+await waitUntil(async () => (await fold.count("[data-kind=footer]")) === 1, 20_000);
+const shut = await drawn();
+check(shut.order === "group" && shut.label === "Ran 4 commands, 2 background tasks ended (1 failed)" && shut.rows.length === 0, `two ends among the steps leave one line, the failure counted (${JSON.stringify(shut)})`);
+await fold.shotBoth("notice-folded");
+await fold.click("[data-kind=group] .ph");
+await sleep(400);
+const open = await drawn();
+check(open.rows.slice(0, 3).join() === "step,step,step" && open.rows.at(-1) === "step" && open.rows.slice(3, -1).sort().join("|") === "Background task failed: Run the tests · exit 2|Background task finished: Build the site" && open.marks === 2, `opened, each end is a row where it came, with its mark (${JSON.stringify(open)})`);
+await fold.shotBoth("notice-fold-open");
+await fold.cdp("Network.setCookie", { name: "kiso-steps", value: "on", url: pageUrl(fold.host(), {}) });
+await fold.cdp("Page.navigate", { url: "about:blank" });
+await fold.cdp("Page.navigate", { url: pageUrl(fold.host(), { session: "fold" }) });
+await waitUntil(async () => (await fold.count(".grp:not(.quiet)").catch(() => 0)) === 2, 15_000);
+const every = await drawn();
+check(every.order === "group,notice,notice,group" && every.marks === 0, `with every step shown, they stand on their own lines as before (${JSON.stringify(every)})`);
+await fold.close();
 verdict();
 process.exit(process.exitCode ?? 0);

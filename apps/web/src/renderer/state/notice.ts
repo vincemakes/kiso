@@ -12,9 +12,11 @@ export interface Notice {
 	readonly tone: "" | "fail";
 	/** "exit 2" beside a failure, else "" */
 	readonly code: string;
+	/** a background task or agent that ended, however it ended: the quiet form folds it in with the steps around it */
+	readonly ended?: true;
 }
 
-type Line = Pick<Notice, "text" | "name" | "tone" | "code">;
+type Line = Pick<Notice, "text" | "name" | "tone" | "code" | "ended">;
 type Via = { readonly kind?: unknown; readonly items?: unknown };
 type Status = keyof typeof t.taskNotice;
 
@@ -41,6 +43,7 @@ export function noticesOf(raw: string, via: Via | undefined, titleOf: (id: strin
 			name: agent ? attr(tag, "role") : (titleOf(id) ?? ""),
 			tone: how === "failed" ? "fail" : "",
 			code: how === "failed" && exit !== "" && exit !== "0" ? fmt(t.noticeExit, { code: exit }) : "",
+			...(how === "exited" || how === "failed" || how === "stopped" ? { ended: true as const } : {}),
 		};
 	});
 }
