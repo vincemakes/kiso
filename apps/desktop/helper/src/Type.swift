@@ -38,7 +38,9 @@ enum Type {
 		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }
 		let e = held.element
-		guard AX.settable(e, kAXSelectedTextAttribute) else { return Act.fail("NO_ROUTE", ["why": "selected_text_not_settable", "message": "This field takes no typed text through Accessibility."]) }
+		// nothing is sent yet: a read that says no may be the field not yet answering (AppKit, the first long type, 1 in 10,
+		// computer-compare 2026-12-30); it is asked once more after 80 ms, and never again after anything was sent
+		guard AX.settable(e, kAXSelectedTextAttribute) || { Thread.sleep(forTimeInterval: 0.08); return AX.settable(e, kAXSelectedTextAttribute) }() else { return Act.fail("NO_ROUTE", ["why": "selected_text_not_settable", "message": "This field takes no typed text through Accessibility."]) }
 		let (v0, _) = AX.get(e, kAXValueAttribute), (r0, _) = AX.get(e, kAXSelectedTextRangeAttribute)
 		guard let start = v0 as? String, let range = cfRange(r0), replaced(start, range, with: "") != nil else { return Act.fail("NO_ROUTE", ["why": "no_selection"]) }
 		let parts = pieces(text)
