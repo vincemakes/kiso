@@ -310,7 +310,8 @@ enum Point {
 			// a right click by events may open a menu too: never left open
 			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
 			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
-			if menu["why"] as? String == "menu_unseen" && menu["menu_window"] as? Bool != true { return sent }   // no menu came: the click itself
+			// no menu came: the click itself, unless an item was named; then the item was not chosen, and the answer says so
+			if menu["why"] as? String == "menu_unseen" && menu["menu_window"] as? Bool != true && item == nil { return sent }
 			return menu
 		}
 	}
