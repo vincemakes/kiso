@@ -234,7 +234,6 @@ enum Point {
 		return CGPoint(x: x / scale, y: y / scale)
 	}
 
-	/// Until a sitting has shown that apps do not come forward on posted events, they go only in a proof's calls.
 	/// A context menu holds the app's main thread while it is open (the mini, 2026-12-29): right click waits for its own proof.
 	static let noMenus = Act.fail("NOT_BUILT", ["why": "menus_not_proven", "message": "Kiso Computer does not yet right click: that waits for a proof."])
 
