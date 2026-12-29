@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseCall } from "../../dist/browser/calls.js";
 import { connect } from "../../dist/computer/helper.js";
-import { holds } from "../../dist/computer/hold.js";
+import { heardLately, holds } from "../../dist/computer/hold.js";
 
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
@@ -138,6 +138,7 @@ test("main adds each app's icon and who holds each page; the bar's Stop stops th
 	assert.deepEqual(w.stops, ["w"]);
 	assert.equal(w.sent.at(-1).stops, 1, "and the page stops the run");
 	w.link.heard({ event: "gone", page: 3, conversation: "w" });
+	assert.deepEqual(heardLately.at(-1), { event: "gone", page: 3, conversation: "w" }, "what was heard is kept, the last 32, for the sitting's rows");
 	await w.settle();
 	assert.deepEqual(w.sent.at(-1).held, {}, "a window that went is held no more");
 	await w.h.show("w", "a3");

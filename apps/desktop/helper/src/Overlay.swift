@@ -106,8 +106,10 @@ final class Overlay {
 	}
 
 	/// Each tenth of a second: each window's frame and place among the windows; gone, it goes; covered by macOS asking, it stands aside.
+	/// the windows on screen, front to back; the overlay proof adds macOS asking to it, as no process but macOS can make that window
+	static var onScreen: () -> [[String: Any]] = { CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] }
 	private func follow() {
-		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+		let list = Overlay.onScreen()
 		let asking = list.filter { Overlay.asks($0) }.compactMap(Overlay.bounds)
 		for (k, h) in held {
 			guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(h.windowId)) as? [[String: Any]])?.first, let frame = Overlay.bounds(info) else {

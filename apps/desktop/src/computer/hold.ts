@@ -18,6 +18,8 @@ export interface Holds {
 }
 
 const BUNDLE = /^[\w.-]{1,255}$/;
+/** the last lines Kiso Computer said unasked, for the sitting's rows (computer-mini.mjs reads it in main); in memory only */
+export const heardLately: Record<string, unknown>[] = [];
 const ACTS = new Set(["click", "type", "press", "scroll", "menu", "set", "drag"]);
 const TAKEN = "the person has taken this window over. Wait until they give it back, or ask them in your reply.";
 const LOOK = "the person had this window and may have changed it. Look at it before you act again.";
@@ -46,6 +48,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		send({ ...event, icons: Object.fromEntries(pairs.filter((p): p is readonly [string, string] => p[1] !== undefined)), held: held.get(event.work) ?? {}, stops: stops.get(event.work) ?? 0 });
 	}
 	const heard = (e: Record<string, unknown>): void => {
+		heardLately.push(e), heardLately.splice(0, heardLately.length - 32);
 		const work = String(e["conversation"] ?? ""), page = `a${String(e["page"])}`;
 		const of = { ...held.get(work) };
 		if (e["event"] === "gone") delete of[page];

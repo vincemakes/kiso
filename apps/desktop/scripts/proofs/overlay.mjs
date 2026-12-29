@@ -4,7 +4,7 @@
 // has no room below; they never become key and are left out of pictures; Take over refuses the next action at once and cancels what
 // is in flight, Return control asks for a look first, Stop is told to main, and a window that went takes its overlay along. Pictures,
 // light and dark, are drawn from the probe's own windows in their order on screen, which needs no Screen Recording. macOS asking for
-// a password is the one row it cannot make (no process but macOS owns such a window): Overlay.asks is a check, computer-ui.mjs.
+// a password: no process but macOS can make that window, so the list of windows the overlay reads has one added over the window.
 // Opens windows: the mini or the Desktop job only. KISO_OVERLAY_SHOTS: where the pictures go (else a temporary folder).
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -127,7 +127,14 @@ Seam.looked(1)
 expect(Seam.blocked(1) == nil, "after a look it acts again")
 press("Stop")
 expect(pushed.last == "bar/stop", "Stop is told to main")
-cover.orderOut(nil)
+cover.orderOut(nil); wait(0.4)
+// macOS asking for a password over the window: only macOS can make that window, so the list the overlay reads has it added
+let real = Overlay.onScreen
+let prompt: [String: Any] = [kCGWindowOwnerName as String: "SecurityAgent", kCGWindowOwnerPID as String: Int32(1), kCGWindowBounds as String: CGRect(x: app.frame.midX - 130, y: NSScreen.screens[0].frame.maxY - app.frame.midY - 90, width: 260, height: 180).dictionaryRepresentation]
+Overlay.onScreen = { [prompt] + real() }; wait(0.4)
+expect(panels().isEmpty, "macOS asking for a password over the window: the edge and the bar stand aside")
+Overlay.onScreen = real; wait(0.4)
+expect(panels().count == 2 && placed(), "and come back when it has gone")
 app.setFrame(NSRect(x: app.frame.minX, y: screen.minY + 8, width: 500, height: 240), display: true); wait(0.5)
 expect(bar.map { $0.frame.minY == app.frame.minY + 10 && $0.frame.maxY <= app.frame.maxY } ?? false, "with no room below the window, the bar sits over its bottom edge")
 both("6-bottom")
@@ -150,7 +157,7 @@ try {
 	const said = readFileSync(log, "utf8");
 	const lines = said.split("\n").filter((l) => /^(ok|FAIL) /.test(l));
 	for (const l of lines) check(l.startsWith("ok "), l.replace(/^(ok|FAIL) /, ""));
-	check(lines.length === 16, `every row ran (${lines.length} of 16)${lines.length === 16 ? "" : `\n${said}`}`);
+	check(lines.length === 18, `every row ran (${lines.length} of 18)${lines.length === 18 ? "" : `\n${said}`}`);
 	check(readdirSync(shots).filter((f) => f.startsWith("overlay-")).length === 10, `ten pictures in ${shots}`);
 } finally {
 	if (process.env.KISO_OVERLAY_SHOTS === undefined) rmSync(lab, { recursive: true, force: true });
