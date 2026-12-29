@@ -201,14 +201,11 @@ em.minus { font-style: normal; color: var(--red); }
 	.pw, .th-full, .chev { transition: none; }
 }
 
-/* what a step made: thumbnails at the right of a row or a group line (images scaled, a page as its icon and title), images in place */
+/* what a step made: its pictures' thumbnails at the right of a row or a group line, images in place */
 .tns { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
 .tn { display: inline-grid; place-items: center; width: 66px; height: 42px; border-radius: 7px; overflow: hidden; background: var(--white); box-shadow: var(--card); cursor: zoom-in; flex: none; }
-.tn .fic { width: 18px; height: 18px; margin: 0; }
 .tn-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tn-img.gone, .ip-img.gone { display: grid; place-items: center; font-size: 10.5px; color: var(--mute); text-align: center; line-height: 1.2; }
-.tpage { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 4px; font-size: 10px; line-height: 1.2; color: var(--mute); text-align: center; overflow: hidden; }
-.tpage > span { max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-more { font-size: 12px; color: var(--mute); }
 .ph .tns { margin-left: 0; } /* a group line's: right after its chevron, +N first */
 .s-time { min-width: 44px; text-align: right; } /* its place kept on a row without one: the thumbnails stand in one column */

@@ -8,8 +8,7 @@ import { FileIcon, KeyContext } from "./links.js";
 import { usePreview } from "../panels/Open.js";
 
 /**
- * What a step made, drawn: a small thumbnail at the right of its row (an image scaled; a page as a static placeholder, its icon and
- * <title>, never a live frame, so no script of it runs; anything else its type's tile), the newest three of a group on its line,
+ * What a step made, drawn: a picture's small thumbnail at the right of its row, the newest three of a group on its line,
  * an image opened in place at column width, and a finished file where the model named it (Placed). A click opens the item the one way (`useOpenArtifact`): an image in the lightbox, the rest in the Open panel.
  */
 
@@ -101,7 +100,7 @@ export const titleIn = (html: string | undefined): string => {
 	return new DOMParser().parseFromString(found, "text/html").body.textContent?.trim() ?? "";
 };
 
-/** A file's name where it is shown: a page's <title> (read as text, never run), else its file name; null once it cannot be read (deleted). */
+/** A file's name where it is shown: a page's <title> (read as text, never run: no live frame of it), else its file name; null once it cannot be read. */
 function useTitle(path: string): string | null {
 	const key = useContext(KeyContext);
 	const [title, setTitle] = useState("");
@@ -111,16 +110,7 @@ function useTitle(path: string): string | null {
 	return title === "\0" ? null : title || (path.split("/").pop() ?? path);
 }
 
-/** A page's placeholder: its icon and its <title>. */
-function PagePlaceholder({ path }: { readonly path: string }): ReactNode {
-	return (
-		<span className="tpage">
-			<FileIcon path={path} />
-			<span>{useTitle(path) ?? path.split("/").pop()}</span>
-		</span>
-	);
-}
-
+/** A picture, small; `big`: where the model named it (Placed). */
 export function Thumb({ a, big = false }: { readonly a: ArtifactRef; readonly big?: boolean }): ReactNode {
 	const open = useOpenArtifact();
 	const focus = focusOf(a);
@@ -137,7 +127,7 @@ export function Thumb({ a, big = false }: { readonly a: ArtifactRef; readonly bi
 				open(a);
 			}}
 		>
-			{a.kind === "image" ? <Picture focus={focus} className={big ? "pl-img" : "tn-img"} /> : a.kind === "page" ? <PagePlaceholder path={focus} /> : <FileIcon path={focus} />}
+			<Picture focus={focus} className={big ? "pl-img" : "tn-img"} />
 		</span>
 	);
 }
