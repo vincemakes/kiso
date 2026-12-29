@@ -405,6 +405,13 @@ let none = Helper.settings(in: [win(3, 0, 0, 1000)], settings: nil, agent: nil, 
 expect(none["down"] as? Bool == false, "and the button up: the drag is over")
 expect(none["window"] is NSNull && none["windows"] as? Int == 0 && none["password"] as? Bool == false, "and Settings closed")
 
+// the window's default button, by its index in the outline, and its size only with a picture
+let held = { (pid: Int32) in Held(element: AXUIElementCreateApplication(pid), fields: Fields(role: "AXButton", subrole: "", name: "OK", value: "", enabled: true), frame: .zero) }
+let facts = Look.facts([1: held(11), 2: held(12)], default: AXUIElementCreateApplication(12), size: CGSize(width: 640, height: 480))
+expect(facts["default_button"] as? Int == 2 && (facts["window_size"] as? [Double]) == [640, 480], "the default button is the outline's, and the size is the window's")
+let noFacts = Look.facts([1: held(11)], default: AXUIElementCreateApplication(13), size: nil)
+expect(noFacts["default_button"] is NSNull && noFacts["window_size"] is NSNull, "null when the button is not in the outline, and with no picture")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -430,7 +437,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 30, out);
+	assert.equal(out.trim().split("\n").length, 32, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

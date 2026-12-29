@@ -232,7 +232,7 @@ final class Helper {
 					pages[id] = Page(conversation: conversation, bundleId: b, pid: pid, window: w.0, windowId: w.1, snapshot: nil)
 					return id
 				}
-				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull()]
+				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)]
 			}
 		}
 	}
@@ -256,6 +256,7 @@ final class Helper {
 				case .cannot(let why): out["picture"] = ["error": "CANNOT_CAPTURE", "why": why]
 				}
 			}
+			out.merge(Look.facts(page.window, elements, pictured: out["images"] != nil)) { $1 }
 			let snap = Snapshot(id: "s-\(UUID().uuidString.prefix(8).lowercased())", elements: elements, picture: picture)
 			let kept = locked { () -> Bool in
 				guard pages[id] != nil else { return false }
