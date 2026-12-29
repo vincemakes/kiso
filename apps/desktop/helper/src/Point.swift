@@ -168,7 +168,7 @@ enum Point {
 		}
 		defer { back() }
 		#if KISO_LAB
-		Thread.sleep(forTimeInterval: Lab.focusWait)
+		if Lab.warm { Lab.waitFocused(pid) } else { Thread.sleep(forTimeInterval: Lab.focusWait) }
 		#else
 		Thread.sleep(forTimeInterval: 0.03)
 		#endif

@@ -9,13 +9,28 @@ enum Lab {
 	/// The person check off: the bare window of risk, measured.
 	nonisolated(unsafe) static var noCheck = false
 	nonisolated(unsafe) static var focusWait = 0.03
+	nonisolated(unsafe) static var warm = false
+	nonisolated(unsafe) static var warmed: [String: Any] = [:]
+	/// After the focus record: until the app's focused window reads as focused, or 150 ms; how long, and whether it came, kept
+	/// for the lab's next ask (the "warmed" call)
+	static func waitFocused(_ pid: pid_t) {
+		let start = Date(), app = AX.app(pid)
+		var came = false
+		while Date().timeIntervalSince(start) < 0.15 {
+			if let w = AX.element(AX.get(app, kAXFocusedWindowAttribute).0), AX.get(w, kAXFocusedAttribute).0 as? Bool == true { came = true; break }
+			Thread.sleep(forTimeInterval: 0.005)
+		}
+		warmed = ["focused": came, "ms": Int(Date().timeIntervalSince(start) * 1000)]
+	}
 
 	/// A lab call riding on a point's proof: the typist, or the self-test; nil for a point itself.
 	static func act(_ proof: Set<String>, page: Page) -> [String: Any]? {
 		noCheck = proof.contains("nocheck")
 		if proof.contains("typist") { return LabTypist.start() }
+		if proof.contains("warmed") { return ["ok": true, "warmed": warmed] }   // what the last warm-up saw; nothing sent
 		if proof.contains("statewatch") { watch(page) }   // and the call goes on as it would
 		// how long the focus record is given before a point's events: wait<ms> in the proof, else as shipped
+		warm = proof.contains("warm")
 		focusWait = proof.compactMap { $0.hasPrefix("wait") ? Double($0.dropFirst(4)).map { $0 / 1000 } : nil }.first ?? 0.03
 		guard proof.contains("selftest") else { return nil }
 		let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
