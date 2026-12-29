@@ -37,21 +37,21 @@ Seam.held(1, 1, 101, "w")
 expect(at(1) == "acts marked", "turn 1 opens: marked, and it acts")
 Seam.droppedAll("w")
 expect(at(1) == "LOOK_FIRST unmarked", "the run settles: its marks go, and an action without a look is refused")
-Seam.looked(1)
+Seam.looked(1) { false }
 expect(at(1) == "acts marked", "turn 2 looks: the marks are back before it acts")
 o.set(1, .human); Thread.sleep(forTimeInterval: 0.2)
 expect(at(1) == "TAKEN_OVER marked" && cancelled == 1, "taken over: refused at once, and what is in flight cancelled")
 Seam.droppedAll("w")
 expect(at(1) == "TAKEN_OVER marked", "the run settles: the person's page keeps its holder and its bar")
-Seam.looked(1)
+Seam.looked(1) { false }
 expect(at(1) == "TAKEN_OVER marked", "a new turn's look: still the person's")
 o.set(1, .agent)
 expect(at(1) == "LOOK_FIRST marked", "Return control during a run: looked at first")
-Seam.looked(1)
+Seam.looked(1) { false }
 expect(at(1) == "acts marked", "then it acts")
 o.set(1, .human); Seam.droppedAll("w"); o.set(1, .agent)
 expect(at(1) == "LOOK_FIRST unmarked", "Return control with no run going: no marks until the next look")
-Seam.looked(1)
+Seam.looked(1) { false }
 expect(at(1) == "acts marked", "and back at it")
 o.set(1, .human); Seam.droppedAll("w"); Seam.dropped(1)
 expect(at(1) == "acts unmarked", "taken over, settled, the window closes: nothing left behind")
@@ -60,6 +60,17 @@ expect(at(2) == "acts unmarked" && at(3) == "acts unmarked", "asleep or a permis
 Seam.held(4, 1, 104, "w")
 expect(Seam.overlay?(["page": 4, "conversation": "x", "show": true])["error"] as? String == "NOT_ALLOWED" && Seam.overlay?(["page": 4, "conversation": "w", "show": true])["ok"] as? Bool == true, "Show: only the conversation that opened it")
 expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
+// a look that arrived before the run's stop and ends after it (5846a5e5 put the marks back up, with no run going); its gate is the
+// helper's own, registered on arrival as an action's is
+let h = Helper(kiso: "", own: "")
+Seam.held(6, 1, 106, "w")
+let early = h.arrive(["call": "look", "conversation": "w", "page": 6])
+_ = h.arrive(["call": "stop", "conversation": "w"])
+Seam.looked(6) { early?.isCancelled == true }
+expect(early != nil && at(6) == "LOOK_FIRST unmarked", "a look in flight when the run stops leaves the marks down when it ends")
+let late = h.arrive(["call": "look", "conversation": "w", "page": 6])
+Seam.looked(6) { late?.isCancelled == true }
+expect(at(6) == "acts marked", "a look that arrived after the stop puts them back")
 Seam.held(5, 1, nil, "w")
 expect(at(5) == "acts unmarked", "a page with no window to mark is not the overlay's")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
@@ -72,7 +83,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 19, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 21, run.stdout);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

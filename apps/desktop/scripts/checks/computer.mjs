@@ -346,7 +346,9 @@ expect(other.claim(), "a stop cancels its own conversation's actions only")
 let second = h.arrive(["call": "set", "page": 2, "conversation": "a", "snapshot": "s", "target": 1, "value": "x"])!
 _ = h.arrive(["call": "close", "page": 2, "conversation": "a"])
 expect(!second.claim(), "an action that arrived before its page's close sends nothing")
-expect(h.arrive(["call": "look", "page": 2, "conversation": "a"]) == nil, "a look has no gate")
+let looking = h.arrive(["call": "look", "page": 2, "conversation": "a"])
+_ = h.arrive(["call": "stop", "conversation": "a"])
+expect(looking?.isCancelled == true && h.arrive(["call": "list"]) == nil, "a look has a gate, so a stop after it is known when it ends (its marks stay down); a list has none")
 
 // a call queued behind a long one of the same app is busy, not hung; a deadline counts from when the call starts
 let w = Workers()

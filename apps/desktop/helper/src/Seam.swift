@@ -15,7 +15,7 @@ enum Seam {
 	/// Before an action, right after its page is checked: a refusal (TAKEN_OVER, LOOK_FIRST) or nil.
 	nonisolated(unsafe) static var blocked: (_ page: Int) -> String? = { _ in nil }
 	/// A look of the page ended with its snapshot kept.
-	nonisolated(unsafe) static var looked: (_ page: Int) -> Void = { _ in }
+	nonisolated(unsafe) static var looked: (_ page: Int, _ stopped: () -> Bool) -> Void = { _, _ in }
 	/// Set by the helper: cancels what is in flight for a page at once, and closes a menu a right click left open (a take over).
 	nonisolated(unsafe) static var cancel: (_ page: Int) -> Void = { _ in }
 	/// main's {call:"overlay"}; until set, the call is unknown.

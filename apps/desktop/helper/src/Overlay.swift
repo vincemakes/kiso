@@ -23,7 +23,7 @@ final class Overlay {
 		Seam.droppedAll = { c in if let c { o.settle(conversation: c) } else { o.drop { _, _ in true } } }
 		Seam.overlay = { o.call($0, conversation: $0["conversation"] as? String ?? "") }
 		Seam.blocked = { o.refusal(page: $0) }
-		Seam.looked = { o.looked(page: $0) }
+		Seam.looked = { o.looked(page: $0, stopped: $1) }
 	}
 
 	enum Holder: String { case agent, human }
@@ -50,8 +50,9 @@ final class Overlay {
 		lock.lock(); states[page] = State(pid: pid, windowId: windowId, conversation: conversation); lock.unlock()
 		sync(page)
 	}
-	/// a look (or an open) of the page: a run goes on, and its marks are back before any action
-	func looked(page: Int) { with(page) { $0.mustLook = false; $0.idle = false; $0.marked = true } }
+	/// a look of the page: a run goes on, and its marks are back before any action. A look that arrived before the conversation's
+	/// stop and ends after it (`stopped`, read under this lock, which the stop's settle takes after cancelling) leaves them down.
+	func looked(page: Int, stopped: () -> Bool = { false }) { with(page) { if !stopped() { $0.mustLook = false; $0.idle = false; $0.marked = true } } }
 
 	/// a run of the conversation settled (the helper's `stop`): what the model holds loses its marks until it is looked at again;
 	/// what the person holds keeps its bar and its holder

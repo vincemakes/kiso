@@ -124,14 +124,14 @@ expect(NSApp.keyWindow === key && !(bar?.isKeyWindow ?? true), "a press on the b
 both("5-taken")
 press("Return control")
 expect(Seam.blocked(1) == "LOOK_FIRST" && pushed.last == "bar/give", "Return control: the model must look first, and main is told")
-Seam.looked(1)
+Seam.looked(1) { false }
 expect(Seam.blocked(1) == nil, "after a look it acts again")
 press("Stop")
 expect(pushed.last == "bar/stop", "Stop is told to main")
 // across runs: the helper's stop when a run settles
 Seam.droppedAll("w"); wait(0.4)
 expect(panels().isEmpty && Seam.blocked(1) == "LOOK_FIRST", "a run settles: the model's page loses its marks, and nothing is done on it unseen")
-Seam.looked(1); wait(0.4)
+Seam.looked(1) { false }; wait(0.4)
 expect(panels().count == 2 && placed() && Seam.blocked(1) == nil, "the next turn's look: the marks are back before it acts")
 press("Take over"); Seam.droppedAll("w"); wait(0.4)
 let waiting = bar?.contentView?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Kiso is waiting" }
@@ -139,7 +139,7 @@ expect(panels().count == 2 && Seam.blocked(1) == "TAKEN_OVER" && waiting?.isHidd
 both("5b-taken-no-run")
 press("Return control"); wait(0.3)
 expect(panels().isEmpty && Seam.blocked(1) == "LOOK_FIRST", "Return control with no run going: no marks until the next look")
-Seam.looked(1); wait(0.4)
+Seam.looked(1) { false }; wait(0.4)
 cover.orderOut(nil); wait(0.4)
 // macOS asking for a password over the window: only macOS can make that window, so the list the overlay reads has it added
 let real = Overlay.onScreen

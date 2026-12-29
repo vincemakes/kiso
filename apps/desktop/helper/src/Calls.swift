@@ -111,7 +111,8 @@ final class Helper {
 				}
 				flights.cancel(conversation: conversation, bundleId: b)
 			}
-		case let c where Helper.actions.contains(c):
+		// a look or an open has a gate too: one that arrived before a stop puts up no marks when it ends after it (Overlay.swift)
+		case let c where Helper.actions.contains(c) || c == "look" || c == "open":
 			let gate = Gate(), page = req["page"] as? Int ?? -1
 			flights.begin(gate, page: page, conversation: conversation, bundleId: locked { pages[page]?.bundleId } ?? "")
 			return gate
@@ -170,10 +171,10 @@ final class Helper {
 		case "stop":
 			// what the conversation asked of any app and has not yet sent, is not sent
 			return ["ok": true]   // cancelled on arrival
-		case "open": return open(req, conversation)
+		case "open": return open(req, conversation, gate)
 		case "look":
 			guard let p = req["page"] as? Int else { return err("BAD_REQUEST") }
-			return look(p, conversation, picture: req["picture"] as? Bool ?? true)
+			return look(p, conversation, picture: req["picture"] as? Bool ?? true, gate)
 		case "close":
 			if let p = req["page"] as? Int, locked({ pages[p]?.conversation == conversation }) {
 				locked { pages[p] = nil }; Seam.dropped(p)
@@ -211,7 +212,7 @@ final class Helper {
 	}
 
 	/// A page of the granted app's window: its focused one, else its main one, else its first, shown or not.
-	private func open(_ req: [String: Any], _ conversation: String) -> [String: Any] {
+	private func open(_ req: [String: Any], _ conversation: String, _ gate: Gate? = nil) -> [String: Any] {
 		guard let b = req["bundle_id"] as? String, let g = locked({ grants[conversation]?[b] }), let app = running(b) else { return err("NOT_ALLOWED") }
 		guard case .success(let now) = Apps.identity(pid: app.processIdentifier, bundleId: b), now == g.identity else { return err("NOT_ALLOWED", ["why": "not_the_app_granted"]) }
 		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
@@ -238,12 +239,14 @@ final class Helper {
 					return id
 				}
 				Seam.held(id, pid, w.1, conversation)
+				// held first, then asked: a stop that came meanwhile cancelled the gate before it settled the conversation's pages
+				if gate?.isCancelled == true { locked { pages[id] = nil }; Seam.dropped(id); return Act.notSent }
 				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)]
 			}
 		}
 	}
 
-	private func look(_ id: Int, _ conversation: String, picture: Bool) -> [String: Any] {
+	private func look(_ id: Int, _ conversation: String, picture: Bool, _ gate: Gate? = nil) -> [String: Any] {
 		guard let page = checkPage(id, conversation, use: false) else { return err("NOT_ALLOWED") }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		var shot: CGImage?
@@ -273,7 +276,7 @@ final class Helper {
 				return true
 			}
 			if !kept { return err("NOT_ALLOWED") }
-			Seam.looked(id)
+			Seam.looked(id) { gate?.isCancelled == true }
 			out["snapshot"] = snap.id
 			return out
 		}
