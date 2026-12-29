@@ -9,7 +9,7 @@
 // the final build.
 // Opens windows: the mini only.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { HELPER_ID } from "../helper.mjs";
@@ -26,25 +26,39 @@ const A = { id: "test.kiso-proof.a", app: join(apps, "Kiso Proof A.app") };
 const B = { id: "test.kiso-proof.b", app: join(apps, "Kiso Proof B.app") };
 // E3's front-app rows, one app of each kind: SwiftUI and Electron test apps (A is the AppKit one), Numbers, Preview with a picture
 const S = { id: "test.kiso-proof.s", app: join(apps, "Kiso Proof S.app") };
+const C = { id: "test.kiso-proof.c", app: join(apps, "Kiso Proof C.app") };
+const CELLS = join(lab, "cells.csv");
 const E = { id: "test.kiso-proof.e", app: join(apps, "Kiso Proof E.app") };
 const PICTURE = join(lab, "picture.png");
 
 if (process.argv[2] === "setup") {
 	mkdirSync(lab, { recursive: true });
 	repinned(proofCopy(PACKED), "sitting", () => undefined, sitting);
+	// E3's own test apps are no one else's: built afresh each time, so that the sitting runs the pads of this commit
+	for (const old of [join(lab, "testswiftui"), join(lab, "testpads"), S.app, C.app, E.app]) rmSync(old, { recursive: true, force: true });
 	testBinaries(lab);
 	mkdirSync(apps, { recursive: true });
 	// the test apps are kept when they are there: the grants of an earlier sitting may name them
 	if (!existsSync(A.app)) testApp(lab, apps, "Kiso Proof A", A.id);
 	if (!existsSync(B.app)) testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
-	if (!existsSync(S.app)) testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
-	if (!existsSync(E.app)) {
+	testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
+	testApp(lab, apps, "Kiso Proof C", C.id, {}, "testpads");
+	// a sheet for Numbers whose cells say where they are: r1c1 to r12c6
+	if (!existsSync(CELLS)) writeFileSync(CELLS, `${Array.from({ length: 12 }, (_, r) => Array.from({ length: 6 }, (_, c) => `r${r + 1}c${c + 1}`).join(",")).join("\n")}\n`);
+	{
 		// Electron as it ships, with a page of its own: a window with a button and a counter. It comes to the front when it starts,
 		// even with open -g (the mini, 2026-12-29): the rows put another app in front first
 		sh("cp", ["-R", join(import.meta.dirname, "../../node_modules/electron/dist/Electron.app"), E.app]);
 		mkdirSync(join(E.app, "Contents/Resources/app"), { recursive: true });
 		writeFileSync(join(E.app, "Contents/Resources/app/package.json"), `{"name":"kiso-proof-e","main":"main.js"}\n`);
-		writeFileSync(join(E.app, "Contents/Resources/app/main.js"), `const { app, BrowserWindow } = require("electron");\napp.whenReady().then(() => new BrowserWindow({ width: 360, height: 240, title: "Kiso Proof E" }).loadURL("data:text/html,<p id=n>pressed 0</p><button onclick=\\"n.textContent='pressed '+(++c)\\">Press</button><script>let c=0</script>"));\n`);
+		writeFileSync(join(E.app, "Contents/Resources/app/main.js"), `const { app, BrowserWindow } = require("electron");\napp.whenReady().then(() => new BrowserWindow({ width: 360, height: 260, title: "Kiso Proof E" }).loadFile(require("path").join(__dirname, "index.html")));\n`);
+		// a plain block, no role, that says its mouse downs, its last click count and where it was dragged
+		writeFileSync(join(E.app, "Contents/Resources/app/index.html"), `<!doctype html><title>Kiso Proof E</title><body style="margin:0"><p id="n" style="margin:4px;height:22px">pad downs 0 clicks 0 dragged none</p><div id="pad" style="background:#ddd;height:200px"></div><script>
+let downs = 0, clicks = 0, from = null, dragged = "none";
+const show = () => { n.textContent = \`pad downs \${downs} clicks \${clicks} dragged \${dragged}\`; };
+pad.addEventListener("mousedown", (e) => { downs++; clicks = e.detail; from = [e.offsetX, e.offsetY]; show(); });
+addEventListener("mouseup", (e) => { const r = pad.getBoundingClientRect(), to = [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)]; if (from && Math.hypot(to[0] - from[0], to[1] - from[1]) > 4) dragged = \`\${from[0]},\${from[1]} to \${to[0]},\${to[1]}\`; from = null; show(); });
+</script>\n`);
 		sh("plutil", ["-replace", "CFBundleIdentifier", "-string", E.id, join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleDisplayName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
@@ -458,20 +472,93 @@ if (from === 1) {
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: (w - 6) * k2, y: (h - 6) * k2, proof: ["events"] });
 			check(r.why === "no_picture", `a point against a look with no picture: refused (${r.why ?? r.error})`);
 		});
+		await say(1, "Hands off the mouse and keyboard for about three minutes.");
+		// Whether a point LANDS in an app in the background: the pads say in their own labels what reached them (a click, a double
+		// click, a drag), read by a look. If points do not land, they stay off, and this says why
+		// an app these rows started is stopped again by its pid at the end; one that was running already is left as it was
+		const BINS = [`${C.app}/Contents/MacOS/t`, `${S.app}/Contents/MacOS/t`, `${E.app}/Contents/MacOS/Electron`, "/Applications/Numbers.app/Contents/MacOS/Numbers", "/System/Applications/Preview.app/Contents/MacOS/Preview"];
+		const had = BINS.flatMap((b) => pidsOf(b));
+		const text = (l) => (l?.rows ?? []).map((x) => `${x.label ?? ""} ${x.value ?? ""}`);
+		const bring = async (id, start) => {
+			start();
+			await sleep(4_000);
+			if (front() === id) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
+			await call({ call: "grant", bundle_id: id, level: "use", adhoc: true });
+			for (let i = 0; i < 5; i++) { const p = await call({ call: "open", bundle_id: id }); if (p.ok === true) return p; await sleep(1_000); }
+			return { ok: false };
+		};
+		const pads = [
+			["AppKit", C, [["left", 90, 155], ["right", 270, 155]]],
+			["SwiftUI", S, [["pad", 180, 145]]],
+			["Electron", E, [["pad", 180, 130]]],
+		];
+		for (const [kind, app, spots] of pads) {
+			await part(`points land, ${kind}`, async () => {
+				const p = await bring(app.id, () => sh("open", ["-g", app.app]));
+				if (p.ok !== true) return skip(`points land, ${kind}`, "the page did not open");
+				const was = front();
+				for (const [side, x, y0] of spots) {
+					const said = (l) => text(l).find((t) => t.includes(`${side} downs`)) ?? "unread";
+					const downs = (l) => Number(/downs (\d+)/.exec(said(l))?.[1] ?? -1);
+					let l = await call({ call: "look", page: p.page, picture: true });
+					const [, h] = l.window_size ?? [0, 0];
+					const k3 = (l.images?.[0]?.width ?? 0) / Math.max(1, l.window_size?.[0] ?? 1), y = h - 260 + y0;   // under the title bar
+					const at = (dx = 0) => ({ x: (x + dx) * k3, y: y * k3 });
+					const seen = { before: said(l) };
+					const before = downs(l);
+					seen.click = (await call({ call: "click", page: p.page, snapshot: l.snapshot, ...at(), proof: ["events"] })).error ?? "sent";
+					await sleep(400);
+					l = await call({ call: "look", page: p.page, picture: true });
+					seen.after_click = said(l);
+					seen.double = (await call({ call: "click", page: p.page, snapshot: l.snapshot, ...at(), count: 2, proof: ["events"] })).error ?? "sent";
+					await sleep(400);
+					l = await call({ call: "look", page: p.page, picture: true });
+					seen.after_double = said(l);
+					seen.drag = (await call({ call: "drag", page: p.page, snapshot: l.snapshot, from: at(-40), to: at(40), proof: ["events"] })).error ?? "sent";
+					await sleep(400);
+					l = await call({ call: "look", page: p.page, picture: true });
+					seen.after_drag = said(l);
+					records[`points land, ${kind} ${side}`] = seen;
+					console.log(`MEASURE ${kind} ${side}, in the background: ${JSON.stringify(seen)}`);
+					check(downs({ rows: [{ label: seen.after_click }] }) === before + 1, `${kind} ${side}: a click at a point lands in the background (${seen.before} → ${seen.after_click})`);
+					if (kind !== "SwiftUI") check(/clicks 2/.test(seen.after_double), `${kind} ${side}: a double click lands, counted as two (${seen.after_double})`);
+					check(!/dragged none/.test(seen.after_drag), `${kind} ${side}: a drag lands, from where to where (${seen.after_drag})`);
+				}
+				check(front() === was, `${kind}: the front app stayed ${was} throughout (${front()})`);
+				await call({ call: "close", page: p.page });
+			});
+			await call({ call: "revoke", bundle_id: app.id });
+		}
+		// Numbers: a cell clicked by a point, and whether its selection moved, read from the look before and after
+		await part("points land, Numbers", async () => {
+			const p = await bring("com.apple.iWork.Numbers", () => sh("open", ["-g", "-a", "Numbers", CELLS]));
+			if (p.ok !== true) return skip("points land, Numbers", "the page did not open");
+			let l = await call({ call: "look", page: p.page, picture: true });
+			const k4 = (l.images?.[0]?.width ?? 0) / Math.max(1, l.window_size?.[0] ?? 1);
+			const cell = (l.rows ?? []).find((x) => `${x.label ?? ""} ${x.value ?? ""}`.includes("r5c3"));
+			if (!cell) return skip("points land, Numbers", `no cell r5c3 in the look (${(l.rows ?? []).length} rows)`);
+			const before = text(l);
+			const c = await call({ call: "click", page: p.page, snapshot: l.snapshot, x: (cell.frame[0] + cell.frame[2] / 2) * k4, y: (cell.frame[1] + cell.frame[3] / 2) * k4, proof: ["events"] });
+			await sleep(600);
+			l = await call({ call: "look", page: p.page, picture: true });
+			const moved = text(l).filter((t, i) => t !== before[i]).slice(0, 6);
+			records["points land, Numbers"] = { click: c.error ?? c.result, why: c.why, changed: moved };
+			console.log(`MEASURE Numbers, a point on cell r5c3: ${c.error ?? c.result} ${c.why ?? ""}; rows that changed: ${JSON.stringify(moved)}`);
+			check(c.why === "use_element" || moved.length > 0, `Numbers: a point on a cell moves the selection, or names the cell to use (${c.why ?? c.error ?? "sent"}, ${moved.length} rows changed)`);
+			await call({ call: "close", page: p.page });
+		});
+		await call({ call: "revoke", bundle_id: "com.apple.iWork.Numbers" });
 		// E3's front-app rows: at least 20 posted events into each kind of app, with another app in front. 0 changes in all of them
 		// turns points on (with detect-and-undo as the net); one or more turns them on only for the apps that had none. Putting the
 		// person's app back is itself an activation: how long theirs was away is recorded
-		await say(1, "Hands off the mouse and keyboard for about two minutes.");
 		const kinds = [
-			["AppKit", A.id, "Kiso Proof A", () => undefined],
-			["SwiftUI", S.id, "Kiso Proof S", () => sh("open", ["-g", "-n", S.app]), `${S.app}/Contents/MacOS/t`],
-			["Electron", E.id, "Kiso Proof E", () => sh("open", ["-g", "-n", E.app]), `${E.app}/Contents/MacOS/Electron`],
-			["Numbers", "com.apple.iWork.Numbers", "Numbers", () => sh("open", ["-g", "-a", "Numbers"]), "/Applications/Numbers.app/Contents/MacOS/Numbers"],
-			["Preview", "com.apple.Preview", "Preview", () => sh("open", ["-g", "-a", "Preview", PICTURE]), "/System/Applications/Preview.app/Contents/MacOS/Preview"],
+			["AppKit", C.id, "Kiso Proof C", () => sh("open", ["-g", C.app])],
+			["SwiftUI", S.id, "Kiso Proof S", () => sh("open", ["-g", S.app])],
+			["Electron", E.id, "Kiso Proof E", () => sh("open", ["-g", E.app])],
+			["Numbers", "com.apple.iWork.Numbers", "Numbers", () => sh("open", ["-g", "-a", "Numbers", CELLS])],
+			["Preview", "com.apple.Preview", "Preview", () => sh("open", ["-g", "-a", "Preview", PICTURE])],
 		];
-		for (const [kind, id, name, start, binary] of kinds) {
-			// an app this run started is stopped again by its pid; one that was running already is left as it was
-			const had = binary ? pidsOf(binary) : [];
+		for (const [kind, id, name, start] of kinds) {
 			await part(`the front app, ${kind}`, async () => {
 				start();
 				await sleep(4_000);
@@ -504,8 +591,8 @@ if (from === 1) {
 				await call({ call: "close", page: p.page });
 			});
 			await call({ call: "revoke", bundle_id: id });
-			if (binary) for (const pid of pidsOf(binary)) if (!had.includes(pid)) quit(pid);
 		}
+		for (const pid of BINS.flatMap((b) => pidsOf(b))) if (!had.includes(pid)) quit(pid);
 		await say(1, "Thank you: the next step comes in a moment.");
 	}
 	records.step = 2;

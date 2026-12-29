@@ -28,13 +28,27 @@ enum Point {
 	}
 
 	/// What Accessibility finds at the point: a control the model should use by its index instead, a password field, or nothing usable.
-	enum Hit: Equatable { case nothing, password, use(Int?) }
+	enum Hit: Equatable { case nothing, password, use(Int?), unchecked }
 	static let usable: Set<String> = [kAXPressAction, kAXConfirmAction, kAXPickAction, kAXIncrementAction, kAXDecrementAction, "AXOpen"]
 	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?) -> Hit {
 		if subrole == (kAXSecureTextFieldSubrole as String) { return .password }
 		if settable || actions.contains(where: usable.contains) { return .use(index) }
 		return .nothing
 	}
+
+	/// What is known of an element at the point and of its parents, from the element up.
+	struct Facts { let role: String, subrole: String, actions: [String], settable: Bool, index: Int? }
+	/// The element at the point and at most four parents, stopping at the window: a label or a picture inside a button is the button.
+	static func hit(_ chain: [Facts]) -> Hit {
+		for f in chain.prefix(5) {
+			if f.role == (kAXWindowRole as String) { break }
+			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index)
+			if h != .nothing { return h }
+		}
+		return .nothing
+	}
+	/// The hit test's answer: an element (nil here: read on), nothing there, or no answer, which is never taken for nothing.
+	static func probed(_ r: AXError) -> Hit? { r == .success ? nil : r == .noValue ? .nothing : .unchecked }
 
 	/// Why no event may go at a point now; nil when it may. `point` is in window points, as the outline's frames are.
 	static func refusal(point: CGPoint, window: CGRect, looked: CGRect, pictured: Bool, top: Int?, page: Int?, hit: Hit) -> [String: Any]? {
@@ -44,6 +58,7 @@ enum Point {
 		if page == nil || top != page { return Act.fail("REFUSED", ["why": "covered", "message": "Something covers the window at that point."]) }
 		switch hit {
 		case .password: return Act.fail("REFUSED", ["why": "password_field"])
+		case .unchecked: return Act.fail("REFUSED", ["why": "unchecked", "message": "Accessibility did not say what lies at that point, so nothing was sent."])
 		case .use(let i): return Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
 		case .nothing: return nil
 		}
@@ -77,6 +92,17 @@ enum Point {
 		return (1...max(1, min(count, 2))).flatMap { n in [make(down, p, n), make(up, p, n)] }.compactMap { $0 }
 	}
 
+	/// The up that the events sent so far leave owed: the last down's, at its own place (where a drag began), or nil.
+	static func ending(_ sent: [CGEvent]) -> CGEvent? {
+		guard let down = sent.last(where: { [.leftMouseDown, .rightMouseDown].contains($0.type) }),
+			!sent.drop(while: { $0 !== down }).contains(where: { [.leftMouseUp, .rightMouseUp].contains($0.type) }) else { return nil }
+		let right = down.type == .rightMouseDown
+		guard let up = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: down.location, mouseButton: right ? .right : .left) else { return nil }
+		up.flags = []
+		for f in [CGEventField.mouseEventClickState, .mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent] { up.setIntegerValueField(f, value: down.getIntegerValueField(f)) }
+		return up
+	}
+
 	/// Apps that brought themselves to the front on a posted event: no more points for them while this helper runs.
 	private static let lock = NSLock()
 	nonisolated(unsafe) private static var activates: Set<pid_t> = []
@@ -108,17 +134,24 @@ enum Point {
 		if !pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
 		guard gate.claim() else { return Act.notSent }
+		// a stop between events leaves no button down: the open down gets its up, where it was pressed
+		let stopped = { (i: Int, out: [String: Any]) -> [String: Any] in
+			if let up = ending(Array(events.prefix(i))) { up.postToPid(pid) }
+			return out
+		}
 		for (i, e) in events.enumerated() {
+			if i > 0 && gate.isCancelled { return stopped(i, Act.fail("CANCELLED", ["result": "uncertain", "sent": i, "message": "Stopped part way; no button was left down."])) }
 			let sent = Date()
 			e.postToPid(pid)
 			Thread.sleep(forTimeInterval: 0.02)
 			if NSWorkspace.shared.frontmostApplication?.processIdentifier != front?.processIdentifier {
 				// the app took the front by itself: the person's app is put back, and this app gets no more points
 				lock.lock(); activates.insert(pid); lock.unlock()
-				return Act.fail("FRONT_APP_CHANGED", putBack(front, since: sent).merging(["result": "uncertain", "sent": i + 1, "message": "The app came to the front by itself; Kiso Computer put your app back and will not send it events again."]) { a, _ in a })
+				let up = stopped(i + 1, [:])
+				return Act.fail("FRONT_APP_CHANGED", putBack(front, since: sent).merging(up.merging(["result": "uncertain", "sent": i + 1, "message": "The app came to the front by itself; Kiso Computer put your app back and will not send it events again."]) { a, _ in a }) { a, _ in a })
 			}
 			if CGEvent(source: nil)?.location != pointer || personActive() && i + 1 < events.count {
-				return Act.fail("PERSON_ACTIVE", ["result": "uncertain", "sent": i + 1, "message": "The person moved the mouse or used a key, so Kiso Computer stopped."])
+				return stopped(i + 1, Act.fail("PERSON_ACTIVE", ["result": "uncertain", "sent": i + 1, "message": "The person moved the mouse or used a key, so Kiso Computer stopped."]))
 			}
 		}
 		return ["ok": true, "result": "uncertain", "effect": effect, "route": "event_to_pid", "message": "Sent to the app; nothing confirms it landed: look again to see."]
@@ -144,13 +177,21 @@ enum Point {
 
 	/// What Accessibility finds at a screen point of the app, and its index in the outline (itself or its parent).
 	static func found(at p: CGPoint, pid: pid_t, snap: Snapshot, drag: Bool) -> Hit {
-		var e: AXUIElement?
-		guard AXUIElementCopyElementAtPosition(AX.app(pid), Float(p.x), Float(p.y), &e) == .success, let e else { return .nothing }
-		let (got, _) = AX.batch(e, [kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute])
-		let parent = AX.element(got[kAXParentAttribute])
-		let index = snap.elements.keys.sorted().first { k in CFEqual(snap.elements[k]!.element, e) || parent.map { CFEqual(snap.elements[k]!.element, $0) } == true }
-		// a drag may start on an item (a file, a row); only a control whose value can be set (a slider) is used by set instead
-		return hit(role: got[kAXRoleAttribute] as? String ?? "", subrole: got[kAXSubroleAttribute] as? String ?? "", actions: drag ? [] : AX.actions(e), settable: AX.settable(e, kAXValueAttribute), index: index)
+		var at: AXUIElement?
+		let r = AXUIElementCopyElementAtPosition(AX.app(pid), Float(p.x), Float(p.y), &at)
+		if let known = probed(r) { return known }
+		guard var e = at else { return .unchecked }
+		// the element and at most four parents up to the window; each by its index in the outline when it is there
+		var chain: [Facts] = []
+		for _ in 0..<5 {
+			let (got, _) = AX.batch(e, [kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute])
+			let index = snap.elements.keys.sorted().first { CFEqual(snap.elements[$0]!.element, e) }
+			// a drag may start on an item (a file, a row); only a control whose value can be set (a slider) is used by set instead
+			chain.append(Facts(role: got[kAXRoleAttribute] as? String ?? "", subrole: got[kAXSubroleAttribute] as? String ?? "", actions: drag ? [] : AX.actions(e), settable: AX.settable(e, kAXValueAttribute), index: index))
+			guard let parent = AX.element(got[kAXParentAttribute]) else { break }
+			e = parent
+		}
+		return hit(chain)
 	}
 
 	/// A point given in the picture's own pixels, as the model sees it, in window points: the helper does the sum, never the model.
@@ -171,7 +212,7 @@ enum Point {
 		let proof = Set(req["proof"] as? [String] ?? [])
 		if button == .right && !proof.contains("menu") { return noMenus }
 		if call == "click", let t = req["target"] as? Int, let held = snap.elements[t] {
-			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, item: item, gate: gate) { return done }
+			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, conversation: page.conversation, item: item, gate: gate) { return done }
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
 		guard proof.contains("events") else { return notYet }
@@ -212,13 +253,16 @@ enum Point {
 		switch place(at, drag: false) {
 		case .failure(let r): return r.answer
 		case .success(let c):
+			if button == .right, let open = ContextMenu.busy(page.pid) { return open }
 			Seam.acting(id, screen(c))
+			if button == .right { ContextMenu.asked(page.pid, conversation: page.conversation) }
 			let opened = Date()
 			let sent = post(events(button, count: count, at: screen(c), window: windowId), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
 			// a right click by events may open a menu too: never left open
-			guard button == .right, sent["ok"] as? Bool == true else { return sent }
+			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
 			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
-			return menu["why"] as? String == "menu_unseen" ? sent : menu
+			if menu["why"] as? String == "menu_unseen" { ContextMenu.cancel(page.pid); return sent }
+			return menu
 		}
 	}
 	struct Refusal: Error { let answer: [String: Any]; init(_ a: [String: Any]) { answer = a } }

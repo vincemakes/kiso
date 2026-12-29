@@ -84,16 +84,55 @@ for v in [name, secret, said, button, opens, modal, window2] { w.contentView?.ad
 w.orderFront(nil)
 app.run()
 `;
-	// a SwiftUI one too, for E3's front-app rows: a counter and its button
+	// for E3's rows, whether a point lands: plain views with no Accessibility action that say in a label how many mouse downs they
+	// had, the last click count, and from where to where they were dragged. AppKit's two differ in one thing: the right one takes
+	// the first click in a window that is not in front, the left one (AppKit's default) does not
+	const pads = `import AppKit
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let w = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 360, height: 260), styleMask: [.titled], backing: .buffered, defer: false)
+w.title = "Kiso Proof C"
+final class Pad: NSView {
+	let first: Bool, said: NSTextField, side: String
+	var downs = 0, clicks = 0, from = NSPoint.zero, dragged = "none"
+	init(_ f: NSRect, first: Bool, said: NSTextField, side: String) { self.first = first; self.said = said; self.side = side; super.init(frame: f); wantsLayer = true; layer?.backgroundColor = NSColor.systemGray.withAlphaComponent(0.2).cgColor }
+	required init?(coder: NSCoder) { nil }
+	override func acceptsFirstMouse(for event: NSEvent?) -> Bool { first }
+	func show() { said.stringValue = "\\(side) downs \\(downs) clicks \\(clicks) dragged \\(dragged)" }
+	override func mouseDown(with e: NSEvent) { downs += 1; clicks = e.clickCount; from = convert(e.locationInWindow, from: nil); show() }
+	override func mouseUp(with e: NSEvent) {
+		let to = convert(e.locationInWindow, from: nil)
+		if hypot(to.x - from.x, to.y - from.y) > 4 { dragged = "\\(Int(from.x)),\\(Int(from.y)) to \\(Int(to.x)),\\(Int(to.y))" }
+		show()
+	}
+}
+let saidL = NSTextField(labelWithString: "left downs 0 clicks 0 dragged none"); saidL.frame = NSRect(x: 10, y: 230, width: 340, height: 20)
+let saidR = NSTextField(labelWithString: "right downs 0 clicks 0 dragged none"); saidR.frame = NSRect(x: 10, y: 210, width: 340, height: 20)
+for v in [saidL, saidR, Pad(NSRect(x: 10, y: 10, width: 160, height: 190), first: false, said: saidL, side: "left"), Pad(NSRect(x: 190, y: 10, width: 160, height: 190), first: true, said: saidR, side: "right")] { w.contentView?.addSubview(v) }
+w.orderFront(nil)
+app.run()
+`;
 	const swiftui = `import SwiftUI
 @main struct S: App {
-	@State var n = 0
-	var body: some Scene { WindowGroup("Kiso Proof S") { VStack(spacing: 12) { Text("pressed \\(n)"); Button("Press") { n += 1 } }.frame(width: 320, height: 220) } }
+	@State var downs = 0
+	@State var from: CGPoint?
+	@State var dragged = "none"
+	var body: some Scene {
+		WindowGroup("Kiso Proof S") {
+			VStack(spacing: 0) {
+				Text("pad downs \\(downs) dragged \\(dragged)").frame(height: 30)
+				Rectangle().fill(Color.gray.opacity(0.2)).gesture(DragGesture(minimumDistance: 0)
+					.onChanged { g in if from == nil { from = g.startLocation; downs += 1 } }
+					.onEnded { g in if hypot(g.location.x - g.startLocation.x, g.location.y - g.startLocation.y) > 4 { dragged = "\\(Int(g.startLocation.x)),\\(Int(g.startLocation.y)) to \\(Int(g.location.x)),\\(Int(g.location.y))" }; from = nil })
+			}.frame(width: 360, height: 260)
+		}
+	}
 }
 `;
-	if (!existsSync(join(lab, "testswiftui"))) {
-		writeFileSync(join(lab, "testswiftui.swift"), swiftui);
-		execFileSync("xcrun", ["swiftc", "-O", "-parse-as-library", "-target", "arm64-apple-macos15", "-o", join(lab, "testswiftui"), join(lab, "testswiftui.swift"), "-module-cache-path", join(lab, "mc")]);
+	for (const [file, source, extra] of [["testpads", pads, []], ["testswiftui", swiftui, ["-parse-as-library"]]]) {
+		if (existsSync(join(lab, file))) continue;
+		writeFileSync(join(lab, `${file}.swift`), source);
+		execFileSync("xcrun", ["swiftc", "-O", ...extra, "-target", "arm64-apple-macos15", "-o", join(lab, file), join(lab, `${file}.swift`), "-module-cache-path", join(lab, "mc")]);
 	}
 	for (const [file, title] of [["testapp", "Test app"], ["testapp2", "Another build"]]) {
 		if (existsSync(join(lab, file))) continue;

@@ -462,6 +462,25 @@ expect(Helper.judge(["bundle_id": "com.apple.Terminal"], kiso: "/nowhere")["refu
 expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND" && Helper.judge(["name": "../Safari"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND", "an app not found, and a name that is a path, are not judged")
 expect(ContextMenu.cancel(getpid()), "no menu open: nothing to close")
 
+// the lead's review of E3: every down gets its up; the hit test's errors and parents; only the menus we asked for are ours
+let dragEvents = Point.events(.left, count: 1, at: CGPoint(x: 5, y: 6), to: CGPoint(x: 100, y: 50), window: 7)
+let upAfter = Point.ending(Array(dragEvents.prefix(4)))
+expect(upAfter?.type == .leftMouseUp && upAfter?.location == CGPoint(x: 5, y: 6) && upAfter?.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 7, "a drag stopped half way: its up where it began, for the same window")
+let clickEvents = Point.events(.right, count: 2, at: CGPoint(x: 9, y: 9), window: 7)
+expect(Point.ending(Array(clickEvents.prefix(3)))?.type == .rightMouseUp && Point.ending(Array(clickEvents.prefix(3)))?.getIntegerValueField(.mouseEventClickState) == 2, "a double click stopped after its second down: that down's up, counted as it")
+expect(Point.ending(dragEvents) == nil && Point.ending(Array(clickEvents.prefix(2))) == nil && Point.ending([]) == nil, "nothing to release after an up, or before anything")
+let label = Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: nil)
+let pressable = Point.Facts(role: "AXButton", subrole: "", actions: [kAXPressAction], settable: false, index: 3)
+let window = Point.Facts(role: "AXWindow", subrole: "", actions: [kAXRaiseAction], settable: false, index: nil)
+expect(Point.hit([label, pressable]) == .use(3), "a label inside a button: the button is used by its index")
+expect(Point.hit([label, Point.Facts(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1)]) == .password, "inside a password field: refused")
+expect(Point.hit([label, window, pressable]) == .nothing && Point.hit([label, label, label, label, label, pressable]) == .nothing, "the parents stop at the window, and after four")
+expect(Point.probed(.success) == nil && Point.probed(.noValue) == .nothing && Point.probed(.cannotComplete) == .unchecked && Point.probed(.apiDisabled) == .unchecked, "the hit test: no value is nothing there, an error is unchecked")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .unchecked)) == "unchecked", "and a point that could not be checked is refused")
+ContextMenu.asked(41, conversation: "c1"); ContextMenu.asked(42, conversation: "c2")
+expect(ContextMenu.ours(conversation: "c1") == [41] && ContextMenu.ours(conversation: nil).sorted() == [41, 42] && ContextMenu.ours(conversation: "c3").isEmpty, "a menu is ours only where we asked for one, by conversation")
+expect(ContextMenu.cancel(43) && ContextMenu.ours(conversation: nil).count == 2, "an app we asked nothing of: its menu is not touched")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -487,7 +506,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 55, out);
+	assert.equal(out.trim().split("\n").length, 65, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

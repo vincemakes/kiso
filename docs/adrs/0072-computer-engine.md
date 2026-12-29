@@ -96,7 +96,8 @@ goes now.
 - **A point is allowed only** against the look that carried the picture, in a window whose frame has not moved since (else
   `STALE_SNAPSHOT moved`), inside it, where the window in front at that point is the page's (the helper's own overlay left out;
   else `covered`), and where Accessibility's hit test finds no control to use instead (`use_element`, with its index when the
-  outline holds it) and no password field. A drag may start on an item (a file, a row), but not on a control whose value can be
+  outline holds it) and no password field. The hit test reads the element and at most four parents, stopping at the window, so
+  that a label or a picture inside a button is the button. A hit test that does not answer is `unchecked`, never "nothing there". A drag may start on an item (a file, a row), but not on a control whose value can be
   set, such as a slider: that is `set`'s.
 - **A point checks what it hits.** A frame that did not move says nothing of the contents. Just before the events, a square of 32
   points around the point is taken again (covered as the look's picture was) and compared with the same square of the snapshot's
@@ -109,6 +110,9 @@ goes now.
 - **The person's input** is never mixed with ours: nothing goes while they hold a key, a modifier or a mouse button, or within
   0.5 s of their last input. The call waits inside itself for such a pause, up to 3 s, then answers `person_active`, so that
   steady typing cannot hold a point off for ever. The pointer is read after each event: if it moved, the engine stops.
+- **No button is left down.** A click or drag stopped part way (the person, the front app, or the gate, read between events: a
+  stop, a take over, the deadline) sends the up its last down is owed, where that down was: a click's at its point, a drag's
+  where it began. Then it answers as it would.
 - **The front app.** An event posted to a process skips the window server's click-to-front, so no activation is expected; an app
   may still bring itself forward on a mouse-down. The front app is read after every event; if it changed, the engine stops, puts
   the person's app back in front, answers `FRONT_APP_CHANGED` with `away_ms` (from the event to their app's return, since putting
@@ -118,7 +122,9 @@ goes now.
   opened it does not return until it closes, and the main queue and default-mode timers stand still (the mini, 2026-12-29: 2.25 s
   for a menu shut after 2 s, 0 default-mode firings, 22 common-mode ones). So `AXShowMenu` may answer only at Accessibility's
   1-second timeout; that is taken as "maybe open", never as hung, and the menu is looked for, at most for one second more. An open
-  menu would take the person's next click or key. It is read from the app's tree, and the item named `item` pressed: an exact
+  menu would take the person's next click or key. A right click is refused while the app shows a menu already (`menu_open`: it may
+  be the person's). The app is remembered as ours just before we ask, by conversation, and only then is a menu cancelled: a stop
+  closes its own conversation's, a take over its page's, and nothing else is ever pressed or closed. It is read from the app's tree, and the item named `item` pressed: an exact
   title among the menu's own items, enabled, with **no menu of its own**, so that Services, Share and the like are refused by
   place whatever the language (`has_submenu`). Otherwise it is cancelled (`AXCancel`) and read back closed (`menu_closed`). A
   stop, a take over, sleep, a lost permission and a deadline cancel it too. A menu that cannot be closed is said, with Escape as
@@ -129,7 +135,10 @@ goes now.
   is never followed. An app that took the front is put back, with `away_ms`.
 - **Uncertain by nature.** A posted event has no answer from the app: every such action is `result: "uncertain"`,
   `route: "event_to_pid"`, judged by the next look.
-- **Unproven until a sitting:** whether background windows take posted clicks and drags; whether any app brings itself forward
+- **Unproven until a sitting:** whether background windows take posted clicks and drags (rows: plain views with no
+  Accessibility action, in AppKit (one that takes the first click in a window not in front and one that does not), SwiftUI and
+  Electron test apps, that say in their own label what reached them; and a cell of Numbers clicked by a point, its selection read
+  back); whether any app brings itself forward
   on one (rows: an AppKit, a SwiftUI and an Electron test app, Numbers and Preview, at least 20 posted events each, with another
   app in front); whether Accessibility answers inside a context menu's tracking, and how long `AXShowMenu` holds.
 
