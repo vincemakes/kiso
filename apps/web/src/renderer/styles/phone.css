@@ -47,6 +47,7 @@
 }
 
 @media (pointer: coarse) and (max-width: 863px) {
+	.ph .lab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* a group's line: one line, its newest picture */
 	:root { --gap: 0px; --hd: 54px; --st: calc(env(safe-area-inset-top, 0px) + var(--vl, 0px)); --sb: env(safe-area-inset-bottom, 0px); --foot: calc(8px + var(--sb)); }
 	:root.keys { --sb: 0px; }
 	body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
