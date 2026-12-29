@@ -6,10 +6,11 @@ import { Answer, CopyButton } from "./Answer.js";
 import { MeAttachments } from "./Attachments.js";
 import { Approval } from "./Approval.js";
 import { ForkContext, OursContext, RunContext, WorkContext } from "./links.js";
-import { madeIn } from "../rail/derive.js";
+import { madeIn, placedIn } from "../rail/derive.js";
+import { RootContext } from "./root.js";
 import { useNow } from "./useNow.js";
 import { Process } from "./Process.js";
-import { focusOf, nameOf, Picture } from "./Artifacts.js";
+import { focusOf, nameOf, Picture, PlacedContext } from "./Artifacts.js";
 import { artifactIcon, Check, Copy, Fork, I, Warn } from "./Icons.js";
 import { spanOf, type Held } from "../state/wait.js";
 import { useOpenArtifact } from "./Lightbox.js";
@@ -68,10 +69,11 @@ function ReplyActs({ turn, text }: { readonly turn: TurnModel; readonly text: st
 	);
 }
 
-/** What the run made, by the Outputs' rule, once each and in the order reached, after its answer; opened the one way. */
-function Made({ turn }: { readonly turn: TurnModel }): ReactNode {
+/** What the run made, by the Outputs' rule, once each and in the order reached, after its answer, but what its words drew in place; opened the one way. */
+function Made({ turn, placed }: { readonly turn: TurnModel; readonly placed: ReturnType<typeof placedIn> }): ReactNode {
 	const open = useOpenArtifact();
-	const made = madeIn(turn, useContext(OursContext));
+	const drawn = new Set([...placed.values()].flat().map(focusOf));
+	const made = madeIn(turn, useContext(OursContext)).filter((a) => !drawn.has(focusOf(a)));
 	if (made.length === 0) return null;
 	return (
 		<div className="made" data-kind="made">
@@ -152,8 +154,10 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 	if (live) fresh.current = true;
 	// the footer closes a run once its answer is drawn to the end, not while the steady release is still writing it
 	const [drawn, setDrawn] = useState(true);
+	const placed = placedIn(turn, useContext(OursContext), useContext(RootContext));
 	return (
 		<RunContext.Provider value={turn.id}>
+			<PlacedContext.Provider value={placed}>
 			<div className={fresh.current ? "turn fresh" : "turn"} data-turn={turn.id} data-open={turn.phase === "running" ? "1" : undefined}>
 			<MeAttachments pictures={turn.pictures} files={turn.files} />
 			<div className="asked">
@@ -170,12 +174,13 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 				<Approval key={ask.id} ask={ask} items={turn.items} onAnswer={interrupted ? null : onAnswer} />
 			))}
 			{live && turn.wait?.held != null && onStall !== undefined ? <StallCard key={turn.wait.attempt} held={turn.wait.held} onStall={onStall} /> : null}
-			{answer !== null ? <Answer text={answer.text} live={live} onSettled={setDrawn} /> : null}
+			{answer !== null ? <Answer text={answer.text} live={live} onSettled={setDrawn} files={placed.get(answer.id)} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <RunEnd turn={turn} last={last === true} /> : null}
-			{turn.phase === "ended" && !live && (answer === null || drawn) ? <Made turn={turn} /> : null}
+			{turn.phase === "ended" && !live && (answer === null || drawn) ? <Made turn={turn} placed={placed} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <Footer turn={turn} /> : null}
 			{turn.phase === "ended" && !live && (answer === null || drawn) ? <ReplyActs turn={turn} text={answer?.text ?? ""} /> : null}
 			</div>
+			</PlacedContext.Provider>
 		</RunContext.Provider>
 	);
 }, (a, b) => a.turn === b.turn && a.rev === b.rev && a.tasks === b.tasks && a.interrupted === b.interrupted && a.last === b.last);

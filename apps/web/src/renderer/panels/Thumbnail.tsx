@@ -2,9 +2,8 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import type { FileReply } from "../../shared/files.js";
 import { fetchFile } from "../state/api.js";
 import { Markdown } from "../stream/Answer.js";
-import { useImageSrc } from "../stream/Artifacts.js";
+import { useImageSrc, usePreview } from "../stream/Artifacts.js";
 import { FileIcon } from "../stream/links.js";
-import { usePreview } from "./Open.js";
 import { here } from "./Preview.js";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
