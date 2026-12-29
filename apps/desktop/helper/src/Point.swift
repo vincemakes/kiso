@@ -167,7 +167,11 @@ enum Point {
 			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "uncertain", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
 		}
 		defer { back() }
+		#if KISO_LAB
+		Thread.sleep(forTimeInterval: Lab.focusWait)
+		#else
 		Thread.sleep(forTimeInterval: 0.03)
+		#endif
 		// a stop between events leaves no button down: the open down gets its up, where it was pressed
 		let stopped = { (i: Int, out: [String: Any]) -> [String: Any] in
 			if let up = ending(Array(events.prefix(i))) { up.postToPid(pid) }
