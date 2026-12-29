@@ -412,6 +412,29 @@ expect(facts["default_button"] as? Int == 2 && (facts["window_size"] as? [Double
 let noFacts = Look.facts([1: held(11)], default: AXUIElementCreateApplication(13), size: nil)
 expect(noFacts["default_button"] is NSNull && noFacts["window_size"] is NSNull, "null when the button is not in the outline, and with no picture")
 
+// E3: the window in front at a point, the helper's own overlay left out; a point refused unless all holds; the events themselves
+let wl = { (pid: Int32, id: Int, x: Double, y: Double, wd: Double, ht: Double) -> [String: Any] in [kCGWindowOwnerPID as String: pid, kCGWindowNumber as String: id, kCGWindowOwnerName as String: "x", kCGWindowBounds as String: ["X": x, "Y": y, "Width": wd, "Height": ht]] }
+let stack = [wl(getpid(), 1, 0, 0, 500, 500), wl(7, 2, 300, 300, 200, 200), wl(8, 3, 0, 0, 800, 800)]
+expect(Point.top(at: CGPoint(x: 100, y: 100), in: stack, ignoring: getpid())?.id == 3 && Point.top(at: CGPoint(x: 350, y: 350), in: stack, ignoring: getpid())?.id == 2, "the window in front at a point, our overlay not counted")
+let frame = CGRect(x: 100, y: 50, width: 600, height: 400)
+let allowed = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)
+expect(allowed == nil, "a point in an unmoved, uncovered window with nothing to use there may go")
+let why = { (r: [String: Any]?) in r?["why"] as? String ?? r?["error"] as? String ?? "" }
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: false, top: 9, page: 9, hit: .nothing)) == "no_picture", "not without the picture's look")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame.offsetBy(dx: 5, dy: 0), looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)) == "moved", "not after the window moved")
+expect(why(Point.refusal(point: CGPoint(x: 700, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)) == "outside_window", "not outside the window")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 4, page: 9, hit: .nothing)) == "covered", "not where something covers it")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .password)) == "password_field", "never into a password field")
+let useIt = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .use(4))
+expect(why(useIt) == "use_element" && useIt?["element_index"] as? Int == 4, "a control there is used by its index instead")
+expect(Point.hit(role: "AXButton", subrole: "", actions: [kAXPressAction], settable: false, index: 2) == .use(2) && Point.hit(role: "AXGroup", subrole: "", actions: [kAXShowMenuAction], settable: false, index: nil) == .nothing && Point.hit(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1) == .password, "what counts as a control to use")
+let dbl = Point.events(.left, count: 2, at: CGPoint(x: 150, y: 60), window: 42)
+expect(dbl.map { $0.type } == [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp] && dbl.map { $0.getIntegerValueField(.mouseEventClickState) } == [1, 1, 2, 2] && dbl.allSatisfy { $0.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 42 && $0.flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl]).isEmpty && $0.location == CGPoint(x: 150, y: 60) }, "a double click: two clicks, counted, for the page's window, no modifier")
+let rc = Point.events(.right, count: 1, at: .zero, window: 1)
+expect(rc.map { $0.type } == [.rightMouseDown, .rightMouseUp], "a right click")
+let dr = Point.events(.left, count: 1, at: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 50), window: 1)
+expect(dr.first?.type == .leftMouseDown && dr.last?.type == .leftMouseUp && dr.last?.location == CGPoint(x: 100, y: 50) && dr.dropFirst().dropLast().allSatisfy { $0.type == .leftMouseDragged } && dr.count == 12, "a drag: down, ten steps, up at the end")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -437,7 +460,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 32, out);
+	assert.equal(out.trim().split("\n").length, 44, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

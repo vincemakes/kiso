@@ -5,7 +5,7 @@
 // anyway. `run 2` or `run 3` resumes at that step. It never asks macOS for a permission and never resets one: the end prints the reset
 // for the person's yes. KISO_SITTING_WAIT_MS limits each wait and KISO_SITTING_REHEARSE=1 presses the guide's Continue, to rehearse
 // with no grant.
-// The engine (E1 and E2): look, click, set, menu, type, press and scroll; a click at a point answers NOT_BUILT. KISO_DESKTOP_APP:
+// The engine (E1 to E3): look, click (right, double, at a point), set, menu, type, press, scroll and drag. KISO_DESKTOP_APP:
 // the final build.
 // Opens windows: the mini only.
 import { execFileSync } from "node:child_process";
@@ -395,6 +395,33 @@ if (from === 1) {
 			check(/^ax 0\/5 titles 0 capture false/.test(r.stdout), `from the shell: no Accessibility, no window titles, no capture (${r.stdout.trim()})`);
 			r = await call({ call: "type", page: page.page, snapshot: "s", text: "untargeted" });
 			check(r.error === "NO_TARGET", `type with no target: ${r.error}`);
+		});
+		// E3: right and double click, a point, a drag. The front app, as macOS's own lsappinfo says it (no permission), before and after
+		await part("right and double click, a point, a drag", async () => {
+			const front = () => sh("lsappinfo", ["info", "-only", "name", sh("lsappinfo", ["front"]).stdout.trim()]).stdout.trim();
+			const pressed = (l) => Number(/pressed (\d+)/.exec((l?.rows ?? []).map((x) => `${x.label} ${x.value}`).join(" "))?.[1] ?? -1);
+			const was = front();
+			look = await lookA(true);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right" });
+			check(r.ok === true && (r.menu_items ?? []).length > 0, `a right click on the name field reads its menu and closes it again (${r.route} ${r.error ?? r.effect}, ${(r.menu_items ?? []).length} items)`);
+			look = await lookA(true);
+			const before = pressed(look);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index, count: 2 });
+			await sleep(500);
+			look = await lookA(true);
+			console.log(`MEASURE a double click on Press, as events to A in the background: ${r.route} ${r.error ?? r.effect} ${r.why ?? ""}; A says pressed ${before} then ${pressed(look)}`);
+			check(r.error !== "FRONT_APP_CHANGED" && front() === was, `and the front app stays ${was} (now ${front()})`);
+			const press = row(look, "Press");
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: press.frame[0] + press.frame[2] / 2, y: press.frame[1] + press.frame[3] / 2 });
+			check(r.why === "use_element" && r.element_index === press.element_index, `a point on the Press button: use it by its index (${r.why ?? r.error} ${r.element_index})`);
+			const [w, h] = look.window_size ?? [0, 0];
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: w - 6, y: h - 6 });
+			check(r.ok === true && r.route === "event_to_pid" && front() === was, `a point on the window's bare corner goes as events, the front app unmoved (${r.error ?? r.result} ${r.why ?? ""})`);
+			r = await call({ call: "drag", page: page.page, snapshot: look.snapshot, from: { x: w - 30, y: h - 6 }, to: { x: w - 6, y: h - 6 } });
+			check(r.ok === true && r.effect === "dragged" && front() === was, `a drag along the bare edge goes as events (${r.error ?? r.effect} ${r.why ?? ""})`);
+			look = await lookA(false);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: w - 6, y: h - 6 });
+			check(r.why === "no_picture", `a point against a look with no picture: refused (${r.why ?? r.error})`);
 		});
 
 	}
