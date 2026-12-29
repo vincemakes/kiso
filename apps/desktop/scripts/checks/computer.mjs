@@ -72,6 +72,26 @@ test("main refuses a Kiso Computer that is not its own version", async () => {
 	assert.match(helperRefusal({ ok: true }, "0.2.0") ?? "", /is not this Kiso's/, "one that names no version is refused");
 });
 
+test("the permission guide: the bar's place on any screen, the next step, and when the see-through logo may show", async () => {
+	const { barPlace, listPoint, stepOf, logoShown } = await import("../../dist/computer/place.js");
+	const area = { x: 0, y: 25, width: 1920, height: 1055 };
+	assert.deepEqual(barPlace({ x: 600, y: 100, width: 720, height: 600 }, area), { x: 750, y: 714, width: 420, height: 84 }, "under the window, centred, when there is room");
+	assert.deepEqual(barPlace({ x: 973, y: 30, width: 740, height: 960 }, area), { x: 1133, y: 888, width: 420, height: 84 }, "the mini's window, 60 points above the Dock: over its own bottom edge");
+	assert.equal(barPlace({ x: 1700, y: 100, width: 400, height: 600 }, area).x, 1492, "kept on the display at its right edge");
+	assert.deepEqual(barPlace({ x: 2000, y: 0, width: 700, height: 500 }, { x: 1920, y: 0, width: 1280, height: 800 }), { x: 2140, y: 514, width: 420, height: 84 }, "on a second display, by its own area");
+	assert.deepEqual(listPoint({ x: 973, y: 30, width: 740, height: 960 }), { x: 1417, y: 290 }, "the logo points into the list, in the window's right pane");
+	assert.equal(stepOf({ accessibility: false, screenRecording: false }), "accessibility");
+	assert.equal(stepOf({ accessibility: true, screenRecording: false }), "screenRecording", "one already on: the guide starts at the other");
+	assert.equal(stepOf({ accessibility: false, screenRecording: true }), "accessibility");
+	assert.equal(stepOf({ accessibility: true, screenRecording: true }), "done");
+	const open = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false };
+	assert.equal(logoShown(open, false), true, "Settings open with its one window, no drag: the logo shows the way");
+	assert.equal(logoShown(open, true), false, "never during a drag");
+	assert.equal(logoShown({ ...open, windows: 2 }, false), false, "never while Settings has a sheet (it may be asking for the password)");
+	assert.equal(logoShown({ ...open, password: true }, false), false, "never while macOS's password window is on screen");
+	assert.equal(logoShown({ ok: true, window: null, windows: 0, password: false }, false), false, "nor when Settings is closed");
+});
+
 /** The helper's files but main.swift, compiled with `probe` as its main; what it prints, one row a line. */
 function compiled(probe) {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-helper-probe-"));
@@ -345,6 +365,14 @@ expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/System/Applications/../App
 let said = Helper.keysMessage(["Kiso Proof B"])
 expect(said.contains("Kiso Proof B") && said.contains("does not answer"), "the refusal names the app that does not answer")
 
+// System Settings' windows as any program sees them, for the permission guide: the largest is its window, any other a sheet;
+// macOS's password window is SecurityAgent's
+let win = { (pid: Int32, layer: Int, x: Double, wd: Double) -> [String: Any] in [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowBounds as String: ["X": x, "Y": 30.0, "Width": wd, "Height": 500.0]] }
+let seen = Helper.settings(in: [win(7, 0, 900, 740), win(7, 0, 950, 400), win(9, 1000, 0, 434), win(3, 0, 0, 1000)], settings: 7, agent: 9)
+expect((seen["window"] as? [String: Int])?["width"] == 740 && seen["windows"] as? Int == 2 && seen["password"] as? Bool == true, "the guide sees Settings' window, its sheet, and macOS asking for the password")
+let none = Helper.settings(in: [win(3, 0, 0, 1000)], settings: nil, agent: nil)
+expect(none["window"] is NSNull && none["windows"] as? Int == 0 && none["password"] as? Bool == false, "and Settings closed")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -370,7 +398,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 27, out);
+	assert.equal(out.trim().split("\n").length, 29, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

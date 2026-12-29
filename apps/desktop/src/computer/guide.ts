@@ -1,0 +1,146 @@
+import { BrowserWindow, nativeImage, screen, shell } from "electron";
+import { fileURLToPath } from "node:url";
+import type { Answer, HelperLink } from "./helper.js";
+import { barPlace, listPoint, logoShown, type Permissions, type Settings, type Step, stepOf } from "./place.js";
+
+/**
+ * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
+ * (Not now / Continue); then System Settings opens at the page, a small bar stands under its window, and a see-through logo shows the
+ * way into the list. The person drags the real app in from the bar; the guide sees each grant by itself (the helper's status, which
+ * never makes macOS prompt), turns to the next page, and ends with a tick. Nothing is drawn inside System Settings but the passing
+ * logo, which takes no clicks and is gone during a drag and whenever macOS may ask for a password. Its page has no preload, and says
+ * what the person chose only by its address. Nothing calls this in a normal run.
+ */
+export type Outcome = "done" | "not_now" | "failed";
+export interface GuideOptions {
+	/** Kiso Computer started, and started again if it ends (macOS's "Quit & Reopen" after Screen Recording ends it). */
+	connect: () => Promise<HelperLink | { failed: string }>;
+	/** The copy the person drags in: the very app the permissions are for. */
+	app: string;
+	/** Kiso's logo, as a file nativeImage reads. */
+	icon: string;
+	updated?: boolean;
+	open?: (url: string) => Promise<unknown>;
+	/** Each state shown, for the proofs' pictures. */
+	shown?: (state: string, windows: Record<string, BrowserWindow>) => Promise<void>;
+}
+
+const PANE: Record<Exclude<Step, "done">, string> = { accessibility: "Privacy_Accessibility", screenRecording: "Privacy_ScreenCapture" };
+const page = fileURLToPath(new URL("./guide.html", import.meta.url));
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+function view(name: string, width: number, height: number): BrowserWindow {
+	const card = name === "card";
+	const w = new BrowserWindow({ width, height, show: false, frame: false, transparent: true, resizable: false, hasShadow: false, fullscreenable: false, skipTaskbar: true, focusable: card, alwaysOnTop: !card, webPreferences: { sandbox: true, contextIsolation: true, partition: "kiso-guide" } });
+	if (!card) {
+		w.setAlwaysOnTop(true, "floating");
+		w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+	}
+	if (name === "ghost") w.setIgnoreMouseEvents(true);
+	return w;
+}
+
+export async function guide(o: GuideOptions): Promise<Outcome> {
+	const logo = nativeImage.createFromPath(o.icon);
+	const windows = { card: view("card", 460, 390), bar: view("bar", 420, 84), ghost: view("ghost", 10, 10) };
+	const heard: string[] = [];
+	let dragUntil = 0;
+	for (const [name, w] of Object.entries(windows)) {
+		w.webContents.on("did-navigate-in-page", (_e, url) => {
+			const said = new URL(url).hash.slice(1);
+			if (said !== "drag") return heard.push(said);
+			// at once, while the person's button is still down: the real app, the file the permission is for
+			windows.bar.webContents.startDrag({ file: o.app, icon: logo.resize({ width: 64 }) });
+			dragUntil = Date.now() + 6_000;
+		});
+		await w.loadFile(page, { hash: name });
+		await w.webContents.executeJavaScript(`kiso.logo(${JSON.stringify(logo.resize({ width: 184 }).toDataURL())}, ${o.updated === true})`);
+	}
+	const say = (w: BrowserWindow, js: string): Promise<unknown> => w.webContents.executeJavaScript(`kiso.${js}`).catch(() => undefined);
+	const shown = async (state: string): Promise<void> => void (await o.shown?.(state, windows));
+	const hear = async (...want: string[]): Promise<string> => {
+		for (;;) {
+			const at = heard.findIndex((h) => want.includes(h));
+			if (at >= 0) return heard.splice(at, 1)[0] as string;
+			await sleep(50);
+		}
+	};
+	let link = await o.connect();
+	const call = async (req: Record<string, unknown>): Promise<Answer> => {
+		if (!("failed" in link)) {
+			const a = await link.call(req);
+			if (a.error !== "HELPER_GONE") return a;
+		}
+		link = await o.connect();
+		return "failed" in link ? { ok: false, error: "HELPER_GONE" } : link.call(req);
+	};
+	const end = (out: Outcome): Outcome => {
+		for (const w of Object.values(windows)) w.destroy();
+		if (!("failed" in link)) link.close();
+		return out;
+	};
+	if ("failed" in link) return end("failed");
+
+	const ask = async (mode: string): Promise<boolean> => {
+		windows.bar.hide();
+		windows.ghost.hide();
+		await say(windows.card, `card(${JSON.stringify(mode)})`);
+		windows.card.center();
+		windows.card.show();
+		await shown(`card-${mode}`);
+		const choice = await hear("continue", "not-now");
+		windows.card.hide();
+		return choice === "continue";
+	};
+	if (!(await ask(o.updated === true ? "updated" : "first"))) return end("not_now");
+
+	let perms = (await call({ call: "status" })) as Permissions;
+	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
+		await (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
+		await say(windows.bar, `step(${JSON.stringify(step)})`);
+		let tick = 0, gone = 0, way = "";
+		for (; stepOf(perms) === step; tick++) {
+			const s = (await call({ call: "settings" })) as Settings;
+			if (s.window == null) {
+				// System Settings closed half way: asked again, and opened again on Continue
+				if (++gone < 15) {
+					await sleep(100);
+					continue;
+				}
+				if (!(await ask("closed"))) return end("not_now");
+				await (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
+				gone = 0;
+				continue;
+			}
+			gone = 0;
+			const bar = barPlace(s.window, screen.getDisplayMatching(s.window).workArea);
+			windows.bar.setBounds(bar);
+			if (!windows.bar.isVisible()) {
+				windows.bar.showInactive();
+				await shown(`bar-${step}`);
+			}
+			if (logoShown(s, Date.now() < dragUntil)) {
+				const to = listPoint(s.window), from = { x: bar.x + 52, y: bar.y + 42 };
+				const box = { x: Math.min(from.x, to.x) - 60, y: Math.min(from.y, to.y) - 60, width: Math.abs(from.x - to.x) + 120, height: Math.abs(from.y - to.y) + 120 };
+				const next = JSON.stringify([from.x - box.x, from.y - box.y, to.x - box.x, to.y - box.y]);
+				if (next !== way) {
+					windows.ghost.setBounds(box);
+					await say(windows.ghost, `way(${next})`);
+					way = next;
+				}
+				if (!windows.ghost.isVisible()) {
+					windows.ghost.showInactive();
+					await shown(`logo-${step}`);
+				}
+			} else windows.ghost.hide();
+			if (tick % 10 === 0) perms = (await call({ call: "status" })) as Permissions;
+			await sleep(100);
+		}
+		windows.ghost.hide();
+		await say(windows.bar, `done(${JSON.stringify(step)})`);
+	}
+	await say(windows.bar, "finish()");
+	if (windows.bar.isVisible()) await shown("finish");
+	await sleep(1_600);
+	return end("done");
+}

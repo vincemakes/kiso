@@ -122,10 +122,10 @@ final class Helper {
 		let gate = given ?? (Helper.actions.contains(call) ? arrive(req) : nil)
 		defer { if let gate { flights.end(gate) } }
 		let (sleeping, lost) = locked { (asleep, gone) }
-		if sleeping && !["hello", "status"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
-		if let g = lost, !["hello", "status", "recheck", "list", "revoke"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
+		if sleeping && !["hello", "status", "settings"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
+		if let g = lost, !["hello", "status", "recheck", "list", "revoke", "settings"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
 		let conversation = req["conversation"] as? String ?? ""
-		if conversation.isEmpty && !["hello", "status", "recheck"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
+		if conversation.isEmpty && !["hello", "status", "recheck", "settings"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
 		switch call {
 		case "hello": return ["ok": true, "helper": "kiso-computer-1", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
 		case "status":
@@ -140,6 +140,10 @@ final class Helper {
 				if now["accessibility"] == true && now["screenRecording"] == true { gone = nil }
 				return ["ok": gone == nil, "permissions": now]
 			}
+		case "settings":
+			let pid = { (b: String) in NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.processIdentifier }
+			return Helper.settings(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
+				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"))
 		case "list":
 			let granted = locked { grants[conversation] ?? [:] }
 			return ["ok": true, "apps": NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { app -> [String: Any] in

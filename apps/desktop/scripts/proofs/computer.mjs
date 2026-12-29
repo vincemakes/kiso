@@ -53,7 +53,7 @@ check(sh("codesign", ["--verify", "--deep", "--strict", HELPER]).status === 0 &&
 check(new RegExp(`Identifier=${HELPER_ID}\\n`).test(signed(HELPER)) && /flags=0x\w+\([^)]*runtime/.test(signed(HELPER)), "Kiso Computer is its own program, hardened");
 check(!/<key>/.test(rightsOf(HELPER)), `Kiso Computer has no entitlement (${rightsOf(HELPER).match(/<key>[^<]+/g) ?? "none"})`);
 const held = readdirSync(HELPER, { recursive: true }).filter((f) => !f.startsWith("Contents/_CodeSignature")).sort();
-check(JSON.stringify(held) === JSON.stringify(["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Kiso Computer", "Contents/Resources", "Contents/Resources/peer.json"]), `it holds its program, its Info.plist and its pins, and nothing else: ${held.join(", ")}`);
+check(JSON.stringify(held) === JSON.stringify(["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Kiso Computer", "Contents/Resources", "Contents/Resources/icon.icns", "Contents/Resources/peer.json"]), `it holds its program, its Info.plist, Kiso's icon and its pins, and nothing else: ${held.join(", ")}`);
 const linked = sh("otool", ["-L", program(HELPER)]).stdout.split("\n").slice(1).map((l) => l.trim().split(" ")[0]).filter(Boolean);
 check(linked.length > 0 && linked.every((l) => l.startsWith("/System/") || l.startsWith("/usr/lib/")), `it links the system's libraries only: ${linked.filter((l) => !l.startsWith("/System/") && !l.startsWith("/usr/lib/")).join(", ") || "yes"}`);
 const pins = JSON.parse(readFileSync(join(HELPER, "Contents/Resources/peer.json"), "utf8"));

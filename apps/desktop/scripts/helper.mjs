@@ -21,8 +21,13 @@ export function buildHelper(into, version) {
 	for (const d of [macos, resources]) mkdirSync(d, { recursive: true });
 	const work = mkdtempSync(join(tmpdir(), "kiso-helper-build-"));
 	const sources = readdirSync(join(here, "src")).filter((f) => f.endsWith(".swift")).map((f) => join(here, "src", f));
+	// Kiso's own icon, so that the person finds it in System Settings' lists; a new icon is a new bundle, so a new cdhash
+	const icons = join(work, "icon.iconset");
+	mkdirSync(icons);
+	for (const n of [16, 32, 128, 256, 512]) for (const x of [1, 2]) run("sips", ["-z", String(n * x), String(n * x), join(here, "../../web/resources/icon.png"), "--out", join(icons, `icon_${n}x${n}${x === 2 ? "@2x" : ""}.png`)]);
+	run("iconutil", ["-c", "icns", icons, "-o", join(resources, "icon.icns")]);
 	run("xcrun", ["swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos15", "-module-cache-path", join(work, "cache"), ...sources, "-o", join(macos, "Kiso Computer")]);
-	writeFileSync(join(app, "Contents/Info.plist"), plist({ CFBundleIdentifier: HELPER_ID, CFBundleName: "Kiso Computer", CFBundleDisplayName: "Kiso Computer", CFBundleExecutable: "Kiso Computer", CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "15.0", LSUIElement: true, NSPrincipalClass: "NSApplication" }));
+	writeFileSync(join(app, "Contents/Info.plist"), plist({ CFBundleIdentifier: HELPER_ID, CFBundleName: "Kiso Computer", CFBundleDisplayName: "Kiso Computer", CFBundleExecutable: "Kiso Computer", CFBundleIconFile: "icon", CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "15.0", LSUIElement: true, NSPrincipalClass: "NSApplication" }));
 	rmSync(work, { recursive: true, force: true });
 	return app;
 }

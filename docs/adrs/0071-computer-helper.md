@@ -17,7 +17,9 @@
 ## 1. One program
 
 `Contents/Helpers/Kiso Computer.app` (`work.kiso.desktop.computer`, `LSUIElement`) holds the socket, the peer check, the list and every
-refusal. It is hardened, has **no entitlement**, links only `/System` and `/usr/lib`, and holds its program, its Info.plist and its pins.
+refusal. It is hardened, has **no entitlement**, links only `/System` and `/usr/lib`, and holds its program, its Info.plist, its pins
+and Kiso's icon. The icon is there so that the person can find it in System Settings' lists (at the sitting they could not). Any change
+to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made before the change no longer applies.
 
 - **Who holds the permissions.** Main starts Kiso Computer through LaunchServices (`open -g -n -a`), so macOS counts it as its own
   responsible program. Started from a shell, it would read the shell's host's permissions instead. That is not enough inside
@@ -109,6 +111,26 @@ answer, `PEER_REFUSED` with why:
   permission is never an empty window.
 - **Sleep:** on sleep every page is dropped and calls answer `ASLEEP`, `uncertain`, until wake.
 - Then the engine. Until it lands: `NOT_BUILT`.
+
+## 3a. The permission guide (owner-approved 2026-12-29)
+
+On the model's first real use of an app, or when macOS asks again after an update, Kiso shows a card (Not now / Continue).
+Continue opens System Settings at Accessibility, and a small Kiso bar stands under its window. A see-through logo shows the way
+into the list, and the person drags the real app in from the bar: the copy above, the very file the grant is for. Kiso sees the
+grant by itself, turns to Screen Recording for one more drag, then shows a tick, and the task goes on.
+
+- **Where the window is:** the helper's `settings` call reads System Settings' windows from the window list, which needs no
+  permission. It gives their places, a second window (a sheet), and whether macOS's password window is up. The bar follows the
+  window, stands on its display, and goes over the window's own bottom edge when there is no room under it.
+- **Nothing in System Settings but the passing logo.** Its window takes no clicks and is never key, at floating level, so it is
+  always below macOS's password window. It shows only while Settings has its one window and macOS asks for no password, and never
+  during a drag.
+- **Grants are seen by `status`,** which reads both afresh in a new process and never asks macOS to prompt. If macOS ends the
+  helper ("Quit & Reopen" after Screen Recording), the guide starts it again.
+- **The page has no preload.** It tells main what the person chose only through its address (`#continue`, `#not-now`, `#drag`);
+  main then starts the drag of the file itself.
+- **Unproven until the sitting:** that both pages take the drop on macOS 27.3. No macOS 26 machine has been tried. If a page
+  refuses the drop, the fallback is the + button with the copy shown in Finder, and nothing else is built until then.
 
 ## 4. What stays open
 
