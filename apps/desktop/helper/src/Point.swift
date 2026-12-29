@@ -49,9 +49,13 @@ enum Point {
 	struct Facts { let role: String, subrole: String, actions: [String], settable: Bool, index: Int?; var text = false }
 
 	/// Editable text: one rule for it, whichever way it is named (the lead, 2026-12-30). At a point it is a control; by index a click
-	/// only focuses it through Accessibility, and a double, a right click or a drag is refused in the words a point gets.
+	/// only focuses it through Accessibility, and a double, a right click or a drag is refused; never with "use its index", which by index would send it in a circle.
 	static func editable(role: String, text: Bool) -> Bool { text || ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) }
 	static func editable(_ held: Held) -> Bool { editable(role: held.fields.role, text: AX.settable(held.element, kAXSelectedTextAttribute)) }
+	/// By index there is no other entry to send the model to: what Kiso does not send, in words already approved (main's WHY).
+	static func textByIndex(_ i: Int) -> [String: Any] {
+		Act.fail("REFUSED", ["why": "events_not_proven", "element_index": i, "message": "Kiso Computer does not send that to editable text."])
+	}
 	static func useElement(_ i: Int?) -> [String: Any] {
 		Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
 	}
@@ -252,12 +256,23 @@ enum Point {
 
 	/// A click (right, double, at a point) or a drag that Accessibility cannot do, as events to the app's process.
 	static func act(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
+		byIndex(acted(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover), req)
+	}
+	/// A refusal that says "use the controls by their index" is a circle for a call that named an index: there it is what Kiso
+	/// does not send, in approved words, the first why kept as the cause
+	static func byIndex(_ out: [String: Any], _ req: [String: Any]) -> [String: Any] {
+		guard [req["target"], req["from"], req["to"]].contains(where: { $0 is Int }), ["focus_refused", "behind_unavailable", "use_element"].contains(out["why"] as? String ?? ""),
+			out["result"] as? String != "uncertain" else { return out }   // an uncertain answer is worded by main, without the message
+		var o = out; o["cause"] = out["why"]; o["why"] = "events_not_proven"; o["message"] = "Kiso Computer does not send that here."
+		return o
+	}
+	static func acted(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
 		let button = Button(rawValue: req["button"] as? String ?? "left") ?? .left, count = req["count"] as? Int ?? 1, item = req["item"] as? String
 		// only a proof names these (its list of what it measures); the model's tool never sends the key
 		let proof = Set(req["proof"] as? [String] ?? [])
 		if button == .right && !proof.contains("menu") { return noMenus }
 		if call == "click", let t = req["target"] as? Int, let held = snap.elements[t] {
-			if editable(held) { return useElement(t) }   // a double or a right click into editable text, as at a point
+			if editable(held) { return textByIndex(t) }   // a double or a right click into editable text, refused as at a point
 			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, conversation: page.conversation, item: item, gate: gate) { return done }
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
@@ -278,7 +293,7 @@ enum Point {
 				guard let held = snap.elements[t] else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 				if let why = Look.stale(held, window: page.window, byPoint: true) { return .failure(Refusal(Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]))) }
 				if held.fields.masked { return .failure(Refusal(Act.fail("REFUSED", ["why": "password_field"]))) }
-				if editable(held) { return .failure(Refusal(useElement(t))) }   // a drag from or to editable text, as at a point
+				if editable(held) { return .failure(Refusal(textByIndex(t))) }   // a drag from or to editable text, refused as at a point
 				let c = CGPoint(x: held.frame.midX, y: held.frame.midY)
 				let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
 				return uncovered || top(at: on, in: list, of: page.pid)?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
