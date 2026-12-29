@@ -31,8 +31,11 @@ enum Apps {
 
 	/// What an app may be granted at most: nil (refused, and why), look, or use.
 	static func ceiling(_ app: NSRunningApplication, kiso: String) -> (Level?, Refusal?) {
-		let id = app.bundleIdentifier ?? ""
-		let url = app.bundleURL ?? URL(fileURLWithPath: "/")
+		ceiling(id: app.bundleIdentifier ?? "", url: app.bundleURL ?? URL(fileURLWithPath: "/"), kiso: kiso)
+	}
+
+	/// The same from the bundle on disk, so that an app may be judged before it is started.
+	static func ceiling(id: String, url: URL, kiso: String) -> (Level?, Refusal?) {
 		if id.hasPrefix("work.kiso.") || url.path.hasPrefix(kiso + "/") || url.path == kiso { return (nil, .kiso) }
 		let plist = Bundle(url: url)?.infoDictionary ?? [:]
 		let category = plist["LSApplicationCategoryType"] as? String ?? ""
@@ -99,5 +102,23 @@ extension Helper {
 		if read() == true { return false }
 		set()
 		return true
+	}
+
+	/// An app judged before Kiso starts it, from its bundle on disk, by bundle id, path or name: what it may be granted at most, as
+	/// list says it. Its signature is checked only when it is granted, since that is when its running code is known.
+	static func judge(_ req: [String: Any], kiso: String) -> [String: Any] {
+		let fm = FileManager.default
+		var url: URL?
+		if let b = req["bundle_id"] as? String { url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) }
+		else if let p = req["path"] as? String, p.hasSuffix(".app"), fm.fileExists(atPath: p) { url = URL(fileURLWithPath: p) }
+		else if let n = req["name"] as? String, !n.contains("/") {
+			url = ["/Applications", "/System/Applications", "/System/Applications/Utilities", fm.homeDirectoryForCurrentUser.path + "/Applications"]
+				.map { URL(fileURLWithPath: $0).appendingPathComponent(n + ".app") }.first { fm.fileExists(atPath: $0.path) }
+		}
+		guard let url, let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return ["ok": false, "error": "NOT_FOUND"] }
+		let (top, why) = Apps.ceiling(id: id, url: url.resolvingSymlinksInPath(), kiso: kiso)
+		let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? url.deletingPathExtension().lastPathComponent
+		return ["ok": true, "name": name, "bundle_id": id, "path": url.path, "at_most": top?.rawValue ?? "no", "refused": why?.rawValue ?? NSNull(),
+			"running": !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty]
 	}
 }

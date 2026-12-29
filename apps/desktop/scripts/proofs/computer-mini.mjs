@@ -24,6 +24,10 @@ const apps = join(homedir(), "Applications"); // where System Settings' app pick
 const COPY = join(homedir(), "Library/Application Support/Kiso/Kiso Computer.app");
 const A = { id: "test.kiso-proof.a", app: join(apps, "Kiso Proof A.app") };
 const B = { id: "test.kiso-proof.b", app: join(apps, "Kiso Proof B.app") };
+// E3's front-app rows, one app of each kind: SwiftUI and Electron test apps (A is the AppKit one), Numbers, Preview with a picture
+const S = { id: "test.kiso-proof.s", app: join(apps, "Kiso Proof S.app") };
+const E = { id: "test.kiso-proof.e", app: join(apps, "Kiso Proof E.app") };
+const PICTURE = join(lab, "picture.png");
 
 if (process.argv[2] === "setup") {
 	mkdirSync(lab, { recursive: true });
@@ -33,6 +37,18 @@ if (process.argv[2] === "setup") {
 	// the test apps are kept when they are there: the grants of an earlier sitting may name them
 	if (!existsSync(A.app)) testApp(lab, apps, "Kiso Proof A", A.id);
 	if (!existsSync(B.app)) testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
+	if (!existsSync(S.app)) testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
+	if (!existsSync(E.app)) {
+		// Electron as it ships, with a page of its own: a window with a button and a counter
+		sh("cp", ["-R", join(import.meta.dirname, "../../node_modules/electron/dist/Electron.app"), E.app]);
+		mkdirSync(join(E.app, "Contents/Resources/app"), { recursive: true });
+		writeFileSync(join(E.app, "Contents/Resources/app/package.json"), `{"name":"kiso-proof-e","main":"main.js"}\n`);
+		writeFileSync(join(E.app, "Contents/Resources/app/main.js"), `const { app, BrowserWindow } = require("electron");\napp.whenReady().then(() => new BrowserWindow({ width: 360, height: 240, title: "Kiso Proof E" }).loadURL("data:text/html,<p id=n>pressed 0</p><button onclick=\\"n.textContent='pressed '+(++c)\\">Press</button><script>let c=0</script>"));\n`);
+		sh("plutil", ["-replace", "CFBundleIdentifier", "-string", E.id, join(E.app, "Contents/Info.plist")]);
+		sh("plutil", ["-replace", "CFBundleName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
+		sh("codesign", ["--force", "--deep", "--sign", "-", E.app]);
+	}
+	if (!existsSync(PICTURE)) sh("cp", [join(import.meta.dirname, "../../../web/resources/icon.png"), PICTURE]);
 	const cd = /CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", helperOf(sitting)]).stderr)?.[1];
 	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
 	process.exit(0);
@@ -396,34 +412,98 @@ if (from === 1) {
 			r = await call({ call: "type", page: page.page, snapshot: "s", text: "untargeted" });
 			check(r.error === "NO_TARGET", `type with no target: ${r.error}`);
 		});
-		// E3: right and double click, a point, a drag. The front app, as macOS's own lsappinfo says it (no permission), before and after
+		// E3: right and double click, a point, a drag. Points and right clicks go only with a proof's flags (they answer NOT_BUILT to
+		// the model's tool until this sitting has shown them); a point is in the picture's own pixels. The front app as macOS's own
+		// lsappinfo says it (no permission), before and after
+		const front = () => sh("lsappinfo", ["info", "-only", "name", sh("lsappinfo", ["front"]).stdout.trim()]).stdout.trim();
 		await part("right and double click, a point, a drag", async () => {
-			const front = () => sh("lsappinfo", ["info", "-only", "name", sh("lsappinfo", ["front"]).stdout.trim()]).stdout.trim();
 			const pressed = (l) => Number(/pressed (\d+)/.exec((l?.rows ?? []).map((x) => `${x.label} ${x.value}`).join(" "))?.[1] ?? -1);
 			const was = front();
 			look = await lookA(true);
+			const px = (l) => (l.images?.[0]?.width ?? 0) / Math.max(1, l.window_size?.[0] ?? 1);
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right" });
-			check(r.ok === true && (r.menu_items ?? []).length > 0, `a right click on the name field reads its menu and closes it again (${r.route} ${r.error ?? r.effect}, ${(r.menu_items ?? []).length} items)`);
+			check(r.error === "NOT_BUILT" && r.why === "menus_not_proven", `a right click from the model's tool: not yet (${r.error} ${r.why})`);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", proof: ["menu"] });
+			records["right click, A's name field"] = { route: r.route, effect: r.effect ?? r.error, show_menu_ms: r.show_menu_ms, menu_open_ms: r.menu_open_ms, menu_closed: r.menu_closed, items: (r.menu_items ?? []).length };
+			console.log(`MEASURE AXShowMenu returned after ${r.show_menu_ms} ms (1000 or more: it waits inside the menu's tracking); the menu was open ${r.menu_open_ms} ms`);
+			check(r.ok === true && (r.menu_items ?? []).length > 0 && r.menu_closed === true && front() === was, `a right click on the name field reads its menu and closes it again, read back closed (${r.route} ${r.error ?? r.effect}, ${(r.menu_items ?? []).length} items)`);
+			const sub = (r.menu_items ?? []).find((x) => x.refused === "has_submenu");
+			if (sub) {
+				r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", item: sub.name, proof: ["menu"] });
+				check(r.why === "has_submenu" && r.menu_closed === true, `an item with a menu of its own (${sub.name}) is refused by place, and the menu closed (${r.why ?? r.error})`);
+			} else skip("an item with a menu of its own", "the field's menu has none");
 			look = await lookA(true);
 			const before = pressed(look);
-			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index, count: 2 });
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index, count: 2, proof: ["events"] });
 			await sleep(500);
 			look = await lookA(true);
 			console.log(`MEASURE a double click on Press, as events to A in the background: ${r.route} ${r.error ?? r.effect} ${r.why ?? ""}; A says pressed ${before} then ${pressed(look)}`);
 			check(r.error !== "FRONT_APP_CHANGED" && front() === was, `and the front app stays ${was} (now ${front()})`);
-			const press = row(look, "Press");
-			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: press.frame[0] + press.frame[2] / 2, y: press.frame[1] + press.frame[3] / 2 });
-			check(r.why === "use_element" && r.element_index === press.element_index, `a point on the Press button: use it by its index (${r.why ?? r.error} ${r.element_index})`);
+			const press = row(look, "Press"), k2 = px(look);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: (press.frame[0] + press.frame[2] / 2) * k2, y: (press.frame[1] + press.frame[3] / 2) * k2, proof: ["events"] });
+			check(r.why === "use_element" && r.element_index === press.element_index, `a point on the Press button, in the picture's pixels: use it by its index (${r.why ?? r.error} ${r.element_index})`);
 			const [w, h] = look.window_size ?? [0, 0];
-			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: w - 6, y: h - 6 });
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: (w - 6) * k2, y: (h - 6) * k2 });
+			check(r.error === "NOT_BUILT" && r.why === "events_not_proven", `a point from the model's tool: not yet (${r.error} ${r.why})`);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: (w - 6) * k2, y: (h - 6) * k2, proof: ["events"] });
 			check(r.ok === true && r.route === "event_to_pid" && front() === was, `a point on the window's bare corner goes as events, the front app unmoved (${r.error ?? r.result} ${r.why ?? ""})`);
-			r = await call({ call: "drag", page: page.page, snapshot: look.snapshot, from: { x: w - 30, y: h - 6 }, to: { x: w - 6, y: h - 6 } });
+			r = await call({ call: "drag", page: page.page, snapshot: look.snapshot, from: { x: (w - 30) * k2, y: (h - 6) * k2 }, to: { x: (w - 6) * k2, y: (h - 6) * k2 }, proof: ["events"] });
 			check(r.ok === true && r.effect === "dragged" && front() === was, `a drag along the bare edge goes as events (${r.error ?? r.effect} ${r.why ?? ""})`);
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: (press.frame[0] + 2) * k2, y: (press.frame[1] - 8) * k2, proof: ["events"] });
+			console.log(`MEASURE a point just above Press, after the clicks changed its counter nearby: ${r.error ?? r.result} ${r.why ?? ""} ${r.changed ?? ""}`);
 			look = await lookA(false);
-			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: w - 6, y: h - 6 });
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, x: (w - 6) * k2, y: (h - 6) * k2, proof: ["events"] });
 			check(r.why === "no_picture", `a point against a look with no picture: refused (${r.why ?? r.error})`);
 		});
-
+		// E3's front-app rows: at least 20 posted events into each kind of app, with another app in front. 0 changes in all of them
+		// turns points on (with detect-and-undo as the net); one or more turns them on only for the apps that had none. Putting the
+		// person's app back is itself an activation: how long theirs was away is recorded
+		await say(1, "Hands off the mouse and keyboard for about two minutes.");
+		const kinds = [
+			["AppKit", A.id, "Kiso Proof A", () => undefined],
+			["SwiftUI", S.id, "Kiso Proof S", () => sh("open", ["-g", "-n", S.app]), `${S.app}/Contents/MacOS/t`],
+			["Electron", E.id, "Kiso Proof E", () => sh("open", ["-g", "-n", E.app]), `${E.app}/Contents/MacOS/Electron`],
+			["Numbers", "com.apple.iWork.Numbers", "Numbers", () => sh("open", ["-g", "-a", "Numbers"]), "/Applications/Numbers.app/Contents/MacOS/Numbers"],
+			["Preview", "com.apple.Preview", "Preview", () => sh("open", ["-g", "-a", "Preview", PICTURE]), "/System/Applications/Preview.app/Contents/MacOS/Preview"],
+		];
+		for (const [kind, id, name, start, binary] of kinds) {
+			// an app this run started is stopped again by its pid; one that was running already is left as it was
+			const had = binary ? pidsOf(binary) : [];
+			await part(`the front app, ${kind}`, async () => {
+				start();
+				await sleep(4_000);
+				if (front() === name) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
+				const was = front();
+				await call({ call: "grant", bundle_id: id, level: "use", adhoc: true });
+				let p = { ok: false };
+				for (let i = 0; i < 5 && p.ok !== true; i++) { p = await call({ call: "open", bundle_id: id }); if (p.ok !== true) await sleep(1_000); }
+				if (p.ok !== true) return skip(`the front app, ${kind}`, `open: ${p.error} ${p.why ?? ""}`);
+				const seen = { kind, before: was, sent: 0, changes: 0, away_ms: [], refused: {}, other: [] };
+				let l = await call({ call: "look", page: p.page, picture: true }), at = 0;
+				const [w, h] = l.window_size ?? [0, 0];
+				const spots = [[w - 6, h - 6], [w / 2, h - 6], [6, h - 6], [w - 6, h / 2], [w / 2, h / 2]];
+				for (let i = 0; i < 40 && seen.sent < 20 && at < spots.length; i++) {
+					const s2 = (l.images?.[0]?.width ?? 0) / Math.max(1, l.window_size?.[0] ?? 1);
+					const c = await call({ call: "click", page: p.page, snapshot: l.snapshot, x: spots[at][0] * s2, y: spots[at][1] * s2, proof: ["events"] });
+					if (c.ok === true) seen.sent += 2;
+					else if (c.error === "FRONT_APP_CHANGED") { seen.changes++; seen.away_ms.push(c.away_ms); break; }
+					else {
+						seen.refused[c.why ?? c.error] = (seen.refused[c.why ?? c.error] ?? 0) + 1;
+						if (c.error === "STALE_SNAPSHOT") l = await call({ call: "look", page: p.page, picture: true });
+						else at++;
+					}
+					if (front() !== was) { seen.changes++; seen.other.push(front()); break; }
+				}
+				seen.after = front();
+				records[`front app, ${kind}`] = seen;
+				console.log(`MEASURE ${kind}: ${seen.sent} events sent, ${seen.changes} front-app changes, away ${seen.away_ms.join(", ") || "-"} ms, refused ${JSON.stringify(seen.refused)}`);
+				check(seen.sent >= 20 && seen.changes === 0, `${kind}: ${seen.sent} posted events with ${was} in front, and it stayed in front (${seen.after})`);
+				await call({ call: "close", page: p.page });
+			});
+			await call({ call: "revoke", bundle_id: id });
+			if (binary) for (const pid of pidsOf(binary)) if (!had.includes(pid)) quit(pid);
+		}
+		await say(1, "Thank you: the next step comes in a moment.");
 	}
 	records.step = 2;
 	keep();

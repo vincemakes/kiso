@@ -435,6 +435,33 @@ expect(rc.map { $0.type } == [.rightMouseDown, .rightMouseUp], "a right click")
 let dr = Point.events(.left, count: 1, at: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 50), window: 1)
 expect(dr.first?.type == .leftMouseDown && dr.last?.type == .leftMouseUp && dr.last?.location == CGPoint(x: 100, y: 50) && dr.dropFirst().dropLast().allSatisfy { $0.type == .leftMouseDragged } && dr.count == 12, "a drag: down, ten steps, up at the end")
 
+// E3 as the lead asked: a point in the picture's own pixels; its surroundings checked against the picture; events only for a proof
+let p2 = Point.points(["x": 200, "y": 90], scale: 2)
+expect(p2 == CGPoint(x: 100, y: 45) && Point.points(["x": 200], scale: 2) == nil, "a point in the picture's pixels is turned into window points by the helper")
+expect(Pixels.around(CGPoint(x: 4, y: 100), in: CGSize(width: 600, height: 400)) == CGRect(x: 0, y: 84, width: 20, height: 32), "the square around a point stays inside the window")
+let paint = { (marks: [CGRect]) -> CGImage in
+	let ctx = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+	ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+	ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)); for m in marks { ctx.fill(m) }
+	return ctx.makeImage()!
+}
+let plain = paint([])
+expect(Pixels.changed(plain, paint([])) == 0, "the same square: nothing changed")
+expect(Pixels.changed(plain, paint([CGRect(x: 30, y: 16, width: 2, height: 32)])) <= Pixels.most, "a caret blinking in it (2 by 32 pixels at 2x) passes as noise")
+expect(Pixels.changed(plain, paint([CGRect(x: 8, y: 8, width: 48, height: 24)])) > Pixels.most && Pixels.changed(plain, paint([]).cropping(to: CGRect(x: 0, y: 0, width: 32, height: 32))!) == 1, "a changed control is not, and squares that do not match in size cannot be compared")
+let page = Page(conversation: "c", bundleId: "b", pid: getpid(), window: AXUIElementCreateApplication(getpid()), windowId: 1, snapshot: nil)
+let snap = Snapshot(id: "s", elements: [:], picture: true, pictured: true, window: .zero)
+expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "events_not_proven" && Point.act("drag", ["from": 1, "to": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String == "NOT_BUILT", "a point and a drag answer NOT_BUILT until a sitting has shown them")
+expect(Point.act("click", ["target": 1, "button": "right", "proof": ["events"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "menus_not_proven", "and a right click, even with events proven, until menus are")
+// the window's frontmost sheet, by the outline's indices: the sheet and everything deeper after it
+let at = { (role: String, sub: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: role, subrole: sub, name: "", value: "", enabled: true), frame: .zero, depth: d) }
+let withSheet = [1: at("AXButton", "", 1), 2: at("AXSheet", "", 1), 3: at("AXStaticText", "", 2), 4: at("AXButton", "", 3), 5: at("AXButton", "", 1)]
+expect(Look.dialog(withSheet) == 2...4 && Look.dialog([1: at("AXButton", "", 1), 2: at("AXWindow", "AXDialog", 1)]) == 2...2 && Look.dialog([1: at("AXButton", "", 1)]) == nil, "the sheet and what it holds; a dialog alone; none")
+// an app judged from its bundle on disk, before Kiso starts it
+expect(Helper.judge(["bundle_id": "com.apple.Terminal"], kiso: "/nowhere")["refused"] as? String == "developer_tools" && Helper.judge(["name": "Safari"], kiso: "/nowhere")["refused"] as? String == "browser", "Terminal and a browser are refused before they are started")
+expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND" && Helper.judge(["name": "../Safari"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND", "an app not found, and a name that is a path, are not judged")
+expect(ContextMenu.cancel(getpid()), "no menu open: nothing to close")
+
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
 var reads = 0
 t = Date()
@@ -460,7 +487,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 44, out);
+	assert.equal(out.trim().split("\n").length, 55, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

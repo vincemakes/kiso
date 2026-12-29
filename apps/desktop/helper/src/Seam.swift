@@ -12,6 +12,12 @@ enum Seam {
 	nonisolated(unsafe) static var dropped: (_ page: Int) -> Void = { _ in }
 	/// Every page of a conversation (stop), or of all (nil: sleep, a permission gone).
 	nonisolated(unsafe) static var droppedAll: (_ conversation: String?) -> Void = { _ in }
+	/// Before an action, right after its page is checked: a refusal (TAKEN_OVER, LOOK_FIRST) or nil.
+	nonisolated(unsafe) static var blocked: (_ page: Int) -> String? = { _ in nil }
+	/// A look of the page ended with its snapshot kept.
+	nonisolated(unsafe) static var looked: (_ page: Int) -> Void = { _ in }
+	/// Set by the helper: cancels what is in flight for a page at once, and closes a menu a right click left open (a take over).
+	nonisolated(unsafe) static var cancel: (_ page: Int) -> Void = { _ in }
 	/// main's {call:"overlay"}; until set, the call is unknown.
 	nonisolated(unsafe) static var overlay: ((_ req: [String: Any]) -> [String: Any])?
 	/// A line to main with no id (a press on the bar), set by serve for its connection.
