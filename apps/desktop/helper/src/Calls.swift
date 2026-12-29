@@ -82,10 +82,18 @@ final class Helper {
 	private func running(_ bundleId: String) -> NSRunningApplication? { Apps.running(bundleId) }
 
 	/// The page's app is still the one granted: same process, same identity.
-	private func checkPage(_ id: Int, _ conversation: String, use: Bool) -> Page? {
-		guard let page = locked({ pages[id] }), page.conversation == conversation, let g = locked({ grants[conversation]?[page.bundleId] }), !use || g.level == .use else { return nil }
-		guard case .success(let now) = Apps.identity(pid: page.pid, bundleId: page.bundleId), now == g.identity else { return nil }
-		return NSRunningApplication(processIdentifier: page.pid)?.bundleIdentifier == page.bundleId ? page : nil
+	/// Each guard answers its own why, so a refusal says which one it was.
+	private func checkPage(_ id: Int, _ conversation: String, use: Bool) -> Result<Page, Refused> {
+		guard let page = locked({ pages[id] }), page.conversation == conversation else { return .failure(Refused("no_such_page")) }
+		guard let g = locked({ grants[conversation]?[page.bundleId] }) else { return .failure(Refused("not_granted")) }
+		if use && g.level != .use { return .failure(Refused("look_only")) }
+		switch Apps.identity(pid: page.pid, bundleId: page.bundleId) {
+		case .failure(let r): return .failure(Refused("identity_unread", r.rawValue))
+		case .success(let now) where now != g.identity: return .failure(Refused("not_the_app_granted", "\(now.signed) \(now.cdhash ?? "")"))
+		default: break
+		}
+		let b = NSRunningApplication(processIdentifier: page.pid)?.bundleIdentifier
+		return b == page.bundleId ? .success(page) : .failure(Refused("bundle_changed", b ?? "none"))
 	}
 
 	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set"]
@@ -215,7 +223,7 @@ final class Helper {
 
 	/// A page of the granted app's window: its focused one, else its main one, else its first, shown or not.
 	private func open(_ req: [String: Any], _ conversation: String, _ gate: Gate? = nil) -> [String: Any] {
-		guard let b = req["bundle_id"] as? String, let g = locked({ grants[conversation]?[b] }), let app = running(b) else { return err("NOT_ALLOWED") }
+		guard let b = req["bundle_id"] as? String, let g = locked({ grants[conversation]?[b] }), let app = running(b) else { return err(locked({ grants[conversation]?[req["bundle_id"] as? String ?? ""] }) == nil ? "NOT_ALLOWED" : "NOT_RUNNING", ["why": "open"]) }
 		guard case .success(let now) = Apps.identity(pid: app.processIdentifier, bundleId: b), now == g.identity else { return err("NOT_ALLOWED", ["why": "not_the_app_granted"]) }
 		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
 		if let g = permissionGone() { return g }
@@ -249,7 +257,8 @@ final class Helper {
 	}
 
 	private func look(_ id: Int, _ conversation: String, picture: Bool, _ gate: Gate? = nil) -> [String: Any] {
-		guard let page = checkPage(id, conversation, use: false) else { return err("NOT_ALLOWED") }
+		let checked = checkPage(id, conversation, use: false)
+		guard case .success(let page) = checked else { if case .failure(let r) = checked { return r.answer }; return err("NOT_ALLOWED") }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		var shot: CGImage?
 		return engine(workers.run(page.pid, "look", within: Look.within + 0.5) { Look.take(page.window) }) { taken in
@@ -277,7 +286,7 @@ final class Helper {
 				pages[id]!.snapshot = snap
 				return true
 			}
-			if !kept { return err("NOT_ALLOWED") }
+			if !kept { return err("NOT_ALLOWED", ["why": "page_closed"]) }
 			Seam.looked(id) { gate?.isCancelled == true }
 			out["snapshot"] = snap.id
 			return out
@@ -310,7 +319,8 @@ final class Helper {
 		// every action names a control of the outline (a menu, its path); a point only for a click; a drag both its ends
 		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : call == "drag" ? req["from"] == nil || req["to"] == nil : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
 		guard let id = req["page"] as? Int, let snapId = req["snapshot"] as? String else { return err("BAD_REQUEST") }
-		guard let page = checkPage(id, conversation, use: true) else { return err("NOT_ALLOWED") }
+		let checked = checkPage(id, conversation, use: true)
+		guard case .success(let page) = checked else { if case .failure(let r) = checked { return r.answer }; return err("NOT_ALLOWED") }
 		if let why = Seam.blocked(id) { return err(why) }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
 		if call == "press" {
@@ -322,7 +332,7 @@ final class Helper {
 		}
 		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }
 		// checked again just before the engine: a close, revoke or stop that came meanwhile has cancelled the gate, or taken the page
-		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED") }
+		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED", ["why": "closed_meanwhile"]) }
 		if gate.isCancelled { return Act.notSent }
 		// right and double click, a point, a drag (E3): Accessibility first, else events to the app's process
 		if call == "drag" || (call == "click" && (target == nil || req["button"] as? String == "right" || req["count"] as? Int == 2)) {

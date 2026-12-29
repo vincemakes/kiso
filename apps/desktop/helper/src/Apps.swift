@@ -13,6 +13,13 @@ struct Identity: Equatable {
 	var signed: String { adhoc ? "ad hoc" : (team == "apple" ? "Apple" : "team \(team!)") }
 }
 
+/// Why a page may not be used now: each of the page's checks names its own.
+struct Refused: Error {
+	let why: String, detail: String
+	init(_ w: String, _ d: String = "") { why = w; detail = d }
+	var answer: [String: Any] { ["ok": false, "error": "NOT_ALLOWED", "why": why, "detail": detail] }
+}
+
 enum Apps {
 	/// The running app with this bundle id. AppKit's list is refreshed only when the main run loop turns, so an app opened a moment
 	/// ago is missing from it on another thread (computer-compare, 2026-12-29: every first grant NOT_RUNNING); then each process
