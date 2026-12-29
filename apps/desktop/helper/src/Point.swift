@@ -1,9 +1,9 @@
 // Right and double click, a click at a point, and drag (ADR-0072 §2, PR E3). Accessibility first: a right click is the element's
 // AXShowMenu, a double click its AXOpen. Only where there is no such action, or for a point, mouse events are posted to the app's
 // process (public CGEvent.postToPid, as E2's keys): never to the system, so the pointer never moves. A point is allowed only against
-// the look that carried the picture, in a window that has not moved since, where nothing covers it and Accessibility finds no control
+// the look that carried the picture, in a window that has not moved since, where no window of its own app covers it and Accessibility finds no control
 // there to use instead. Nothing goes while the person holds a key or a button or has just used one; the pointer and the front app are
-// read before and after every event, and if either changed the engine stops and says so. No private call.
+// read before and after every event, and if either changed the engine stops and says so. Private calls only in Behind.swift.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -16,9 +16,11 @@ enum Point {
 		return CGRect(origin: p, size: s)
 	}
 
-	/// The window in front at a screen point: the first on-screen window holding it, the helper's own (its overlay) left out.
-	static func top(at p: CGPoint, in list: [[String: Any]], ignoring own: pid_t) -> (id: Int, owner: String)? {
-		for w in list where (w[kCGWindowOwnerPID as String] as? Int32) != own && (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 {
+	/// The app's window in front at a screen point: its first on-screen window holding it. Only the page's own app covers it (a sheet,
+	/// a popover, a menu, a second window): events go to its process with the window's number, and another app's window over the
+	/// point, the Dock's included, receives none of them (the lab, 2026-12-29).
+	static func top(at p: CGPoint, in list: [[String: Any]], of app: pid_t) -> (id: Int, owner: String)? {
+		for w in list where (w[kCGWindowOwnerPID as String] as? Int32) == app && (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 {
 			guard let b = w[kCGWindowBounds as String] as? [String: Double], (w[kCGWindowOwnerName as String] as? String) != "Window Server" else { continue }
 			if CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p) {
 				return (w[kCGWindowNumber as String] as? Int ?? 0, w[kCGWindowOwnerName as String] as? String ?? "")
@@ -30,8 +32,14 @@ enum Point {
 	/// What Accessibility finds at the point: a control the model should use by its index instead, a password field, or nothing usable.
 	enum Hit: Equatable { case nothing, password, use(Int?), unchecked }
 	static let usable: Set<String> = [kAXPressAction, kAXConfirmAction, kAXPickAction, kAXIncrementAction, kAXDecrementAction, "AXOpen"]
+	/// Real controls: one with a route for the act is used by its index. Every other role (a group, a web area, a picture, a scroll
+	/// area) lets the point through whatever it claims, since where one clicks in a drawing or a map is the meaning, and Chromium
+	/// marks a whole drawing area pressable (the lab 2026-12-29). Editable text is a control: it is set, never clicked into.
+	static let controls: Set<String> = ["AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField", "AXTextArea", "AXComboBox",
+		"AXSlider", "AXIncrementor", "AXTab", "AXMenuItem", "AXMenuBarItem", "AXRow", "AXDisclosureTriangle", "AXColorWell", "AXDateField", "AXSegmentedControl"]
 	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?) -> Hit {
 		if subrole == (kAXSecureTextFieldSubrole as String) { return .password }
+		guard controls.contains(role) else { return .nothing }
 		if settable || actions.contains(where: usable.contains) { return .use(index) }
 		return .nothing
 	}
@@ -66,25 +74,28 @@ enum Point {
 
 	/// The person at the keyboard or mouse: a key, a modifier or a button held, or any input in the last half second.
 	static func personActive() -> Bool {
+		#if KISO_LAB
+		if Lab.noCheck { return false }
+		#endif
 		let s = CGEventSourceStateID.hidSystemState
-		if !CGEventSource.flagsState(s).intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]).isEmpty { return true }
-		if NSEvent.pressedMouseButtons != 0 { return true }
-		if (0..<128).contains(where: { CGEventSource.keyState(s, key: CGKeyCode($0)) }) { return true }
-		return CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!) < 0.5
+		return active(flags: CGEventSource.flagsState(s), buttons: NSEvent.pressedMouseButtons, keyHeld: (0..<128).contains { CGEventSource.keyState(s, key: CGKeyCode($0)) },
+			sinceAny: CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!), sinceKey: CGEventSource.secondsSinceLastEventType(s, eventType: .keyDown))
+	}
+	/// A key reads held only with a key down in the last 2 s: a held key repeats, while a key state left down without its up (the mini,
+	/// 2026-12-29: key 0 read held 11 minutes after the last input) is no hand on the keyboard. Modifiers and buttons count as they read.
+	static func active(flags: CGEventFlags, buttons: Int, keyHeld: Bool, sinceAny: Double, sinceKey: Double) -> Bool {
+		if !flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]).isEmpty { return true }
+		if buttons != 0 { return true }
+		if keyHeld && sinceKey < 2 { return true }
+		return sinceAny < 0.5
 	}
 
 	enum Button: String { case left, right }
-	/// The events of one click (count 1 or 2) or a drag, at screen points, for the page's window; the flags empty.
-	static func events(_ button: Button, count: Int, at p: CGPoint, to end: CGPoint? = nil, window: Int) -> [CGEvent] {
-		let (down, up, b): (CGEventType, CGEventType, CGMouseButton) = button == .right ? (.rightMouseDown, .rightMouseUp, .right) : (.leftMouseDown, .leftMouseUp, .left)
-		let make = { (t: CGEventType, at: CGPoint, n: Int) -> CGEvent? in
-			guard let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: at, mouseButton: b) else { return nil }
-			e.flags = []
-			e.setIntegerValueField(.mouseEventClickState, value: Int64(n))
-			e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window))
-			e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window))
-			return e
-		}
+	/// The events of one click (count 1 or 2) or a drag, at screen points, for the page's window whose top left is `origin`; the
+	/// flags empty. Built as AppKit builds them, so they carry the window's number; each has its screen place and its window place.
+	static func events(_ button: Button, count: Int, at p: CGPoint, to end: CGPoint? = nil, window: Int, origin: CGPoint) -> [CGEvent] {
+		let (down, up): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
+		let make = { (t: CGEventType, at: CGPoint, n: Int) in mouse(t, at: at, count: n, window: window, origin: origin) }
 		if let end {
 			let steps = (1...10).map { i in CGPoint(x: p.x + (end.x - p.x) * Double(i) / 10, y: p.y + (end.y - p.y) * Double(i) / 10) }
 			return ([make(down, p, 1)] + steps.map { make(.leftMouseDragged, $0, 1) } + [make(up, end, 1)]).compactMap { $0 }
@@ -92,15 +103,29 @@ enum Point {
 		return (1...max(1, min(count, 2))).flatMap { n in [make(down, p, n), make(up, p, n)] }.compactMap { $0 }
 	}
 
+	/// One mouse event: NSEvent's own, for the window by its number (a CGEvent's window fields alone never reach a window: the lab's
+	/// receiver 2026-12-29), its place on the screen set after, then its place in the window, which setting that clears.
+	static func mouse(_ t: CGEventType, at: CGPoint, count n: Int, window: Int, origin: CGPoint) -> CGEvent? {
+		let kinds: [CGEventType: NSEvent.EventType] = [.leftMouseDown: .leftMouseDown, .leftMouseUp: .leftMouseUp, .rightMouseDown: .rightMouseDown, .rightMouseUp: .rightMouseUp, .leftMouseDragged: .leftMouseDragged]
+		let inside = CGPoint(x: at.x - origin.x, y: at.y - origin.y)
+		guard let kind = kinds[t], let ns = NSEvent.mouseEvent(with: kind, location: inside, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window,
+			context: nil, eventNumber: 0, clickCount: n, pressure: [.leftMouseDown, .rightMouseDown, .leftMouseDragged].contains(t) ? 1 : 0), let e = ns.cgEvent else { return nil }
+		e.location = at
+		_ = Behind.setWindowPoint(e, inside)
+		e.flags = []
+		e.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+		e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window))
+		e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window))
+		return e
+	}
+
 	/// The up that the events sent so far leave owed: the last down's, at its own place (where a drag began), or nil.
 	static func ending(_ sent: [CGEvent]) -> CGEvent? {
 		guard let down = sent.last(where: { [.leftMouseDown, .rightMouseDown].contains($0.type) }),
 			!sent.drop(while: { $0 !== down }).contains(where: { [.leftMouseUp, .rightMouseUp].contains($0.type) }) else { return nil }
-		let right = down.type == .rightMouseDown
-		guard let up = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: down.location, mouseButton: right ? .right : .left) else { return nil }
-		up.flags = []
-		for f in [CGEventField.mouseEventClickState, .mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent] { up.setIntegerValueField(f, value: down.getIntegerValueField(f)) }
-		return up
+		let inside = Behind.windowPoint(down) ?? .zero
+		return mouse(down.type == .rightMouseDown ? .rightMouseUp : .leftMouseUp, at: down.location, count: Int(down.getIntegerValueField(.mouseEventClickState)),
+			window: Int(down.getIntegerValueField(.mouseEventWindowUnderMousePointer)), origin: CGPoint(x: down.location.x - inside.x, y: down.location.y - inside.y))
 	}
 
 	/// Apps that brought themselves to the front on a posted event: no more points for them while this helper runs.
@@ -133,7 +158,16 @@ enum Point {
 	static func post(_ events: [CGEvent], pid: pid_t, gate: Gate, effect: String) -> [String: Any] {
 		if !pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
+		// without macOS's leave to post events they are dropped without a word (a per-app Accessibility grant, the lab 2026-12-29)
+		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer send clicks: this needs Accessibility for Kiso Computer itself, not only for chosen apps."]) }
+		if !Behind.ready { return Act.fail("NOT_SUPPORTED", ["why": "behind_unavailable", "result": "not_sent", "test": Behind.test, "message": "This macOS lacks what Kiso Computer needs to click an app behind yours: use the app's controls by their index instead."]) }
 		guard gate.claim() else { return Act.notSent }
+		// the window made key in its own app without raising it, for every point: a view that refuses the first mouse takes none otherwise
+		guard let back = Behind.borrow(pid: pid) else {
+			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "uncertain", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
+		}
+		defer { back() }
+		Thread.sleep(forTimeInterval: 0.03)
 		// a stop between events leaves no button down: the open down gets its up, where it was pressed
 		let stopped = { (i: Int, out: [String: Any]) -> [String: Any] in
 			if let up = ending(Array(events.prefix(i))) { up.postToPid(pid) }
@@ -216,11 +250,16 @@ enum Point {
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
 		guard proof.contains("events") else { return notYet }
-		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
+		#if KISO_LAB
+		if let lab = Lab.act(proof, page: page) { return lab }
 		let uncovered = proof.contains("uncovered")
+		#else
+		let uncovered = false
+		#endif
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
-		let window = frame(page.window), list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+		let window = frame(page.window)
+		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 		// a place in window points: an element's centre (still where it was looked at), or a point against the picture's look, whose
 		// surroundings must still be what the picture showed
 		func place(_ v: Any?, drag: Bool) -> Result<CGPoint, Refusal> {
@@ -230,11 +269,11 @@ enum Point {
 				if held.fields.masked { return .failure(Refusal(Act.fail("REFUSED", ["why": "password_field"]))) }
 				let c = CGPoint(x: held.frame.midX, y: held.frame.midY)
 				let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-				return uncovered || top(at: on, in: list, ignoring: getpid())?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
+				return uncovered || top(at: on, in: list, of: page.pid)?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
 			}
 			guard let c = points(v, scale: snap.scale) else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 			let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, ignoring: getpid())?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
+			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
 			guard let was = snap.image?.cropping(to: CGRect(x: square.minX * s, y: square.minY * s, width: square.width * s, height: square.height * s).integral),
 				let now = Picture.region(window: windowId, square, scale: s, cover: cover) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer could not check what lies at that point now."]))) }
@@ -248,7 +287,7 @@ enum Point {
 			case (.failure(let r), _), (_, .failure(let r)): return r.answer
 			case (.success(let a), .success(let b)):
 				Seam.acting(id, screen(a))
-				return post(events(.left, count: 1, at: screen(a), to: screen(b), window: windowId), pid: page.pid, gate: gate, effect: "dragged")
+				return post(events(.left, count: 1, at: screen(a), to: screen(b), window: windowId, origin: window.origin), pid: page.pid, gate: gate, effect: "dragged")
 			}
 		}
 		let at = req["target"] ?? ["x": req["x"] ?? NSNull(), "y": req["y"] ?? NSNull()]
@@ -260,7 +299,7 @@ enum Point {
 			if button == .right { ContextMenu.asked(page.pid, conversation: page.conversation) }
 			let watch = button == .right ? ContextMenu.observe(page.pid) : nil; defer { ContextMenu.unobserve(watch, page.pid) }
 			let opened = Date()
-			let sent = post(events(button, count: count, at: screen(c), window: windowId), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
+			let sent = post(events(button, count: count, at: screen(c), window: windowId, origin: window.origin), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
 			// a right click by events may open a menu too: never left open
 			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
 			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
