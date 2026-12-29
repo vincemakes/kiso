@@ -81,9 +81,34 @@
 
 Accessibility first: a right click is the element's `AXShowMenu`, a double click its `AXOpen`. Only where the element has no such
 action, or for a point or a drag, mouse events are posted **to the app's process** (`CGEvent.postToPid`, the public call E2's keys
-use), never to the system: the pointer never moves. The events name the page's window (the public window fields), carry the click
-count, and no modifier. **No private call** is used: a reference implementation focuses a window without raising it through
-private window-server calls, and this engine does not. Where public events do not reach a background window, the answer says so.
+use), never to the system: the pointer never moves. Each event is built as AppKit builds one (`NSEvent.mouseEvent`, public), so it
+carries the page's window number, the click count and no modifier.
+
+**Three private calls, and what they are for.** Measured on the mini (macOS 27.3, 2026-12-29), public events alone do not reach a
+window that is not in front: an event with no window number never reaches a window, and one with a number but no place inside the
+window is read by AppKit at (-1, -1). Nor does a view that refuses the first mouse (AppKit's default, SwiftUI's drag gesture,
+Chromium) act on a click while its window is not key. So the engine uses, all from `Behind.swift` and nowhere else:
+- **a call that sets an event's place inside its window**, and its reader, from the window server's private framework: the
+  event's screen place is public, its window place is not, and setting the screen place clears it;
+- **a call that posts a focus record to a process**, with the public-looking call that names the process for it: it makes the
+  page's window key **without raising it or activating its app**, just before a point's events, and gives it back after. The
+  record names no window, and the front app is never touched, so its window stays key throughout (the lab: 200 of 200 letters
+  typed into the front app at the keyboard's path while 20 points went behind, none lost, its window never lost key).
+
+These are not in Apple's headers and **may change or go away with any macOS release**. They are looked up by name when the helper
+starts, and a self-test reports each one (`focus_record`, `window_point`). If one is missing, every point, drag and double click
+sent as events answers `NOT_SUPPORTED` (`behind_unavailable`, `result: "not_sent"`) before anything is sent, and the model is
+told to use the app's controls by their index; Accessibility's acts are unaffected. If the focus record is refused at run time,
+the answer is `NOT_SUPPORTED` (`focus_refused`) and nothing more is sent. If a release keeps the names but changes what they do,
+the engine cannot tell beforehand: a point may then land nowhere, which the next look shows, and the front-app check (below)
+still holds, because the front app is read after every event whatever the calls did. No other private call is used: not the
+window server's own event post, not an authentication message on events, and no outside click to prime a window.
+
+**Only with Accessibility for Kiso Computer itself.** macOS lets a process post events to another only with Accessibility for
+that process (`CGPreflightPostEventAccess`). Under Accessibility's "Choose apps", the grant reaches chosen apps' trees but not
+this: **clicks, keys and wheel events are dropped without an error**. So a point, a drag, a double click by events, a key and a
+wheel scroll each check it first and answer `NOT_ALLOWED_BY_MACOS` (`post_events`, `result: "not_sent"`), naming the whole grant.
+A look, `AXPress`, `set` and `type` work under either.
 
 **Strict until measured.** A point, a drag, and any click sent as events answer `NOT_BUILT` (`events_not_proven`), and every
 right click `NOT_BUILT` (`menus_not_proven`), unless the call names them in `proof` (`["events"]`, `["menu"]`): only the sitting's
@@ -96,8 +121,13 @@ goes now.
 - **A point is allowed only** against the look that carried the picture, in a window whose frame has not moved since (else
   `STALE_SNAPSHOT moved`), inside it, where the window in front at that point is the page's (the helper's own overlay left out;
   else `covered`), and where Accessibility's hit test finds no control to use instead (`use_element`, with its index when the
-  outline holds it) and no password field. The hit test reads the element and at most four parents, stopping at the window, so
-  that a label or a picture inside a button is the button. A hit test that does not answer is `unchecked`, never "nothing there". A drag may start on an item (a file, a row), but not on a control whose value can be
+  outline holds it) and no password field. The hit test goes **by role**: a real control (a button, a link, a check box, a radio
+  button, a pop-up, a text field or area, a slider, a tab, a menu item, a row) with a route for the act is used by its index; a
+  container or a picture (a group, a web area, an image, a scroll area, an unknown) lets the point through whatever it claims,
+  since where one clicks in a drawing, a map or a canvas is the meaning, and Chromium marks a whole drawing area pressable.
+  Editable text counts as a control: it is set, never clicked into. The hit test reads the element and at most four parents,
+  stopping at the window, so that a label or a picture inside a button is the button, and a password field anywhere in that
+  chain refuses. A hit test that does not answer is `unchecked`, never "nothing there". A drag may start on an item (a file, a row), but not on a control whose value can be
   set, such as a slider: that is `set`'s.
 - **A point checks what it hits.** A frame that did not move says nothing of the contents. Just before the events, a square of 32
   points around the point is taken again (covered as the look's picture was) and compared with the same square of the snapshot's
