@@ -612,7 +612,8 @@ if (from === 1) {
 		// Take over and a real password prompt are not here: the overlay's own proof and checks hold them, and a real prompt is
 		// recorded only if macOS asks by itself
 		await part("the overlay over a held page", async () => {
-			const HOLD = AT("hold.js");
+			// the sitting's link is its own (startHelper), not main's through hold.ts, and the helper tells only its one client: listen on it
+			await k.main("(globalThis.kcHeard = [], globalThis.kc.heard = (e) => globalThis.kcHeard.push(e), 0)");
 			const ours = () => JSON.parse(sh("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))).filter((w) => w.kCGWindowOwnerName === "Kiso Computer" || w.kCGWindowOwnerName === "SecurityAgent").map((w) => [w.kCGWindowOwnerName, w.kCGWindowBounds]))`]).stdout || "[]");
 			let frontSeen = new Set(), polling = true;
 			const poll = (async () => { while (polling) { frontSeen.add(front()); await sleep(100); } })();
@@ -648,9 +649,9 @@ if (from === 1) {
 			quit(aPid);
 			aPid = undefined;
 			await sleep(1_500);
-			const gone = await k.main(`${HOLD}.heardLately.filter((e) => e.event === "gone")`);
+			const gone = await k.main(`globalThis.kcHeard.filter((e) => e.event === "gone")`);
 			const after = ours();
-			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer"), `A quit while held: the overlay goes and main hears "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
+			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer"), `A quit while held: the overlay goes and the helper tells its client "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
 			polling = false;
 			await poll;
 			sh("open", ["-a", "Finder"]);
