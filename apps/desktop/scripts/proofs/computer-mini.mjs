@@ -20,7 +20,9 @@ const PACKED = process.env.KISO_DESKTOP_APP;
 if (PACKED === undefined) throw new Error("KISO_DESKTOP_APP: the final Kiso.app");
 const lab = join(homedir(), "kiso-computer-sitting"); // kept between `setup` and `run`, removed at the end
 const sitting = join(lab, "Kiso.app");
-const apps = join(homedir(), "Applications"); // where System Settings' app picker finds the two test apps
+// where System Settings' app picker finds the test apps; built once by `pads` (2026-12-29) and frozen: a new build is a new cdhash,
+// and the person's per-app grants name the cdhash
+const apps = "/Applications";
 const COPY = join(homedir(), "Library/Application Support/Kiso/Kiso Computer.app");
 const A = { id: "test.kiso-proof.a", app: join(apps, "Kiso Proof A.app") };
 const B = { id: "test.kiso-proof.b", app: join(apps, "Kiso Proof B.app") };
@@ -31,21 +33,20 @@ const CELLS = join(lab, "cells.csv");
 const E = { id: "test.kiso-proof.e", app: join(apps, "Kiso Proof E.app") };
 const PICTURE = join(lab, "picture.png");
 
-if (process.argv[2] === "setup") {
+if (process.argv[2] === "setup" || process.argv[2] === "pads") {
 	mkdirSync(lab, { recursive: true });
-	repinned(proofCopy(PACKED), "sitting", () => undefined, sitting);
-	// E3's own test apps are no one else's: built afresh each time, so that the sitting runs the pads of this commit
-	for (const old of [join(lab, "testswiftui"), join(lab, "testpads"), S.app, C.app, E.app]) rmSync(old, { recursive: true, force: true });
+	if (process.argv[2] === "setup") repinned(proofCopy(PACKED), "sitting", () => undefined, sitting);
+	// `pads` builds every test app afresh, once; `setup` keeps the ones there, since the person's grants name them
+	const fresh = process.argv[2] === "pads";
+	if (fresh) for (const old of [join(lab, "testswiftui"), join(lab, "testpads"), join(lab, "testapp"), join(lab, "testapp2"), A.app, B.app, S.app, C.app, E.app]) rmSync(old, { recursive: true, force: true });
 	testBinaries(lab);
-	mkdirSync(apps, { recursive: true });
-	// the test apps are kept when they are there: the grants of an earlier sitting may name them
 	if (!existsSync(A.app)) testApp(lab, apps, "Kiso Proof A", A.id);
 	if (!existsSync(B.app)) testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
-	testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
-	testApp(lab, apps, "Kiso Proof C", C.id, {}, "testpads");
+	if (!existsSync(S.app)) testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
+	if (!existsSync(C.app)) testApp(lab, apps, "Kiso Proof C", C.id, {}, "testpads");
 	// a sheet for Numbers whose cells say where they are: r1c1 to r12c6
 	if (!existsSync(CELLS)) writeFileSync(CELLS, `${Array.from({ length: 12 }, (_, r) => Array.from({ length: 6 }, (_, c) => `r${r + 1}c${c + 1}`).join(",")).join("\n")}\n`);
-	{
+	if (!existsSync(E.app)) {
 		// Electron as it ships, with a page of its own: a window with a button and a counter. It comes to the front when it starts,
 		// even with open -g (the mini, 2026-12-29): the rows put another app in front first
 		sh("cp", ["-R", join(import.meta.dirname, "../../node_modules/electron/dist/Electron.app"), E.app]);
@@ -67,11 +68,13 @@ addEventListener("mouseup", (e) => { const r = pad.getBoundingClientRect(), to =
 		sh("codesign", ["--force", "--deep", "--sign", "-", E.app]);
 	}
 	if (!existsSync(PICTURE)) sh("cp", [join(import.meta.dirname, "../../../web/resources/icon.png"), PICTURE]);
+	for (const x of [A, B, C, S, E]) console.log(`${x.app}: cdhash ${/CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", x.app]).stderr)?.[1]}`);
+	if (fresh) process.exit(0);
 	const cd = /CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", helperOf(sitting)]).stderr)?.[1];
 	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
 	process.exit(0);
 }
-if (process.argv[2] !== "run") throw new Error("computer-mini.mjs setup | run");
+if (process.argv[2] !== "run") throw new Error("computer-mini.mjs pads | setup | run");
 
 // The sitting never ends on a failed row and never leaves the person waiting on something it cannot read: every call answers (an
 // error is an answer), each part runs on its own, a row that cannot be judged is "not run" in the verdict, and the app copies are
