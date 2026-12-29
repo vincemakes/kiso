@@ -34,6 +34,14 @@ export type Call =
 	| { readonly op: "terms" }
 	/** the person takes an app back from the model's `computer` tool in a conversation: its grant and pages end at once */
 	| { readonly op: "revoke-app"; readonly work: string; readonly bundle: string }
+	/** the person's answer to an app's one question (Allow in this conversation: use; Look only: look), sent just before the yes; the
+	 *  picture card's Show; the note's Turn on, which opens the permission guide */
+	| { readonly op: "computer-level"; readonly work: string; readonly call: string; readonly level: "look" | "use" }
+	| { readonly op: "computer-show"; readonly work: string; readonly page: string }
+	| { readonly op: "computer-setup" }
+	/** Settings: what is on and allowed now; the switch, which takes effect at the next start */
+	| { readonly op: "computer-settings" }
+	| { readonly op: "computer-switch"; readonly on: boolean }
 	/** the panel's colours, from kiso's tokens, for the terminals */
 	| { readonly op: "theme"; readonly dark: boolean; readonly ground: string; readonly ink: string; readonly mute: string; readonly line: string };
 
@@ -51,7 +59,7 @@ export type TabEvent =
 	| { readonly type: "term-link"; readonly tab: string; readonly url: string }
 	/** a model's page, as the person sees it live: whose it is, who has it, its steps, and where its last action was, in the page's pixels */
 	/** the model's `computer` steps of a conversation, for their cards (computer/use.ts) */
-	| { readonly type: "computer"; readonly work: string; readonly named: readonly ComputerNamed[]; readonly gone?: "accessibility" | "screenRecording" }
+	| { readonly type: "computer"; readonly work: string; readonly named: readonly ComputerNamed[]; readonly gone?: "accessibility" | "screenRecording"; readonly icons?: Readonly<Record<string, string>>; readonly held?: Readonly<Record<string, "agent" | "human">>; readonly stops?: number }
 	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null; readonly named: readonly Named[]; readonly handed: number };
 
 /** Far more than any screen, in the page's own pixels. */
@@ -81,6 +89,11 @@ const KEYS: Readonly<Record<Call["op"], readonly string[]>> = {
 	term: ["op", "cwd", "work"],
 	terms: ["op"],
 	"revoke-app": ["op", "work", "bundle"],
+	"computer-level": ["op", "work", "call", "level"],
+	"computer-show": ["op", "work", "page"],
+	"computer-setup": ["op"],
+	"computer-settings": ["op"],
+	"computer-switch": ["op", "on"],
 	theme: ["op", "dark", "ground", "ink", "mute", "line"],
 };
 
@@ -103,9 +116,11 @@ export function parseCall(payload: unknown): Call | null {
 	if ("url" in payload && !url(payload["url"])) return null;
 	if (op === "output" && (!/^http:\/\/(127\.0\.0\.1|localhost):\d+\//i.test(payload["url"] as string) || typeof payload["key"] !== "string" || payload["key"].length > 256)) return null;
 	if (op === "go" && (typeof payload["to"] !== "string" || !GO.has(payload["to"]))) return null;
-	if (op === "lift" && typeof payload["on"] !== "boolean") return null;
+	if ((op === "lift" || op === "computer-switch") && typeof payload["on"] !== "boolean") return null;
 	if (op === "theme" && !(typeof payload["dark"] === "boolean" && ["ground", "ink", "mute", "line"].every((k) => typeof payload[k] === "string" && /^#[0-9a-f]{6}$/i.test(payload[k] as string)))) return null;
 	if (op === "revoke-app" && !(typeof payload["work"] === "string" && payload["work"].length <= 512 && typeof payload["bundle"] === "string" && /^[\w.-]{1,255}$/.test(payload["bundle"]))) return null;
+	if (op === "computer-level" && !(typeof payload["work"] === "string" && payload["work"].length <= 512 && typeof payload["call"] === "string" && payload["call"].length <= 256 && (payload["level"] === "look" || payload["level"] === "use"))) return null;
+	if (op === "computer-show" && !(typeof payload["work"] === "string" && payload["work"].length <= 512 && typeof payload["page"] === "string" && /^a\d{1,9}$/.test(payload["page"]))) return null;
 	if (op === "term" && !(typeof payload["cwd"] === "string" && payload["cwd"].startsWith("/") && payload["cwd"].length <= 4_096 && typeof payload["work"] === "string" && payload["work"].length <= 512)) return null;
 	if ((op === "point" || op === "wheel") && !(side(payload["x"], -MAX_SIDE) && side(payload["y"], -MAX_SIDE) && (op === "point" ? typeof payload["keep"] === "boolean" : side(payload["dx"], -MAX_SIDE) && side(payload["dy"], -MAX_SIDE)))) return null;
 	if (op === "pins" && !(Array.isArray(payload["ids"]) && payload["ids"].length <= 50 && payload["ids"].every((id) => typeof id === "string" && /^c\d{1,9}$/.test(id)))) return null;

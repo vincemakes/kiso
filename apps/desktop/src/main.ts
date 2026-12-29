@@ -7,6 +7,8 @@ import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guide } from "./computer/guide.js";
 import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
+import { choose, chosen, iconOf } from "./computer/apps.js";
+import { holds } from "./computer/hold.js";
 import { answerOf, ComputerUse } from "./computer/use.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
@@ -46,7 +48,7 @@ let pageCrashes: number[] = [];
 const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] === "1";
 let pages: ModelPages | undefined;
 /** The model's `computer` tool, with KISO_DESKTOP_COMPUTER=1 (ADR-0073); without it nothing here is made and nothing answers one. */
-const modelComputer = process.env["KISO_DESKTOP_COMPUTER"] === "1";
+const modelComputer = process.env["KISO_DESKTOP_COMPUTER"] === "1" || chosen();
 let computer: ComputerUse | undefined;
 let terms: Terminals | undefined;
 /** the login shell's environment, read once: the host's, and each terminal's before its own changes */
@@ -187,10 +189,11 @@ async function main(): Promise<void> {
 	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
 	const icon = join(helperHome(), "Contents/Resources/icon.icns");
-	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: tell(page), present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
+	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1");
+	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);
-	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer);
+	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup() }, { settings: held.settings, turn: async (on) => (choose(on), held.settings()) });
 	// a page loaded again no longer knows its tabs
 	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && (tabs.closeAll(["person", "output"], "the page loaded again"), terms?.detach()));
 	page.on("did-finish-load", () => terms?.loaded());

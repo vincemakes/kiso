@@ -17,6 +17,8 @@ import { dirname, join, relative } from "node:path";
 export type Answer = Record<string, unknown> & { ok: boolean; error?: string };
 export interface HelperLink {
 	call(request: Record<string, unknown>): Promise<Answer>;
+	/** what the helper says unasked (its overlay's bar was pressed, a held window went), with `event` and no id */
+	heard?: (event: Record<string, unknown>) => void;
 	close(): void;
 	readonly closed: Promise<void>;
 }
@@ -140,6 +142,10 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 				} catch {
 					continue;
 				}
+				if (typeof answer["event"] === "string" && answer["id"] === undefined) {
+					link.heard?.(answer);
+					continue;
+				}
 				// a refusal comes before any request has been answered, and with no id
 				const id = typeof answer["id"] === "number" ? answer["id"] : [...waiting.keys()][0];
 				if (id === undefined) continue;
@@ -153,18 +159,17 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 			rmSync(dir, { recursive: true, force: true });
 			ended();
 		});
-		socket.once("connect", () =>
-			resolve({
-				call: (request) =>
-					new Promise((done) => {
-						if (socket.destroyed) return done({ ok: false, error: "HELPER_GONE" });
-						const id = ++next;
-						waiting.set(id, done);
-						socket.write(`${JSON.stringify({ ...request, id })}\n`);
-					}),
-				close: () => socket.destroy(),
-				closed,
-			}),
-		);
+		const link: HelperLink = {
+			call: (request) =>
+				new Promise((done) => {
+					if (socket.destroyed) return done({ ok: false, error: "HELPER_GONE" });
+					const id = ++next;
+					waiting.set(id, done);
+					socket.write(`${JSON.stringify({ ...request, id })}\n`);
+				}),
+			close: () => socket.destroy(),
+			closed,
+		};
+		socket.once("connect", () => resolve(link));
 	});
 }
