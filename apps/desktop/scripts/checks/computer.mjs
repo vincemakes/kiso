@@ -518,6 +518,8 @@ let page = Page(conversation: "c", bundleId: "b", pid: getpid(), window: AXUIEle
 let snap = Snapshot(id: "s", elements: [:], picture: true, pictured: true, window: .zero)
 expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT" && Point.act("drag", ["from": 1, "to": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT" && Point.act("click", ["target": 1, "count": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT", "a point, a drag and a double click by events are on, with no proof named: they go on to their checks (the sitting's rows, 2026-12-29)")
 expect(Point.act("click", ["x": 10, "y": 10, "proof": ["events", "typist", "selftest"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["typist"] == nil && Point.act("click", ["x": 10, "y": 10, "proof": ["events", "selftest"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String != "selftest", "the helper that ships has no typist and no self-test: a proof that names them is a point like any other")
+let atAnswer = Point.act("at", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: []), clickAnswer = Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])
+expect(atAnswer["effect"] == nil && atAnswer["error"] as? String == clickAnswer["error"] as? String && atAnswer["why"] as? String == clickAnswer["why"] as? String, "at asks only: it answers as a click at that point would be refused, and sends nothing")
 expect(Point.act("click", ["target": 1, "button": "right", "proof": ["events"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "menus_not_proven", "and a right click, even with events proven, until menus are")
 // the window's frontmost sheet, by the outline's indices: the sheet and everything deeper after it
 let at = { (role: String, sub: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: role, subrole: sub, name: "", value: "", enabled: true), frame: .zero, depth: d) }
@@ -582,7 +584,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 79, out);
+	assert.equal(out.trim().split("\n").length, 80, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

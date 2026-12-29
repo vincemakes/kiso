@@ -194,7 +194,7 @@ final class Helper {
 				restoreManual()
 			}
 			return ["ok": true]
-		case "click", "type", "press", "scroll", "menu", "set", "drag": return act(call, req, conversation, gate ?? Gate())
+		case "click", "type", "press", "scroll", "menu", "set", "drag", "at": return act(call, req, conversation, gate ?? Gate())
 		case "overlay": return Seam.overlay?(req) ?? err("UNKNOWN_CALL")
 		default: return err("UNKNOWN_CALL")
 		}
@@ -322,7 +322,7 @@ final class Helper {
 		let target = req["target"] as? Int
 		let point = (req["x"] as? Double).flatMap { x in (req["y"] as? Double).map { (x, $0) } }
 		// every action names a control of the outline (a menu, its path); a point only for a click; a drag both its ends
-		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : call == "drag" ? req["from"] == nil || req["to"] == nil : target == nil && (call != "click" || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
+		if call == "menu" ? (req["path"] as? [String] ?? []).isEmpty : call == "drag" ? req["from"] == nil || req["to"] == nil : target == nil && (!["click", "at"].contains(call) || point == nil) { return err("NO_TARGET", ["message": noTarget]) }
 		guard let id = req["page"] as? Int, let snapId = req["snapshot"] as? String else { return err("BAD_REQUEST") }
 		let checked = checkPage(id, conversation, use: true)
 		guard case .success(let page) = checked else { if case .failure(let r) = checked { return r.answer }; return err("NOT_ALLOWED") }
@@ -340,7 +340,7 @@ final class Helper {
 		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED", ["why": "closed_meanwhile"]) }
 		if gate.isCancelled { return Act.notSent }
 		// right and double click, a point, a drag (E3): Accessibility first, else events to the app's process
-		if call == "drag" || (call == "click" && (target == nil || req["button"] as? String == "right" || req["count"] as? Int == 2)) {
+		if call == "drag" || call == "at" || (call == "click" && (target == nil || req["button"] as? String == "right" || req["count"] as? Int == 2)) {
 			let cover = snap.elements.values.filter { $0.fields.masked }.map { $0.frame }
 			let out = engine(workers.run(page.pid, call, within: 6.0, gate: gate) { Point.act(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover) }) { $0 }
 			if out["error"] as? String == "UNCERTAIN" || out["error"] as? String == "APP_NOT_RESPONDING" { ContextMenu.cancelAll(page.pid) }   // a deadline: no menu left open
