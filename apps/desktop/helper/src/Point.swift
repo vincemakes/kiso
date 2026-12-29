@@ -258,12 +258,13 @@ enum Point {
 			if button == .right, let open = ContextMenu.busy(page.pid) { return open }
 			Seam.acting(id, screen(c))
 			if button == .right { ContextMenu.asked(page.pid, conversation: page.conversation) }
+			let watch = button == .right ? ContextMenu.observe(page.pid) : nil; defer { ContextMenu.unobserve(watch, page.pid) }
 			let opened = Date()
 			let sent = post(events(button, count: count, at: screen(c), window: windowId), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
 			// a right click by events may open a menu too: never left open
 			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
 			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
-			if menu["why"] as? String == "menu_unseen" { ContextMenu.cancel(page.pid); return sent }
+			if menu["why"] as? String == "menu_unseen" && menu["menu_window"] as? Bool != true { return sent }   // no menu came: the click itself
 			return menu
 		}
 	}
