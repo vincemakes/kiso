@@ -5,7 +5,7 @@
 // text, never markup; one-line notes; and Settings' Your apps. Without the bridge none of it is drawn. Screenshots go outside the repository.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checker, clientFor, launch, launchApp, pageUrl, png, scratch, sleep, waitUntil } from "./lib.mjs";
+import { checker, clientFor, launch, launchApp, pageUrl, png, scratch, sleep, startChrome, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("app-cards");
 const data = scratch("apps-data"), workspace = scratch("apps-ws");
@@ -30,7 +30,16 @@ const logOf = () => join(projects, readdirSync(projects).find((d) => readdirSync
 await waitUntil(() => { try { return readFileSync(logOf(), "utf8").includes("permission_requested"); } catch { return false; } }, 15_000);
 seed.child.kill("SIGKILL");
 await new Promise((r) => seed.child.once("exit", r));
-const picture = png(640, 400, [[230, 236, 245], [250, 250, 247]]).toString("base64");
+// the look's picture: a drawn sheet of made-up figures with a Delete button where the ring goes (frame 100,50,80,30 in its 640x400)
+const chrome = await startChrome();
+const sheet = await chrome.open("about:blank");
+await sheet.cdp("Emulation.setDeviceMetricsOverride", { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
+const figures = [["", "Jan", "Feb", "Mar"], ["Rent", "1,200", "1,200", "1,200"], ["Food", "410", "385", "432"], ["Travel", "96", "140", "88"], ["Books", "35", "52", "41"], ["Total", "1,741", "1,777", "1,761"]];
+const html = `<body style="margin:0;font:13px -apple-system,Helvetica,sans-serif;background:#fff;color:#222"><div style="height:30px;background:#ececec;border-bottom:1px solid #d0d0d0"></div><div style="position:absolute;left:100px;top:50px;width:80px;height:30px;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;background:#fafafa;display:flex;align-items:center;justify-content:center">Delete</div><div style="position:absolute;left:200px;top:50px;width:80px;height:30px;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;background:#fafafa;display:flex;align-items:center;justify-content:center"><b>Bold</b></div><table style="position:absolute;left:20px;top:100px;border-collapse:collapse;width:600px">${figures.map((r, i) => `<tr>${r.map((c, j) => `<td style="border:1px solid #dcdcdc;padding:6px 10px;height:22px;text-align:${j ? "right" : "left"};${i === 0 || j === 0 ? "background:#f4f6f9;font-weight:600;" : ""}${i === 5 ? "font-weight:600;" : ""}${i === 3 && j === 3 ? "outline:2px solid #3b82f6;outline-offset:-2px;" : ""}">${c}</td>`).join("")}</tr>`).join("")}</table></body>`;
+await sheet.cdp("Page.navigate", { url: `data:text/html,${encodeURIComponent(html)}` });
+await sleep(500);
+const picture = (await sheet.cdp("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 640, height: 400, scale: 1 } })).data;
+await sheet.close();
 writeFileSync(logOf(), readFileSync(logOf(), "utf8").split("\n").map((line) => {
 	if (!/"type":"(tool_result|tool_call_end|permission_requested)"/.test(line)) return line;
 	const r = JSON.parse(line), of = STEPS[r.event.callId];
@@ -43,10 +52,11 @@ const STUB = `(() => {
 	const heard = [];
 	window.__calls = [];
 	window.__emit = (e) => heard.forEach((f) => f(e));
-	const settings = (on) => ({ on: true, next: on, permitted: false, allowed: [{ work: "x/apps", app: "Numbers", bundle: "com.apple.iWork.Numbers", level: "use" }, { work: "x/apps", app: "Preview", bundle: "com.apple.Preview", level: "look" }] });
+	const settings = (on) => ({ on: true, next: on, permitted: window.__permitted === true, allowed: [{ work: "x/apps", app: "Numbers", bundle: "com.apple.iWork.Numbers", level: "use" }, { work: "x/apps", app: "Preview", bundle: "com.apple.Preview", level: "look" }] });
 	let next = true;
 	window.kisoBrowser = { listen: (f) => void heard.push(f), call: async (c) => (window.__calls.push(c), c.op === "computer-settings" ? settings(next) : c.op === "computer-switch" ? settings((next = c.on)) : {}) };
 })();`;
+await chrome.close();
 const app = await launchApp({ data, workspace, env: { KISO_WEB_SESSION: "apps" }, fauxScript: [] });
 await app.cdp("Page.enable", {});
 await app.cdp("Page.addScriptToEvaluateOnNewDocument", { source: STUB });
@@ -62,7 +72,7 @@ const emit = (named, more = {}) => q(`(window.__emit(${JSON.stringify({ type: "c
 const ask = () => q(`(() => { const a = document.querySelector("[data-kind=ask]"); return a === null ? null : { kind: a.dataset.app ?? "", title: a.querySelector(".h").innerText, say: a.querySelector(".cu-say")?.innerText ?? "", keys: [...a.querySelectorAll("button")].map((b) => b.innerText), pre: a.querySelector("pre") !== null, img: a.querySelector(".h img")?.getAttribute("src") ?? "" }; })()`);
 await waitUntil(() => q(`document.querySelector("[data-kind=ask]") !== null`), 20_000);
 const plain = await ask();
-check(plain !== null && plain.pre && plain.kind === "", `before main says anything of the call, the question is the general one (${JSON.stringify(plain)})`);
+check(plain !== null && !plain.pre && plain.kind === "grant" && plain.title === "Let Kiso use Mail?" && plain.keys.length === 3, `before main says anything of the call (a reload, a late event), the question is said from the call's own input, never as code (${JSON.stringify(plain)})`);
 
 await emit([{ call: "c1", ...NUMBERS, act: "open", level: "look", copy: "Budget 2027.numbers" }, { call: "k1", ...MAIL, act: "open", level: "look" }]);
 let a = await waitUntil(async () => (await ask())?.kind === "grant", 5_000) && (await ask());
@@ -117,20 +127,24 @@ await q(`(document.querySelector("[data-act=settings]").click(), true)`);
 await app.click("[data-settings-page=general]");
 check(await waitUntil(() => q(`document.querySelector("[data-act=apps]") !== null`), 10_000), "Settings, General: Your apps");
 const rows = await q(`[...document.querySelectorAll("[data-app]")].map((r) => r.innerText.replace(/\\s+/g, " ").trim()).join(" | ")`);
-check(rows === "Numbers Use Take back | Preview Look Take back", `each app allowed now, and Take back (${rows})`);
+check(rows === "Numbers Can use Take back | Preview Look only Take back", `each app allowed now, and Take back (${rows})`);
 check((await q(`document.body.innerText`)).includes("sending and deleting are asked every time, and paying is left to you"), "the owner's words for what is always asked");
 await q(`(document.querySelector("[data-app='com.apple.Preview'] button").click(), true)`);
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "revoke-app" && x.bundle === "com.apple.Preview" && x.work === "x/apps")`), 3_000), "Take back takes that app back in that conversation");
 await q(`(document.querySelector("[data-act=apps]").click(), true)`);
 check(await waitUntil(() => q(`document.body.innerText.includes("Takes effect when Kiso starts again.")`), 3_000) && (await q(`window.__calls.some((x) => x.op === "computer-switch" && x.on === false)`)), "the switch is kept, and says when it takes effect");
+check(await q(`document.body.innerText.includes("paying is left to you. Takes effect when Kiso starts again.")`), "the owner's sentence stays, with when it takes effect after it was changed");
 await app.shotBoth("app-cards-6-settings");
+await q(`(window.__permitted = true, document.querySelector("[data-act=apps]").click(), true)`);
+check(await waitUntil(() => q(`document.body.innerText.includes("Accessibility and Screen Recording are on for Kiso Computer.") && document.querySelector("[data-act=apps-setup]") === null`), 3_000), "with both permissions on, it says so and has nothing to press");
 
 // a browser, with no bridge: nothing of this is drawn
 const plainTab = await app.chrome.open(pageUrl(app.host(), { session: "apps" }));
 await waitUntil(() => plainTab.evaluate(`document.querySelector("[data-kind=ask]") !== null`), 20_000);
+check((await plainTab.evaluate(`document.querySelector("[data-kind=ask] pre") === null && document.querySelector("[data-kind=ask] [data-field=at-mac]")?.innerText === "Answer this on your Mac, in Kiso." && document.querySelectorAll("[data-kind=ask] button").length === 0`)) === true, "without the desktop app's bridge (a phone), an app's question has no Allow: it says it is answered at the Mac");
 await plainTab.evaluate(`(document.querySelector("[data-act=settings]").click(), true)`);
 await sleep(800);
-check((await plainTab.evaluate(`document.querySelector("[data-act=apps]") === null && document.querySelector("[data-app]") === null`)) === true, "without the desktop app's bridge, Settings has no Your apps and the cards are the general ones");
+check((await plainTab.evaluate(`document.querySelector("[data-act=apps]") === null && document.querySelector("[data-act=apps-setup]") === null`)) === true, "and Settings has no Your apps");
 await plainTab.close();
 await app.close();
 verdict();

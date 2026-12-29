@@ -22,12 +22,13 @@ export function AppsRows(): ReactNode {
 	return (
 		<>
 			<Group title={t.app.settings}>
-				<Row label={t.app.switch} note={s.next !== s.on ? t.app.next : t.app.switchNote}>
+				<Row label={t.app.switch} note={`${t.app.switchNote}${s.next !== s.on ? ` ${t.app.next}` : ""}`}>
 					<Switch label={t.app.switch} on={s.next} data-act="apps" onClick={() => void ask({ op: "computer-switch", on: !s.next }).then((r) => r !== null && setS(r))} />
 				</Row>
 				{s.on ? (
 					<Row label={t.app.macosRow} note={s.permitted === true ? t.app.macosOn : t.app.macosNote}>
-						<button className="sel" onClick={() => void window.kisoBrowser!.call({ op: "computer-setup" })} data-act="apps-setup">{t.app.macosOpen}</button>
+						{/* the guide that opens the pane, shows the app to drag in, and sees when it is done; with both on, nothing to press */}
+						{s.permitted === true ? null : <button className="sel" onClick={() => void window.kisoBrowser!.call({ op: "computer-setup" })} data-act="apps-setup">{t.app.macosOpen}</button>}
 					</Row>
 				) : null}
 			</Group>

@@ -20,7 +20,7 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 	const [sent, setSent] = useState(false);
 	// an app's question carries its level (use: three answers; look, a look-only app: two); a file outside the folder alone is a yes or a no
 	const grant = app.act === "open" && app.level !== undefined, look = app.level === "look", file = line(app.copy?.split("/").at(-1) ?? "", 60);
-	const name = line(app.app, 40);
+	const name = line(app.app, 40) || t.app.anApp, here = window.kisoBrowser !== undefined;
 	const answer = async (allow: boolean, level?: "look" | "use"): Promise<void> => {
 		setSent(true);
 		if (level !== undefined && work !== undefined) await window.kisoBrowser?.call({ op: "computer-level", work, call: ask.callId, level }).catch(() => undefined);
@@ -53,7 +53,7 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 				</div>
 			)}
 			{say === "" || (shot !== undefined && !grant) ? null : <div className="cu-say">{say}</div>}
-			{grant ? [key(look ? t.app.allowLook : t.app.allow, true, look ? "look" : "use", "allow", true), look ? null : key(t.app.lookBtn, true, "look", "look"), key(t.app.no, false, undefined, "deny")] : [key(t.app.once, true, undefined, "allow", true), key(t.deny, false, undefined, "deny")]}
+			{grant && !here ? <div className="cu-say" data-field="at-mac">{t.app.atMac}</div> : grant ? [key(look ? t.app.allowLook : t.app.allow, true, look ? "look" : "use", "allow", true), look ? null : key(t.app.lookBtn, true, "look", "look"), key(t.app.no, false, undefined, "deny")] : [key(t.app.once, true, undefined, "allow", true), key(t.deny, false, undefined, "deny")]}
 		</div>
 	);
 }

@@ -5,7 +5,7 @@ import type { Ask, Item } from "../state/model.js";
 import { Warn } from "./Icons.js";
 import { useNamed, type Named } from "../state/kisopages.js";
 import { WorkContext } from "./links.js";
-import { appNamed, useApps, workOf } from "../state/computer.js";
+import { appNamed, appOf, useApps, workOf } from "../state/computer.js";
 import { AppAsk } from "./AppAsk.js";
 
 /** what the browser's actions ask for: to look (as a look does), to use the page, or to run a script in it */
@@ -62,7 +62,7 @@ export function Approval({ ask, items, onAnswer }: { readonly ask: Ask; readonly
 			</div>
 		);
 	}
-	if (app !== undefined) return <AppAsk ask={ask} app={app} apps={apps} work={workOf(session)} {...(items !== undefined ? { items } : {})} onAnswer={onAnswer} />;
+	if (ask.name === "computer") return <AppAsk ask={ask} app={app ?? appOf(ask.callId, ask.input)} apps={apps} work={workOf(session)} {...(items !== undefined ? { items } : {})} onAnswer={onAnswer} />;
 	const { title, detail } = describe(ask, named);
 	const answer = (allow: boolean): void => {
 		setSent(true);
