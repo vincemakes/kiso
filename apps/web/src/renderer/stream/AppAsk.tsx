@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
 import type { AppNamed, AppWork } from "../state/computer.js";
-import type { Ask } from "../state/model.js";
+import type { Ask, Item } from "../state/model.js";
+import { focusOf, Picture } from "./Artifacts.js";
 import { Warn } from "./Icons.js";
 
 /** one line of an app's own words, cut short: plain text, never markup */
@@ -15,17 +16,21 @@ export const AppIcon = ({ apps, app }: { readonly apps: AppWork | undefined; rea
  * look-only app has no Look only), or for one step that is asked every time (Allow once, Deny). The level goes to main before the yes:
  * the answer itself stays a yes or a no. No mono block: the title and one sentence say it.
  */
-export function AppAsk({ ask, app, apps, work, onAnswer }: { readonly ask: Ask; readonly app: AppNamed; readonly apps: AppWork | undefined; readonly work: string | undefined; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
+export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonly ask: Ask; readonly app: AppNamed; readonly apps: AppWork | undefined; readonly work: string | undefined; readonly items?: readonly Item[]; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
 	const [sent, setSent] = useState(false);
-	const grant = app.act === "open";
+	// an app's question carries its level (use: three answers; look, a look-only app: two); a file outside the folder alone is a yes or a no
+	const grant = app.act === "open" && app.level !== undefined, look = app.level === "look", file = line(app.copy?.split("/").at(-1) ?? "", 60);
 	const name = line(app.app, 40);
 	const answer = async (allow: boolean, level?: "look" | "use"): Promise<void> => {
 		setSent(true);
 		if (level !== undefined && work !== undefined) await window.kisoBrowser?.call({ op: "computer-level", work, call: ask.callId, level }).catch(() => undefined);
 		onAnswer?.(ask.decisionId, allow);
 	};
-	const title = grant ? fmt(app.lookOnly === true ? t.app.look : t.app.use, { app: name }) : fmt(app.name === undefined ? t.app.actBare : t.app.act, { act: t.app.acts[app.act] ?? app.act, name: `"${line(app.name ?? "")}"`, app: name });
-	const say = grant ? `${app.lookOnly === true ? fmt(t.app.lookOnly, { app: name }) : ""}${t.app.say}` : app.why === undefined ? "" : fmt(t.app.plain, { why: line(app.why, 160) });
+	const title = grant ? fmt(look ? t.app.look : t.app.use, { app: name }) : app.act === "open" ? fmt(t.app.file, { file, app: name }) : fmt(app.name === undefined ? t.app.actBare : t.app.act, { act: t.app.acts[app.act] ?? app.act, name: `"${line(app.name ?? "")}"`, app: name });
+	const say = grant ? `${look ? fmt(t.app.lookOnly, { app: name }) : ""}${app.outside === true ? fmt(t.app.fileToo, { file }) : ""}${t.app.say}` : app.act === "open" ? t.app.fileSay : app.why === undefined ? "" : fmt(t.app.plain, { why: line(app.why, 160) });
+	// the look's own picture, with the control ringed where it is; with no window size, the picture alone, and with no picture, the sentence
+	const shot = app.picture === undefined ? undefined : items.flatMap((i) => (i.kind === "step" && i.callId === app.picture!.call ? (i.output?.artifacts ?? []) : [])).find((a) => a.kind === "image");
+	const [w, h] = app.picture?.window ?? [0, 0], f = app.frame;
 	const key = (label: string, allow: boolean, level: "look" | "use" | undefined, act: string, pri = false): ReactNode => (
 		<button className={`btn${pri ? " pri" : ""}`} disabled={sent || onAnswer === null} onClick={() => void answer(allow, level)} data-act={act}>
 			{label}
@@ -37,8 +42,14 @@ export function AppAsk({ ask, app, apps, work, onAnswer }: { readonly ask: Ask; 
 				<AppIcon apps={apps} app={app} />
 				{title}
 			</div>
-			{say === "" ? null : <div className="cu-say">{say}</div>}
-			{grant ? [key(app.lookOnly === true ? t.app.allowLook : t.app.allow, true, app.lookOnly === true ? "look" : "use", "allow", true), app.lookOnly === true ? null : key(t.app.lookBtn, true, "look", "look"), key(t.app.no, false, undefined, "deny")] : [key(t.app.once, true, undefined, "allow", true), key(t.deny, false, undefined, "deny")]}
+			{shot === undefined ? null : (
+				<div className="cu-pic" data-field="app-picture">
+					<Picture focus={focusOf(shot)} className="cu-img" />
+					{f === undefined || w <= 0 || h <= 0 ? null : <i className="cu-ring" style={{ left: `${(f[0] / w) * 100}%`, top: `${(f[1] / h) * 100}%`, width: `${(f[2] / w) * 100}%`, height: `${(f[3] / h) * 100}%` }} />}
+				</div>
+			)}
+			{say === "" || (shot !== undefined && !grant) ? null : <div className="cu-say">{say}</div>}
+			{grant ? [key(look ? t.app.allowLook : t.app.allow, true, look ? "look" : "use", "allow", true), look ? null : key(t.app.lookBtn, true, "look", "look"), key(t.app.no, false, undefined, "deny")] : [key(t.app.once, true, undefined, "allow", true), key(t.deny, false, undefined, "deny")]}
 		</div>
 	);
 }

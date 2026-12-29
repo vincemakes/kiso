@@ -108,7 +108,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const now1Named = (now1App ?? now1Page)?.name;
 	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
 	const row = (item: Item): ReactNode =>
-		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} /> : null;
+		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} items={turn.items} onAnswer={interrupted ? null : onAnswer} /> : null;
 	// a long group shows its last 30 rows, the rest behind one button
 	const rows = every ? items : rowsOf(items);
 	const hidden = all || every ? 0 : Math.max(0, rows.length - 30);

@@ -13,11 +13,15 @@ export interface AppNamed {
 	readonly level?: "look" | "use";
 	readonly name?: string;
 	readonly why?: string;
+	/** `open` with a file: its whole path; `outside`, when it is outside the conversation's folder (asked even for an app allowed) */
 	readonly copy?: string;
+	readonly outside?: true;
 	readonly waiting?: true;
-	/** the app is not one Kiso may use, and why, or it can only be looked at */
+	/** the app is not one Kiso may use, and why */
 	readonly refused?: string;
-	readonly lookOnly?: true;
+	/** a step asked every time: the look whose picture it acts on (`call`), and the target's frame, both in the window's points */
+	readonly picture?: { readonly call: string; readonly width: number; readonly height: number; readonly window?: readonly [number, number] };
+	readonly frame?: readonly [number, number, number, number];
 }
 export interface AppWork {
 	readonly named: readonly AppNamed[];
@@ -25,7 +29,7 @@ export interface AppWork {
 	/** by page (`a3`): who has it now */
 	readonly held: Readonly<Record<string, "agent" | "human">>;
 	/** a macOS permission Kiso Computer needs was taken away */
-	readonly gone?: "accessibility" | "screen";
+	readonly gone?: "accessibility" | "screenRecording";
 	/** how many times the person pressed Stop on an app's bar in this conversation */
 	readonly stops?: number;
 }

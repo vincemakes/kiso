@@ -1,7 +1,7 @@
 import { useContext, useState, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
 import { editDiff } from "../state/diff.js";
-import type { Ask } from "../state/model.js";
+import type { Ask, Item } from "../state/model.js";
 import { Warn } from "./Icons.js";
 import { useNamed, type Named } from "../state/kisopages.js";
 import { WorkContext } from "./links.js";
@@ -49,7 +49,7 @@ function summary(ask: Ask): string {
 }
 
 /** An approval, as its own card. It is never folded into the process while open. */
-export function Approval({ ask, onAnswer }: { readonly ask: Ask; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
+export function Approval({ ask, items, onAnswer }: { readonly ask: Ask; readonly items?: readonly Item[]; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
 	const [sent, setSent] = useState(false);
 	const session = useContext(WorkContext);
 	const named = useNamed(session, ask.name === "browser" ? ask.callId : undefined);
@@ -62,7 +62,7 @@ export function Approval({ ask, onAnswer }: { readonly ask: Ask; readonly onAnsw
 			</div>
 		);
 	}
-	if (app !== undefined) return <AppAsk ask={ask} app={app} apps={apps} work={workOf(session)} onAnswer={onAnswer} />;
+	if (app !== undefined) return <AppAsk ask={ask} app={app} apps={apps} work={workOf(session)} {...(items !== undefined ? { items } : {})} onAnswer={onAnswer} />;
 	const { title, detail } = describe(ask, named);
 	const answer = (allow: boolean): void => {
 		setSent(true);

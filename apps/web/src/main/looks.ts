@@ -46,7 +46,7 @@ export function lookIn(call: CallInfo | null, isError: boolean, text: string, wo
 /** What an `open` or `look` of the desktop app's `computer` tool says (apps/desktop/src/computer/use.ts): the page as `computer:a3`, the
  *  app's name as its title, and the copy it was opened for, which a later look does not say. */
 function appLook(text: string, opened: boolean): { readonly look?: PageLook } {
-	const said = /^Page (a\d+) of (.+), snapshot /m.exec(text);
+	const said = /^Page (a\d+) of (.+?), snapshot (\S+?)\./m.exec(text);
 	if (said === null) return {};
 	const copy = /^A copy of .+ is open: (\/.+?)\. The person's own file/m.exec(text)?.[1];
 	// the helper counts its pages from 1 again when it starts again: an `open` says anew whether there is a copy

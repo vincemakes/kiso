@@ -167,7 +167,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 			</div>
 			{inProcess.length > 0 || live ? <Process turn={turn} items={inProcess} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} /> : null}
 			{openAsks.map((ask: Ask) => (
-				<Approval key={ask.id} ask={ask} onAnswer={interrupted ? null : onAnswer} />
+				<Approval key={ask.id} ask={ask} items={turn.items} onAnswer={interrupted ? null : onAnswer} />
 			))}
 			{live && turn.wait?.held != null && onStall !== undefined ? <StallCard key={turn.wait.attempt} held={turn.wait.held} onStall={onStall} /> : null}
 			{answer !== null ? <Answer text={answer.text} live={live} onSettled={setDrawn} /> : null}

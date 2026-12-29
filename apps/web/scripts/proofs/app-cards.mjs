@@ -16,10 +16,11 @@ const STEPS = {
 	c1: { input: { action: "open", app: "Numbers", file: "~/Documents/Budget 2027.numbers" }, text: looked(`A copy of ~/Documents/Budget 2027.numbers is open: ${COPY}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n`) },
 	c2: { input: { action: "click", page: "a3", snapshot: "s-1", target: "e1" }, text: "Done (pressed). Look to see what changed." },
 	c3: { input: { action: "look", page: "a3" }, text: looked() },
+	c4: { input: { action: "look", page: "a3" }, text: looked() },
 	k1: { input: { action: "open", app: "Mail" } },
 };
 const step = (callId) => ({ events: [{ type: "tool_call_end", callId, name: callId === "k1" ? "shell" : "list_dir", input: callId === "k1" ? { command: "touch x" } : {} }, { type: "stop", reason: "tool_use" }] });
-const seed = await launch({ data, workspace, env: { KISO_WEB_MODE: "default" }, fauxScript: [step("c1"), step("c2"), step("c3"), { events: [{ type: "text_delta", text: "The copy is ready." }, { type: "stop", reason: "end_turn" }] }, step("k1")] });
+const seed = await launch({ data, workspace, env: { KISO_WEB_MODE: "default" }, fauxScript: [step("c1"), step("c2"), step("c3"), { events: [{ type: "text_delta", text: "The copy is ready." }, { type: "stop", reason: "end_turn" }] }, step("c4"), step("k1")] });
 const s = clientFor(seed).session("apps");
 await s.run("Fill in March");
 await waitUntil(async () => !(await s.state()).running, 15_000);
@@ -63,19 +64,28 @@ await waitUntil(() => q(`document.querySelector("[data-kind=ask]") !== null`), 2
 const plain = await ask();
 check(plain !== null && plain.pre && plain.kind === "", `before main says anything of the call, the question is the general one (${JSON.stringify(plain)})`);
 
-await emit([{ call: "c1", ...NUMBERS, act: "open", level: "look", copy: "Budget 2027.numbers" }, { call: "k1", ...MAIL, act: "open", level: "look", lookOnly: true }]);
+await emit([{ call: "c1", ...NUMBERS, act: "open", level: "look", copy: "Budget 2027.numbers" }, { call: "k1", ...MAIL, act: "open", level: "look" }]);
 let a = await waitUntil(async () => (await ask())?.kind === "grant", 5_000) && (await ask());
 check(a.title.startsWith("Let Kiso look at Mail <img src=x") && a.title.endsWith("…?") && a.keys.join("|") === "Allow looking|Don't allow" && !a.pre, `a look-only app: its own question, two choices, no mono block (${JSON.stringify(a)})`);
 check(a.say.startsWith("Mail <img") && a.say.includes("is look only") && a.say.endsWith("stay in this conversation."), `one sentence (${a.say})`);
 check((await q(`document.querySelectorAll("[data-kind=ask] img:not(.cu-app)").length === 0 && window.__pwned === undefined`)) && a.img === "", "an app's name is text, never markup; an icon that is not a picture main made is not used");
 await app.shotBoth("app-cards-1-look-only");
-await emit([{ call: "c1", ...NUMBERS, act: "open", level: "look" }, { call: "k1", ...NUMBERS, act: "open", level: "look" }]);
+await emit([{ call: "c1", ...NUMBERS, act: "open", level: "use" }, { call: "k1", ...NUMBERS, act: "open", level: "use" }]);
 a = await waitUntil(async () => (await ask())?.keys.length === 3, 5_000) && (await ask());
 check(a.title === "Let Kiso use Numbers?" && a.keys.join("|") === "Allow in this conversation|Look only|Don't allow" && a.img === ICON && !a.pre, `once per app: three choices, with the app's own icon (${JSON.stringify(a)})`);
 await app.shotBoth("app-cards-2-question");
 await emit([{ call: "k1", ...NUMBERS, act: "click", name: "Delete", why: 'its name says "Delete", on a document that is not Kiso\'s copy' }]);
 a = await waitUntil(async () => (await ask())?.kind === "step", 5_000) && (await ask());
-check(a.title === 'Allow Kiso to click "Delete" in Numbers?' && a.keys.join("|") === "Allow once|Deny" && !a.pre && a.say === 'Kiso asks every time before a step like this: its name says "Delete", on a document that is not Kiso\'s copy.', `a step asked every time: the title and one sentence say it (${JSON.stringify(a)})`);
+check(a.title === 'Allow Kiso to click "Delete" in Numbers?' && a.keys.join("|") === "Allow once|Deny" && !a.pre && a.say === 'Kiso asks every time before a step like this: its name says "Delete", on a document that is not Kiso\'s copy.', `a step asked every time, with no picture: the title and one sentence say it (${JSON.stringify(a)})`);
+await emit([{ call: "k1", ...NUMBERS, act: "click", name: "Delete", why: "x", picture: { call: "c4", width: 640, height: 400, window: [640, 400] }, frame: [100, 50, 80, 30] }]);
+const ring = await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=app-picture] img")?.naturalWidth === 640`), 10_000) && (await q(`(() => { const r = document.querySelector("[data-kind=ask] .cu-ring"); return r === null ? null : [r.style.left, r.style.top, r.style.width, r.style.height].join(); })()`));
+check(ring === "15.625%,12.5%,12.5%,7.5%" && (await ask()).say === "" && !(await ask()).pre, `with the look's picture: the control ringed where it is, and no sentence (${ring})`);
+await app.shotBoth("app-cards-3b-always-asks-picture");
+await emit([{ call: "k1", ...NUMBERS, act: "click", name: "Delete", why: "x", picture: { call: "c4", width: 640, height: 400 }, frame: [100, 50, 80, 30] }]);
+check(await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=app-picture]") !== null && document.querySelector("[data-kind=ask] .cu-ring") === null`), 5_000), "with no window size, the picture and no ring");
+await emit([{ call: "k1", ...NUMBERS, act: "open", copy: "/plans/Plan.numbers", outside: true }]);
+a = await waitUntil(async () => (await ask())?.title.startsWith("Let Kiso open a copy"), 5_000) && (await ask());
+check(a.title === "Let Kiso open a copy of Plan.numbers in Numbers?" && a.keys.join("|") === "Allow once|Deny" && a.say.startsWith("It is outside this conversation's folder."), `a file outside the folder, for an app already allowed: a yes or a no for that file (${JSON.stringify(a)})`);
 check(await q(`[...document.querySelectorAll("[data-kind=ask] button")].every((b) => b.disabled)`), "the run was cut off: nothing can be answered");
 await app.shotBoth("app-cards-3-always-asks");
 
@@ -87,10 +97,10 @@ check(await waitUntil(() => q(`[...document.querySelectorAll("[data-kind=page-ca
 await q(`(document.querySelector("[data-act=app-show]").click(), true)`);
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-show" && x.work === "x/apps" && x.page === "a3")`), 3_000), "Show asks main to bring the app's window up, by its page");
 const quiet = await q(`[...document.querySelectorAll("[data-kind=group] .lab")].map((l) => l.innerText).join(" | ")`);
-check(quiet === "Looked at an app 2 times, used an app | Looked at an app", `the run's line says it in words, not by the tool's name (${quiet})`);
+check(quiet === "Looked at an app 2 times, used an app | Looked at an app 2 times", `the run's line says it in words, not by the tool's name (${quiet})`);
 await app.shotBoth("app-cards-4-picture-card");
 
-await emit([{ call: "c2", ...NUMBERS, act: "open", refused: "it runs code" }], { gone: "screen" });
+await emit([{ call: "c2", ...NUMBERS, act: "open", refused: "it runs code" }], { gone: "screenRecording" });
 check(await waitUntil(() => q(`document.querySelector("[data-kind=app-refused]")?.innerText === "Kiso doesn't use Numbers: it runs code."`), 5_000), "an app Kiso may not use: one line");
 check((await q(`document.querySelector("[data-kind=app-gone]")?.innerText ?? ""`)).startsWith("Kiso can't use apps: Screen Recording is off for Kiso Computer."), "a permission macOS took away: one line, with Turn on");
 await q(`(document.querySelector("[data-act=app-turn-on]").click(), true)`);
