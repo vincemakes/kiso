@@ -70,6 +70,7 @@ async function turn(app, id, script, asked = true) {
 	const answered = new Set();
 	const done = await waitUntil(async () => {
 		const now = await state();
+		if (now === undefined) return false; // not read this time: asked again
 		for (const q of now.pendingApprovals ?? []) if (!answered.has(q.decisionId)) (q.name === "browser" && questions.push(q), answered.add(q.decisionId), await post("approve", { decisionId: q.decisionId, allow: asked }));
 		return steps.length === 0 && now.running === false && requests.length > from;
 	}, 90_000, 200);
