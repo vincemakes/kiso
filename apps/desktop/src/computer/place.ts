@@ -7,6 +7,8 @@ export type Settings = { down?: boolean; ok: boolean; window?: Rect | null; wind
 export type Step = "accessibility" | "screenRecording" | "done";
 
 const BAR = { width: 420, height: 84 };
+/** the bar with its one key (keyOf): longer by the key, the rest as it was */
+export const WIDE = { width: 540, height: 84 };
 
 /** Under the window when its display has room, else over the window's own bottom edge; always on that display. */
 export function barPlace(win: Rect, area: Rect, bar = BAR): Rect {
@@ -50,6 +52,17 @@ export function barWords(step: Step | "finish", n: number): [string, string] {
 	return [n === 1 ? "Drag Kiso Computer up into the list" : "And once more", "Screen Recording, so it can see their windows"];
 }
 
-/** A drag from the bar is over once the mouse button is up (a drop taken, refused, or let go elsewhere), after a short start in
- *  which the helper may not see the button yet; never held past a minute. */
-export const dragOn = (since: number, now: number, down: boolean): boolean => since > 0 && now - since < 60_000 && (now - since < 400 || down);
+/** Kiso Computer's part (its `guide` call, Drag.swift): its drag from the bar, how one ended, Settings' window title, the first picture. */
+export type GuideState = { ok?: boolean; drag?: string; ended?: string; page?: string | null; picture?: string | null };
+/** Settings' page by its window's title: one of the two, another one, or not known (before Accessibility it cannot be read). */
+export const pageOf = (title: unknown): Step | "other" | null => (typeof title !== "string" || title === "" ? null : /accessibility/i.test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other");
+const PAGE = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
+/** What the bar says besides its step: the sheet macOS shows after the add, the person on another page, the first picture's question. */
+export type Aside = "sheet" | "away" | "picture";
+export function asideWords(a: Aside, step: Exclude<Step, "done">, title = ""): [string, string] {
+	if (a === "sheet") return ['Choose "Choose apps"', "Kiso Computer needs no more than that"];
+	if (a === "away") return [`This is ${title.slice(0, 28)}`, `Next: ${PAGE[step]}`];
+	return ["macOS asks once more: Allow", "So Kiso can see the windows it uses"];
+}
+/** The bar's one key: back to the page from another, or the page opened again while it cannot be read; none else. */
+export const keyOf = (a: Aside | null, step: Exclude<Step, "done">, page: Step | "other" | null): string | null => (a === "away" ? "Go back" : a === null && page === null && step === "accessibility" ? "Open it again" : null);

@@ -14,10 +14,11 @@ section{display:none;position:absolute;inset:0}body.card #card,body.bar #bar,bod
 button.next{color:var(--on-next);background:var(--next)}button:focus-visible{outline:2px solid #2f6bff;outline-offset:2px}
 #bar .b{position:absolute;inset:0;border-radius:22px;background:var(--glass);-webkit-backdrop-filter:blur(24px);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 0 .5px rgba(22,26,38,.12);display:flex;align-items:center;padding:0 22px 0 88px}
 #slot{position:absolute;left:16px;top:14px;width:56px;height:56px;border-radius:15px;border:1.5px dashed rgba(98,101,111,.35);opacity:0}
-#drag{position:absolute;left:12px;top:10px;width:64px;height:64px;filter:drop-shadow(0 6px 10px rgba(22,26,38,.18));-webkit-user-drag:element;transition:transform .45s cubic-bezier(.3,1.5,.5,1),opacity .3s}
+#drag{position:absolute;left:12px;top:10px;width:64px;height:64px;filter:drop-shadow(0 6px 10px rgba(22,26,38,.18));-webkit-user-drag:none;transition:transform .45s cubic-bezier(.3,1.5,.5,1),opacity .3s}
 .dragging #drag{opacity:.35}.dragging #slot{opacity:.9}
 .t{position:relative;flex:1;height:40px}.t>div{position:absolute;inset:0;opacity:0;transform:translateY(8px);transition:opacity .3s,transform .3s}.t>div.on{opacity:1;transform:none}
-.t b{display:block;font-size:14px;font-weight:600}.t small{font-size:12.5px;color:var(--mute)}
+.t b{display:block;font-size:14px;font-weight:600}.t small{font-size:12.5px;color:var(--mute)}.t b,.t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t small{display:block}
+#key{font-size:12.5px;padding:6px 12px;border-radius:10px;margin-right:12px;white-space:nowrap}#key[hidden]{display:none}
 .dots{display:flex;gap:6px;transition:opacity .3s}.dots i{width:7px;height:7px;border-radius:9px;background:var(--dot);transition:background .3s}.dots i.now{background:var(--now)}.dots i.ok{background:#22a45d}
 #ok{position:absolute;left:58px;top:54px;width:22px;height:22px;border-radius:50%;background:#22a45d;display:grid;place-items:center;box-shadow:0 0 0 2.5px var(--card);transform:scale(0);transition:transform .5s cubic-bezier(.3,1.6,.5,1)}
 .finished #ok{transform:scale(1)}.finished .dots{opacity:0}
@@ -31,11 +32,12 @@ button.next{color:var(--on-next);background:var(--next)}button:focus-visible{out
 	<div class="btns"><button id="later">Not now</button><button id="go" class="next">Continue</button></div>
 </div></section>
 <section id="bar" role="status" aria-live="polite"><div class="b">
-	<div id="slot"></div><img id="drag" draggable="true" data-logo alt="Kiso Computer: drag it into the list in System Settings">
+	<div id="slot"></div><img id="drag" draggable="false" data-logo alt="Kiso Computer: drag it into the list in System Settings">
 	<div id="ok" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.3 5 8.7 9.6 3.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 	<div class="t">
-		<div id="accessibility"><b></b><small></small></div><div id="screenRecording"><b></b><small></small></div><div id="finish"><b></b><small></small></div>
+		<div id="accessibility"><b></b><small></small></div><div id="screenRecording"><b></b><small></small></div><div id="finish"><b></b><small></small></div><div id="note"><b></b><small></small></div>
 	</div>
+	<button id="key" hidden></button>
 	<div class="dots" aria-hidden="true"><i id="d-accessibility"></i><i id="d-screenRecording"></i></div>
 </div></section>
 <section id="ghost" aria-hidden="true"><img id="way" data-logo alt=""></section>
@@ -54,20 +56,24 @@ window.kiso = {
 		$(s).querySelector("b").textContent = b;
 		$(s).querySelector("small").textContent = small;
 		for (const t of document.querySelectorAll(".t>div")) t.classList.toggle("on", t.id === s);
-		// a step comes only after those before it are on: Accessibility first
+		// a step comes only after those before it are on: Accessibility first; a note (main's, place.ts) leaves the dots as they are
+		if (s === "note") return $("bar").setAttribute("aria-label", $(s).innerText.replace("\n", ": "));
 		if (s !== "accessibility") $("d-accessibility").classList.replace("now", "ok") || $("d-accessibility").classList.add("ok");
 		if (s !== "finish") $(`d-${s}`).classList.add("now");
 		$("bar").setAttribute("aria-label", $(s).innerText.replace("\n", ": "));
 	},
 	done(s) { $(`d-${s}`).classList.replace("now", "ok"); document.body.classList.remove("dragging"); },
+	// the drag is Kiso Computer's own, from its panel over this icon (Drag.swift): the page only shows it
+	dragging() { document.body.classList.add("dragging"); },
 	dropped() { document.body.classList.remove("dragging"); },
+	key(label) { $("key").hidden = label === null; $("key").textContent = label ?? ""; },
 	finish() { document.body.classList.add("finished"); },
 	way(p) { path = p; started = performance.now(); },
 };
 $("go").onclick = () => tell("continue");
 $("later").onclick = () => tell("not-now");
 addEventListener("keydown", (e) => { if (view === "card" && e.key === "Escape") tell("not-now"); });
-$("drag").addEventListener("dragstart", (e) => { e.preventDefault(); document.body.classList.add("dragging"); tell("drag"); });
+$("key").onclick = () => tell("again");
 // the see-through logo: from the bar up into the list along a curve, twice, then a rest; held still at the list when motion is reduced
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 const frame = (now) => {

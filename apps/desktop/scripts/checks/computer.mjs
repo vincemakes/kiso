@@ -96,12 +96,19 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	const { follow, fresh, drags, cardWords, barWords } = await import("../../dist/computer/place.js");
 	const here = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false }, none = { ok: true, window: null, windows: 0, password: false };
 	const run = (answers) => { let w = fresh(), said; for (const a of answers) [said, w] = follow(w, a); return said; };
-	const { dragOn } = await import("../../dist/computer/place.js");
-	assert.equal(dragOn(0, 5_000, true), false, "no drag started");
-	assert.equal(dragOn(1_000, 1_200, false), true, "just started: the helper may not see the button yet");
-	assert.equal(dragOn(1_000, 1_600, false), false, "a drop refused, or let go elsewhere: over at once, not after 6 s");
-	assert.equal(dragOn(1_000, 20_000, true), true, "a long drag, the button still down");
-	assert.equal(dragOn(1_000, 70_000, true), false, "but not forever");
+	// the sitting: the bar said Accessibility while Settings stood on Screen Recording. The page is read from its window's title once
+	// Accessibility allows it; before, it is not known, and the bar offers to open it again; it never turns the page by itself
+	const { pageOf, keyOf, asideWords } = await import("../../dist/computer/place.js");
+	assert.deepEqual([pageOf("Accessibility"), pageOf("Screen & System Audio Recording"), pageOf("Bluetooth"), pageOf(null), pageOf("")], ["accessibility", "screenRecording", "other", null, null]);
+	assert.equal(keyOf(null, "accessibility", null), "Open it again", "Accessibility's page cannot be read before it is on: the key opens it again");
+	assert.equal(keyOf(null, "screenRecording", "screenRecording"), null, "on the right page: no key");
+	assert.equal(keyOf("away", "screenRecording", "other"), "Go back", "on another page: the bar says so, and the key goes back");
+	assert.equal(keyOf("sheet", "accessibility", null), null, "macOS's sheet after the add: words, no key");
+	assert.deepEqual(asideWords("away", "screenRecording", "Bluetooth"), ["This is Bluetooth", "Next: Screen Recording"]);
+	assert.ok(asideWords("away", "accessibility", "x".repeat(200))[0].length <= 36, "a page's title is cut short");
+	// the drag is Kiso Computer's own: Electron's offers copy alone outside the app, and the list refused it
+	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8"), page = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
+	assert.ok(!guideJs.includes("startDrag") && !page.includes("dragstart") && guideJs.includes('call: "guide"'), "no Electron drag: the helper's panel over the icon");
 	assert.equal(run(Array(100).fill(none)), "wait", "a cold start of System Settings: 10 s with no window yet is still waiting, not closed");
 	assert.equal(run(Array(150).fill(none)), "closed", "15 s and no window ever: closed");
 	assert.equal(run([here, ...Array(14).fill(none)]), "wait", "seen, then gone for 1.4 s: waiting");
