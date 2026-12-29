@@ -20,7 +20,7 @@ export interface BrowserWork {
 	readonly address: (path: string) => Promise<string>;
 	/** the processes of the commands the Work runs now */
 	readonly commands: () => readonly number[];
-	readonly heed: (heard: (what: "ended" | "over", pid?: number) => void) => void;
+	readonly heed: (heard: (what: "ended" | "settled" | "over", pid?: number) => void) => void;
 	/** A document the desktop's `computer` tool would open a copy of (ADR-0073): where the disk has it, through its links; refused in
 	 *  the places the file tools never read; whether it is inside the folder or one the Work was given; and the Work's own folder for
 	 *  its copies, which goes with the Work when it is deleted (not when it is archived). */

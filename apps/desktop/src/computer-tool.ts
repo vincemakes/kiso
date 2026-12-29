@@ -79,7 +79,8 @@ export class ComputerTools {
 	readonly for = (work: BrowserWork): Extension => {
 		/** the calls the person was asked about, what their yes is bound to, and when it was asked */
 		const seals = new Map<string, { readonly seal: string | undefined; readonly at: number }>();
-		work.heed((what) => what === "over" && this.#tell({ type: "computer-end", work: work.id }));
+		// a run that settled lets go of the app's window (the helper's `stop`: nothing is left to send); the conversation's end, of its grants
+		work.heed((what) => (what === "over" || what === "settled") && this.#tell({ type: what === "over" ? "computer-end" : "computer-stop", work: work.id }));
 		const document = (input: Readonly<Record<string, unknown>>): Pick<ComputerCall, "document"> => (typeof input["file"] === "string" ? { document: work.document(input["file"].replace(/^~(?=\/)/, homedir())) } : {});
 		const ask = (call: ComputerCall): Promise<BrowserReply> =>
 			new Promise((resolve) => {
@@ -132,5 +133,12 @@ export class ComputerTools {
  *  extension holds both. */
 export function desktopTools(browser: ((work: BrowserWork) => Extension) | undefined, computer: ComputerTools | undefined): ((work: BrowserWork) => Extension) | undefined {
 	if (computer === undefined) return browser;
-	return (work) => ((c, b) => (b === undefined ? c : { name: "desktop", approvals: [...b.approvals, ...c.approvals], tools: [...b.tools, ...c.tools] }))(computer.for(work), browser?.(work));
+	return (work) => {
+		// the Work keeps one listener, the last one given: both tools hear it through one
+		const heard: Parameters<BrowserWork["heed"]>[0][] = [];
+		const shared = { ...work, heed: (h: Parameters<BrowserWork["heed"]>[0]) => void heard.push(h) };
+		const c = computer.for(shared), b = browser?.(shared);
+		work.heed((what, pid) => heard.forEach((h) => h(what, pid)));
+		return b === undefined ? c : { name: "desktop", approvals: [...b.approvals, ...c.approvals], tools: [...b.tools, ...c.tools] };
+	};
 }

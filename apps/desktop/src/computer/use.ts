@@ -25,6 +25,8 @@ export interface ComputerNamed {
 	readonly bundle?: string;
 	readonly act: string;
 	readonly level?: "look" | "use";
+	/** an app that can only be looked at: its card has two answers */
+	readonly lookOnly?: true;
 	readonly name?: string;
 	readonly why?: string;
 	/** `open` with a file: the document's whole path, through its links; `outside`, when it is outside the conversation's folder */
@@ -215,7 +217,7 @@ export class ComputerUse {
 			const seal = JSON.stringify(["open", name.toLowerCase(), doc?.full]);
 			const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
 			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, named: card };
-			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", seal, named: { ...card, level: app?.at_most === "look" ? "look" : "use" } };
+			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }) } };
 		}
 		const page = this.#pages.get(String(input["page"]));
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
@@ -354,6 +356,12 @@ export class ComputerUse {
 		if (!this.#asked.has(`${work}\n${call}`)) return false;
 		this.#chosen.set(`${work}\n${call}`, level);
 		return true;
+	}
+
+	/** What is allowed now, for Settings: each conversation's apps and their level. */
+	grants(): { work: string; app: string; bundle: string; level: "look" | "use" }[] {
+		const name = (work: string, bundle: string): string => [...this.#pages.values()].find((p) => p.bundle === bundle)?.app ?? this.#named.get(work)?.find((n) => n.bundle === bundle)?.app ?? bundle;
+		return [...this.#grants].flatMap(([work, of]) => [...of].map(([bundle, level]) => ({ work, bundle, level, app: name(work, bundle) })));
 	}
 
 	/** The person takes an app back (the card's Stop using): the grant and its pages go at once, in the helper first. */

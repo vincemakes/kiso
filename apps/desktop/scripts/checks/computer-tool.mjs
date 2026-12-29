@@ -134,6 +134,19 @@ function wired({ tier = "default", answers, permit = async () => true, yes = tru
 	return { helper, opened, told, step, use, state, at };
 }
 
+test("with both tools the Work's one listener reaches both: its end revokes the grants, a settled run lets go of the window", () => {
+	let listener;
+	const told = [], browserHeard = [];
+	const one = { ...work(), heed: (h) => void (listener = h) }; // as the web host's: one listener for each Work, the last one given
+	const browser = (w) => (w.heed((what) => void browserHeard.push(what)), { name: "browser", approvals: [], tools: [] });
+	desktopTools(browser, new ComputerTools((m) => void told.push(m)))(one);
+	listener("ended", 7);
+	listener("settled");
+	listener("over");
+	assert.deepEqual(browserHeard, ["ended", "settled", "over"], "the browser still hears its Work");
+	assert.deepEqual(told, [{ type: "computer-stop", work: "w" }, { type: "computer-end", work: "w" }]);
+});
+
 test("one question per app: Allow in this conversation grants Use at once, and plain steps then run without a question", async () => {
 	const w = wired();
 	const open = await w.step({ action: "open", app: "numbers" });
@@ -154,6 +167,7 @@ test("one question per app: Allow in this conversation grants Use at once, and p
 	assert.deepEqual(w.helper.calls.at(-1), { call: "set", conversation: "w", page: 7, snapshot: "s-1", target: 2, value: "14", replace_whole: false });
 	const send = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" }, "c-send");
 	assert.equal(send.verdict, "ask");
+	assert.deepEqual(w.use.grants(), [{ work: "w", bundle: "com.apple.iWork.Numbers", level: "use", app: "Numbers" }], "Settings' Allowed now");
 	assert.deepEqual(w.told.at(-1).named.at(-1), { call: "c-send", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "click", name: "Send", why: 'its name says "Send"', picture: { call: "c0", width: 800, height: 600, window: [400, 300] }, frame: [10, 20, 60, 24] }, "the always-ask card: the look's picture and the control's frame");
 });
 
@@ -195,7 +209,7 @@ test("refused and look-only apps; a no to the card sends nothing; pay is the per
 	await w.step({ action: "open", app: "Mail" });
 	const mail = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	assert.notEqual(mail.verdict, "ask", "a look-only app is not asked again");
-	assert.equal(w.told.at(-1).named.find((n) => n.app === "Mail").level, "look", "its card has two answers: Look only and Don't allow");
+	assert.deepEqual(((n) => [n.level, n.lookOnly])(w.told.at(-1).named.find((n) => n.app === "Mail")), ["look", true], "its card has two answers: Look only and Don't allow");
 	assert.match(mail.result.content, /Mail can only be looked at/);
 	const no = wired({ yes: false });
 	assert.equal((await no.step({ action: "open", app: "Numbers" })).verdict, "ask");

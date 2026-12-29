@@ -10,7 +10,8 @@
 - **Why now:** PR 3 of plan-computer-use rev 4, section 15: the tool, copies of documents, and the steps that always ask. The card, Stop
   and Take over are PR 4 (the UI), which draws from what this sends.
 - **Layer:** `apps/desktop`: `src/computer-tool.ts` (the host's process), `src/computer/use.ts` and `documents.ts` (main), the wiring,
-  a check; and in `apps/web/src/main`, one field of `BrowserWork` (`document`, section 5), which only the desktop app calls. No kernel
+  a check; and in `apps/web/src/main`, one field of `BrowserWork` (`document`, section 5) and a `settled` word to the Work's listener
+  (section 2), which only the desktop app uses. No kernel
   change, no new dependency, no system-prompt byte. `helper/` is not touched.
 
 ## 1. The tool
@@ -32,7 +33,9 @@ point and drags are one row each in its table of fields, and one in main's map t
 - **Every call gets one answer** (`answerOf`): a Kiso Computer that is off answers that it is off, and a throw is said. A judge that
   throws asks, never allows; a step a throw cut off is said as one that may have taken effect.
 - Stopped calls: on abort the host sends `computer-stop`, and main sends the helper `stop` for the conversation. What was not sent is not
-  sent (ADR-0072). A conversation that is over sends `computer-end`, and main revokes its grants.
+  sent (ADR-0072). A run that settles sends `computer-stop` too, so the helper lets go of the window (the web host's task hub gains
+  `settled`). A conversation that is over sends `computer-end`, and main revokes its grants. The Work keeps one listener, so with both
+  tools on, `desktopTools` hears it once and tells both.
 - **Off:** `desktopTools(browser, undefined)` returns the browser's own function (or none), the very one as before, and main makes no
   `ComputerUse`. The check runs the web host three times with a recording model: as before, with the tool off, and on. Off is the same
   as before, byte for byte. On differs only in the tool list, which gains `computer`, the control that shows the recording would see it.
@@ -139,7 +142,7 @@ file alone). An `open` of a refused app is sent with `refused`, for the stream's
 asks carries the picture it was judged on, as the look's tool call whose result holds it with the picture's size, and the target's
 frame in window points, so that the card rings the control. A call that macOS turned away (`NOT_ALLOWED_BY_MACOS`, which may be macOS
 asking in its own window) is sent with `waiting`; a permission found off, with `gone`, and the page's Turn on runs the guide
-(`setup`). Names are cut to one plain line (`live.ts`, `plain`). The UI's PR adds the app's icon.
+(`setup`). `grants()` lists what is allowed now, for Settings; a look-only app's card carries `lookOnly`. Names are cut to one plain line (`live.ts`, `plain`). The UI's PR adds the app's icon.
 
 ## 8. Proofs
 
@@ -157,6 +160,7 @@ asking in its own window) is sent with `waiting`; a permission found off, with `
 - without both permissions the guide is shown and nothing is sent;
 - a file outside the folder, or a link to one, is asked though the app is allowed, by its real path; a secret place is refused;
 - a package is copied whole; a folder, a pipe, a package holding a link and a file over 100 MB are refused;
+- with both tools on, the Work's one listener reaches both, and a settled run sends `computer-stop`;
 - every call gets one answer; a sheet's words judge the button in it, and Return presses it; Return in a box of lines asks; an app's
   own name is one line in `list`, a refusal and a page's head.
 
@@ -170,5 +174,5 @@ no catch, no sheet words, Return in a box of lines plain, app names as given): t
 
 ## 9. Budget
 
-`src` grows by 586 lines, to 5,672, and the web host's `src/main` by 21, to 5,603 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 603 lines, to 5,689, and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.
