@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode, type SyntheticEvent } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
 import type { ArtifactRef } from "../../shared/frames.js";
-import { t } from "../i18n/index.js";
+import { clock, fmt, t } from "../i18n/index.js";
+import { isPhone, onPhone } from "../state/phone.js";
 import { useOpenArtifact } from "./Lightbox.js";
 import { fetchFile } from "../state/api.js";
 import type { Step } from "../state/model.js";
 import { FileIcon, KeyContext } from "./links.js";
-import { usePreview } from "../panels/Open.js";
 
 /**
  * What a step made, drawn: a picture's small thumbnail at the right of its row, the newest three of a group on its line,
@@ -41,15 +41,32 @@ export function useImageSrc(focus: string): string | null {
 		if (focus === "") return setSrc(null);
 		let alive = true;
 		void srcOf(key, focus).then((s) => alive && setSrc(s), () => alive && setSrc(""));
-		return () => {
-			alive = false;
-		};
+		return () => void (alive = false);
 	}, [focus, key]);
 	return src;
 }
 
-/** Whether a picture is blank (a page not drawn yet): one colour, or very nearly, drawn small with a careful downscale, so a little text on
- *  white still counts. Asked once per picture; where it cannot be told, it is not blank. */
+/** The address of `path` on its own preview server (main/preview.ts), closed again with the view. */
+export function usePreview(wkey: string | null, path: string, on: boolean, thumb = false): { readonly url: string | null; readonly why: string | null } {
+	const [got, setGot] = useState<{ readonly url: string | null; readonly why: string | null }>({ url: null, why: null });
+	useEffect(() => {
+		if (!on) return;
+		let url: string | null = null;
+		let gone = false;
+		const post = (door: string, body: unknown): Promise<Response> => fetch(`${door}${wkey === null ? "" : `?key=${encodeURIComponent(wkey)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+		void post("/desk/preview", { path, thumb })
+			.then(async (r) => ((await r.json()) as { url?: string; message?: string }))
+			.then((r) => (r.url === undefined ? setGot({ url: null, why: r.message ?? "refused" }) : gone ? void post("/desk/preview-close", { url: r.url }) : setGot({ url: (url = r.url), why: null })), () => setGot({ url: null, why: "unreachable" }));
+		return () => {
+			gone = true;
+			if (url !== null) void post("/desk/preview-close", { url });
+		};
+	}, [wkey, path, on, thumb]);
+	return got;
+}
+
+/** Whether a picture is blank (a page not drawn yet) as its thumbnail shows it: cropped and drawn as the thumbnail is, at twice its size,
+ *  with fewer than six points a person can tell from the corner's colour. Asked once per picture; where it cannot be told, it is not blank. */
 const BLANK = new Map<string, Promise<boolean>>();
 const blank = (src: string): Promise<boolean> =>
 	new Promise((done) => {
@@ -57,12 +74,13 @@ const blank = (src: string): Promise<boolean> =>
 		img.onerror = () => done(false);
 		img.onload = () => {
 			try {
-				const c = Object.assign(document.createElement("canvas"), { width: 160, height: Math.max(1, Math.round((160 * img.naturalHeight) / Math.max(1, img.naturalWidth))) });
+				const c = Object.assign(document.createElement("canvas"), { width: 132, height: 84 }), s = Math.max(132 / img.naturalWidth, 84 / img.naturalHeight);
 				const g = c.getContext("2d", { willReadFrequently: true })!;
 				g.imageSmoothingQuality = "high";
-				g.drawImage(img, 0, 0, c.width, c.height);
-				const d = g.getImageData(0, 0, c.width, c.height).data;
-				for (let i = 4; i < d.length; i += 4) if (Math.abs(d[i]! - d[0]!) + Math.abs(d[i + 1]! - d[1]!) + Math.abs(d[i + 2]! - d[2]!) > 12) return done(false);
+				g.drawImage(img, (img.naturalWidth - 132 / s) / 2, (img.naturalHeight - 84 / s) / 2, 132 / s, 84 / s, 0, 0, 132, 84);
+				const d = g.getImageData(0, 0, 132, 84).data, lum = (i: number): number => 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
+				let seen = 0;
+				for (let i = 4; i < d.length; i += 4) if (Math.abs(lum(i) - lum(0)) > 40 && ++seen > 5) return done(false);
 				done(true);
 			} catch {
 				done(false);
@@ -79,9 +97,7 @@ function useBlanks(focuses: readonly string[]): ReadonlySet<string> {
 		let alive = true;
 		const ask = (f: string): Promise<boolean> => BLANK.get(`${key}\n${f}`) ?? (BLANK.set(`${key}\n${f}`, srcOf(key, f).then((s) => s !== null && blank(s), () => false)), ask(f));
 		void Promise.all(focuses.map(ask)).then((b) => alive && setBlanks(new Set(focuses.filter((_, i) => b[i]))));
-		return () => {
-			alive = false;
-		};
+		return () => void (alive = false);
 	}, [sig, key]);
 	return blanks;
 }
@@ -132,16 +148,21 @@ export function Thumb({ a, big = false }: { readonly a: ArtifactRef; readonly bi
 	);
 }
 
-/** The newest `max` pictures a step or a group made, older ones behind +N at their left. Only pictures get a thumbnail: a file's tile showed
+/** The newest three pictures a step or a group made (one on a phone), older ones behind +N at their left. Only pictures get a thumbnail: a file's tile showed
  *  its type's icon and nothing of the file (owner, 2026-11-02). On a group's line (`line`) a blank picture takes no place and is not counted. */
-export function Thumbs({ items: all, max = 3, line = false }: { readonly items: readonly ArtifactRef[]; readonly max?: number; readonly line?: boolean }): ReactNode {
+export function Thumbs({ items: all, line = false }: { readonly items: readonly ArtifactRef[]; readonly line?: boolean }): ReactNode {
+	const max = useSyncExternalStore(onPhone, isPhone) ? 1 : 3;
 	const pictures = all.filter((a) => a.kind === "image");
 	const blanks = useBlanks(line ? pictures.map(focusOf) : []);
 	const items = pictures.filter((a) => !blanks.has(focusOf(a)));
 	if (items.length === 0) return null;
 	return (
 		<span className="tns">
-			{items.length > max ? <span className="tn-more" data-act="more">+{items.length - max}</span> : null}
+			{items.length > max ? (
+				<span className="tn-more" role="button" tabIndex={0} aria-label={fmt(t.earlierPictures, { n: items.length - max })} data-act="more" onKeyDown={(e) => e.key === "Enter" && e.currentTarget.click()}>
+					+{items.length - max}
+				</span>
+			) : null}
 			{items.slice(-max).map((a) => (
 				<Thumb key={a.id} a={a} />
 			))}
@@ -166,12 +187,25 @@ const tall = (e: SyntheticEvent): void => {
 	m.dataset["tall"] = String(m.tagName === "VIDEO" ? m.videoHeight > m.videoWidth : m.naturalHeight > m.naturalWidth);
 };
 
+/** A video shows its frame, one play mark and its length until it is pressed; then it plays in place with the browser's controls. */
 function Media({ focus }: { readonly focus: string }): ReactNode {
 	const { url, why } = usePreview(useContext(KeyContext), focus, true);
 	const [gone, setGone] = useState(false);
+	const [on, setOn] = useState(false);
+	const [length, setLength] = useState("");
 	if (gone || why !== null) return <span className="pl-media gone" data-placed={focus}>{t.imageGone}</span>;
-	const Tag = /\.(mp3|wav)$/i.test(focus) ? "audio" : "video";
-	return url === null ? <span className={`pl-${Tag}`} /> : <Tag className={`pl-${Tag}`} data-placed={focus} src={url} controls preload="metadata" onError={() => setGone(true)} />;
+	if (/\.(mp3|wav|m4a|ogg|flac)$/i.test(focus)) return url === null ? <span className="pl-audio" /> : <audio className="pl-audio" data-placed={focus} src={url} controls preload="metadata" onError={() => setGone(true)} />;
+	return (
+		<span className="pl-vid" data-placed={focus}>
+			{url === null ? <span className="pl-video" /> : <video className="pl-video" src={`${url}#t=0.001`} controls={on} preload="metadata" onError={() => setGone(true)} onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(clock(e.currentTarget.duration * 1000))} />}
+			{on || url === null ? null : (
+				<button className="pl-play" data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={(e) => { const v = e.currentTarget.previousElementSibling as HTMLVideoElement; setOn(true); void v.play(); requestAnimationFrame(() => v.focus()); }}>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="rgba(17,17,19,.6)" /><path d="M9.5 7.5 17 12l-7.5 4.5z" fill="#fff" /></svg>
+					{length === "" ? null : <span>{length}</span>}
+				</button>
+			)}
+		</span>
+	);
 }
 
 function Card({ a }: { readonly a: ArtifactRef }): ReactNode {

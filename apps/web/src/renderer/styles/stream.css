@@ -206,14 +206,17 @@ em.minus { font-style: normal; color: var(--red); }
 .tn { display: inline-grid; place-items: center; width: 66px; height: 42px; border-radius: 7px; overflow: hidden; background: var(--white); box-shadow: var(--card); cursor: zoom-in; flex: none; }
 .tn-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tn-img.gone, .ip-img.gone { display: grid; place-items: center; font-size: 10.5px; color: var(--mute); text-align: center; line-height: 1.2; }
-.tn-more { font-size: 12px; color: var(--mute); }
-.ph .tns { margin-left: 0; } /* a group line's: right after its chevron, +N first */
+.tn-more { display: inline-grid; place-items: center; height: 42px; min-width: 42px; padding: 0 8px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; color: var(--mute); }
 .s-time { min-width: 44px; text-align: right; } /* its place kept on a row without one: the thumbnails stand in one column */
 /* a finished file where the model named it: fixed sizes, never the column's width (a portrait picture narrower by its ratio) */
 .placed { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
 .placed :is(.pl-img, .pl-video) { display: block; height: 158px; width: min(280px, 100%); object-fit: cover; border-radius: 10px; background: var(--white); box-shadow: var(--card); }
 .placed [data-tall="true"] { width: auto; }
 .pl-pic { display: block; max-width: 100%; cursor: zoom-in; }
+.pl-vid { position: relative; display: block; max-width: 100%; }
+.pl-play { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 10px; }
+.pl-play svg { width: 40px; height: 40px; }
+.pl-play span { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: var(--scrim); color: var(--white); font: 11px var(--mono); }
 .placed :is(.pl-audio, .pl-card) { width: min(280px, 100%); }
 .placed .gone:not(button) { display: grid; place-items: center; width: 280px; max-width: 100%; height: 52px; border-radius: 10px; background: var(--raise); box-shadow: var(--card); }
 .pl-card { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; border-radius: 10px; background: var(--raise); box-shadow: var(--card); text-align: left; }

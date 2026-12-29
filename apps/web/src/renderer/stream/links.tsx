@@ -80,9 +80,11 @@ const TYPES: readonly [RegExp, string, ReactNode][] = [
 	[/\.(md|markdown)$/i, "#3b5bdb", <path key="m" d="M7 15V9l2.5 3L12 9v6m3.5-6v6m-2-2 2 2 2-2" />],
 	[/\.html?$/i, "#e8590c", <path key="h" d="M10 9 7.5 12l2.5 3m4-6 2.5 3-2.5 3" />],
 	[/\.(png|jpe?g|gif|webp|svg)$/i, "#2f9e44", <path key="i" d="m6.5 16 3.5-3.5 2.5 2.5 2-2.5 3 3.5zM9.5 10.5a1 1 0 1 0 0-.01" />],
+	[/\.(mp4|webm|mov|m4v)$/i, "#c2255c", <path key="v" d="m10 9 5 3-5 3z" />],
+	[/\.(mp3|wav|m4a|ogg|flac)$/i, "#7048e8", <path key="a" d="M13 8v6.5a1.8 1.8 0 1 1-1.2-1.7M13 8l3 1" />],
 ];
 
-/** A file's type as a small tile: markdown, page, image, else code and text. */
+/** A file's type as a small tile: markdown, page, image, video, sound, else code and text. */
 export function FileIcon({ path }: { readonly path: string }): ReactNode {
 	const [, fill, glyph] = TYPES.find(([re]) => re.test(path)) ?? [null, "#495057", <path key="c" d="M10 9 7.5 12l2.5 3m4-6 2.5 3-2.5 3" />];
 	return (

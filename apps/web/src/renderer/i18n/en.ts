@@ -319,7 +319,7 @@ export const en = {
 	modeCode: "Code",
 	modeText: "Text",
 	modeChanges: "Changes",
-	imageGone: "no longer available",
+	imageGone: "no longer available", earlierPictures: "Show {n} earlier pictures", playVideo: "Play {name}",
 	imageResult: "An image a tool returned",
 	previewFailed: "This page could not be opened: {why}",
 	linkOut: "Open ↗",

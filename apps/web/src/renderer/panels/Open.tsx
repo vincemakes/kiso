@@ -8,7 +8,7 @@ import { hasSiteView, useSiteView } from "../state/siteview.js";
 import type { Mode } from "../state/sides.js";
 import { Markdown } from "../stream/Answer.js";
 import { I } from "../stream/Icons.js";
-import { useImageSrc } from "../stream/Artifacts.js";
+import { useImageSrc, usePreview } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
 import { OpenIn } from "./OpenIn.js";
 import { coloured } from "./tokens.js";
@@ -18,25 +18,6 @@ const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "p
 /** a document's own words are its Text; anything else's are its Code */
 const DOCUMENT = /\.(md|markdown|txt|csv|tsv|log)$/i;
 const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modePreview, source: t.modeCode, changes: t.modeChanges, page: t.modePreview, image: "", pdf: "", video: "", audio: "" };
-
-/** The address of `path` on its own preview server (main/preview.ts), closed again with the view. */
-export function usePreview(wkey: string | null, path: string, on: boolean, thumb = false): { readonly url: string | null; readonly why: string | null } {
-	const [got, setGot] = useState<{ readonly url: string | null; readonly why: string | null }>({ url: null, why: null });
-	useEffect(() => {
-		if (!on) return;
-		let url: string | null = null;
-		let gone = false;
-		const post = (door: string, body: unknown): Promise<Response> => fetch(`${door}${wkey === null ? "" : `?key=${encodeURIComponent(wkey)}`}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-		void post("/desk/preview", { path, thumb })
-			.then(async (r) => ((await r.json()) as { url?: string; message?: string }))
-			.then((r) => (r.url === undefined ? setGot({ url: null, why: r.message ?? "refused" }) : gone ? void post("/desk/preview-close", { url: r.url }) : setGot({ url: (url = r.url), why: null })), () => setGot({ url: null, why: "unreachable" }));
-		return () => {
-			gone = true;
-			if (url !== null) void post("/desk/preview-close", { url });
-		};
-	}, [wkey, path, on, thumb]);
-	return got;
-}
 
 /**
  * One item, opened from a chip or a thumbnail: markdown Preview / Text / Changes; a page as its Preview (on its own preview
