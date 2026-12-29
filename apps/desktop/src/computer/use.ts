@@ -8,6 +8,7 @@ import type { BrowserReply } from "../browser/steps.js";
 import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf, notDocument } from "./documents.js";
 import { keyName, risk, type Row } from "./risk.js";
+import { said } from "./said.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -52,7 +53,8 @@ type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; re
  *  window's default button in the last look */
 interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
 /** `adhoc`: the cdhash of the build the person is asked about, which alone the grant covers */
-interface Need { readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
+/** `hit`: the outline row a click at a point lands on (the helper's `at`), judged and sent as a click on that row */
+interface Need { readonly hit?: number; readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
 export interface UseOptions {
 	readonly connect: () => Promise<HelperLink | { failed: string }>;
 	/** the permission guide, until both permissions are on: true when they are */
@@ -65,8 +67,6 @@ export interface UseOptions {
 }
 
 const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu", "drag"]);
-/** E3's refusals in words; the rest are said as the helper names them */
-const WHY: Readonly<Record<string, string>> = { person_active: "the person is using the Mac now; try again shortly", use_element: "a control of the outline is there: act on its entry", covered: "something covers that point", outside_window: "that point is outside the window", no_picture: "a point needs a look with a picture", front_app_changed: "the app came to the front by itself, so Kiso takes no more points in it", password_field: "it is a password field", no_such_item: "the menu has no such item", has_submenu: "that item opens a submenu: name one of its items", unchecked: "Kiso could not see that point to check it", events_not_proven: "Kiso does not send that yet", menus_not_proven: "Kiso does not open menus yet", menu_open: "the app already shows a menu, perhaps the person's: nothing was sent", TAKEN_OVER: "the person has taken this window over; wait until they give it back, or ask them in your reply", LOOK_FIRST: "look at this window first: the person may have changed it, or Kiso is not showing it is at work there" };
 /** a drag's end, or a point, as the model gave it: an entry, or a point in the picture's pixels (the helper places it) */
 const end = (v: unknown): unknown => (typeof v === "string" ? Number(v.replace(/^e/, "")) : v);
 const REFUSED: Readonly<Record<string, string>> = { kiso: "it is Kiso", developer_tools: "it runs code", browser: "it is a web browser, and the model has `browser`", system: "it changes the Mac's settings", secrets: "it holds passwords or money", unsigned: "nobody we can name signed it", adhoc_not_asked: "it is signed ad hoc" };
@@ -114,6 +114,7 @@ export const answerOf = (use: ComputerUse | undefined, work: string, call: Compu
 				call.op === "judge" ? { text: "Kiso could not judge this step", ask: true } : { text: `Kiso Computer failed (${plain(e instanceof Error ? e.message : String(e), 200) ?? "no reason"}). If it was sent it may have taken effect; Kiso does not repeat it: look before you act again.`, error: "failed" });
 
 export { factsOf, keyName, risk } from "./risk.js";
+export { said } from "./said.js";
 
 export class ComputerUse {
 	readonly #o: UseOptions;
@@ -212,17 +213,22 @@ export class ComputerUse {
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
 		// one question per app: after Look only (or for an app that can only be looked at) a step is refused, and nothing is asked
 		if (this.#grants.get(work)?.get(page.bundle) !== "use") return { refused: `Nothing was done: ${page.app} ${page.lookOnly ? "can only be looked at" : "was allowed to be looked at only"}. Say so to the person rather than asking again.` };
-		const row = page.rows.find((r) => `e${r.element_index}` === (input["target"] ?? input['from'])), button = page.rows.find((r) => r.element_index === page.button);
+		// a click at a point is judged by what it hits, read from the snapshot (the helper's `at`): a row is judged as a click on it, and
+		// the act is sent by its index; nothing the outline knows, or no answer, is asked as a point with no name
+		const hit = action === "click" && typeof input["x"] === "number" && input["button"] === undefined ? await this.#hit(work, page, input) : undefined;
+		const { x: _x, y: _y, ...rest } = input, given = hit === undefined ? input : { ...rest, target: `e${hit}` };
+		const row = page.rows.find((r) => `e${r.element_index}` === (given["target"] ?? given['from'])), button = page.rows.find((r) => r.element_index === page.button);
 		const pressed = action === "press" && keyName(String(input["key"] ?? "")) === "return" ? button : row;
-		const { ask, never } = risk(input, row, page.ours, button, sheet(page, pressed));
+		const { ask, never } = risk(given, row, page.ours, button, sheet(page, pressed));
 		if (never !== undefined) return { never };
 		const why = ask ?? (tier === "manual" ? "every step is asked in Manual" : undefined);
 		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : typeof input["item"] === "string" ? input["item"] : row?.label;
-		const seal = JSON.stringify([page.bundle, input["page"], input["snapshot"], input["target"], name, input["key"], ...["button", "count", "x", "y", 'from', "to"].map((f) => input[f])]);
+		const seal = JSON.stringify([page.bundle, input["page"], input["snapshot"], given["target"], name, input["key"], ...["button", "count", "x", "y", 'from', "to"].map((f) => input[f])]);
 		// the card's marks: a control's frame (window points), a point (the picture's pixels), a drag's two ends
 		const mark = (v: unknown): NonNullable<ComputerNamed["ends"]>[number] | undefined => ((r) => (r?.frame !== undefined ? { frame: r.frame } : typeof v === "object" && v !== null ? { at: [Number((v as { x: unknown }).x), Number((v as { y: unknown }).y)] as const } : undefined))(page.rows.find((r) => `e${r.element_index}` === v));
-		const marks = action === "drag" ? { ends: [mark(input['from']), mark(input["to"])].filter((m) => m !== undefined) } : typeof input["x"] === "number" ? { at: [input["x"], Number(input["y"])] as const } : row?.frame !== undefined ? { frame: row.frame } : {};
-		return why === undefined ? {} : { ask: why, seal, named: { app: page.app, bundle: page.bundle, act: action, ...(name ? { name } : {}), ...(ask !== undefined ? { why: ask } : {}), ...(page.look !== undefined ? { picture: page.look } : {}), ...marks } };
+		const marks = action === "drag" ? { ends: [mark(input['from']), mark(input["to"])].filter((m) => m !== undefined) } : hit === undefined && typeof input["x"] === "number" ? { at: [input["x"], Number(input["y"])] as const } : row?.frame !== undefined ? { frame: row.frame } : {};
+		const by = hit !== undefined ? { hit, seal } : {}; // sealed even when nothing is asked: a yes for one row never presses another
+		return why === undefined ? by : { ...by, ask: why, seal, named: { app: page.app, bundle: page.bundle, act: action, ...(name ? { name } : {}), ...(ask !== undefined ? { why: ask } : {}), ...(page.look !== undefined ? { picture: page.look } : {}), ...marks } };
 	}
 
 	/** One call of the tool, from the host. */
@@ -236,7 +242,7 @@ export class ComputerUse {
 		if (need.refused !== undefined) return no(need.refused);
 		if (need.never !== undefined) return no(`Nothing was done: ${need.never}, and that is the person's to do. Ask them to do it.`);
 		if (need.ask !== undefined && !call.allowed) return no(`Nothing was done: ${need.ask}, and nobody was asked. Look again: it is asked then.`);
-		if (need.ask !== undefined && call.seal !== need.seal) return no("Nothing was done: what the person said yes to has changed since. Look again: it is asked again.");
+		if ((need.ask !== undefined || (call.seal !== undefined && need.hit !== undefined)) && call.seal !== need.seal) return no("Nothing was done: what the person said yes to has changed since. Look again: it is asked again.");
 		if (!this.#permitted && !(this.#permitted = await this.#permit(work))) return no("Kiso Computer does not have the two macOS permissions it needs. The person can give them when Kiso asks; until then, do it another way.");
 		const action = String(call.input["action"]);
 		if (action === "list") return this.#list(work);
@@ -252,13 +258,22 @@ export class ComputerUse {
 		}
 		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call);
 		if (call.tier === "plan") return no("Nothing was done: plan mode only looks.");
-		const { target, text, key, direction, path, replace_whole, button, item, count, x, y, from, to } = call.input as Record<string, unknown>;
+		// a point that hit a row is sent as a click on it, by index: the helper checks that row against the snapshot
+		const sent = need.hit === undefined ? call.input : { ...call.input, target: `e${need.hit}`, x: undefined, y: undefined };
+		const { target, text, key, direction, path, replace_whole, button, item, count, x, y, from, to } = sent as Record<string, unknown>;
 		const keys = keyName(String(key ?? "")).split("+"), last = keys.pop();
 		const a = await this.#call({ call: action, conversation: work, page: helperPage, snapshot: call.input["snapshot"], ...(target !== undefined ? { target: Number(String(target).replace(/^e/, "")) } : {}), ...(action === "set" ? { value: text, replace_whole: replace_whole === true } : text !== undefined ? { text } : {}), ...(key !== undefined ? { key: last, modifiers: keys } : {}), ...(direction !== undefined ? { direction } : {}), ...(path !== undefined ? { path } : {}), ...Object.fromEntries(Object.entries({ button, item, count, x, y, from: end(from), to: end(to) }).filter(([, v]) => v !== undefined)) });
 		if (a.error === "NOT_ALLOWED_BY_MACOS" && call.call !== undefined) this.#say(work, { call: call.call, app: page.app, act: action, waiting: true });
 		// a right click's menu is the app's text: its items between marks, for an `item` to name
 		const items = a["menu_items"] as { name: string; enabled: boolean }[] | undefined;
 		return items === undefined ? said(a) : { ...said(a), text: `${said(a).text}\nThe menu:\n${marked(named(page.app), items.map((i) => `${JSON.stringify(i.name)}${i.enabled ? "" : " (off)"}`))}` };
+	}
+
+	/** The row of the snapshot drawn on top at a point of its picture, sending nothing; undefined for none, or no answer. */
+	async #hit(work: string, page: Page, input: Readonly<Record<string, unknown>>): Promise<number | undefined> {
+		const a = await this.#call({ call: "at", conversation: work, page: Number(String(input["page"]).slice(1)), snapshot: input["snapshot"], x: input["x"], y: input["y"] });
+		const i = a["element_index"];
+		return a.ok && typeof i === "number" && page.rows.some((r) => r.element_index === i) ? i : undefined;
 	}
 
 	async #grant(work: string, bundle: string, level: "look" | "use", adhoc?: string): Promise<boolean | "rebuilt"> {
@@ -380,20 +395,4 @@ export class ComputerUse {
 		this.#named.delete(work);
 		void this.#link?.then((l) => "call" in l && [...(grants?.keys() ?? [])].forEach((b) => void l.call({ call: "revoke", conversation: work, bundle_id: b })));
 	}
-}
-
-/** The helper's answer in words: done, nothing done (and why), or perhaps done, which Kiso never sends again. */
-export function said(a: Answer): BrowserReply {
-	const effect = a["effect"] !== undefined ? ` (${String(a["effect"])})` : "";
-	if (a.ok && a["effect"] === "menu_read") return { text: "The menu was read and closed; nothing was chosen. Click again with `item`." };
-	// an event posted to the app (E3): it went, and only the next look shows whether it took
-	if (a.ok && a["result"] === "uncertain") return { text: `Sent${effect}. Whether it took effect shows in the next look: look before you act again.` };
-	// a double click may bring up another app or window (`came_up`): said, as Kiso does not use an app the person has not allowed
-	const up = ((a["came_up"] as { apps?: { name: string }[] } | undefined)?.apps ?? []).map((p) => plain(p.name, 60)).filter((n) => n !== undefined);
-	if (a.ok) return { text: `Done${effect}.${up.length > 0 ? ` It brought up ${up.join(", ")}, which Kiso uses only once allowed.` : ""} Look to see what changed.` };
-	const reason = WHY[String(a["why"] ?? a.error)], at = typeof a["element_index"] === "number" ? ` (e${a["element_index"]})` : "";
-	const why = reason !== undefined ? `${reason}${at}.` : String(a["message"] ?? `${a.error ?? "it failed"}${a["why"] !== undefined ? `: ${String(a["why"])}` : ""}`);
-	if (a["result"] === "uncertain") return { text: `It may have taken effect (${String(a["cause"] ?? a["why"] ?? a.error)}). Kiso does not repeat it: look before you act again.`, error: "failed" };
-	if (a.error === "STALE_SNAPSHOT") return no("Nothing was done: the window changed since that snapshot. Look again.");
-	return no(`Nothing was done: ${why}`);
 }

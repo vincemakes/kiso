@@ -21,8 +21,9 @@ provider takes one. Actions: `list`, `open` (`app`, optional `file`), `look` (`p
 `scroll` (each `page`, `snapshot`, `target`, and `text`, `key` or `direction`), `menu` (`page`, `snapshot`, `path`), `close`. A field an
 action does not take, or one it lacks, is answered before anything is asked (`wrongFields`).
 
-**E3** (ADR-0072: right and double clicks, a click at a point, a drag) is built and **not offered**. `OFFERS` holds one constant
-each, all off, and `words()` makes the description and the schema from it: off, they are the approved ones byte for byte; each on
+**E3** (ADR-0072: right and double clicks, a click at a point, a drag) is built. **Offered since 2026-12-29** (the leader, once
+the engine landed points, doubles and drags behind other windows): a point, a double click and a drag; the right click stays off
+until its proof. `OFFERS` holds one constant each, and `words()` makes the description and the schema from it: off, they are the approved ones byte for byte; each on
 adds its own clause and fields alone, and `wrongFields` takes no field that is not offered. **The owner approved E3's words on
 2026-12-29**, relayed by the leader, with the leader's correction in them: a point `x`, `y` is in the picture of the last look, in
 the picture's pixels, and so are `drag`'s `from` and `to`; the helper places it in the window. All on, the sentence reads
@@ -30,7 +31,13 @@ the picture's pixels, and so are `drag`'s `from` and `to`; the helper places it 
 lacks, a point `x`, `y` in the picture of the last look; `drag` goes `from` an entry or a point `to` another". Each stays off until
 the sitting proves it on a real Mac: nothing unproven is offered. A double click is kept behind its own constant too, as it falls back
 to events where a control offers no `AXOpen`. Any other wording needs the owner's yes again. Judged: a menu read by a right click is plain, an `item` chosen is judged
-by its name as a menu item, a double click as a click on its target; a click at a point and a drag always ask. An event posted to
+by its name as a menu item, a double click as a click on its target; a drag always asks. **A click at a point is judged by what it
+hits**: the helper's `at` reads, from the same snapshot and sending nothing, the outline row drawn on top at that point. A row is
+judged exactly as a click on it (never, ask, the sheet's words, a document that is not Kiso's copy, a control with no name); the
+card names it and marks its frame; and the act is sent by its index, which the helper checks against the snapshot. Nothing the
+outline knows (a canvas), an index the snapshot lacks, or no answer is asked as a point with no name, ringed where it is, and sent
+as the point. The row is in the seal even when nothing is asked, so a yes given for one control never presses another, even one of
+the same name. The same holds for `count: 2` at a point. An event posted to
 the app answers "sent; the next look shows whether it took"; the helper's refusals (the person active, a control there, covered,
 outside the window, no picture, the app come to the front) are said in words. A menu's items are the app's text, between marks.
 
@@ -201,5 +208,5 @@ no catch, no sheet words, Return in a box of lines plain, app names as given): t
 
 ## 9. Budget
 
-`src` grows by 658 lines, to 5,744 (43 of them E3's, not offered; the ad hoc question adds 18 more), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 658 lines, to 5,744 (43 of them E3's; the ad hoc question adds 18 more; with computer-ui's and the engine's work merged, and a point judged by what it hits, the tree is at 5,985 of 6,000), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.

@@ -11,7 +11,7 @@ import type { BrowserReply } from "./browser/steps.js";
 /** What of E3 (ADR-0072) the words offer. Each is left out until the sitting proves it and the owner has said yes to its words; while
  *  all are off, the words are the ones approved on 2026-12-29, byte for byte. */
 export interface Offers { readonly right: boolean; readonly double: boolean; readonly point: boolean; readonly drag: boolean }
-export const OFFERS: Offers = { right: false, double: false, point: false, drag: false };
+export const OFFERS: Offers = { right: false, double: true, point: true, drag: true };
 
 /** The tool's words and schema for what is offered. */
 export function words(o: Offers = OFFERS): { readonly description: string; readonly parameters: object } {
