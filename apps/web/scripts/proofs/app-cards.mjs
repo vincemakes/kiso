@@ -41,6 +41,8 @@ const picture = await draw(640, 400, `<body style="margin:0;font:13px -apple-sys
 const tile = (from, to, inner) => `<body style="margin:0;background:transparent"><div style="position:absolute;left:6px;top:6px;width:52px;height:52px;border-radius:12px;background:linear-gradient(${from},${to});box-shadow:0 1px 2px rgba(0,0,0,.25)">${inner}</div></body>`;
 const ICON = `data:image/png;base64,${await draw(64, 64, tile("#5fd068", "#20a33a", `<div style="position:absolute;left:12px;top:13px;width:28px;height:26px;border:2.5px solid #fff;border-radius:3px;background:repeating-linear-gradient(#fff 0 2px,transparent 2px 9px),repeating-linear-gradient(90deg,#fff 0 2px,transparent 2px 10px)"></div>`), true)}`;
 const VIEWER = `data:image/png;base64,${await draw(64, 64, tile("#7cc0ff", "#2f7fe0", `<div style="position:absolute;left:14px;top:12px;width:24px;height:28px;background:#fff;border-radius:2px"></div><div style="position:absolute;left:18px;top:20px;width:16px;height:3px;background:#2f7fe0;box-shadow:0 6px 0 #2f7fe0,0 12px 0 #2f7fe0"></div>`), true)}`;
+// a made-up app of the person's own build, signed ad hoc: an orange tile with a pencil stroke
+const SKETCH = `data:image/png;base64,${await draw(64, 64, tile("#ffb15c", "#f0761f", `<div style="position:absolute;left:12px;top:23px;width:30px;height:6px;background:#fff;border-radius:3px;transform:rotate(-35deg)"></div>`), true)}`;
 await chrome.close();
 writeFileSync(join(data, "..", "apps-picture.png"), Buffer.from(picture, "base64"));
 
@@ -80,8 +82,9 @@ await waitUntil(() => app.evaluate("window.__kiso !== undefined && window.__call
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
 const q = app.evaluate;
 const NUMBERS = { app: "Numbers", bundle: "com.apple.iWork.Numbers" }, PREVIEW = { app: "Preview", bundle: "com.apple.Preview" };
+const DOODLE = { app: "Doodle Pad", bundle: "dev.example.doodlepad" };
 const MAIL = { app: 'Mail <img src=x onerror="window.__pwned = 1">', bundle: "com.apple.mail" };
-const emit = (named, more = {}) => q(`(window.__emit(${JSON.stringify({ type: "computer", work: "x/apps", named, icons: { [NUMBERS.bundle]: ICON, [PREVIEW.bundle]: VIEWER, [MAIL.bundle]: "javascript:alert(1)" }, held: {}, ...more })}), true)`);
+const emit = (named, more = {}) => q(`(window.__emit(${JSON.stringify({ type: "computer", work: "x/apps", named, icons: { [NUMBERS.bundle]: ICON, [PREVIEW.bundle]: VIEWER, [MAIL.bundle]: "javascript:alert(1)", [DOODLE.bundle]: SKETCH }, held: {}, ...more })}), true)`);
 const ask = () => q(`(() => { const a = document.querySelector("[data-kind=ask]"); return a === null ? null : { kind: a.dataset.app ?? "", title: a.querySelector(".h").innerText, say: a.querySelector(".cu-say")?.innerText ?? "", keys: [...a.querySelectorAll("button")].map((b) => b.innerText), pre: a.querySelector("pre") !== null, img: a.querySelector(".h img")?.getAttribute("src") ?? "" }; })()`);
 await waitUntil(() => q(`document.querySelector("[data-kind=ask]") !== null`), 20_000);
 const plain = await ask();
@@ -103,8 +106,8 @@ check(a.title === "Let Kiso use Numbers?" && (await q(`document.querySelector("[
 await app.shotBoth("app-cards-2-question");
 // an app signed ad hoc: the same question, and the owner's line under it (main's ADHOC_LINE, word for word)
 const ADHOC = "This app has no developer signature, so macOS can't tell who made it. Allow it only if you built it or trust it.";
-await emit([{ call: "c1", ...NUMBERS, act: "open", level: "use" }, { call: "k1", ...NUMBERS, act: "open", level: "use", adhoc: true, no: "NO-REASON" }]);
-check(await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=adhoc]")?.innerText === ${JSON.stringify(ADHOC)}`), 5_000) && (await ask()).keys.join("|") === "Allow in this conversation|Look only|Don't allow", "an app signed ad hoc: the same three choices, and the line that says so");
+await emit([{ call: "c1", ...NUMBERS, act: "open", level: "use" }, { call: "k1", ...DOODLE, act: "open", level: "use", adhoc: true, no: "NO-REASON" }]);
+check(await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=adhoc]")?.innerText === ${JSON.stringify(ADHOC)}`), 5_000) && ((x) => x.title === "Let Kiso use Doodle Pad?" && x.img === SKETCH && x.keys.join("|") === "Allow in this conversation|Look only|Don't allow")(await ask()), "an app signed ad hoc (a made-up one of the person's own build): its name, its icon, the same three choices, and the line that says so");
 await app.shotBoth("app-cards-2b-adhoc");
 await emit([{ call: "k1", ...NUMBERS, act: "click", name: "Delete", why: 'its name says "Delete", on a document that is not Kiso\'s copy' }]);
 a = await waitUntil(async () => (await ask())?.kind === "step", 5_000) && (await ask());
@@ -173,11 +176,11 @@ await plainTab.close();
 await app.cdp("Page.navigate", { url: "about:blank" });
 await app.cdp("Page.navigate", { url: pageUrl(app.host(), { session: "apps" }) });
 await waitUntil(() => q(`window.__kiso !== undefined && document.querySelector("[data-kind=ask]") !== null`), 20_000);
-await emit([{ call: "k1", ...NUMBERS, act: "open", level: "use", adhoc: true, no: "The person did not allow Numbers, which has no developer signature." }]);
+await emit([{ call: "k1", ...DOODLE, act: "open", level: "use", adhoc: true, no: "The person did not allow Doodle Pad, which has no developer signature." }]);
 await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=adhoc]") !== null`), 5_000);
 await q(`(document.querySelector("[data-kind=ask] [data-act=deny]").click(), true)`);
 // what the model reads of the denied call is on the host's own log
-const logged = () => readdirSync(data, { recursive: true }).some((f) => { try { return readFileSync(join(data, String(f)), "utf8").includes("The person did not allow Numbers, which has no developer signature."); } catch { return false; } });
+const logged = () => readdirSync(data, { recursive: true }).some((f) => { try { return readFileSync(join(data, String(f)), "utf8").includes("The person did not allow Doodle Pad, which has no developer signature."); } catch { return false; } });
 check(await waitUntil(async () => logged(), 8_000), "Don't allow sends main's sentence with the no, as the browser's steps send theirs");
 await app.close();
 verdict();
