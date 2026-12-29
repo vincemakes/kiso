@@ -143,7 +143,7 @@ final class Helper {
 		case "settings":
 			let pid = { (b: String) in NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.processIdentifier }
 			return Helper.settings(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
-				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"))
+				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"), buttons: NSEvent.pressedMouseButtons)
 		case "list":
 			let granted = locked { grants[conversation] ?? [:] }
 			return ["ok": true, "apps": NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { app -> [String: Any] in

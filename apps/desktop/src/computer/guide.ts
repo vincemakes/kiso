@@ -1,7 +1,7 @@
 import { BrowserWindow, nativeImage, screen, shell } from "electron";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
-import { barPlace, barWords, cardWords, drags, follow, fresh, listPoint, logoShown, type Permissions, type Settings, type Step, stepOf } from "./place.js";
+import { barPlace, barWords, cardWords, dragOn, drags, follow, fresh, listPoint, logoShown, type Permissions, type Settings, type Step, stepOf } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
@@ -44,14 +44,14 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	const logo = await nativeImage.createThumbnailFromPath(o.icon, { width: 184, height: 184 }).catch(() => nativeImage.createFromPath(o.icon));
 	const windows = { card: view("card", 460, 390), bar: view("bar", 420, 84), ghost: view("ghost", 10, 10) };
 	const heard: string[] = [];
-	let dragUntil = 0;
+	let dragSince = 0;
 	for (const [name, w] of Object.entries(windows)) {
 		w.webContents.on("did-navigate-in-page", (_e, url) => {
 			const said = new URL(url).hash.slice(1);
 			if (said !== "drag") return heard.push(said);
 			// at once, while the person's button is still down: the real app, the file the permission is for
 			windows.bar.webContents.startDrag({ file: o.app, icon: logo.resize({ width: 64 }) });
-			dragUntil = Date.now() + 6_000;
+			dragSince = Date.now();
 			void o.shown?.("drag", windows);
 		});
 		await w.loadFile(page, { hash: name });
@@ -124,7 +124,12 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 				windows.bar.showInactive();
 				await shown(`bar-${step}`);
 			}
-			if (logoShown(s, Date.now() < dragUntil)) {
+			const dragging = dragOn(dragSince, Date.now(), s.down === true);
+			if (!dragging && dragSince > 0) {
+				dragSince = 0;
+				await say(windows.bar, "dropped()");
+			}
+			if (logoShown(s, dragging)) {
 				const to = listPoint(s.window), from = { x: bar.x + 52, y: bar.y + 42 };
 				const box = { x: Math.min(from.x, to.x) - 60, y: Math.min(from.y, to.y) - 60, width: Math.abs(from.x - to.x) + 120, height: Math.abs(from.y - to.y) + 120 };
 				const next = JSON.stringify([from.x - box.x, from.y - box.y, to.x - box.x, to.y - box.y]);

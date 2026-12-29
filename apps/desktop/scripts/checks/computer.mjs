@@ -96,6 +96,12 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	const { follow, fresh, drags, cardWords, barWords } = await import("../../dist/computer/place.js");
 	const here = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false }, none = { ok: true, window: null, windows: 0, password: false };
 	const run = (answers) => { let w = fresh(), said; for (const a of answers) [said, w] = follow(w, a); return said; };
+	const { dragOn } = await import("../../dist/computer/place.js");
+	assert.equal(dragOn(0, 5_000, true), false, "no drag started");
+	assert.equal(dragOn(1_000, 1_200, false), true, "just started: the helper may not see the button yet");
+	assert.equal(dragOn(1_000, 1_600, false), false, "a drop refused, or let go elsewhere: over at once, not after 6 s");
+	assert.equal(dragOn(1_000, 20_000, true), true, "a long drag, the button still down");
+	assert.equal(dragOn(1_000, 70_000, true), false, "but not forever");
 	assert.equal(run(Array(100).fill(none)), "wait", "a cold start of System Settings: 10 s with no window yet is still waiting, not closed");
 	assert.equal(run(Array(150).fill(none)), "closed", "15 s and no window ever: closed");
 	assert.equal(run([here, ...Array(14).fill(none)]), "wait", "seen, then gone for 1.4 s: waiting");
@@ -393,9 +399,10 @@ expect(said.contains("Kiso Proof B") && said.contains("does not answer"), "the r
 // System Settings' windows as any program sees them, for the permission guide: the largest is its window, any other a sheet;
 // macOS's password window is SecurityAgent's
 let win = { (pid: Int32, layer: Int, x: Double, wd: Double) -> [String: Any] in [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowBounds as String: ["X": x, "Y": 30.0, "Width": wd, "Height": 500.0]] }
-let seen = Helper.settings(in: [win(7, 0, 900, 740), win(7, 0, 950, 400), win(9, 1000, 0, 434), win(3, 0, 0, 1000)], settings: 7, agent: 9)
-expect((seen["window"] as? [String: Int])?["width"] == 740 && seen["windows"] as? Int == 2 && seen["password"] as? Bool == true, "the guide sees Settings' window, its sheet, and macOS asking for the password")
-let none = Helper.settings(in: [win(3, 0, 0, 1000)], settings: nil, agent: nil)
+let seen = Helper.settings(in: [win(7, 0, 900, 740), win(7, 0, 950, 400), win(9, 1000, 0, 434), win(3, 0, 0, 1000)], settings: 7, agent: 9, buttons: 1)
+expect((seen["window"] as? [String: Int])?["width"] == 740 && seen["windows"] as? Int == 2 && seen["password"] as? Bool == true && seen["down"] as? Bool == true, "the guide sees Settings' window, its sheet, macOS asking for the password, and the button still down")
+let none = Helper.settings(in: [win(3, 0, 0, 1000)], settings: nil, agent: nil, buttons: 0)
+expect(none["down"] as? Bool == false, "and the button up: the drag is over")
 expect(none["window"] is NSNull && none["windows"] as? Int == 0 && none["password"] as? Bool == false, "and Settings closed")
 
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
@@ -423,7 +430,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 29, out);
+	assert.equal(out.trim().split("\n").length, 30, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

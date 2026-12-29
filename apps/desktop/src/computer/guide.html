@@ -60,13 +60,14 @@ window.kiso = {
 		$("bar").setAttribute("aria-label", $(s).innerText.replace("\n", ": "));
 	},
 	done(s) { $(`d-${s}`).classList.replace("now", "ok"); document.body.classList.remove("dragging"); },
+	dropped() { document.body.classList.remove("dragging"); },
 	finish() { document.body.classList.add("finished"); },
 	way(p) { path = p; started = performance.now(); },
 };
 $("go").onclick = () => tell("continue");
 $("later").onclick = () => tell("not-now");
 addEventListener("keydown", (e) => { if (view === "card" && e.key === "Escape") tell("not-now"); });
-$("drag").addEventListener("dragstart", (e) => { e.preventDefault(); document.body.classList.add("dragging"); tell("drag"); setTimeout(() => document.body.classList.remove("dragging"), 6000); });
+$("drag").addEventListener("dragstart", (e) => { e.preventDefault(); document.body.classList.add("dragging"); tell("drag"); });
 // the see-through logo: from the bar up into the list along a curve, twice, then a rest; held still at the list when motion is reduced
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 const frame = (now) => {

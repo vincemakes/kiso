@@ -3,7 +3,7 @@
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Permissions = { ok?: unknown; accessibility?: unknown; screenRecording?: unknown };
 /** System Settings as the helper sees it, with no permission: its window, how many it has (a sheet is one more), macOS asking. */
-export type Settings = { ok: boolean; window?: Rect | null; windows?: number; password?: boolean };
+export type Settings = { down?: boolean; ok: boolean; window?: Rect | null; windows?: number; password?: boolean };
 export type Step = "accessibility" | "screenRecording" | "done";
 
 const BAR = { width: 420, height: 84 };
@@ -49,3 +49,7 @@ export function barWords(step: Step | "finish", n: number): [string, string] {
 	if (step === "accessibility") return ["Drag Kiso Computer up into the list", "Accessibility, so it can use your apps"];
 	return [n === 1 ? "Drag Kiso Computer up into the list" : "And once more", "Screen Recording, so it can see their windows"];
 }
+
+/** A drag from the bar is over once the mouse button is up (a drop taken, refused, or let go elsewhere), after a short start in
+ *  which the helper may not see the button yet; never held past a minute. */
+export const dragOn = (since: number, now: number, down: boolean): boolean => since > 0 && now - since < 60_000 && (now - since < 400 || down);
