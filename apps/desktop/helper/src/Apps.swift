@@ -68,3 +68,36 @@ enum Apps {
 	static let secretKeepers = ["com.1password.", "com.agilebits.", "com.bitwarden.", "com.lastpass.", "org.keepassxc.", "com.dashlane.", "in.sinew.Enpass",
 		"com.keepersecurity.", "me.proton.pass", "com.nordpass.", "com.ledger.live", "io.trezor.", "org.electrum.", "com.exodus."]
 }
+
+// Helper's own small rules, kept apart so that Calls.swift holds the calls
+extension Helper {
+	/// Waits, at most `within`, for an app to finish launching: true once it has.
+	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool {
+		let end = Date().addingTimeInterval(within)
+		while !finished() {
+			if Date() >= end { return false }
+			Thread.sleep(forTimeInterval: 0.05)
+		}
+		return true
+	}
+
+	/// An app built on Electron: its tree is empty to Accessibility until AXManualAccessibility is set.
+	static func electron(_ app: NSRunningApplication) -> Bool {
+		guard let url = app.bundleURL else { return false }
+		return FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
+	}
+
+	/// No key while an app does not answer: it may be one macOS left out. Named, so that the person can act on it.
+	static func keysMessage(_ names: [String]) -> String {
+		let who = names.isEmpty ? "An app" : names.joined(separator: ", ")
+		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
+	}
+
+	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this
+	/// helper turned it on, and so may turn it off again.
+	static func switchOn(read: () -> Bool?, set: () -> Void) -> Bool {
+		if read() == true { return false }
+		set()
+		return true
+	}
+}

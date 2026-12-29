@@ -1,8 +1,8 @@
 # ADR-0072: Kiso Computer's engine, written here
 
 > How Kiso Computer (ADR-0071) looks at an app's window and acts on it: our own Swift, public macOS calls first, inside the helper.
-> E1 looks, clicks, sets a value and chooses from a menu; E2 types, presses keys and scrolls. Right and double click, clicks at a
-> point and drags come in E3.
+> E1 looks, clicks, sets a value and chooses from a menu; E2 types, presses keys and scrolls; E3 right and double clicks, clicks
+> at a point and drags.
 
 - **Status:** Proposed, 2026-12-28. The owner decided on 2026-12-28 that no third-party driver is used and the engine is written
   here, and must do more than the driver it replaces. The design and the line it is judged by were approved by the leader on
@@ -34,7 +34,8 @@
 | `open` | The app's focused, else main, else first window, from `kAXWindowsAttribute`, shown or not. Its window-server number is taken where exactly one window of the app has its frame and title. It says the window's `document` (`kAXDocumentAttribute`, a file URL, or null). |
 | `look` | One walk of the window's tree. Each element is read in one round trip (`AXUIElementCopyMultipleAttributeValues`), and **the elements themselves are held** for the snapshot; at most 800, 40 deep. A table, outline or list that names its visible rows (`kAXVisibleRowsAttribute`) has the others read last, once everything that can be seen has been read, so that 800 is not spent on rows no one sees. A look that stops at 800 says `truncated`. A value longer than 500 characters is shown cut, with `value_cut` and its whole `value_length`. The model is never shown a password field's value or a run of mask characters. Read-only facts for the model's tool: `document` as for `open`; `default_button`, the `element_index` of `kAXDefaultButtonAttribute` in this outline, or null; and, with a picture, `window_size` in points, `[width, height]`. |
 | picture | ScreenCaptureKit, a filter of that window alone, at most 1,600 pixels wide. Every password field's frame, and every field showing a run of mask characters, is covered in grey a little wider than the field, so that not even its dots show the length. The frames are read again after the picture: if one moved, the picture is taken once more, then `CANNOT_CAPTURE` (`fields_moved`). A picture that cannot be covered does not leave, and a look the app ended early gives no picture. **What stays uncovered:** a password shown in plain text (a "show password" box), which no field marks; and fields past the 800 a look reads. There is no second route: the window-list call is unavailable to our target, so a refusal is `CANNOT_CAPTURE`, or `PERMISSION_GONE` when Screen Recording is missing. |
-| `click` | The held element's `AXPress`. A click at a point is `NOT_BUILT` until E3. |
+| `click` | The held element's `AXPress`. `button: "right"`, `count: 2`, or a point (`x`, `y` in window points) go by §2a. |
+| `drag` | From and to, each an element's index or a point (`{x, y}` in window points), by §2a. |
 | `set` | The held element's `kAXValueAttribute`, read back. Never a password field, nor a field that shows a run of mask characters. A value the model was shown cut is refused unless the call says `replace_whole`: a model that writes back a cut value would destroy the rest of the person's text. |
 | `menu` | The app's own menu bar along the path. An item is pressed without opening its menus where AX lists them already. A menu built only when opened is opened, then cancelled again and read back closed, whatever happened. **Refused whatever the path or language**, by place and structure, not title: the Apple menu (the menu bar's first item: Restart, Shut Down, Lock Screen, Force Quit, System Settings) and, in the app's own menu (the second), any item with a menu of its own, which is Services (it runs other programs). |
 | `type` | Inserted at the held field's selection by setting `kAXSelectedTextAttribute`. **200 characters or fewer go in one write**, so undo is one step. Longer text goes in chunks of 32 characters, cut only between grapheme clusters, so no surrogate pair or combined character is split. After each chunk the field's **whole value** is compared with what it should hold (the selection counted in UTF-16, as Accessibility counts); if the person or the app changed it (an app that corrects or formats text does), the run stops and says how many characters are confirmed and that the last piece written may be in too; it never says nothing went in after a write that succeeded. The reply says how many undo steps it took. One call takes at most 10,000 characters, so its deadline has an upper bound. Never a password field. |
@@ -74,6 +75,33 @@
   screen reader; nothing on screen changes.
 - **AX turned off** answers `kAXErrorAPIDisabled`. A fresh `--check` then names the permission (`PERMISSION_GONE`). A look with
   no element is never an empty window.
+
+## 2a. Right and double click, a point, a drag (E3)
+
+Accessibility first: a right click is the element's `AXShowMenu`, a double click its `AXOpen`. Only where the element has no such
+action, or for a point or a drag, mouse events are posted **to the app's process** (`CGEvent.postToPid`, the public call E2's keys
+use), never to the system: the pointer never moves. The events name the page's window (the public window fields), carry the click
+count, and no modifier. **No private call** is used: a reference implementation focuses a window without raising it through
+private window-server calls, and this engine does not. Where public events do not reach a background window, the answer says so.
+
+- **A point is allowed only** against the look that carried the picture, in a window whose frame has not moved since (else
+  `STALE_SNAPSHOT moved`), inside it, where the window in front at that point is the page's (the helper's own overlay left out;
+  else `covered`), and where Accessibility's hit test finds no control to use instead (`use_element`, with its index when the
+  outline holds it) and no password field. A drag may start on an item (a file, a row), but not on a control whose value can be
+  set, such as a slider: that is `set`'s.
+- **The person's input** is never mixed with ours: nothing goes while they hold a key, a modifier or a mouse button, or within
+  0.5 s of their last input (`person_active`). The pointer is read before and after each event: if it moved, the engine stops.
+- **The front app.** An event posted to a process skips the window server's click-to-front, so no activation is expected; an app
+  may still bring itself forward on a mouse-down. The front app is read after every event; if it changed, the engine stops, puts
+  the person's app back in front, answers `FRONT_APP_CHANGED`, and refuses points in that app while the helper runs. This finds
+  and undoes such a change; it cannot prevent the first.
+- **A menu is never left open.** A right click by either route reads the menu it opened from the app's tree, presses the enabled
+  item named `item`, or else closes the menu again (`AXCancel`) and answers its `menu_items`: an open menu would hold the
+  person's mouse. A menu Accessibility cannot see is said (`menu_unseen`), with Escape as the person's way out.
+- **Uncertain by nature.** A posted event has no answer from the app: every such action is `result: "uncertain"`,
+  `route: "event_to_pid"`, judged by the next look.
+- **Unproven until a sitting:** whether background windows take posted clicks and drags, and whether any app brings itself
+  forward on one.
 
 ## 3. Proofs
 

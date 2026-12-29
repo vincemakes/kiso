@@ -70,6 +70,7 @@ let writing = NSLock()
 func answer(_ fd: Int32, _ o: [String: Any]) { writing.lock(); writeLine(fd, o); writing.unlock() }
 
 func serve(_ fd: Int32) -> Never {
+	Seam.push = { answer(fd, $0) }
 	var buffer = Data(), chunk = [UInt8](repeating: 0, count: 65536)
 	while true {
 		let n = read(fd, &chunk, chunk.count)

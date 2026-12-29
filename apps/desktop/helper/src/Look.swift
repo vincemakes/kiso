@@ -44,7 +44,8 @@ struct Fields: Equatable {
 
 struct Held { let element: AXUIElement; let fields: Fields; let frame: CGRect }
 
-struct Snapshot { let id: String; let elements: [Int: Held]; let picture: Bool }
+/// A look: its elements, whether a picture was asked and whether one came, and the window's frame on screen when it was taken.
+struct Snapshot { let id: String; let elements: [Int: Held]; let picture: Bool; var pictured = false; var window = CGRect.null }
 
 /// One element as the walk reads it: its fields and frame, its children, and which of them (by place) no one sees: read last.
 struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let unseen: Set<Int> }
