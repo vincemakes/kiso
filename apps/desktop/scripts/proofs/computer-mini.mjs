@@ -62,6 +62,8 @@ addEventListener("mouseup", (e) => { const r = pad.getBoundingClientRect(), to =
 		sh("plutil", ["-replace", "CFBundleIdentifier", "-string", E.id, join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleDisplayName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
+		// Electron's own Info.plist names it a developer tool, which the grant rightly refuses; an Electron app names its own category
+		sh("plutil", ["-replace", "LSApplicationCategoryType", "-string", "public.app-category.productivity", join(E.app, "Contents/Info.plist")]);
 		sh("codesign", ["--force", "--deep", "--sign", "-", E.app]);
 	}
 	if (!existsSync(PICTURE)) sh("cp", [join(import.meta.dirname, "../../../web/resources/icon.png"), PICTURE]);
