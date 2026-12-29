@@ -30,9 +30,14 @@ enum Apps {
 		var pids = [pid_t](repeating: 0, count: 4096)
 		let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
 		return pids.prefix(max(0, n)).lazy.filter { $0 > 0 }.compactMap { NSRunningApplication(processIdentifier: $0) }.first { app in
-			guard app.bundleIdentifier == bundleId, !app.isTerminated, let code = Code.running(pid: app.processIdentifier), Code.valid(code) else { return false }
-			return Code.identifier(Code.info(code)) == bundleId
+			app.bundleIdentifier == bundleId && !app.isTerminated && signedAs(app.processIdentifier, bundleId)
 		}
+	}
+
+	/// The process runs, and its code is validly signed under this identifier: read from the code itself, never from AppKit's list.
+	static func signedAs(_ pid: pid_t, _ bundleId: String) -> Bool {
+		guard kill(pid, 0) == 0, let code = Code.running(pid: pid), Code.valid(code) else { return false }
+		return Code.identifier(Code.info(code)) == bundleId
 	}
 
 	/// The running app's identity, or why it has none the helper accepts.

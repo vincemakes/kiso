@@ -92,8 +92,12 @@ final class Helper {
 		case .success(let now) where now != g.identity: return .failure(Refused("not_the_app_granted", "\(now.signed) \(now.cdhash ?? "")"))
 		default: break
 		}
+		// AppKit's record of a process reads empty now and then off the main thread (computer-compare 2026-12-29: 22 of 240, all
+		// "none"): an empty read is no change. Then the process must still run, signed under the page's bundle id.
 		let b = NSRunningApplication(processIdentifier: page.pid)?.bundleIdentifier
-		return b == page.bundleId ? .success(page) : .failure(Refused("bundle_changed", b ?? "none"))
+		if b == page.bundleId { return .success(page) }
+		if b != nil { return .failure(Refused("bundle_changed", b!)) }
+		return Apps.signedAs(page.pid, page.bundleId) ? .success(page) : .failure(Refused("bundle_changed", "none"))
 	}
 
 	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set"]
