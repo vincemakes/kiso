@@ -32,8 +32,14 @@ enum Point {
 	/// What Accessibility finds at the point: a control the model should use by its index instead, a password field, or nothing usable.
 	enum Hit: Equatable { case nothing, password, use(Int?), unchecked }
 	static let usable: Set<String> = [kAXPressAction, kAXConfirmAction, kAXPickAction, kAXIncrementAction, kAXDecrementAction, "AXOpen"]
+	/// Real controls: one with a route for the act is used by its index. Every other role (a group, a web area, a picture, a scroll
+	/// area) lets the point through whatever it claims, since where one clicks in a drawing or a map is the meaning, and Chromium
+	/// marks a whole drawing area pressable (the lab 2026-12-29). Editable text is a control: it is set, never clicked into.
+	static let controls: Set<String> = ["AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField", "AXTextArea", "AXComboBox",
+		"AXSlider", "AXIncrementor", "AXTab", "AXMenuItem", "AXMenuBarItem", "AXRow", "AXDisclosureTriangle", "AXColorWell", "AXDateField", "AXSegmentedControl"]
 	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?) -> Hit {
 		if subrole == (kAXSecureTextFieldSubrole as String) { return .password }
+		guard controls.contains(role) else { return .nothing }
 		if settable || actions.contains(where: usable.contains) { return .use(index) }
 		return .nothing
 	}
@@ -68,7 +74,9 @@ enum Point {
 
 	/// The person at the keyboard or mouse: a key, a modifier or a button held, or any input in the last half second.
 	static func personActive() -> Bool {
-		if labNoCheck { return false }
+		#if KISO_LAB
+		if Lab.noCheck { return false }
+		#endif
 		let s = CGEventSourceStateID.hidSystemState
 		return active(flags: CGEventSource.flagsState(s), buttons: NSEvent.pressedMouseButtons, keyHeld: (0..<128).contains { CGEventSource.keyState(s, key: CGKeyCode($0)) },
 			sinceAny: CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!), sinceKey: CGEventSource.secondsSinceLastEventType(s, eventType: .keyDown))
@@ -82,7 +90,6 @@ enum Point {
 		return sinceAny < 0.5
 	}
 
-	nonisolated(unsafe) static var labNoCheck = false
 	enum Button: String { case left, right }
 	/// The events of one click (count 1 or 2) or a drag, at screen points, for the page's window whose top left is `origin`; the
 	/// flags empty. Built as AppKit builds them, so they carry the window's number; each has its screen place and its window place.
@@ -243,20 +250,12 @@ enum Point {
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
 		guard proof.contains("events") else { return notYet }
-		labNoCheck = proof.contains("nocheck")   // a lab's measure only: the bare window of risk with the person check off
-		if proof.contains("typist") { return LabTypist.start() }
-		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
+		#if KISO_LAB
+		if let lab = Lab.act(proof, page: page) { return lab }
 		let uncovered = proof.contains("uncovered")
-		if proof.contains("selftest") {
-			let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
-			let st = CGEventSourceStateID.hidSystemState
-			let person: [String: Any] = ["flags": CGEventSource.flagsState(st).rawValue, "buttons": NSEvent.pressedMouseButtons,
-				"cg_buttons": (0..<5).filter { CGEventSource.buttonState(st, button: CGMouseButton(rawValue: UInt32($0))!) },
-				"keys": (0..<128).filter { CGEventSource.keyState(st, key: CGKeyCode($0)) },
-				"since": CGEventSource.secondsSinceLastEventType(st, eventType: CGEventType(rawValue: ~0)!), "active": personActive()]
-			let cg = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerPID as String] as? Int32) == page.pid }.map { [$0[kCGWindowNumber as String] ?? 0, $0[kCGWindowLayer as String] ?? 0, $0[kCGWindowBounds as String] ?? [:]] }
-			return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any, "person": person, "window_id": page.windowId as Any, "frame": "\(frame(page.window))", "cg": cg])
-		}
+		#else
+		let uncovered = false
+		#endif
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
 		let window = frame(page.window)
@@ -309,22 +308,4 @@ enum Point {
 		}
 	}
 	struct Refusal: Error { let answer: [String: Any]; init(_ a: [String: Any]) { answer = a } }
-}
-
-/// The lab's typing check only (the lead's narrow leave, 2026-12-29): 200 plain letters by the HID tap, one each 100 ms, while the
-/// receiver (or its second build) is the front app; anything else in front stops it at once. Never named by the model's tool.
-enum LabTypist {
-	static let keys: [(Character, CGKeyCode)] = [("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8), ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46)]
-	static func start() -> [String: Any] {
-		let sent = keys.map { String($0.0) }
-		Thread.detachNewThread {
-			for i in 0..<200 {
-				guard ["test.kiso-lab.receiver", "test.kiso-lab.receiver2"].contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") else { NSLog("typist stopped at %d", i); return }
-				let k = keys[i % keys.count].1
-				for down in [true, false] { if let e = CGEvent(keyboardEventSource: nil, virtualKey: k, keyDown: down) { e.flags = []; e.post(tap: .cghidEventTap) } }
-				Thread.sleep(forTimeInterval: 0.1)
-			}
-		}
-		return ["ok": true, "typist": "started", "letters": sent.joined()]
-	}
 }
