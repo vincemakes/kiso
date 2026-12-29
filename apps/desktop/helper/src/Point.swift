@@ -86,6 +86,16 @@ enum Point {
 	static func events(_ button: Button, count: Int, at p: CGPoint, to end: CGPoint? = nil, window: Int) -> [CGEvent] {
 		let (down, up, b): (CGEventType, CGEventType, CGMouseButton) = button == .right ? (.rightMouseDown, .rightMouseUp, .right) : (.leftMouseDown, .leftMouseUp, .left)
 		let make = { (t: CGEventType, at: CGPoint, n: Int) -> CGEvent? in
+			// a lab's trial: the event built as AppKit builds it, for the window by its number at a window-local point (origin bottom left)
+			if trial.contains("nsevent"), !frameNow.isNull {
+				let kind: NSEvent.EventType = [.leftMouseDown: .leftMouseDown, .leftMouseUp: .leftMouseUp, .rightMouseDown: .rightMouseDown, .rightMouseUp: .rightMouseUp, .leftMouseDragged: .leftMouseDragged][t] ?? .leftMouseDown
+				// winloc: the point the receiver reads as window-local (top left) is the event's location as NSEvent writes it, flipped on the first screen
+				let local = trial.contains("winloc") ? NSPoint(x: at.x - frameNow.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - (at.y - frameNow.minY))
+					: NSPoint(x: at.x - frameNow.minX, y: frameNow.height - (at.y - frameNow.minY))
+				guard let ns = NSEvent.mouseEvent(with: kind, location: local, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window, context: nil, eventNumber: 0, clickCount: n, pressure: [.leftMouseDown, .rightMouseDown, .leftMouseDragged].contains(t) ? 1 : 0), let e = ns.cgEvent else { return nil }
+				if !trial.contains("keeploc") { e.location = at }
+				return e
+			}
 			guard let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: at, mouseButton: b) else { return nil }
 			e.flags = []
 			e.setIntegerValueField(.mouseEventClickState, value: Int64(n))
@@ -117,6 +127,7 @@ enum Point {
 	private static let lock = NSLock()
 	nonisolated(unsafe) private static var activates: Set<pid_t> = []
 	nonisolated(unsafe) static var trial: Set<String> = []
+	nonisolated(unsafe) static var frameNow: CGRect = .null   // the page's window frame, for a trial's window-local point
 	static func refused(_ pid: pid_t) -> Bool { lock.lock(); defer { lock.unlock() }; return activates.contains(pid) }
 
 	/// Waits, at most `within`, for the person to pause (no key, modifier or button held, nothing for half a second): true once they have.
@@ -246,7 +257,7 @@ enum Point {
 		guard proof.contains("events") else { return notYet }
 		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
 		let uncovered = proof.contains("uncovered")
-		trial = Set(proof).intersection(["fields", "focus", "sky", "nowin"])   // a lab's measure only: which parts a point behind needs
+		trial = Set(proof).intersection(["fields", "focus", "sky", "nowin", "nsevent", "keeploc", "winloc"])   // a lab's measure only: which parts a point behind needs
 		if proof.contains("selftest") {
 			let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
 			let st = CGEventSourceStateID.hidSystemState
@@ -259,7 +270,8 @@ enum Point {
 		}
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
-		let window = frame(page.window), list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+		let window = frame(page.window); frameNow = window
+		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 		// a place in window points: an element's centre (still where it was looked at), or a point against the picture's look, whose
 		// surroundings must still be what the picture showed
 		func place(_ v: Any?, drag: Bool) -> Result<CGPoint, Refusal> {
