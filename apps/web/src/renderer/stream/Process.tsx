@@ -14,7 +14,7 @@ import { useNamed } from "../state/kisopages.js";
 import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
-import { RunContext, WorkContext } from "./links.js";
+import { PlacedContext, RunContext, WorkContext } from "./links.js";
 import { PageCard } from "./PageCard.js";
 import { SessionCard } from "./SessionCard.js";
 import { AskCard } from "./AskCard.js";
@@ -133,8 +133,8 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{live && wait != null ? <span className="clk" data-kind="wait">{waitLine(wait, now)}</span> : live ? <span className="clk">{clock(now - (turn.startedAt ?? now))}</span> : null}
 				{live && turn.live?.output != null ? <span className="clk">{`${tokens(turn.live.output)} out`}</span> : null}
 				{quiet ? <Chevron /> : null}
-				{/* a group line sums up a closed group: its pictures show on it only while it is folded */}
-				{isFolded ? <Thumbs items={steps.flatMap(artifactsOf)} /> : null}
+				{/* a group line sums up a closed group: its newest pictures, but blank ones, show on it only while it is folded */}
+				{isFolded ? <Thumbs items={steps.flatMap(artifactsOf)} line /> : null}
 			</button>
 			{/* a closed group is not in the page at all once it has folded: what was opened in it is kept by the group, which stays */}
 			{fold === "gone" ? null : (
@@ -163,6 +163,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
  */
 export function Process({ turn, items, tasks, onAnswer, interrupted = false }: Props): ReactNode {
 	const live = turn.phase === "running" && !interrupted;
+	const placed = useContext(PlacedContext);
 	// ADR-0062: a start_session call is drawn as its card or its line, after its group and never folded into it
 	const isMessage = (s: (typeof segments)[number] | undefined): boolean => s?.kind === "line" && s.item.kind === "peer" && s.item.event === "message";
 	// ADR-0062 § 10c: an ask_user call waiting for its answer is its question card, out of the group, once its questions are in (a
@@ -176,7 +177,7 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 		<div className={`proc${live ? "" : " ended"}`} data-kind="process" data-folded={lines.length > 0 && !live && !interrupted}>
 			{segments.map((seg, i) => {
 				const last = i === segments.length - 1;
-				if (seg.kind === "say") return <Blocks key={seg.item.id} className="say" kind="say" text={seg.item.text} live={live && last} />;
+				if (seg.kind === "say") return <Blocks key={seg.item.id} className="say" kind="say" text={seg.item.text} live={live && last} files={placed.get(seg.item.id)} />;
 				// ADR-0062: messages admitted together (none held, one after another) are one row
 				if (seg.kind === "line" && seg.item.kind === "peer") {
 					if (seg.item.event !== "message") return <PeerRow key={seg.item.id} peer={seg.item} />;

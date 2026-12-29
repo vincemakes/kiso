@@ -2,6 +2,8 @@ import type { Footer, State, Step, Turn } from "../state/model.js";
 import { artifactsOf, focusOf } from "../stream/Artifacts.js";
 import { changesOf } from "../state/panels.js";
 import type { ArtifactRef } from "../../shared/frames.js";
+import { candidates } from "../stream/Answer.js";
+import { render } from "../state/markdown.js";
 
 /**
  * The rail's numbers and rows, derived from the stream's own state, so the
@@ -57,6 +59,18 @@ export const oursOf = (turns: readonly Turn[]): ReadonlySet<string> =>
 export function madeIn(turn: Turn, ours: ReadonlySet<string>): ArtifactRef[] {
 	const seen = new Set<string>();
 	return turn.items.flatMap((i) => (i.kind === "step" ? artifactsOf(i) : [])).filter((a) => ours.has(focusOf(a)) && !seen.has(focusOf(a)) && Boolean(seen.add(focusOf(a))));
+}
+
+/** Where a turn's words first name each file the Work made, once that file is made: a text's id, the files it is first to name. */
+export function placedIn(turn: Turn, ours: ReadonlySet<string>, root: string): ReadonlyMap<string, readonly ArtifactRef[]> {
+	const made = new Map<string, ArtifactRef>(), done = new Set<string>(), out = new Map<string, ArtifactRef[]>();
+	for (const i of turn.items) {
+		if (i.kind === "step") for (const a of artifactsOf(i)) if (a.uri.startsWith("file:") && ours.has(focusOf(a))) made.set(focusOf(a), a);
+		if (i.kind !== "text") continue;
+		const here = candidates(render(i.text, false), root).filter((p) => made.has(p) && !done.has(p) && Boolean(done.add(p)));
+		if (here.length > 0) out.set(i.id, here.map((p) => made.get(p)!));
+	}
+	return out;
 }
 
 /** The files every run of the Work changed, summed per path (the rail's Changes: what this Work did to the folder). */

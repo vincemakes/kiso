@@ -4,6 +4,8 @@ import { render, type Block, type Inline } from "../state/markdown.js";
 import { Check, Copy } from "./Icons.js";
 import { Chip, Link, pathish, pathsIn, useFound } from "./links.js";
 import { RootContext } from "./root.js";
+import type { ArtifactRef } from "../../shared/frames.js";
+import { focusOf, Placed } from "./Artifacts.js";
 
 /** What inline drawing needs to turn paths into chips: the files the host confirmed, and the folder's real path. */
 interface Ctx {
@@ -58,7 +60,7 @@ function inlines(nodes: readonly Inline[], ctx: Ctx): ReactNode[] {
 }
 
 /** The paths a block's prose, inline code and links name: what /desk/exists is asked about. Never a code block's. */
-function candidates(blocks: readonly Block[], root: string): string[] {
+export function candidates(blocks: readonly Block[], root: string): string[] {
 	const out: string[] = [];
 	const walk = (nodes: readonly Inline[]): void => {
 		for (const n of nodes) {
@@ -177,7 +179,7 @@ function useSteady(text: string): string {
 }
 
 /** Markdown that may still be streaming: released steadily, unclosed markers and unfinished rows held back until whole. */
-export function Blocks({ text, live, className, kind, onSettled }: { readonly text: string; readonly live: boolean; readonly className: string; readonly kind: string; readonly onSettled?: (drawn: boolean) => void }): ReactNode {
+export function Blocks({ text, live, className, kind, onSettled, files = [] }: { readonly text: string; readonly live: boolean; readonly className: string; readonly kind: string; readonly onSettled?: (drawn: boolean) => void; readonly files?: readonly ArtifactRef[] | undefined }): ReactNode {
 	const shown = useSteady(text);
 	const settled = shown === text;
 	useEffect(() => onSettled?.(settled && !live), [settled, live, onSettled]);
@@ -186,12 +188,18 @@ export function Blocks({ text, live, className, kind, onSettled }: { readonly te
 	// a finished block asks once which of its paths are files; until then they are text
 	const found = useFound(settled && !live ? candidates(blocks, root) : [], settled && !live);
 	const ctx: Ctx = { found, root };
+	const drawn = new Set<ArtifactRef>();
 	return (
 		<div className={`${className}${live || !settled ? " caret" : ""}`} data-kind={kind} data-settled={settled && !live}>
-			{blocks.map((b, i) => block(b, i, ctx))}
+			{blocks.map((b, i) => {
+				// a finished file this text names first (rail/derive.ts placedIn), right below the first finished block that names it
+				const named = i < blocks.length - 1 || (settled && !live) ? candidates([b], root) : [];
+				const here = files.filter((a) => named.includes(focusOf(a)) && !drawn.has(a) && Boolean(drawn.add(a)));
+				return here.length === 0 ? block(b, i, ctx) : <Fragment key={i}>{block(b, i, ctx)}<Placed files={here} /></Fragment>;
+			})}
 		</div>
 	);
 }
 
 /** The answer: markdown drawn from a tree, released steadily, with unclosed markers held back while it streams. */
-export const Answer = ({ text, live, onSettled }: { readonly text: string; readonly live: boolean; readonly onSettled?: (drawn: boolean) => void }): ReactNode => <Blocks className="ans" kind="answer" text={text} live={live} {...(onSettled !== undefined ? { onSettled } : {})} />;
+export const Answer = ({ text, live, onSettled, files }: { readonly text: string; readonly live: boolean; readonly onSettled?: (drawn: boolean) => void; readonly files?: readonly ArtifactRef[] | undefined }): ReactNode => <Blocks className="ans" kind="answer" text={text} live={live} files={files} {...(onSettled !== undefined ? { onSettled } : {})} />;
