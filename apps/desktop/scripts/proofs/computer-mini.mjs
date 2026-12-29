@@ -93,7 +93,7 @@ const say = async (n, text) => {
 	try {
 		await k.main(`globalThis.say(${JSON.stringify(n === 0 ? text : `Step ${n} of 3 \u00b7 ${text}`)})`);
 		// a rehearsal keeps a picture of each sentence
-		if (REHEARSE) await k.main(`(async () => { await new Promise((r) => setTimeout(r, 300)); process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(join(lab, `said-${++said}.png`))}, (await globalThis.sayWin.webContents.capturePage()).toPNG()); return 0; })()`);
+		if (REHEARSE) await k.main(`(async () => { await new Promise((r) => setTimeout(r, 300)); process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(join(lab, `said-run${from}-${++said}.png`))}, (await globalThis.sayWin.webContents.capturePage()).toPNG()); return 0; })()`);
 	} catch {}
 };
 /** A step of the person's, shown on the mini's screen and seen done by what macOS or the helper shows; one line when it is seen. */
@@ -219,7 +219,7 @@ const guided = async (n, move) => {
 					page.fallback = true;
 					console.log(`SEEN ${stamp()}: ${LIST[step]} did not take the drop (${page.drags} drag(s), nothing 15 s after); + for this sitting`);
 					await k.main(`(electron.shell.showItemInFolder(${JSON.stringify(COPY)}), 0)`);
-					await say(n, "Not taken: turn Kiso Computer on in the list, or add it with + (Finder shows it).");
+					await say(n, "Not taken: turn Kiso Computer on, or add it with + (Finder shows it).");
 				}
 				return false;
 			});
@@ -419,7 +419,7 @@ if (from <= 2) {
 	}
 	bPid = await started(B.app);
 	await guided(2, false);
-	await person(2, "Click the i by Kiso Computer, allow only Kiso Proof A, and press Allow if macOS asks.", async () => (await call({ call: "recheck" })).ok === true && ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === A.id)?.macos === "yes");
+	await person(2, "With the i by Kiso Computer, allow only Kiso Proof A; press Allow if asked.", async () => (await call({ call: "recheck" })).ok === true && ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === A.id)?.macos === "yes");
 	await part("the per-app grant", async () => {
 		// the list answers what is known, asked again in the background: asked until B says no, up to 5 s (B was only just launched)
 		let list = [];
@@ -452,7 +452,7 @@ if (from <= 2) {
 }
 
 // 3. both off, and the clean-up
-await person(3, "Remove Kiso Computer from Accessibility and from Screen Recording: the i, then Remove access.", async () => { const p = await perms(); return !p.ax && !p.sr; });
+await person(3, "Remove Kiso Computer from both lists: the i, then Remove access.", async () => { const p = await perms(); return !p.ax && !p.sr; });
 await say(0, "Done. Thank you.");
 records.step = "done";
 keep();
