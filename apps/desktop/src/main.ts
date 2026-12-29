@@ -1,9 +1,13 @@
 import { url as debugging } from "node:inspector";
+import { join } from "node:path";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
 import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
+import { guide } from "./computer/guide.js";
+import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
+import { ComputerUse } from "./computer/use.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
 import { setMenus } from "./menu.js";
@@ -41,6 +45,9 @@ let pageCrashes: number[] = [];
 /** The model's pages, with KISO_DESKTOP_BROWSER=1; without it no conversation has the tool and nothing here answers one. */
 const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] === "1";
 let pages: ModelPages | undefined;
+/** The model's `computer` tool, with KISO_DESKTOP_COMPUTER=1 (ADR-0073); without it nothing here is made and nothing answers one. */
+const modelComputer = process.env["KISO_DESKTOP_COMPUTER"] === "1";
+let computer: ComputerUse | undefined;
 let terms: Terminals | undefined;
 /** the login shell's environment, read once: the host's, and each terminal's before its own changes */
 let loginEnv: ReturnType<typeof hostEnv> | undefined;
@@ -72,13 +79,16 @@ const host = new HostProcess({
 	failed: (why) => void hostFailed(why),
 	pickFolder,
 	tools: (message, reply) => {
-		if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
+		if (message.type === "computer") void computer?.answer(message.work, message.call).then(reply);
+		else if (message.type === "computer-stop") computer?.stop(message.work);
+		else if (message.type === "computer-end") computer?.end(message.work);
+		else if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
 		else if (message.type === "cancel") pages?.cancel(message.id);
 		else if (message.type === "commands") pages?.commands(message.work, message.commands, message.full);
 		else pages?.end(message.work);
 	},
 	ended: () => pages?.endAll(),
-}, modelBrowser);
+}, modelBrowser, modelComputer);
 
 async function hostFailed(why: string): Promise<void> {
 	firstShown();
@@ -176,6 +186,8 @@ async function main(): Promise<void> {
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
 	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
+	const icon = join(helperHome(), "Contents/Resources/icon.icns");
+	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: tell(page) });
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);
 	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0");

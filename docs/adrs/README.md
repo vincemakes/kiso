@@ -250,6 +250,10 @@ not another recalibration)
   calls first; a gate per call, so not_sent is true and uncertain is never
   sent again. E1 looks, clicks, sets and chooses from menus — PROPOSED,
   2026-12-28
+- 0073 — The model's `computer` tool: off unless turned on, and then every
+  request off is the same byte for byte; per app and conversation, Look or
+  Use, asked in every mode; steps that may send, remove or pay asked first;
+  documents opened as copies — PROPOSED, 2026-12-29
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

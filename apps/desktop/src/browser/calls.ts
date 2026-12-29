@@ -3,6 +3,7 @@
  * here (scripts/checks/calls.mjs forges each check). bridge.ts reads the facts off the IPC event and acts only on what `admit` lets through.
  */
 
+import type { ComputerNamed } from "../computer/use.js";
 import type { Named } from "./steps.js";
 
 export type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -47,6 +48,8 @@ export type TabEvent =
 	| { readonly type: "term"; readonly tab: string; readonly running: string }
 	| { readonly type: "term-link"; readonly tab: string; readonly url: string }
 	/** a model's page, as the person sees it live: whose it is, who has it, its steps, and where its last action was, in the page's pixels */
+	/** the model's `computer` steps of a conversation, for their cards (computer/use.ts) */
+	| { readonly type: "computer"; readonly work: string; readonly named: readonly ComputerNamed[] }
 	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null; readonly named: readonly Named[]; readonly handed: number };
 
 /** Far more than any screen, in the page's own pixels. */

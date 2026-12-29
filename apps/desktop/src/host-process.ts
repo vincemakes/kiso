@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { startFromEnv } from "@vincemakes/kiso-web/dist/main/env.js";
 import { BrowserTools } from "./browser/tool.js";
+import { ComputerTools, desktopTools } from "./computer-tool.js";
 import type { FromHost, ToHost } from "./messages.js";
 
 /**
@@ -36,9 +37,12 @@ function inWords(error: unknown): string {
 /** Main said whether the model gets the browser tool (KISO_DESKTOP_BROWSER); the commands the model runs need not know. */
 const browser = process.env["KISO_DESKTOP_BROWSER"] === "1" ? new BrowserTools(tell) : undefined;
 delete process.env["KISO_DESKTOP_BROWSER"];
+/** And the computer tool (KISO_DESKTOP_COMPUTER). */
+const computer = process.env["KISO_DESKTOP_COMPUTER"] === "1" ? new ComputerTools(tell) : undefined;
+delete process.env["KISO_DESKTOP_COMPUTER"];
 
 try {
-	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder, browser: browser?.for });
+	const host = await startFromEnv({ port: Number(process.env["KISO_WEB_PORT"]), pickFolder, browser: desktopTools(browser?.for, computer) });
 	const stop = async (): Promise<void> => {
 		// a command that does not end when it is told to holds nobody up
 		await Promise.race([host.stopRuns().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3_000))]);
@@ -50,6 +54,7 @@ try {
 		else if (data.type === "running") tell({ type: "answer", id: data.id, value: host.running() });
 		else if (data.type === "code") tell({ type: "answer", id: data.id, value: host.connectCode() });
 		else if (data.type === "browser") browser?.answer(data.id, data.reply);
+		else if (data.type === "computer") computer?.answer(data.id, data.reply);
 		else if (data.type === "stop") void stop();
 	});
 	tell({ type: "ready", origin: host.origin, port: host.port });
