@@ -6,6 +6,7 @@ import { chooseSteps, useSteps } from "../state/steps.js";
 import { chooseTheme, themeNow, THEMES } from "../state/theme.js";
 import { Group, Row, Switch } from "./parts.js";
 import { UpdateRows } from "./Updates.js";
+import { AppsRows } from "./Apps.js";
 
 /** App's everyday choices, all on this device: the theme, each step, notifications. */
 export function AppRows(): ReactNode {
@@ -55,6 +56,7 @@ export function General({ s, change }: { readonly s: SettingsReply; readonly cha
 	return (
 		<>
 			<Tiers s={s} change={change} />
+			<AppsRows />
 			<Group title={t.settingsApp}>
 				<AppRows />
 				<UpdateRows />

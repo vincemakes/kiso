@@ -5,6 +5,8 @@ import type { Ask } from "../state/model.js";
 import { Warn } from "./Icons.js";
 import { useNamed, type Named } from "../state/kisopages.js";
 import { WorkContext } from "./links.js";
+import { appNamed, useApps, workOf } from "../state/computer.js";
+import { AppAsk } from "./AppAsk.js";
 
 /** what the browser's actions ask for: to look (as a look does), to use the page, or to run a script in it */
 const ASKS: Readonly<Record<string, string>> = { click: "askUse", type: "askUse", press: "askUse", eval: "askScript" };
@@ -42,14 +44,16 @@ export function describe(ask: Ask, named?: Named): { title: string; detail: { te
 /** What the approval was about, in a few words: the file, or the command's first line. */
 function summary(ask: Ask): string {
 	const i = ask.input;
-	const v = ask.name === "shell" ? i["command"] : i["path"];
+	const v = ask.name === "shell" ? i["command"] : ask.name === "computer" ? i["app"] : i["path"];
 	return typeof v === "string" ? v.split("\n")[0]! : "";
 }
 
 /** An approval, as its own card. It is never folded into the process while open. */
 export function Approval({ ask, onAnswer }: { readonly ask: Ask; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
 	const [sent, setSent] = useState(false);
-	const named = useNamed(useContext(WorkContext), ask.name === "browser" ? ask.callId : undefined);
+	const session = useContext(WorkContext);
+	const named = useNamed(session, ask.name === "browser" ? ask.callId : undefined);
+	const apps = useApps(session), app = appNamed(apps, ask.name === "computer" ? ask.callId : undefined);
 	if (ask.decision !== "open") {
 		return (
 			<div className="note" data-kind="ask-decided">
@@ -58,6 +62,7 @@ export function Approval({ ask, onAnswer }: { readonly ask: Ask; readonly onAnsw
 			</div>
 		);
 	}
+	if (app !== undefined) return <AppAsk ask={ask} app={app} apps={apps} work={workOf(session)} onAnswer={onAnswer} />;
 	const { title, detail } = describe(ask, named);
 	const answer = (allow: boolean): void => {
 		setSent(true);

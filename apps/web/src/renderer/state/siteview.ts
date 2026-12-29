@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { heardApps } from "./computer.js";
 import { heard } from "./kisopages.js";
 
 /**
@@ -150,6 +151,7 @@ function hear(bridge: Bridge): void {
 		const was = e.type === "term" ? living.get(e.tab) : undefined;
 		if (was !== undefined && e.type === "term") living.set(e.tab, { ...was, running: e.running });
 		heard(e);
+		heardApps(e);
 	});
 	// the terminals main kept while this page loaded again: claimed now, each given a tab again by its conversation
 	void bridge.call({ op: "terms" }).then((answer) => ((answer as { terms?: Living[] }).terms?.forEach((x) => living.set(x.tab, { ...x, restored: true })), told()), () => undefined);

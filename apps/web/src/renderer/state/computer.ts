@@ -1,0 +1,59 @@
+import { useEffect, useRef, useSyncExternalStore } from "react";
+
+/**
+ * The model's `computer` tool, as the desktop app's main says it is (apps/desktop/src/computer): per conversation, what it said of its
+ * latest calls, the apps' icons, and who holds each page of an app. Plain text all of it, an app's own words among them; an icon is a
+ * `data:image/png` main made. A browser has no `kisoBrowser`, and nothing here is ever heard.
+ */
+export interface AppNamed {
+	readonly call: string;
+	readonly app: string;
+	readonly bundle?: string;
+	readonly act: string;
+	readonly level?: "look" | "use";
+	readonly name?: string;
+	readonly why?: string;
+	readonly copy?: string;
+	readonly waiting?: true;
+	/** the app is not one Kiso may use, and why, or it can only be looked at */
+	readonly refused?: string;
+	readonly lookOnly?: true;
+}
+export interface AppWork {
+	readonly named: readonly AppNamed[];
+	readonly icons: Readonly<Record<string, string>>;
+	/** by page (`a3`): who has it now */
+	readonly held: Readonly<Record<string, "agent" | "human">>;
+	/** a macOS permission Kiso Computer needs was taken away */
+	readonly gone?: "accessibility" | "screen";
+	/** how many times the person pressed Stop on an app's bar in this conversation */
+	readonly stops?: number;
+}
+
+let all: ReadonlyMap<string, AppWork> = new Map();
+const told = new Set<() => void>();
+const subscribe = (f: () => void): (() => void) => (told.add(f), () => void told.delete(f));
+const ICON = /^data:image\/png;base64,[\w+/=]+$/;
+
+/** What main said: `{type: "computer", work, named, icons?, held?, gone?}`; anything else is not of this tool. */
+export function heardApps(e: { readonly type: string }): void {
+	if (e.type !== "computer") return;
+	const { work, named, icons, held, gone, stops } = e as unknown as AppWork & { work: string };
+	const was = all.get(work);
+	const fine = Object.fromEntries(Object.entries(icons ?? {}).filter(([, v]) => ICON.test(v)));
+	all = new Map(all).set(work, { named, icons: { ...was?.icons, ...fine }, held: held ?? was?.held ?? {}, ...(gone !== undefined ? { gone } : {}), ...(typeof stops === "number" ? { stops } : {}) });
+	for (const f of told) f();
+}
+
+const of = (sessionId: string): AppWork | undefined => [...all].find(([w]) => w.slice(w.lastIndexOf("/") + 1) === sessionId)?.[1];
+/** A conversation's apps as main last said; the same object until it says more. */
+export const useApps = (sessionId: string): AppWork | undefined => useSyncExternalStore(subscribe, () => of(sessionId));
+export const appNamed = (w: AppWork | undefined, call: string | undefined): AppNamed | undefined => (call === undefined ? undefined : w?.named.find((n) => n.call === call));
+/** The page's work, as main names it, for a call back to main. */
+export const workOf = (sessionId: string): string | undefined => [...all.keys()].find((w) => w.slice(w.lastIndexOf("/") + 1) === sessionId);
+/** The run stops when the person presses Stop on the bar of one of its apps (a press heard before this view was drawn is not acted on). */
+export function useAppStop(sessionId: string, stop: () => void): void {
+	const stops = useApps(sessionId)?.stops ?? 0;
+	const seen = useRef(stops);
+	useEffect(() => void (stops > seen.current && ((seen.current = stops), stop())), [stops, stop]);
+}

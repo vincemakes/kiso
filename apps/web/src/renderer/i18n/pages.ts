@@ -1,9 +1,11 @@
 import { annotate } from "./annotate.js";
+import { apps } from "./apps.js";
 import { side } from "./side.js";
 
 /** The strings of the card that shows what the model's browser saw, of the person's tab it opens, and of a step it asks for. */
 export const pages = {
 	annotate,
+	...apps,
 	side,
 	askNoUndo: "This may not be undone.",
 	pageOpen: "Open",

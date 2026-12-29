@@ -9,7 +9,9 @@ import type { What } from "../state/sides.js";
 import { focusOf, Picture } from "./Artifacts.js";
 import { Chevron, I } from "./Icons.js";
 import { useOpenArtifact } from "./Lightbox.js";
-import { KeyContext } from "./links.js";
+import { KeyContext, WorkContext } from "./links.js";
+import { useApps, workOf } from "../state/computer.js";
+import { AppIcon } from "./AppAsk.js";
 
 const KINDS = ["errors", "failed", "refused"] as const;
 const FOLDED = 3;
@@ -47,6 +49,7 @@ export function PageCard({ items, all, live }: { readonly items: readonly Item[]
 	const openTab = useOpenTab();
 	const lightbox = useOpenArtifact();
 	const wkey = useContext(KeyContext);
+	const session = useContext(WorkContext), apps = useApps(session);
 	const alive = useRef(true);
 	useEffect(() => ((alive.current = true), () => void (alive.current = false)), []);
 	const at = open ? looks.findIndex((l) => l.id === chosen) : -1;
@@ -68,7 +71,11 @@ export function PageCard({ items, all, live }: { readonly items: readonly Item[]
 	const bad = told(open ? { errors: [], failed: [], refused: [] } : warned(all, looks));
 	const wide = fmt(t.pageWide, { n: look.width });
 	const { picture } = look;
-	const address = look.file ?? look.url.replace(/^http:\/\//, "");
+	// an app's page (main/looks.ts): its copy's name where the address is, the app where the width is, and Show brings its window up
+	const page = look.url.startsWith("computer:") ? look.url.slice(9) : undefined;
+	const address = page !== undefined ? (look.file?.split("/").at(-1) ?? "") : (look.file ?? look.url.replace(/^http:\/\//, ""));
+	const app = [...(apps?.named ?? [])].reverse().find((n) => n.app === look.title);
+	const showApp = (): void => void window.kisoBrowser?.call({ op: "computer-show", work: workOf(session) ?? "", page }).catch(() => undefined);
 	return (
 		<div className={`card pgcard${open ? " open" : ""}`} data-kind="page-card" data-open={open}>
 			<div className="pg-row">
@@ -80,16 +87,15 @@ export function PageCard({ items, all, live }: { readonly items: readonly Item[]
 				)}
 				<span className="pg-text">
 					<span className="pg-name">
-						{live ? <i className="dot" /> : null}
-						<b>{look.title || address}</b>
+						{live ? <i className={`dot${page !== undefined && apps?.held[page] === "human" ? " human" : ""}`} /> : null}
+						{page === undefined ? <b>{look.title || address}</b> : <b className="cu-appname">{app === undefined ? null : <AppIcon apps={apps} app={app} />}{address || look.title}</b>}
 						{bad === "" ? null : <span className="pg-bad" data-field="bad"><I.warn /><span>{bad}</span></span>}
 					</span>
 					<span className="pg-at">
-						<code>{address}</code>
-						<span>{wide}</span>
+						{page === undefined ? <><code>{address}</code><span>{wide}</span></> : address === "" ? null : <span>{look.title}</span>}
 					</span>
 				</span>
-				<button className="pill plain" title={t.pageOpenTip} onClick={() => void press()} data-act="page-open">{t.pageOpen}</button>
+				{page !== undefined ? <button className="pill plain" title={t.app.showTip} onClick={showApp} data-act="app-show">{t.app.show}</button> : <button className="pill plain" title={t.pageOpenTip} onClick={() => void press()} data-act="page-open">{t.pageOpen}</button>}
 				<button className="pg-fold" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? t.pageFold : t.pageUnfold} data-act="page-fold"><Chevron /></button>
 			</div>
 			{why === null ? null : <div className="pg-no" data-field="why" role="status">{why}</div>}

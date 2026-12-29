@@ -11,11 +11,13 @@ import { Chevron } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
 import { useNamed } from "../state/kisopages.js";
+import { appNamed, useApps } from "../state/computer.js";
 import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
 import { RunContext, WorkContext } from "./links.js";
 import { PageCard } from "./PageCard.js";
+import { AppNotes } from "./AppAsk.js";
 import { SessionCard } from "./SessionCard.js";
 import { AskCard } from "./AskCard.js";
 import { MessagedRow, PeerGroup, PeerRow } from "./PeerRows.js";
@@ -101,7 +103,9 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const newestRow = items.at(-1), ran = steps.at(-1);
 	const thinks = newestRow?.kind === "thinking" && newestRow.endedAt === null && now - (ran?.endedAt ?? 0) > READ_MS;
 	const now1 = quiet ? (going[0] ?? (thinks ? undefined : ran)) : undefined;
-	const now1Named = useNamed(useContext(WorkContext), now1?.name === "browser" ? now1.callId : undefined)?.name;
+	const work = useContext(WorkContext), now1App = appNamed(useApps(work), now1?.name === "computer" ? now1.callId : undefined);
+	const now1Page = useNamed(work, now1?.name === "browser" ? now1.callId : undefined);
+	const now1Named = (now1App ?? now1Page)?.name;
 	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
 	const row = (item: Item): ReactNode =>
 		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} /> : null;
@@ -152,6 +156,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
  */
 export function Process({ turn, items, tasks, onAnswer, interrupted = false }: Props): ReactNode {
 	const live = turn.phase === "running" && !interrupted;
+	const apps = useApps(useContext(WorkContext));
 	// ADR-0062: a start_session call is drawn as its card or its line, after its group and never folded into it
 	const isMessage = (s: (typeof segments)[number] | undefined): boolean => s?.kind === "line" && s.item.kind === "peer" && s.item.event === "message";
 	// ADR-0062 § 10c: an ask_user call waiting for its answer is its question card, out of the group, once its questions are in (a
@@ -194,6 +199,7 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 					<Fragment key={seg.id}>
 						<Group id={seg.id} items={seg.items} turn={turn} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} live={live && last} />
 						<PageCard items={seg.items} all={turn.items} live={live && last} />
+						{apps === undefined ? null : <AppNotes apps={apps} calls={seg.items.flatMap((i) => (i.kind === "step" && i.name === "computer" ? [i.callId] : []))} last={last} />}
 						{cards}
 					</Fragment>
 				);
