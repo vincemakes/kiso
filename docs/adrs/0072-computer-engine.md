@@ -110,11 +110,15 @@ this: **clicks, keys and wheel events are dropped without an error**. So a point
 wheel scroll each check it first and answer `NOT_ALLOWED_BY_MACOS` (`post_events`, `result: "not_sent"`), naming the whole grant.
 A look, `AXPress`, `set` and `type` work under either.
 
-**Strict until measured.** A point, a drag, and any click sent as events answer `NOT_BUILT` (`events_not_proven`), and every
-right click `NOT_BUILT` (`menus_not_proven`), unless the call names them in `proof` (`["events"]`, `["menu"]`): only the sitting's
-script does, never the model's tool. They are turned on after the sitting's rows (§3): 0 front-app changes in all five kinds of
-app turns points on, with detect-and-undo as the net; one or more, only for the kinds that had none. A double click by `AXOpen`
-goes now.
+**On, as measured.** A point, a drag and a double click sent as events go without any proof named, since the sitting's rows
+(the mini, 2026-12-29: AppKit, SwiftUI, Electron and Numbers, 20 of 20 each behind another app, uncovered and covered, the front
+app never changed). Where the private calls above are missing they answer `NOT_SUPPORTED` before anything is sent. A right click
+stays `NOT_BUILT` (`menus_not_proven`) unless the call names `["menu"]`: Numbers' context menu item was not taken (0 of 5).
+
+**An act says ok only for what it changed.** A scroll is judged by its page's content, read from up to 40 elements shown in the
+view before and after, never by its bar alone: a bar that takes the value while the page does not move (Preview) goes on to the
+wheel, and a wheel event is named to its window as a point's events are. A key is judged by the field's text, its selection and
+which element has focus; nothing changed is `UNCERTAIN` (`nothing_changed`), never done.
 
 - **Coordinates** are the picture's own pixels, as the model was shown it; the helper divides by the picture's pixels per point.
   The model never does that sum.
