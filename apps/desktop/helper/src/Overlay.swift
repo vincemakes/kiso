@@ -4,38 +4,30 @@
 // app, take no click but on the bar, and are left out of every picture: a picture is of the app's window alone (Picture.swift), and
 // both panels are also `sharingType = .none`. They follow the window and go when it goes, and stand aside while macOS asks for a
 // password or a permission. Words on them are the app's name as macOS gives it, cut to one plain line: never markup.
-// Take over is enforced here, at once: the page's next action is refused and what is in flight is cancelled before main hears of it.
-// After Return control the page must be looked at before it is acted on again.
+// It hears of pages only through Seam.swift, set once by install(); it never calls into the helper. Take over and Return control are
+// told to main at once (Seam.push), and main refuses the page's actions while the person has it, and until it is looked at again.
 import AppKit
 import QuartzCore
 
 final class Overlay {
 	static let shared = Overlay()
-	/// an unsolicited line to main, a press on a bar: set by main.swift when main connects
-	var push: (([String: Any]) -> Void)?
-	/// cancels what is in flight for a page, the moment the person takes it: set by Calls.swift
-	var cancel: ((Int) -> Void)?
+
+	/// Each closure returns at once: Calls.swift may hold its lock. The work goes to the main queue, where every panel lives.
+	static func install() {
+		let o = shared
+		Seam.held = { o.hold(page: $0, pid: $1, windowId: $2, conversation: $3) }
+		Seam.acting = { page, at in if let at { o.act(page: page, at: at) } }
+		Seam.dropped = { o.drop(page: $0) }
+		Seam.droppedAll = { c in if let c { o.drop(conversation: c) } else { o.dropAll() } }
+		Seam.overlay = { o.call($0, conversation: $0["conversation"] as? String ?? "") }
+	}
 
 	enum Holder: String { case agent, human }
-	private struct State { var holder: Holder = .agent; var mustLook = false }
-	private var states: [Int: State] = [:]   // any thread, under the lock
-	private let lock = NSLock()
 	private var held: [Int: Mark] = [:]      // the main thread only
 	private var timer: Timer?
 
-	// MARK: what Calls.swift asks, from any thread
-
-	/// nil while the model may act on the page; else why not, as an error code
-	func refusal(page: Int) -> String? {
-		lock.lock(); defer { lock.unlock() }
-		guard let s = states[page] else { return nil }
-		return s.holder == .human ? "TAKEN_OVER" : s.mustLook ? "LOOK_FIRST" : nil
-	}
-	func looked(page: Int) { lock.lock(); states[page]?.mustLook = false; lock.unlock() }
-
 	func hold(page: Int, pid: pid_t, windowId: Int?, conversation: String) {
 		guard let windowId else { return }
-		track(page: page)
 		let name = Overlay.plain(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "this app")
 		DispatchQueue.main.async { [self] in
 			held[page] = Mark(page: page, conversation: conversation, windowId: windowId, app: name, press: { [weak self] in self?.pressed(page, $0) })
@@ -44,15 +36,12 @@ final class Overlay {
 		}
 	}
 
-	/// the page is held, and the model has it: what `refusal` reads, without a window (the checks use this alone)
-	func track(page: Int) { lock.lock(); states[page] = State(); lock.unlock() }
-
-	/// where the model acts now: the control's frame as Accessibility gives it (global points, from the main screen's top left)
-	func act(page: Int, on frame: CGRect) {
+	/// where the model acts now, in screen points from the main screen's top left (the element's centre, or E3's point)
+	func act(page: Int, at p: CGPoint) {
 		DispatchQueue.main.async { [self] in
 			guard let h = held[page] else { return }
 			let top = NSScreen.screens.first?.frame.maxY ?? 0
-			h.point(CGPoint(x: frame.midX - h.window.minX, y: frame.midY - (top - h.window.maxY)))
+			h.point(CGPoint(x: p.x - h.window.minX, y: p.y - (top - h.window.maxY)))
 		}
 	}
 
@@ -73,22 +62,16 @@ final class Overlay {
 
 	// MARK: inside
 
-	/// who has the page: taken, its next action is refused and what is in flight cancelled, before anything is drawn
-	func set(_ page: Int, _ h: Holder) {
-		lock.lock()
-		if var s = states[page] { s.mustLook = s.mustLook || (s.holder == .human && h == .agent); s.holder = h; states[page] = s }
-		lock.unlock()
-		if h == .human { cancel?(page) }
-		DispatchQueue.main.async { [self] in held[page]?.holder = h }
-	}
+	/// who has the page, as the bar shows it
+	func set(_ page: Int, _ h: Holder) { DispatchQueue.main.async { [self] in held[page]?.holder = h } }
 
+	/// on the main queue, from the bar: main hears it first, then the bar changes
 	private func pressed(_ page: Int, _ what: String) {
+		Seam.push(["event": "bar", "page": page, "conversation": held[page]?.conversation ?? "", "press": what])
 		if what == "take" { set(page, .human) } else if what == "give" { set(page, .agent) }
-		push?(["event": "bar", "page": page, "conversation": held[page]?.conversation ?? "", "press": what])
 	}
 
 	private func forget(_ which: @escaping (Int) -> Bool) {
-		lock.lock(); states = states.filter { !which($0.key) }; lock.unlock()
 		DispatchQueue.main.async { [self] in
 			for (k, h) in held where which(k) { h.close(); held[k] = nil }
 			if held.isEmpty { timer?.invalidate(); timer = nil }
@@ -107,7 +90,7 @@ final class Overlay {
 		for (k, h) in held {
 			guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(h.windowId)) as? [[String: Any]])?.first, let frame = Overlay.bounds(info) else {
 				drop(page: k)
-				push?(["event": "gone", "page": k, "conversation": h.conversation])
+				Seam.push(["event": "gone", "page": k, "conversation": h.conversation])
 				continue
 			}
 			let shown = info[kCGWindowIsOnscreen as String] as? Bool ?? false

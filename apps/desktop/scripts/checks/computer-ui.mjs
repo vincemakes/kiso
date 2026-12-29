@@ -14,40 +14,51 @@ import { holds } from "../../dist/computer/hold.js";
 
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
-test("Take over refuses the page's next action and cancels what is in flight, before anything is drawn; given back, the model must look first", () => {
+test("the overlay's words are plain and short, and macOS asking for a password is told apart (a probe that makes no window)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-overlay-probe-"));
 	try {
 		const sources = readdirSync(helper).filter((f) => f.endsWith(".swift") && f !== "main.swift").map((f) => join(helper, f));
-		// nothing here runs the main queue, so no panel is ever made: only the holder's rules are read
-		writeFileSync(join(dir, "main.swift"), `import AppKit
+				writeFileSync(join(dir, "main.swift"), `import AppKit
 var failed = 0
 func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what); if !ok { failed += 1 } }
-let o = Overlay.shared
-var cancelled: [Int] = []
-o.cancel = { cancelled.append($0) }
-expect(o.refusal(page: 1) == nil, "a page never held is not refused here")
-o.track(page: 1)
-expect(o.refusal(page: 1) == nil, "held by the model, it acts")
-o.set(1, .human)
-expect(o.refusal(page: 1) == "TAKEN_OVER" && cancelled == [1], "taken: refused and cancelled at once, on the caller's thread")
-o.set(1, .agent)
-expect(o.refusal(page: 1) == "LOOK_FIRST", "given back: refused until it looks")
-o.looked(page: 1)
-expect(o.refusal(page: 1) == nil, "after a look it acts again")
-o.track(page: 2); o.set(2, .agent)
-expect(o.refusal(page: 2) == nil, "the model's own page given to the model needs no look")
+// calls come on another thread, as the helper answers them; the main queue runs, so no panel is made but nothing waits forever
+Thread.detachNewThread {
+expect(Seam.overlay == nil, "until install, the overlay call is unknown")
+Overlay.install()
+expect(Seam.overlay?(["page": 1, "conversation": "w", "show": true])["error"] as? String == "NOT_ALLOWED", "a page it does not hold is not its to show")
+expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
 expect(Overlay.plain("Mail\\u{202E}\\u{0007}\\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\\u{202E}b").contains("\\u{202E}"), "an app's name is plain and short")
 expect(Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "Numbers"]), "macOS asking for a password is told apart")
 exit(failed == 0 ? 0 : 1)
+}
+RunLoop.main.run()
 `);
 		execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos15", "-module-cache-path", join(dir, "mc"), ...sources, join(dir, "main.swift"), "-o", join(dir, "probe")], { stdio: ["ignore", "ignore", "pipe"] });
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 8, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 5, run.stdout);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("Take over: an action on that page never reaches the helper; given back, it is refused until the page is looked at", async () => {
+	const sent = [];
+	const w = wired({ open: () => ({ ok: true, page: 3 }), click: (r) => (sent.push(r), { ok: true }), look: () => ({ ok: true }) });
+	w.h.tell({ type: "computer", work: "w", named: w.named });
+	await w.link.call({ call: "open", conversation: "w", bundle_id: "com.apple.iWork.Numbers" });
+	assert.equal((await w.link.call({ call: "click", conversation: "w", page: 3 })).ok, true, "held by the model, it acts");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	const taken = await w.link.call({ call: "click", conversation: "w", page: 3 });
+	assert.equal(taken.error, "TAKEN_OVER");
+	assert.match(String(taken.message), /taken this window over/);
+	assert.equal((await w.link.call({ call: "click", conversation: "x", page: 3 })).ok, true, "only that conversation's page");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "give" });
+	assert.equal((await w.link.call({ call: "type", conversation: "w", page: 3 })).error, "LOOK_FIRST");
+	assert.equal((await w.link.call({ call: "look", conversation: "w", page: 3 })).ok, true, "a look is never refused");
+	assert.equal((await w.link.call({ call: "click", conversation: "w", page: 3 })).ok, true, "after a look it acts again");
+	assert.equal(sent.length, 3, "the refused ones were never sent");
 });
 
 test("the page's calls for an app: exactly their keys, a page as `a<n>`, a level of two", () => {
