@@ -13,6 +13,7 @@ enum Lab {
 	static func act(_ proof: Set<String>, page: Page) -> [String: Any]? {
 		noCheck = proof.contains("nocheck")
 		if proof.contains("typist") { return LabTypist.start() }
+		if proof.contains("statewatch") { watch(page) }   // and the call goes on as it would
 		guard proof.contains("selftest") else { return nil }
 		let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
 		let st = CGEventSourceStateID.hidSystemState
@@ -22,6 +23,31 @@ enum Lab {
 			"since": CGEventSource.secondsSinceLastEventType(st, eventType: CGEventType(rawValue: ~0)!), "active": Point.personActive()]
 		let cg = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerPID as String] as? Int32) == page.pid }.map { [$0[kCGWindowNumber as String] ?? 0, $0[kCGWindowLayer as String] ?? 0, $0[kCGWindowBounds as String] ?? [:]] }
 		return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any, "person": person, "window_id": page.windowId as Any, "frame": "\(Point.frame(page.window))", "cg": cg])
+	}
+}
+
+extension Lab {
+	/// For 2.5 s, every 30 ms, what Accessibility and AppKit say of the page's app and window, and any menu it shows, one line
+	/// each to ~/kiso-bench/numstate.log: read only, while the call goes on.
+	static func watch(_ page: Page) {
+		let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("kiso-bench/numstate.log").path
+		FileManager.default.createFile(atPath: path, contents: nil)
+		let out = FileHandle(forWritingAtPath: path)
+		let app = AX.app(page.pid), start = Date()
+		Thread.detachNewThread {
+			var last = ""
+			while Date().timeIntervalSince(start) < 2.5 {
+				let (a, _) = AX.batch(app, [kAXFrontmostAttribute, kAXFocusedWindowAttribute, kAXChildrenAttribute])
+				let (w, _) = AX.batch(page.window, [kAXMainAttribute, kAXFocusedAttribute])
+				let focusedIsPage = AX.element(a[kAXFocusedWindowAttribute]).map { CFEqual($0, page.window) } ?? false
+				let kids = AX.elements(a[kAXChildrenAttribute]).map { AX.get($0, kAXRoleAttribute).0 as? String ?? "?" }
+				let running = NSRunningApplication(processIdentifier: page.pid)
+				let line = "front=\(a[kAXFrontmostAttribute] as? Bool ?? false) active=\(running?.isActive ?? false) focusedWindowIsPage=\(focusedIsPage) main=\(w[kAXMainAttribute] as? Bool ?? false) focused=\(w[kAXFocusedAttribute] as? Bool ?? false) appKids=\(kids.joined(separator: ","))"
+				if line != last { out?.write("\(Int(Date().timeIntervalSince(start) * 1000)) \(line)\n".data(using: .utf8)!); last = line }
+				Thread.sleep(forTimeInterval: 0.03)
+			}
+			try? out?.close()
+		}
 	}
 }
 
