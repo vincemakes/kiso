@@ -593,6 +593,56 @@ if (from === 1) {
 			await call({ call: "revoke", bundle_id: id });
 		}
 		for (const pid of BINS.flatMap((b) => pidsOf(b))) if (!had.includes(pid)) quit(pid);
+		// The overlay over a held page, drawn by the real Kiso Computer, hands-off (the lead's ruling, 2026-12-29): the window list
+		// (read with no permission) shows its panels; the look's picture is saved for review; Show brings the held app forward and
+		// never Kiso Computer; the held app quit takes the overlay away and main hears "gone". Kiso Computer is never the front app.
+		// Take over and a real password prompt are not here: the overlay's own proof and checks hold them, and a real prompt is
+		// recorded only if macOS asks by itself
+		await part("the overlay over a held page", async () => {
+			const HOLD = AT("hold.js");
+			const ours = () => JSON.parse(sh("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))).filter((w) => w.kCGWindowOwnerName === "Kiso Computer" || w.kCGWindowOwnerName === "SecurityAgent").map((w) => [w.kCGWindowOwnerName, w.kCGWindowBounds]))`]).stdout || "[]");
+			let frontSeen = new Set(), polling = true;
+			const poll = (async () => { while (polling) { frontSeen.add(front()); await sleep(100); } })();
+			page = await openA();
+			look = await lookA(true);
+			await sleep(500);
+			const panels = ours();
+			records["overlay, windows while held"] = panels;
+			check(panels.some(([o]) => o === "Kiso Computer"), `while A is held, Kiso Computer's panels are on screen (${JSON.stringify(panels)})`);
+			if (look.images?.[0]?.data) {
+				writeFileSync(join(lab, "overlay-held-look.png"), Buffer.from(look.images[0].data, "base64"));
+				console.log(`MEASURE the look's picture of A while held, for review of edge and bar: ${join(lab, "overlay-held-look.png")}`);
+			}
+			if (panels.some(([o]) => o === "SecurityAgent")) console.log("MEASURE macOS asks for a password by itself now: see whether the overlay stood aside above");
+			r = await call({ call: "overlay", page: page.page, show: true });
+			await sleep(1_000);
+			check(r.ok === true && front() === A.id, `Show brings the held app forward (${r.error ?? "ok"}, front ${front()})`);
+			check((await call({ call: "overlay", conversation: "another", page: page.page, show: true })).error === "NOT_ALLOWED", "and only for the conversation that opened the page");
+			// the end of a run is a stop: a page the model held loses its marks (nobody works there); an act before a look is refused
+			// LOOK_FIRST, and the look puts the marks back before anything is done
+			look = await lookA(false);
+			const held = ours().some(([o]) => o === "Kiso Computer");
+			await call({ call: "stop" });
+			await sleep(800);
+			const ended = ours().some(([o]) => o === "Kiso Computer");
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+			check(held && !ended && r.error === "LOOK_FIRST", `after a run's stop the marks are gone, and an act before a look is refused (${held} then ${ended}, ${r.error ?? r.effect})`);
+			look = await lookA(false);
+			await sleep(300);
+			const back = ours().some(([o]) => o === "Kiso Computer");
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+			check(back && r.ok === true, `a look puts the marks back, then the act goes (${back}, ${r.error ?? r.effect})`);
+			quit(aPid);
+			aPid = undefined;
+			await sleep(1_500);
+			const gone = await k.main(`${HOLD}.heardLately.filter((e) => e.event === "gone")`);
+			const after = ours();
+			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer"), `A quit while held: the overlay goes and main hears "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
+			polling = false;
+			await poll;
+			sh("open", ["-a", "Finder"]);
+			check(!frontSeen.has(HELPER_ID), `Kiso Computer was never the front app (${[...frontSeen].join(", ")})`);
+		});
 		await say(1, "Thank you: the next step comes in a moment.");
 	}
 	records.step = 2;
