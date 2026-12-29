@@ -236,6 +236,9 @@ let finder = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier 
 expect(finder.map(identity) == "Apple", "Finder: signed by Apple (\\(finder.map(identity) ?? "not running"))")
 let mine = Apps.identity(pid: getpid(), bundleId: "probe")
 expect((try? mine.get())?.adhoc == true, "this probe, signed ad hoc by the linker: ad hoc")
+expect(Apps.signature("/System/Library/CoreServices/Finder.app").0 == "apple", "Finder on disk: signed by Apple, as judge says before a grant")
+let onDisk = Apps.signature(CommandLine.arguments[0])
+expect(onDisk.0 == "adhoc" && onDisk.1 == (try? mine.get())?.cdhash, "this probe on disk: ad hoc, with the cdhash a grant is bound to")
 let others = NSWorkspace.shared.runningApplications.filter { $0.bundleURL.map { !$0.path.hasPrefix("/System/") } ?? false }
 let fromStore = others.first { $0.bundleURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/_MASReceipt/receipt").path) } ?? false }
 let devid = others.first { a in a.bundleURL.map { !FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/_MASReceipt").path) } ?? false && identity(a).hasPrefix("team ") }
@@ -245,7 +248,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 10, out);
+	assert.equal(out.trim().split("\n").length, 12, out);
 });
 
 test("main's client reads a line split anywhere, Chinese included, and a 5 MB line in small pieces fast", async () => {

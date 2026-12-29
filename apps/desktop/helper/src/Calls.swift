@@ -206,6 +206,8 @@ final class Helper {
 		}
 		// an app signed ad hoc is granted only when main says so, and then as this build of it only
 		if id.adhoc && req["adhoc"] as? Bool != true { return err("REFUSED", ["why": Apps.Refusal.adhocNotAsked.rawValue, "cdhash": id.cdhash ?? ""]) }
+		// the person said yes to one build: another one running now is refused, so no build slips in between the yes and the grant
+		if id.adhoc, let asked = req["cdhash"] as? String, asked != id.cdhash { return err("REFUSED", ["why": "build_changed", "cdhash": id.cdhash ?? ""]) }
 		if allowed.now(app.processIdentifier) == false { return Helper.notByMacos(app.localizedName ?? "") }
 		let level = want == .use && ceiling == .use ? Apps.Level.use : .look
 		locked { grants[conversation, default: [:]][b] = Grant(level: level, identity: id) }

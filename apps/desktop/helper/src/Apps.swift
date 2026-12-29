@@ -26,6 +26,20 @@ enum Apps {
 		return .success(Identity(bundleId: bundleId, team: nil, cdhash: h))
 	}
 
+	/// How the bundle on disk is signed, as identity would judge it: apple, team, adhoc (with its cdhash), or unsigned.
+	static func signature(_ path: String) -> (String, String?) {
+		guard let code = Code.intact(path) else { return ("unsigned", nil) }
+		let info = Code.info(code)
+		let meets = { (r: String) -> Bool in
+			var req: SecRequirement?
+			return SecRequirementCreateWithString(r as CFString, [], &req) == errSecSuccess && req != nil && SecStaticCodeCheckValidity(code, [], req) == errSecSuccess
+		}
+		if Code.identifier(info) == nil { return ("unsigned", nil) }
+		if meets("anchor apple") { return ("apple", nil) }
+		if Code.team(info, meets: meets) != nil { return ("team", nil) }
+		return Code.adhoc(info) ? ("adhoc", Code.cdhash(info)) : ("unsigned", nil)
+	}
+
 	enum Refusal: String, Error { case kiso, developerTools = "developer_tools", browser, system, secrets, unsigned, adhocNotAsked = "adhoc_not_asked" }
 	enum Level: String { case look, use }
 
@@ -118,7 +132,8 @@ extension Helper {
 		guard let url, let bundle = Bundle(url: url), let id = bundle.bundleIdentifier else { return ["ok": false, "error": "NOT_FOUND"] }
 		let (top, why) = Apps.ceiling(id: id, url: url.resolvingSymlinksInPath(), kiso: kiso)
 		let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String ?? url.deletingPathExtension().lastPathComponent
+		let (signature, cdhash) = Apps.signature(url.resolvingSymlinksInPath().path)
 		return ["ok": true, "name": name, "bundle_id": id, "path": url.path, "at_most": top?.rawValue ?? "no", "refused": why?.rawValue ?? NSNull(),
-			"running": !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty]
+			"running": !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty, "signature": signature, "cdhash": cdhash ?? NSNull()]
 	}
 }
