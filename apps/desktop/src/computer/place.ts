@@ -65,7 +65,7 @@ export function asideWords(a: Aside, step: Exclude<Step, "done">, title = ""): [
 	if (a === "plus") return ["Press + under the list", "And choose Kiso Computer in Applications"];
 	if (a === "finder") return ["Press + under the list", "Or drag Kiso Computer in from the Finder window"];
 	// one text in every language: macOS names the sheet's buttons in the Mac's own
-	if (a === "sheet") return ["Pick what Kiso may use", "Every app, or only the ones you pick. With picked apps it can't press keys."];
+	if (a === "sheet") return ["Pick what Kiso may use", "Every app, or only the ones you pick. With picked apps some clicks, drags and keys won't work."];
 	if (a === "away") return [`This is ${title.slice(0, 28)}`, `Next: ${PAGE[step]}`];
 	return ["macOS asks once more: Allow", "So Kiso can see the windows it uses"];
 }
