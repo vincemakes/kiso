@@ -90,3 +90,15 @@ rejected (it would turn the gate into a toggle) and should stay rejected.
   granted restart without re-ask, digest change re-asks, non-TTY
   refusal, cross-level name conflict, refused stickiness, plus the
   mcp-server conflict and the mcp/skills merge unit coverage.
+
+## Amendment 1 (2026-12-29, issue #706 part 2): the trust store is private
+
+The trust gate can run before first-run makes the kiso home, so
+`recordTrust` may be the home's first creator. It now makes the home 0700
+and `trust.jsonl` 0600 whatever the umask, and tightens an existing
+`trust.jsonl` that is wider when it next records a verdict. The other
+writers that may come first (the CLI's preferences, learned windows,
+update cache and don't-ask-again file; the task manager's task root; the
+web host's update cache and sign-in file) pass the same modes. An
+existing home keeps the mode its owner gave it. Windows has no mode bits.
+Test: `apps/cli/tests/home-first-creator-modes.test.ts` (umask 000).

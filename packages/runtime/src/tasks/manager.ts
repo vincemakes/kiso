@@ -260,12 +260,12 @@ export class TaskManager {
 	 *  task's own directory. */
 	#newTaskDir(): { readonly id: string; readonly dir: string } {
 		if (!existsSync(this.root)) {
-			mkdirSync(this.root, { recursive: true });
+			mkdirSync(this.root, { recursive: true, mode: 0o700 });
 			fsyncDir(dirname(this.root));
 		}
 		const id = this.#nextId();
 		const dir = join(this.root, id);
-		mkdirSync(dir);
+		mkdirSync(dir, { mode: 0o700 });
 		fsyncDir(this.root);
 		return { id, dir };
 	}

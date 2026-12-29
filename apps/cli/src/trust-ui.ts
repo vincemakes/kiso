@@ -225,8 +225,8 @@ export async function addDontAskAgainRule(rule: string): Promise<void> {
 		"};",
 		"",
 	].join("\n");
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(file, module, "utf8");
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	writeFileSync(file, module, { encoding: "utf8", mode: 0o600 });
 	// The live in-session effect. This used to re-import the plain file URL
 	// and mutate the module's exported Set, on the stated assumption that a
 	// file the loader imported is ONE namespace. §2.5's loader appends a

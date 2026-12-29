@@ -23,7 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { closeSync, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -195,12 +195,19 @@ export function trustFor(root: string, digest: string): TrustRecord | null {
  *  newest record wins on read. */
 export function recordTrust(record: { root: string; digest: string; decision: TrustDecision; ts?: string }): void {
 	const home = kisoHome();
-	mkdirSync(home, { recursive: true });
-	appendFileSync(
-		join(home, "trust.jsonl"),
-		`${JSON.stringify({ root: record.root, digest: record.digest, decision: record.decision, ts: record.ts ?? new Date().toISOString() })}\n`,
-		"utf8",
-	);
+	// #706: the trust check can run before first-run makes the home, so this
+	// may be the home's first creator — private, as first-run makes it. An
+	// existing home keeps the mode its owner gave it.
+	mkdirSync(home, { recursive: true, mode: 0o700 });
+	const fd = openSync(join(home, "trust.jsonl"), "a", 0o600);
+	try {
+		// a trust.jsonl written by an older kiso carries the umask's mode:
+		// tightened the next time a verdict is recorded
+		if (process.platform !== "win32" && (fstatSync(fd).mode & 0o077) !== 0) fchmodSync(fd, 0o600);
+		writeSync(fd, `${JSON.stringify({ root: record.root, digest: record.digest, decision: record.decision, ts: record.ts ?? new Date().toISOString() })}\n`);
+	} finally {
+		closeSync(fd);
+	}
 }
 
 function isTrustRecord(v: unknown): v is TrustRecord {

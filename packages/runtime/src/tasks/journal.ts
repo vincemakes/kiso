@@ -91,7 +91,7 @@ export type ClaimedTransition = "ready" | "exited" | "failed" | "stopped" | "unk
 
 /** Append one record and fsync it before returning — the write-ahead step. */
 export function appendRecord(file: string, record: TaskRecord): void {
-	const fd = openSync(file, "a");
+	const fd = openSync(file, "a", 0o600);
 	try {
 		writeSync(fd, `${JSON.stringify(record)}\n`);
 		if (process.platform === "win32") syncFile(file);

@@ -109,8 +109,8 @@ export class UpdateWatch {
 		const next: Cache = { checkedAt: Date.now(), ...((latest ?? this.#cache?.latest) === undefined ? {} : { latest: latest ?? this.#cache!.latest! }) };
 		this.#cache = next;
 		try {
-			mkdirSync(dirname(this.#file), { recursive: true });
-			writeFileSync(this.#file, `${JSON.stringify(next)}\n`, "utf8");
+			mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
+			writeFileSync(this.#file, `${JSON.stringify(next)}\n`, { encoding: "utf8", mode: 0o600 });
 		} catch {
 			// an unwritable home only means it asks again next start
 		}
