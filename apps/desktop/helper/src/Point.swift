@@ -216,6 +216,8 @@ enum Point {
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
 		guard proof.contains("events") else { return notYet }
+		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
+		let uncovered = proof.contains("uncovered")
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
 		let window = frame(page.window), list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -228,11 +230,11 @@ enum Point {
 				if held.fields.masked { return .failure(Refusal(Act.fail("REFUSED", ["why": "password_field"]))) }
 				let c = CGPoint(x: held.frame.midX, y: held.frame.midY)
 				let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-				return top(at: on, in: list, ignoring: getpid())?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
+				return uncovered || top(at: on, in: list, ignoring: getpid())?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
 			}
 			guard let c = points(v, scale: snap.scale) else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 			let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: top(at: on, in: list, ignoring: getpid())?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
+			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, ignoring: getpid())?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
 			guard let was = snap.image?.cropping(to: CGRect(x: square.minX * s, y: square.minY * s, width: square.width * s, height: square.height * s).integral),
 				let now = Picture.region(window: windowId, square, scale: s, cover: cover) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer could not check what lies at that point now."]))) }
