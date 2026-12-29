@@ -36,9 +36,13 @@ point and drags are one row each in its table of fields, and one in main's map t
 
 ## 3. Grants
 
-- **Per app and per conversation, Look or Use.** `open` of an app not yet allowed asks: "Kiso would look at <app>". A yes is the
-  helper's `grant` at `look`. The first action asks again, "Kiso would use <app>", and a yes grants `use`. The helper holds the
-  grants (ADR-0071); main keeps a mirror only to judge.
+- **One question per app and conversation, with three answers** (the owner's mock-ups, approved 2026-12-29): Allow in this
+  conversation (Use), Look only, Don't allow. `open` of an app not yet allowed asks once; the first action does not ask again. After
+  Look only, an action is refused with that reason and no card comes up by itself. A look-only app's card has two answers.
+- **The third answer, with no change to the approval:** it stays a yes or a no. Before the page answers yes, it tells main the level
+  the person chose (its bridge call, the UI's PR), and main takes it only for an `open` it is asking about (`choose`). An answer that
+  names no level, as one from elsewhere, is Look only, and the helper lowers Use for an app that can only be looked at. The helper
+  holds the grants (ADR-0071); main keeps a mirror only to judge.
 - **The helper's refusals are answered before any question:** a refused kind (Kiso, developer tools, browsers, System Settings, password
   managers and money, unsigned) is not asked about. A look-only app (mail, chat, calendar, contacts, App Store, Finder, FaceTime) is
   never asked for Use; its actions are refused.
@@ -46,7 +50,7 @@ point and drags are one row each in its table of fields, and one in main's map t
   So an app of a refused kind may be started in the background before it is refused. A name with a `/` is refused, so that no path is
   started.
 - **Full access does not skip a grant**, nor a step of section 4. Manual asks every step. Plan mode only looks: every action is refused.
-- **Asked only of a person at the Mac.** A new app, at Look or at Use, is asked only while the Mac is in use (no input for less than
+- **Asked only of a person at the Mac.** A new app is asked only while the Mac is in use (no input for less than
   two minutes, the screen not locked) and Kiso's window is shown. Otherwise, as in a run nobody watches or one followed from a phone,
   it is refused at once and the model is told why; it is never left waiting. **What this misses:** a card answered on a phone while
   someone is at the Mac; the host does not say where an answer came from.
@@ -89,7 +93,8 @@ the copy only by its `AXDocument` (section 4).
 
 **From the helper:** two read-only facts, agreed by the leader on 2026-12-29 and asked of the helper's PR: `document` (the window's
 `AXDocument`) on `open` and `look`, and `default_button` (the `element_index` of the window's default button) on `look`. Until they
-land, every page is the person's document and every Return asks.
+land, every page is the person's document and every Return asks. A third, `window_size` (the window's size in points, on a look
+with a picture), lets the card ring the control; without it no ring is drawn.
 
 ## 6. Answers
 
@@ -103,17 +108,22 @@ land, every page is the person's document and every Return asks.
 
 ## 7. What the card is drawn from
 
-Main sends kiso's page one event per conversation, through the bridge's channel: `{type: "computer", work, named}`. `named` holds the
-latest 24 calls that asked, each with the call's id, the app and its bundle id, the step, the level asked for, the target's name or the menu path, why it
-asks, and the copy's name. A call that macOS turned away (`NOT_ALLOWED_BY_MACOS`, which may be macOS asking in its own window) is
-sent with `waiting`. Names are cut to one plain line (`live.ts`, `plain`). The app's icon is not sent yet: the UI's PR asks for it.
+Main sends kiso's page one event per conversation, through the bridge's channel: `{type: "computer", work, named, gone?}` (the type
+`ComputerNamed`, `src/computer/use.ts`). `named` holds the latest 24 calls that asked, each with the call's id, the app and its bundle
+id, the step, the level the card offers (`use`: three answers; `look`: two), the target's name or the menu path, why it asks, and the
+copy's name. An `open` of a refused app is sent with `refused`, for the stream's one line, though nothing is asked. A step that always
+asks carries the picture it was judged on, as the look's tool call whose result holds it with the picture's size, and the target's
+frame in window points, so that the card rings the control. A call that macOS turned away (`NOT_ALLOWED_BY_MACOS`, which may be macOS
+asking in its own window) is sent with `waiting`; a permission found off, with `gone`, and the page's Turn on runs the guide
+(`setup`). Names are cut to one plain line (`live.ts`, `plain`). The UI's PR adds the app's icon.
 
 ## 8. Proofs
 
 `scripts/checks/computer-tool.mjs`, with a double for Kiso Computer:
 - off, the request is the same byte for byte as before, and on it differs in the tool list alone;
 - off, the app's tools are the very function as before;
-- the grant at Look, then at Use; plain steps run without a question;
+- one question per app: Allow grants Use at once, and plain steps then run without a question; Look only refuses steps and asks
+  nothing; an answer that names no level is Look only; a level for a call not being asked is not taken;
 - Full access asks for the app and for Send; Manual asks every step; Plan sends no action;
 - refused and look-only apps; no yes, no grant and no window; a name that pays is refused; text on screen widens nothing;
 - a run without the card's yes, or with another seal, sends nothing;
@@ -126,9 +136,10 @@ sent with `waiting`. Names are cut to one plain line (`live.ts`, `plain`). The a
 - a yes spent by a stale snapshot, and one more than two minutes old; nobody at the Mac; Stop using; marks in the app's text.
 
 Each guard was broken once in the built files (the tool built while off, names not judged, the copy guessed, every key harmless,
-the end mark let through, a yes that never ages, nobody asked whether someone is there): the checks that cover it failed.
+the end mark let through, a yes that never ages, nobody asked whether someone is there, no level taken as Use, a level for any
+call, Look only that acts): the checks that cover it failed.
 
 ## 9. Budget
 
-`src` grows by 476 lines, to 5,562. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 510 lines, to 5,596. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.

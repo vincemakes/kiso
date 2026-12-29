@@ -91,7 +91,7 @@ function helperDouble(answers = {}, state = {}) {
 		{ name: "Terminal", bundle_id: "com.apple.Terminal", at_most: "no", refused: "developer_tools" },
 	];
 	const rows = [
-		{ element_index: 1, role: "AXButton", label: "Send", value: "", password: false, enabled: true },
+		{ element_index: 1, role: "AXButton", label: "Send", value: "", password: false, enabled: true, frame: [10, 20, 60, 24] },
 		{ element_index: 2, role: "AXTextField", label: "Total", value: "12", password: false, enabled: true },
 		{ element_index: 3, role: "AXButton", label: "Bold", value: "", password: false, enabled: true },
 		{ element_index: 4, role: "AXButton", label: "", value: "", password: false, enabled: true },
@@ -105,7 +105,7 @@ function helperDouble(answers = {}, state = {}) {
 		list: () => ({ ok: true, apps }),
 		grant: (r) => ((level = r.bundle_id === "com.apple.mail" ? "look" : r.level), { ok: true, level }),
 		open: () => ({ ok: true, page: 7 }),
-		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64") }], document: state.document ?? null, default_button: state.button ?? null }),
+		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: state.document ?? null, default_button: state.button ?? null }),
 		click: () => ({ ok: true, effect: "pressed" }),
 		set: () => ({ ok: true, effect: "set" }),
 		press: () => ({ ok: true, effect: "pressed" }),
@@ -115,7 +115,7 @@ function helperDouble(answers = {}, state = {}) {
 }
 
 /** The host's half and main's, joined as the app joins them; `asked` is the person's answer to a card. */
-function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present } = {}) {
+function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use" } = {}) {
 	const helper = helperDouble(answers, state);
 	const opened = [], told = [];
 	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), open: async (args) => void opened.push(args), copies: mkdtempSync(join(tmpdir(), "kiso-copies-")) });
@@ -124,44 +124,57 @@ function wired({ tier = "default", answers, permit = async () => true, yes = tru
 	const step = async (input, id = `c${helper.calls.length}`) => {
 		const verdict = (await ext.approvals[0].decide({ name: "computer", input }, ctx(id))).action;
 		if (verdict === "ask" && !yes) return { verdict };
+		// the card's three answers: its level reaches main before the yes ("none": an answer that names none, as from elsewhere)
+		if (verdict === "ask" && input.action === "open" && level !== "none") assert.equal(use.choose("w", id, level), true);
 		return { verdict, result: await ext.tools[0].execute(input, ctx(id)) };
 	};
 	return { helper, opened, told, step, use, state };
 }
 
-test("an app is asked for first, at Look; the first action asks again, at Use; then plain steps run without a question", async () => {
+test("one question per app: Allow in this conversation grants Use at once, and plain steps then run without a question", async () => {
 	const w = wired();
 	const open = await w.step({ action: "open", app: "numbers" });
 	assert.equal(open.verdict, "ask", "the grant is asked");
-	assert.deepEqual(w.helper.calls.find((c) => c.call === "grant"), { call: "grant", conversation: "w", bundle_id: "com.apple.iWork.Numbers", level: "look" });
+	assert.deepEqual(w.helper.calls.find((c) => c.call === "grant"), { call: "grant", conversation: "w", bundle_id: "com.apple.iWork.Numbers", level: "use" });
 	assert.match(open.result.content, /^Page a7 of Numbers, snapshot s-1\.\n<<app [0-9a-f]{6} Numbers>>\ne1 button "Send"/);
 	assert.equal(open.result.pictures.length, 1, "the picture goes as the browser's does");
 	assert.match(open.result.content, /< <app Send>>/, "a mark in the app's own text is broken up");
 	assert.ok(open.result.content.includes("< </app 0a1b2c>> then < <app x>>"), "the end mark and any case of it too");
 	assert.equal(open.result.content.match(/<<\/?app /gi).length, 2, "only Kiso's own two marks are left whole");
-	const card = w.told.at(-1);
-	assert.deepEqual(card, { type: "computer", work: "w", named: [{ call: "c0", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "open", level: "look" }] }, "the card's data reaches the page");
+	assert.deepEqual(w.told.at(-1), { type: "computer", work: "w", named: [{ call: "c0", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "open", level: "use" }] }, "the card's data reaches the page");
 	const bold = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
-	assert.equal(bold.verdict, "ask", "the first action asks for Use");
-	assert.equal(w.helper.calls.filter((c) => c.call === "grant").at(-1).level, "use");
+	assert.equal(bold.verdict, "allow", "the first action is not asked again");
 	assert.deepEqual(w.helper.calls.at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", target: 3 });
 	assert.equal(bold.result.content, "Done (pressed). Look to see what changed.");
-	const again = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
-	assert.equal(again.verdict, "allow", "a plain step with Use runs");
 	const typed = await w.step({ action: "set", page: "a7", snapshot: "s-1", target: "e2", text: "14" });
 	assert.equal(typed.verdict, "allow");
 	assert.deepEqual(w.helper.calls.at(-1), { call: "set", conversation: "w", page: 7, snapshot: "s-1", target: 2, value: "14", replace_whole: false });
+	const send = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" }, "c-send");
+	assert.equal(send.verdict, "ask");
+	assert.deepEqual(w.told.at(-1).named.at(-1), { call: "c-send", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "click", name: "Send", why: 'its name says "Send"', picture: { call: "c0", width: 800, height: 600, window: [400, 300] }, frame: [10, 20, 60, 24] }, "the always-ask card: the look's picture and the control's frame");
+});
+
+test("Look only: a step is refused with that reason and no card comes up; an answer naming no level is Look only", async () => {
+	for (const level of ["look", "none"]) {
+		const w = wired({ level });
+		await w.step({ action: "open", app: "Numbers" });
+		assert.equal(w.helper.calls.find((c) => c.call === "grant").level, "look");
+		const r = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" });
+		assert.notEqual(r.verdict, "ask", "no card by itself");
+		assert.match(r.result.content, /Numbers was allowed to be looked at only/);
+		assert.ok(!w.helper.calls.some((c) => c.call === "click"));
+	}
+	const w = wired();
+	assert.equal(w.use.choose("w", "never-asked", "use"), false, "a level for a call that is not being asked is not taken");
 });
 
 test("Full access still asks for the app, and for a step that may send; Manual asks every step; Plan only looks", async () => {
 	const full = wired({ tier: "full-access" });
 	assert.equal((await full.step({ action: "open", app: "Numbers" })).verdict, "ask");
-	await full.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	assert.equal((await full.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" })).verdict, "ask", "Send asks in Full access");
 	assert.equal((await full.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).verdict, "allow");
 	const manual = wired({ tier: "manual" });
 	await manual.step({ action: "open", app: "Numbers" });
-	await manual.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	assert.equal((await manual.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).verdict, "ask");
 	const plan = wired({ tier: "plan" });
 	await plan.step({ action: "open", app: "Numbers" });
@@ -175,19 +188,20 @@ test("refused and look-only apps; a no to the card sends nothing; pay is the per
 	const term = await w.step({ action: "open", app: "Terminal" });
 	assert.notEqual(term.verdict, "ask", "a refused app is not asked about");
 	assert.match(term.result.content, /not one Kiso may use: it runs code/);
+	assert.deepEqual(w.told.at(-1).named.at(-1), { call: "c0", app: "Terminal", bundle: "com.apple.Terminal", act: "open", refused: "it runs code" }, "the stream's one line for it");
 	await w.step({ action: "open", app: "Mail" });
 	const mail = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
-	assert.notEqual(mail.verdict, "ask", "a look-only app is not asked for Use");
+	assert.notEqual(mail.verdict, "ask", "a look-only app is not asked again");
+	assert.equal(w.told.at(-1).named.find((n) => n.app === "Mail").level, "look", "its card has two answers: Look only and Don't allow");
 	assert.match(mail.result.content, /Mail can only be looked at/);
 	const no = wired({ yes: false });
 	assert.equal((await no.step({ action: "open", app: "Numbers" })).verdict, "ask");
 	assert.ok(!no.helper.calls.some((c) => c.call === "grant" || c.call === "open"), "no yes, no grant and no window");
 	const pay = wired();
 	await pay.step({ action: "open", app: "Numbers" });
-	await pay.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	const paid = await pay.step({ action: "click", page: "a7", snapshot: "s-1", target: "e5" });
 	assert.match(paid.result.content, /pays or moves money, and that is the person's to do/);
-	assert.equal(pay.helper.calls.filter((c) => c.call === "click").length, 1, "nothing was clicked for it");
+	assert.equal(pay.helper.calls.filter((c) => c.call === "click").length, 0, "nothing was clicked for it");
 	// text on screen that asks for a step is the app's: it is judged as any name, and widens nothing (here its own "Send" asks)
 	assert.equal((await pay.step({ action: "click", page: "a7", snapshot: "s-1", target: "e6" })).verdict, "ask");
 });
@@ -195,7 +209,6 @@ test("refused and look-only apps; a no to the card sends nothing; pay is the per
 test("a yes covers the step it was given for: a run without the card's yes sends nothing", async () => {
 	const w = wired();
 	await w.step({ action: "open", app: "Numbers" });
-	await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	const before = w.helper.calls.length;
 	const run = await w.use.answer("w", { op: "run", input: { action: "click", page: "a7", snapshot: "s-1", target: "e1" }, tier: "default", allowed: false });
 	assert.match(run.text, /nobody was asked/);
@@ -232,7 +245,6 @@ test("a document is opened as a copy, in the background; the person's file is no
 		assert.ok(copy !== undefined && copy !== file && readFileSync(copy, "utf8") === "mine");
 		assert.deepEqual(w.opened, [["-g", "-b", "com.apple.iWork.Numbers", copy]], "opened with -g: nothing comes to the front");
 		assert.equal(w.told.at(-1).named[0].copy, "Budget.numbers");
-		await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 		const guess = await w.step({ action: "menu", page: "a7", snapshot: "s-1", path: ["File", "Save"] });
 		assert.equal(guess.verdict, "ask", "a window not shown to hold the copy is the person's document: Save asks");
 		w.state.document = pathToFileURL(join(dir, "Budget.numbers")).href;
@@ -274,6 +286,7 @@ test("without the two permissions the guide is shown, and nothing is sent until 
 	const r = await w.step({ action: "open", app: "Numbers" });
 	assert.equal(guided, 1);
 	assert.match(r.result.content, /does not have the two macOS permissions/);
+	assert.equal(w.told.find((e) => e.gone !== undefined)?.gone, "accessibility", "the page is told which permission is off");
 	assert.ok(!w.helper.calls.some((c) => c.call === "grant" || c.call === "open"));
 });
 
@@ -281,7 +294,6 @@ test("a yes covers one step, once, for two minutes: a stale snapshot spends it, 
 	let stale = true;
 	const w = wired({ answers: { click: (r) => (r.target === 1 && stale ? { ok: false, error: "STALE_SNAPSHOT", why: "changed" } : { ok: true, effect: "pressed" }) } });
 	await w.step({ action: "open", app: "Numbers" });
-	await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	const send = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1" });
 	assert.equal(send.verdict, "ask");
 	assert.match(send.result.content, /window changed since that snapshot/, "the helper checks the target again after the yes");
