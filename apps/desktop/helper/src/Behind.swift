@@ -34,35 +34,22 @@ enum Behind {
 	/// Every private call a point needs is there.
 	static var ready: Bool { record != nil && psnOf != nil && getWin != nil && setWin != nil }
 
-	/// The window server's focus record for one window of one process: 0x01 makes it key in its app's eyes, 0x02 takes that away.
-	private static func focus(_ pid: pid_t, window: Int, _ how: UInt8) -> Bool {
+	/// The window server's focus record for a process: 0x01 makes its window key in its own app's eyes, 0x02 takes that away. The
+	/// record names no window: one that names the page's window by its number did nothing (the lab 2026-12-29).
+	private static func focus(_ pid: pid_t, _ how: UInt8) -> Bool {
 		guard let record, let psnOf else { return false }
 		var psn = ProcessSerialNumber()
 		guard psnOf(pid, &psn) == noErr else { return false }
 		var bytes = [UInt8](repeating: 0, count: 0xf8)
 		bytes[0x04] = 0xf8; bytes[0x08] = 0x0d; bytes[0x8a] = how
-		var wid = UInt32(truncatingIfNeeded: window)
-		withUnsafeBytes(of: &wid) { for (i, b) in $0.enumerated() { bytes[0x3c + i] = b } }
 		return withUnsafePointer(to: &psn) { p in bytes.withUnsafeBufferPointer { record(p, $0.baseAddress!) == .success } }
 	}
 
-	/// The front app's key window, as the window server lists it: the first window at layer 0 of the front process.
-	static func frontWindow(_ pid: pid_t) -> Int? {
-		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-		return list.first { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }?[kCGWindowNumber as String] as? Int
-	}
-
-	/// The target window made key without raising it, the front window losing key; `back` undoes it. nil when unavailable.
-	static func borrow(pid: pid_t, window: Int, front: pid_t?) -> (() -> Void)? {
-		let frontWid = front.flatMap(frontWindow)
-		if let front, let frontWid { _ = focus(front, window: frontWid, 0x02) }
-		guard focus(pid, window: window, 0x01) else {
-			if let front, let frontWid { _ = focus(front, window: frontWid, 0x01) }
-			return nil
-		}
-		return {
-			_ = focus(pid, window: window, 0x02)
-			if let front, let frontWid { _ = focus(front, window: frontWid, 0x01) }
-		}
+	/// The app's window made key without raising it; `back` gives that up. The front app is never touched: its window stays key
+	/// throughout, so the person's typing goes on (the lab 2026-12-29: 200 letters, 20 points behind, its window never lost key). nil
+	/// when unavailable.
+	static func borrow(pid: pid_t) -> (() -> Void)? {
+		guard focus(pid, 0x01) else { return nil }
+		return { _ = focus(pid, 0x02) }
 	}
 }

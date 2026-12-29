@@ -154,7 +154,7 @@ enum Point {
 		if !Behind.ready { return Act.fail("NOT_SUPPORTED", ["why": "behind_unavailable", "result": "not_sent", "test": Behind.test, "message": "This macOS lacks what Kiso Computer needs to click an app behind yours: use the app's controls by their index instead."]) }
 		guard gate.claim() else { return Act.notSent }
 		// the window made key in its own app without raising it, for every point: a view that refuses the first mouse takes none otherwise
-		guard let back = Behind.borrow(pid: pid, window: Int(events.first?.getIntegerValueField(.mouseEventWindowUnderMousePointer) ?? 0), front: front?.processIdentifier) else {
+		guard let back = Behind.borrow(pid: pid) else {
 			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "uncertain", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
 		}
 		defer { back() }
