@@ -17,7 +17,7 @@ export interface GuideOptions {
 	connect: () => Promise<HelperLink | { failed: string }>;
 	/** The copy the person drags in: the very app the permissions are for. */
 	app: string;
-	/** Kiso's logo, as a file nativeImage reads. */
+	/** Kiso's logo: an image file, or an .icns (read through macOS's previews). */
 	icon: string;
 	updated?: boolean;
 	open?: (url: string) => Promise<unknown>;
@@ -41,7 +41,7 @@ function view(name: string, width: number, height: number): BrowserWindow {
 }
 
 export async function guide(o: GuideOptions): Promise<Outcome> {
-	const logo = nativeImage.createFromPath(o.icon);
+	const logo = await nativeImage.createThumbnailFromPath(o.icon, { width: 184, height: 184 }).catch(() => nativeImage.createFromPath(o.icon));
 	const windows = { card: view("card", 460, 390), bar: view("bar", 420, 84), ghost: view("ghost", 10, 10) };
 	const heard: string[] = [];
 	let dragUntil = 0;
@@ -54,7 +54,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			dragUntil = Date.now() + 6_000;
 		});
 		await w.loadFile(page, { hash: name });
-		await w.webContents.executeJavaScript(`kiso.logo(${JSON.stringify(logo.resize({ width: 184 }).toDataURL())}, ${o.updated === true})`);
+		await w.webContents.executeJavaScript(`kiso.logo(${JSON.stringify(logo.toDataURL())}, ${o.updated === true})`);
 	}
 	const say = (w: BrowserWindow, js: string): Promise<unknown> => w.webContents.executeJavaScript(`kiso.${js}`).catch(() => undefined);
 	const shown = async (state: string): Promise<void> => void (await o.shown?.(state, windows));

@@ -55,7 +55,7 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 let path = null, started = 0;
 window.kiso = {
 	logo(data, updated) { for (const i of document.querySelectorAll("[data-logo]")) i.src = data; if (view === "card") kiso.card(updated ? "updated" : "first"); },
-	card(mode) { const [h, p] = CARD[mode]; $("h").textContent = h; $("p").innerHTML = p; $("go").focus(); },
+	card(mode) { const [h, p] = CARD[mode]; $("h").textContent = h; $("p").innerHTML = p; },
 	step(s) {
 		for (const t of document.querySelectorAll(".t>div")) t.classList.toggle("on", t.id === s);
 		// a step comes only after those before it are on: Accessibility first
