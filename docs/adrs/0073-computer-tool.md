@@ -69,6 +69,15 @@ outside the window, no picture, the app come to the front) are said in words. A 
   card offers the level the bundle allows. After the yes it is started with `/usr/bin/open -g -a` (in the background) and read again
   from the running app. From a helper older than `judge`, the refusal is read only once it runs. A name with a `/` is refused, so that
   no path is started.
+- **An app signed ad hoc** (no developer signature: what a person's own build is) is asked with the same card plus one line, the
+  owner's words (2026-12-29): "This app has no developer signature, so macOS can't tell who made it. Allow it only if you built it
+  or trust it." Before asking, main reads the bundle's signature from the helper's `judge` (by bundle id, for an app that runs
+  too); the refused kinds and the look-only rules come first. The yes covers that build only: its cdhash is in the seal, and the
+  grant names it (`adhoc: true, cdhash`), which the helper refuses with `build_changed` when the running build is another. A build
+  swapped after the grant is refused at `open` (`not_the_app_granted`): main drops the grant, and the next `open` asks again. It
+  is asked in every conversation and remembered no longer. If the person says no, the model reads one plain reason (the card's
+  `no`, which the page sends with its no). From a helper that does not give the signature, nothing is asked differently and the
+  grant is refused as before (`adhoc_not_asked`).
 - **Full access does not skip a grant**, nor a step of section 4. Manual asks every step. Plan mode only looks: every action is refused.
 - **Asked only of a person at the Mac.** A new app is asked only while the Mac is in use (no input for less than
   two minutes, the screen not locked) and Kiso's window is shown. Otherwise, as in a run nobody watches or one followed from a phone,
@@ -156,7 +165,8 @@ file alone). An `open` of a refused app is sent with `refused`, for the stream's
 asks carries the picture it was judged on, as the look's tool call whose result holds it with the picture's size, and the target's
 frame in window points, so that the card rings the control. A call that macOS turned away (`NOT_ALLOWED_BY_MACOS`, which may be macOS
 asking in its own window) is sent with `waiting`; a permission found off, with `gone`, and the page's Turn on runs the guide
-(`setup`). `grants()` lists what is allowed now, for Settings; a look-only app's card carries `lookOnly`. Names are cut to one plain line (`live.ts`, `plain`). The UI's PR adds the app's icon.
+(`setup`). `grants()` lists what is allowed now, for Settings; a look-only app's card carries `lookOnly`; an app signed ad hoc, `adhoc` (the
+card's line, section 3) and `no`, the words the page sends as the reason of a no. Names are cut to one plain line (`live.ts`, `plain`). The UI's PR adds the app's icon.
 
 ## 8. Proofs
 
@@ -191,5 +201,5 @@ no catch, no sheet words, Return in a box of lines plain, app names as given): t
 
 ## 9. Budget
 
-`src` grows by 658 lines, to 5,744 (43 of them E3's, not offered), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
+`src` grows by 658 lines, to 5,744 (43 of them E3's, not offered; the ad hoc question adds 18 more), and the web host's `src/main` by 25, to 5,607 of its 5,700. The owner raised its budget from 5,200 to 6,000 on 2026-12-29, for this tool and what its UI needs;
 the tool keeps to about 600.
