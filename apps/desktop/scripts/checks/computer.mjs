@@ -516,7 +516,7 @@ expect(Pixels.changed(plain, paint([CGRect(x: 30, y: 16, width: 2, height: 32)])
 expect(Pixels.changed(plain, paint([CGRect(x: 8, y: 8, width: 48, height: 24)])) > Pixels.most && Pixels.changed(plain, paint([]).cropping(to: CGRect(x: 0, y: 0, width: 32, height: 32))!) == 1, "a changed control is not, and squares that do not match in size cannot be compared")
 let page = Page(conversation: "c", bundleId: "b", pid: getpid(), window: AXUIElementCreateApplication(getpid()), windowId: 1, snapshot: nil)
 let snap = Snapshot(id: "s", elements: [:], picture: true, pictured: true, window: .zero)
-expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "events_not_proven" && Point.act("drag", ["from": 1, "to": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String == "NOT_BUILT", "a point and a drag answer NOT_BUILT until a sitting has shown them")
+expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT" && Point.act("drag", ["from": 1, "to": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT" && Point.act("click", ["target": 1, "count": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT", "a point, a drag and a double click by events are on, with no proof named: they go on to their checks (the sitting's rows, 2026-12-29)")
 expect(Point.act("click", ["x": 10, "y": 10, "proof": ["events", "typist", "selftest"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["typist"] == nil && Point.act("click", ["x": 10, "y": 10, "proof": ["events", "selftest"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String != "selftest", "the helper that ships has no typist and no self-test: a proof that names them is a point like any other")
 expect(Point.act("click", ["target": 1, "button": "right", "proof": ["events"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "menus_not_proven", "and a right click, even with events proven, until menus are")
 // the window's frontmost sheet, by the outline's indices: the sheet and everything deeper after it
@@ -543,6 +543,8 @@ expect(Point.hit([label, Point.Facts(role: "AXTextField", subrole: kAXSecureText
 // the hit test by role (the lead, 2026-12-29): a real control with a route is used by its index; a container or a picture lets the
 // point through, whatever it claims to press or set (Chromium marks a whole drawing area pressable); a password or an editable
 // text stays refused, also inside a container
+expect(Apps.signedAs(Apps.running("com.apple.dock")?.processIdentifier ?? 0, "com.apple.dock") && !Apps.signedAs(Apps.running("com.apple.dock")?.processIdentifier ?? 0, "com.apple.finder") && !Apps.signedAs(999_999, "com.apple.dock"), "a process is read as signed under its own bundle id only, and a process that is gone under none")
+expect(Apps.running("com.apple.dock")?.processIdentifier ?? 0 > 0 && Apps.running("test.kiso.no-such-app") == nil && Apps.running(Bundle.main.bundleIdentifier ?? "test.kiso.probe") == nil, "a running app is found by its bundle id, and one not running is not")
 let f = { (role: String, actions: [String], settable: Bool, i: Int?) in Point.Facts(role: role, subrole: "", actions: actions, settable: settable, index: i) }
 expect(Point.hit([f("AXGroup", [kAXPressAction], true, 11)]) == .nothing && Point.hit([f("AXWebArea", [kAXPressAction], true, 8)]) == .nothing && Point.hit([f("AXImage", [kAXPressAction], false, 4), f("AXScrollArea", [], true, 3), f("AXUnknown", [kAXPressAction], false, 2)]) == .nothing, "a container or a picture lets the point through, whatever it claims")
 expect(Point.hit([f("AXImage", [], false, nil), f("AXButton", [kAXPressAction], false, 5)]) == .use(5) && Point.hit([f("AXLink", [kAXPressAction], false, 6)]) == .use(6) && Point.hit([f("AXRow", [kAXPressAction], false, 7)]) == .use(7) && Point.hit([f("AXSlider", [kAXIncrementAction], true, 9)]) == .use(9), "a real control with a route, or a picture inside one, is used by its index")
@@ -580,7 +582,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 77, out);
+	assert.equal(out.trim().split("\n").length, 79, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

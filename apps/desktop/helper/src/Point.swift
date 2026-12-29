@@ -235,7 +235,6 @@ enum Point {
 	}
 
 	/// Until a sitting has shown that apps do not come forward on posted events, they go only in a proof's calls.
-	static let notYet = Act.fail("NOT_BUILT", ["why": "events_not_proven", "message": "Kiso Computer does not yet click at a point, drag, or send a click as events: that waits for a proof."])
 	/// A context menu holds the app's main thread while it is open (the mini, 2026-12-29): right click waits for its own proof.
 	static let noMenus = Act.fail("NOT_BUILT", ["why": "menus_not_proven", "message": "Kiso Computer does not yet right click: that waits for a proof."])
 
@@ -249,7 +248,6 @@ enum Point {
 			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, conversation: page.conversation, item: item, gate: gate) { return done }
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
-		guard proof.contains("events") else { return notYet }
 		#if KISO_LAB
 		if let lab = Lab.act(proof, page: page) { return lab }
 		let uncovered = proof.contains("uncovered")

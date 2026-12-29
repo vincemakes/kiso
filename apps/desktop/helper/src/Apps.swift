@@ -13,7 +13,33 @@ struct Identity: Equatable {
 	var signed: String { adhoc ? "ad hoc" : (team == "apple" ? "Apple" : "team \(team!)") }
 }
 
+/// Why a page may not be used now: each of the page's checks names its own.
+struct Refused: Error {
+	let why: String, detail: String
+	init(_ w: String, _ d: String = "") { why = w; detail = d }
+	var answer: [String: Any] { ["ok": false, "error": "NOT_ALLOWED", "why": why, "detail": detail] }
+}
+
 enum Apps {
+	/// The running app with this bundle id. AppKit's list is refreshed only when the main run loop turns, so an app opened a moment
+	/// ago is missing from it on another thread (computer-compare, 2026-12-29: every first grant NOT_RUNNING); then each process
+	/// is asked for its own bundle id, which does not wait on that list. A process found so must also be signed, validly, under that
+	/// same identifier, so one that merely claims the id in its Info.plist is not found; `identity` then checks the signature again.
+	static func running(_ bundleId: String) -> NSRunningApplication? {
+		if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first { return app }
+		var pids = [pid_t](repeating: 0, count: 4096)
+		let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+		return pids.prefix(max(0, n)).lazy.filter { $0 > 0 }.compactMap { NSRunningApplication(processIdentifier: $0) }.first { app in
+			app.bundleIdentifier == bundleId && !app.isTerminated && signedAs(app.processIdentifier, bundleId)
+		}
+	}
+
+	/// The process runs, and its code is validly signed under this identifier: read from the code itself, never from AppKit's list.
+	static func signedAs(_ pid: pid_t, _ bundleId: String) -> Bool {
+		guard kill(pid, 0) == 0, let code = Code.running(pid: pid), Code.valid(code) else { return false }
+		return Code.identifier(Code.info(code)) == bundleId
+	}
+
 	/// The running app's identity, or why it has none the helper accepts.
 	static func identity(pid: pid_t, bundleId: String) -> Result<Identity, Refusal> {
 		guard let code = Code.running(pid: pid), Code.valid(code) else { return .failure(.unsigned) }
