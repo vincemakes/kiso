@@ -20,7 +20,9 @@ const PACKED = process.env.KISO_DESKTOP_APP;
 if (PACKED === undefined) throw new Error("KISO_DESKTOP_APP: the final Kiso.app");
 const lab = join(homedir(), "kiso-computer-sitting"); // kept between `setup` and `run`, removed at the end
 const sitting = join(lab, "Kiso.app");
-const apps = join(homedir(), "Applications"); // where System Settings' app picker finds the two test apps
+// where System Settings' app picker finds the test apps; built once by `pads` (2026-12-29) and frozen: a new build is a new cdhash,
+// and the person's per-app grants name the cdhash
+const apps = "/Applications";
 const COPY = join(homedir(), "Library/Application Support/Kiso/Kiso Computer.app");
 const A = { id: "test.kiso-proof.a", app: join(apps, "Kiso Proof A.app") };
 const B = { id: "test.kiso-proof.b", app: join(apps, "Kiso Proof B.app") };
@@ -31,21 +33,20 @@ const CELLS = join(lab, "cells.csv");
 const E = { id: "test.kiso-proof.e", app: join(apps, "Kiso Proof E.app") };
 const PICTURE = join(lab, "picture.png");
 
-if (process.argv[2] === "setup") {
+if (process.argv[2] === "setup" || process.argv[2] === "pads") {
 	mkdirSync(lab, { recursive: true });
-	repinned(proofCopy(PACKED), "sitting", () => undefined, sitting);
-	// E3's own test apps are no one else's: built afresh each time, so that the sitting runs the pads of this commit
-	for (const old of [join(lab, "testswiftui"), join(lab, "testpads"), S.app, C.app, E.app]) rmSync(old, { recursive: true, force: true });
+	if (process.argv[2] === "setup") repinned(proofCopy(PACKED), "sitting", () => undefined, sitting);
+	// `pads` builds every test app afresh, once; `setup` keeps the ones there, since the person's grants name them
+	const fresh = process.argv[2] === "pads";
+	if (fresh) for (const old of [join(lab, "testswiftui"), join(lab, "testpads"), join(lab, "testapp"), join(lab, "testapp2"), A.app, B.app, S.app, C.app, E.app]) rmSync(old, { recursive: true, force: true });
 	testBinaries(lab);
-	mkdirSync(apps, { recursive: true });
-	// the test apps are kept when they are there: the grants of an earlier sitting may name them
 	if (!existsSync(A.app)) testApp(lab, apps, "Kiso Proof A", A.id);
 	if (!existsSync(B.app)) testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
-	testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
-	testApp(lab, apps, "Kiso Proof C", C.id, {}, "testpads");
+	if (!existsSync(S.app)) testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
+	if (!existsSync(C.app)) testApp(lab, apps, "Kiso Proof C", C.id, {}, "testpads");
 	// a sheet for Numbers whose cells say where they are: r1c1 to r12c6
 	if (!existsSync(CELLS)) writeFileSync(CELLS, `${Array.from({ length: 12 }, (_, r) => Array.from({ length: 6 }, (_, c) => `r${r + 1}c${c + 1}`).join(",")).join("\n")}\n`);
-	{
+	if (!existsSync(E.app)) {
 		// Electron as it ships, with a page of its own: a window with a button and a counter. It comes to the front when it starts,
 		// even with open -g (the mini, 2026-12-29): the rows put another app in front first
 		sh("cp", ["-R", join(import.meta.dirname, "../../node_modules/electron/dist/Electron.app"), E.app]);
@@ -62,14 +63,18 @@ addEventListener("mouseup", (e) => { const r = pad.getBoundingClientRect(), to =
 		sh("plutil", ["-replace", "CFBundleIdentifier", "-string", E.id, join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleDisplayName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
+		// Electron's own Info.plist names it a developer tool, which the grant rightly refuses; an Electron app names its own category
+		sh("plutil", ["-replace", "LSApplicationCategoryType", "-string", "public.app-category.productivity", join(E.app, "Contents/Info.plist")]);
 		sh("codesign", ["--force", "--deep", "--sign", "-", E.app]);
 	}
 	if (!existsSync(PICTURE)) sh("cp", [join(import.meta.dirname, "../../../web/resources/icon.png"), PICTURE]);
+	for (const x of [A, B, C, S, E]) console.log(`${x.app}: cdhash ${/CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", x.app]).stderr)?.[1]}`);
+	if (fresh) process.exit(0);
 	const cd = /CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", helperOf(sitting)]).stderr)?.[1];
 	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
 	process.exit(0);
 }
-if (process.argv[2] !== "run") throw new Error("computer-mini.mjs setup | run");
+if (process.argv[2] !== "run") throw new Error("computer-mini.mjs pads | setup | run");
 
 // The sitting never ends on a failed row and never leaves the person waiting on something it cannot read: every call answers (an
 // error is an answer), each part runs on its own, a row that cannot be judged is "not run" in the verdict, and the app copies are
@@ -433,6 +438,15 @@ if (from === 1) {
 		// lsappinfo says it (no permission), before and after
 		// by bundle id, not name: names are localized (the mini's Preview is not called Preview)
 		const front = () => /bundleID="([^"]*)"/.exec(sh("lsappinfo", ["info", sh("lsappinfo", ["front"]).stdout.trim()]).stdout)?.[1] ?? "unread";
+		// a macOS message in front (UserNotificationCenter) covers the test windows, so every point would be refused as covered and
+		// prove nothing: no point row starts until the person has closed it, and the screen says so
+		const clear = async () => {
+			if (front() !== "com.apple.UserNotificationCenter") return;
+			await person(1, "A macOS message is in front of the test windows: read it to us, then close it.", async () => front() !== "com.apple.UserNotificationCenter");
+			await say(1, "Hands off the mouse and keyboard again, please.");
+			await sleep(1_000);
+		};
+		await clear();
 		await part("right and double click, a point, a drag", async () => {
 			const pressed = (l) => Number(/pressed (\d+)/.exec((l?.rows ?? []).map((x) => `${x.label} ${x.value}`).join(" "))?.[1] ?? -1);
 			const was = front();
@@ -494,6 +508,7 @@ if (from === 1) {
 		];
 		for (const [kind, app, spots] of pads) {
 			await part(`points land, ${kind}`, async () => {
+				await clear();
 				const p = await bring(app.id, () => sh("open", ["-g", app.app]));
 				if (p.ok !== true) return skip(`points land, ${kind}`, "the page did not open");
 				const was = front();
@@ -560,6 +575,7 @@ if (from === 1) {
 		];
 		for (const [kind, id, name, start] of kinds) {
 			await part(`the front app, ${kind}`, async () => {
+				await clear();
 				start();
 				await sleep(4_000);
 				if (front() === id) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
@@ -599,7 +615,8 @@ if (from === 1) {
 		// Take over and a real password prompt are not here: the overlay's own proof and checks hold them, and a real prompt is
 		// recorded only if macOS asks by itself
 		await part("the overlay over a held page", async () => {
-			const HOLD = AT("hold.js");
+			// the sitting's link is its own (startHelper), not main's through hold.ts, and the helper tells only its one client: listen on it
+			await k.main("(globalThis.kcHeard = [], globalThis.kc.heard = (e) => globalThis.kcHeard.push(e), 0)");
 			const ours = () => JSON.parse(sh("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))).filter((w) => w.kCGWindowOwnerName === "Kiso Computer" || w.kCGWindowOwnerName === "SecurityAgent").map((w) => [w.kCGWindowOwnerName, w.kCGWindowBounds]))`]).stdout || "[]");
 			let frontSeen = new Set(), polling = true;
 			const poll = (async () => { while (polling) { frontSeen.add(front()); await sleep(100); } })();
@@ -635,9 +652,9 @@ if (from === 1) {
 			quit(aPid);
 			aPid = undefined;
 			await sleep(1_500);
-			const gone = await k.main(`${HOLD}.heardLately.filter((e) => e.event === "gone")`);
+			const gone = await k.main(`globalThis.kcHeard.filter((e) => e.event === "gone")`);
 			const after = ours();
-			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer"), `A quit while held: the overlay goes and main hears "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
+			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer"), `A quit while held: the overlay goes and the helper tells its client "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
 			polling = false;
 			await poll;
 			sh("open", ["-a", "Finder"]);

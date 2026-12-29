@@ -214,6 +214,37 @@ exit(failed == 0 ? 0 : 1)
 	assert.ok(out.trim().split("\n").length === 8 || out.startsWith("ok no app"), out);
 });
 
+test("an app's team: Developer ID and the App Store's own signature both name it; ad hoc and one's own certificate do not", () => {
+	const { out, status } = compiled(`${expectations}
+let info: [String: Any] = [kSecCodeInfoTeamIdentifier as String: "74J34U3R6X"]
+let ou = "anchor apple generic and certificate leaf[subject.OU] = \\"74J34U3R6X\\""
+let store = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.9] exists"
+expect(Code.team(info) { $0 == ou } == "74J34U3R6X", "Developer ID: the leaf's OU is the team")
+expect(Code.team(info) { $0 == store } == "74J34U3R6X", "the App Store (Numbers, 2026-12-29): Apple's leaf, the signature's team")
+expect(Code.team(info) { _ in false } == nil, "a certificate of one's own: no team")
+expect(Code.team([:]) { _ in true } == nil, "ad hoc: no team in the signature")
+expect(Code.team([kSecCodeInfoTeamIdentifier as String: "7\\"; x"]) { _ in true } == nil, "a team id that is not letters and digits is never put into a requirement")
+expect(Code.team([kSecCodeInfoTeamIdentifier as String: ""]) { _ in true } == nil, "an empty team id is none, even with the App Store's marker")
+// running apps of this machine, as the helper reads them: an Apple app, this probe (ad hoc), and a Developer ID and an App Store app when one runs
+func identity(_ a: NSRunningApplication) -> String {
+	switch Apps.identity(pid: a.processIdentifier, bundleId: a.bundleIdentifier ?? "") { case .success(let i): return i.signed; case .failure(let r): return r.rawValue }
+}
+let finder = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
+expect(finder.map(identity) == "Apple", "Finder: signed by Apple (\\(finder.map(identity) ?? "not running"))")
+let mine = Apps.identity(pid: getpid(), bundleId: "probe")
+expect((try? mine.get())?.adhoc == true, "this probe, signed ad hoc by the linker: ad hoc")
+let others = NSWorkspace.shared.runningApplications.filter { $0.bundleURL.map { !$0.path.hasPrefix("/System/") } ?? false }
+let fromStore = others.first { $0.bundleURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/_MASReceipt/receipt").path) } ?? false }
+let devid = others.first { a in a.bundleURL.map { !FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/_MASReceipt").path) } ?? false && identity(a).hasPrefix("team ") }
+print(fromStore.map { "ok   an App Store app, \\($0.bundleIdentifier ?? ""): \\(identity($0))" + (identity($0).hasPrefix("team ") ? "" : " FAIL") } ?? "ok   no App Store app runs here")
+print(devid.map { "ok   a Developer ID app, \\($0.bundleIdentifier ?? ""): \\(identity($0))" } ?? "ok   no Developer ID app runs here")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 10, out);
+});
+
 test("main's client reads a line split anywhere, Chinese included, and a 5 MB line in small pieces fast", async () => {
 	const { connect, Lines } = await import("../../dist/computer/helper.js");
 	const reply = Buffer.from(`${JSON.stringify({ ok: true, id: 1, text: "\u57fa\u7840 \u4e2d\u6587" })}\n`, "utf8");

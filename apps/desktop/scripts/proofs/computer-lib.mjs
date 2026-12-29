@@ -80,7 +80,17 @@ let modal = NSButton(title: "Modal", target: counter, action: #selector(Counter.
 let window2 = NSButton(title: "Window", target: counter, action: #selector(Counter.second)); window2.frame = NSRect(x: 20, y: 160, width: 100, height: 28)
 let inSheet = NSButton(title: "In sheet", target: counter, action: #selector(Counter.inSheet)); inSheet.frame = NSRect(x: 20, y: 20, width: 100, height: 28)
 sheet.contentView?.addSubview(inSheet)
-for v in [name, secret, said, button, opens, modal, window2] { w.contentView?.addSubview(v) }
+// a context menu of known items, for a right click: two to choose, one disabled, one with a submenu; a choice says itself in the label
+final class Chooser: NSObject { @objc func chose(_ m: NSMenuItem) { said.stringValue = "chose \\(m.title)" } }
+let chooser = Chooser()
+let menu = NSMenu(title: "Kiso")
+for t in ["Kiso One", "Kiso Two"] { let i = NSMenuItem(title: t, action: #selector(Chooser.chose(_:)), keyEquivalent: ""); i.target = chooser; menu.addItem(i) }
+let off = NSMenuItem(title: "Kiso Off", action: nil, keyEquivalent: ""); off.isEnabled = false; menu.autoenablesItems = false; menu.addItem(off)
+let more = NSMenuItem(title: "Kiso More", action: nil, keyEquivalent: ""); let inner = NSMenu(title: "More")
+let innerItem = NSMenuItem(title: "Kiso Inner", action: #selector(Chooser.chose(_:)), keyEquivalent: ""); innerItem.target = chooser; inner.addItem(innerItem)
+more.submenu = inner; menu.addItem(more)
+let menuButton = NSButton(title: "Menu", target: nil, action: nil); menuButton.frame = NSRect(x: 130, y: 160, width: 80, height: 28); menuButton.menu = menu
+for v in [name, secret, said, button, opens, modal, window2, menuButton] { w.contentView?.addSubview(v) }
 w.orderFront(nil)
 app.run()
 `;
