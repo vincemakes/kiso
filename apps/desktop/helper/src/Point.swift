@@ -89,8 +89,10 @@ enum Point {
 			guard let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: at, mouseButton: b) else { return nil }
 			e.flags = []
 			e.setIntegerValueField(.mouseEventClickState, value: Int64(n))
-			e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window))
-			e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window))
+			if !trial.contains("nowin") {
+				e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window))
+				e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window))
+			}
 			return e
 		}
 		if let end {
@@ -244,7 +246,7 @@ enum Point {
 		guard proof.contains("events") else { return notYet }
 		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
 		let uncovered = proof.contains("uncovered")
-		trial = Set(proof).intersection(["fields", "focus", "sky"])   // a lab's measure only: which parts a point behind needs
+		trial = Set(proof).intersection(["fields", "focus", "sky", "nowin"])   // a lab's measure only: which parts a point behind needs
 		if proof.contains("selftest") {
 			let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
 			let st = CGEventSourceStateID.hidSystemState
@@ -252,7 +254,8 @@ enum Point {
 				"cg_buttons": (0..<5).filter { CGEventSource.buttonState(st, button: CGMouseButton(rawValue: UInt32($0))!) },
 				"keys": (0..<128).filter { CGEventSource.keyState(st, key: CGKeyCode($0)) },
 				"since": CGEventSource.secondsSinceLastEventType(st, eventType: CGEventType(rawValue: ~0)!), "active": personActive()]
-			return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any, "person": person])
+			let cg = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerPID as String] as? Int32) == page.pid }.map { [$0[kCGWindowNumber as String] ?? 0, $0[kCGWindowLayer as String] ?? 0, $0[kCGWindowBounds as String] ?? [:]] }
+			return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any, "person": person, "window_id": page.windowId as Any, "frame": "\(frame(page.window))", "cg": cg])
 		}
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
