@@ -79,7 +79,7 @@ final class Helper {
 		}
 	}
 
-	private func running(_ bundleId: String) -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first }
+	private func running(_ bundleId: String) -> NSRunningApplication? { Apps.running(bundleId) }
 
 	/// The page's app is still the one granted: same process, same identity.
 	private func checkPage(_ id: Int, _ conversation: String, use: Bool) -> Page? {

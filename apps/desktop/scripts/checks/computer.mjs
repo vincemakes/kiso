@@ -533,6 +533,7 @@ expect(Point.hit([label, Point.Facts(role: "AXTextField", subrole: kAXSecureText
 // the hit test by role (the lead, 2026-12-29): a real control with a route is used by its index; a container or a picture lets the
 // point through, whatever it claims to press or set (Chromium marks a whole drawing area pressable); a password or an editable
 // text stays refused, also inside a container
+expect(Apps.running("com.apple.dock")?.processIdentifier ?? 0 > 0 && Apps.running("test.kiso.no-such-app") == nil, "a running app is found by its bundle id, and one not running is not")
 let f = { (role: String, actions: [String], settable: Bool, i: Int?) in Point.Facts(role: role, subrole: "", actions: actions, settable: settable, index: i) }
 expect(Point.hit([f("AXGroup", [kAXPressAction], true, 11)]) == .nothing && Point.hit([f("AXWebArea", [kAXPressAction], true, 8)]) == .nothing && Point.hit([f("AXImage", [kAXPressAction], false, 4), f("AXScrollArea", [], true, 3), f("AXUnknown", [kAXPressAction], false, 2)]) == .nothing, "a container or a picture lets the point through, whatever it claims")
 expect(Point.hit([f("AXImage", [], false, nil), f("AXButton", [kAXPressAction], false, 5)]) == .use(5) && Point.hit([f("AXLink", [kAXPressAction], false, 6)]) == .use(6) && Point.hit([f("AXRow", [kAXPressAction], false, 7)]) == .use(7) && Point.hit([f("AXSlider", [kAXIncrementAction], true, 9)]) == .use(9), "a real control with a route, or a picture inside one, is used by its index")
@@ -570,7 +571,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 77, out);
+	assert.equal(out.trim().split("\n").length, 78, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
