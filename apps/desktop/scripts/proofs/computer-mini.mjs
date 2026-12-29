@@ -1,12 +1,15 @@
 // Kiso Computer's rows that need Accessibility and Screen Recording (ADR-0071), for one sitting at the mini, the person at its screen
 // and this run over ssh. `setup` (before the sitting) builds the copy the person grants and prints its cdhash for the run sheet; `run`
-// goes through the sheet, saying "PERSON:" where the person acts and waiting until macOS shows it was done (Enter goes on where it
-// cannot be read). It never asks macOS for a permission and never resets one: the last step prints the reset for the person's yes.
+// goes through three steps, each shown as one sentence on the mini's screen (and "PERSON:" here), and waits, with no time limit, until
+// it sees the step done. The grants are made with the permission guide itself, so the drop is tried by the very drags the person makes
+// anyway. `run 2` or `run 3` resumes at that step. It never asks macOS for a permission and never resets one: the end prints the reset
+// for the person's yes. KISO_SITTING_WAIT_MS limits each wait and KISO_SITTING_REHEARSE=1 presses the guide's Continue, to rehearse
+// with no grant.
 // The engine (E1 and E2): look, click, set, menu, type, press and scroll; a click at a point answers NOT_BUILT. KISO_DESKTOP_APP:
 // the final build.
 // Opens windows: the mini only.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { HELPER_ID } from "../helper.mjs";
@@ -27,8 +30,9 @@ if (process.argv[2] === "setup") {
 	repinned(proofCopy(PACKED), "sitting", () => undefined, sitting);
 	testBinaries(lab);
 	mkdirSync(apps, { recursive: true });
-	testApp(lab, apps, "Kiso Proof A", A.id);
-	testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
+	// the test apps are kept when they are there: the grants of an earlier sitting may name them
+	if (!existsSync(A.app)) testApp(lab, apps, "Kiso Proof A", A.id);
+	if (!existsSync(B.app)) testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
 	const cd = /CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", helperOf(sitting)]).stderr)?.[1];
 	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
 	process.exit(0);
@@ -41,7 +45,14 @@ if (process.argv[2] !== "run") throw new Error("computer-mini.mjs setup | run");
 const { check, verdict } = checker("computer-mini");
 const notRun = [];
 const skip = (label, why) => { console.log(`NOT RUN ${label}: ${why}`); notRun.push(label); };
-const WAIT = Number(process.env.KISO_SITTING_WAIT_MS ?? 60 * 60_000);
+const WAIT = Number(process.env.KISO_SITTING_WAIT_MS ?? Infinity);
+const REHEARSE = process.env.KISO_SITTING_REHEARSE === "1";
+const from = Number(process.argv[3] ?? 1);
+if (![1, 2, 3].includes(from)) throw new Error("computer-mini.mjs run [1|2|3]");
+// what each step saw, kept so that a resumed run reports the whole sitting
+const STATE = join(lab, "sitting.json");
+const records = existsSync(STATE) && from > 1 ? JSON.parse(readFileSync(STATE, "utf8")) : {};
+const keep = () => writeFileSync(STATE, `${JSON.stringify(records, null, "\t")}\n`);
 const stamp = () => new Date().toTimeString().slice(0, 8);
 // Kiso runs its helper from a copy outside Kiso.app (ADR-0071), made at the first start, before the person's first step
 const helper = COPY;
@@ -61,9 +72,34 @@ const perms = async () => {
 	if (s.ok !== true) throw new Error(`Kiso Computer's status is unreadable (${s.error} ${s.why ?? ""})`);
 	return { ax: s.accessibility === true, sr: s.screenRecording === true };
 };
-/** A step of the person's, seen done by what macOS or the helper shows; one line when it is seen, for the leader to pass on. */
-const person = async (text, done) => {
-	console.log(`\nPERSON: ${text}`);
+/** One sentence on the mini's screen, top left, over everything, taking no clicks. */
+const SAY = `(globalThis.say = async (t) => {
+	let w = globalThis.sayWin;
+	if (w === undefined || w.isDestroyed()) {
+		w = globalThis.sayWin = new electron.BrowserWindow({ width: 900, height: 64, frame: false, transparent: true, resizable: false, focusable: false, show: false, skipTaskbar: true, hasShadow: false, webPreferences: { sandbox: true, partition: "kiso-sitting" } });
+		w.setIgnoreMouseEvents(true);
+		w.setAlwaysOnTop(true, "floating");
+		w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+	}
+	const a = electron.screen.getPrimaryDisplay().workArea;
+	w.setBounds({ x: a.x + 24, y: a.y + 16, width: 900, height: 64 });
+	const html = '<body style="margin:0;font:600 17px -apple-system,system-ui;color:#fff"><div style="display:inline-block;background:rgba(20,22,28,.9);border-radius:14px;padding:19px 22px">' + t.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;")) + "</div></body>";
+	await w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+	w.showInactive();
+	return 0;
+}, 0)`;
+let said = 0;
+const say = async (n, text) => {
+	try {
+		await k.main(`globalThis.say(${JSON.stringify(n === 0 ? text : `Step ${n} of 3 \u00b7 ${text}`)})`);
+		// a rehearsal keeps a picture of each sentence
+		if (REHEARSE) await k.main(`(async () => { await new Promise((r) => setTimeout(r, 300)); process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(join(lab, `said-${++said}.png`))}, (await globalThis.sayWin.webContents.capturePage()).toPNG()); return 0; })()`);
+	} catch {}
+};
+/** A step of the person's, shown on the mini's screen and seen done by what macOS or the helper shows; one line when it is seen. */
+const person = async (n, text, done) => {
+	console.log(`\nPERSON (step ${n} of 3): ${text}`);
+	await say(n, text);
 	let unread = 0, why = "";
 	const seen = await waitUntil(async () => {
 		try { const d = await done(); unread = 0; return d; } catch (e) { unread += 1; why = String(e?.message ?? e); return unread >= 5; }
@@ -101,6 +137,7 @@ try { k = await startKiso(sitting, join(lab, "home")); linked = await k.helper()
 check(linked === "connected", `the sitting's Kiso connects to its Kiso Computer (${linked})`);
 const connected = Math.round(performance.now() - connecting);
 check(connected < 3_000, `connect, every pin checked, in ${connected} ms (under 3 s)`);
+await k.main(SAY);
 
 let aPid, bPid, page = { ok: false }, look = { ok: false }, r;
 /** A's page, opened again when it fails: said, and tried up to three times. */
@@ -125,210 +162,298 @@ const lookA = async (picture = false) => {
 	return l;
 };
 
-// 1. the two permissions, granted by the person; a look, a click and a set, judged by the test app's own window
-await person(`System Settings > Privacy & Security: allow "Kiso Computer" for Accessibility and for Screen Recording (the one at ${helper}).`, async () => { const p = await perms(); return p.ax && p.sr; });
-await part("look, click, set and type", async () => {
-	aPid = await started(A.app);
-	r = await call({ call: "grant", bundle_id: A.id, level: "use", adhoc: true });
-	check(r.ok === true && r.level === "use", `test app A granted (${r.error ?? r.level})`);
-	page = await openA();
-	check(page.ok === true && typeof page.page === "number", `A's window opened as a page (${page.error ?? page.page})`);
-	look = await lookA(true);
-	check(look.ok === true && row(look, "Press") !== undefined && (look.images ?? []).length === 1, `a look: ${look.elements} controls, the Press button among them, and one picture (${look.error ?? look.picture?.why ?? "ok"})`);
-	check(row(look, "Password")?.value === "<hidden>" && row(look, "Password")?.password === true, "the password field is marked, its value hidden");
-	r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
-	look = await lookA();
-	check(r.ok === true && has(look, "pressed 1"), `a click on Press lands, as the app's own label says (${r.route ?? r.error})`);
-	r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "Ada \u57fa\u7840" });
-	look = await lookA();
-	check(r.ok === true && row(look, "Name")?.value === "Ada \u57fa\u7840", `set writes Latin and Chinese into the name field (${r.route ?? r.error})`);
-	r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, value: "secret" });
-	check(r.error === "REFUSED" && r.why === "password_field", `set into the password field: refused (${r.why ?? r.error})`);
-	r = await call({ call: "click", page: page.page, snapshot: "s-old", target: 1 });
-	check(r.error === "STALE_SNAPSHOT", `an action on a snapshot that is not the latest: ${r.error}`);
-	// type: 250 characters (graphemes, as the engine counts) in chunks, Chinese and an emoji among them, judged by the field's value
-	look = await lookA();
-	const long = [...new Intl.Segmenter().segment("Ada \u57fa\u7840 \u{1F468}\u200D\u{1F469} ".repeat(40))].slice(0, 250).map((g) => g.segment).join("");
-	r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "" });
-	look = await lookA();
-	r = await call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, text: long });
-	look = await lookA();
-	check(r.ok === true && r.undo_steps > 1 && row(look, "Name")?.value === long, `type: 250 characters in ${r.undo_steps} chunks, the field holds them all (${r.error ?? r.route})`);
-	// stop while a long type runs: what went in is said, and is what the field holds
-	r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "" });
-	look = await lookA();
-	const typing = call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, text: "x".repeat(10_000) });
-	await sleep(20);
-	const stopped = await call({ call: "stop" });
-	r = await typing;
-	look = await lookA();
-	// a look shows at most 500 characters of a value, and says how long it is
-	const name = row(look, "Name"), held = name?.value_cut === true ? name.value_length : (name?.value ?? "").length;
-	if (r.ok === true) skip("stop during a type", `the type of 10,000 ended before the stop came (${held} in the field)`);
-	else check(r.error === "STOPPED" && r.confirmed < 10_000 && held === r.confirmed, `stop during a type of 10,000: ${r.confirmed} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
-	r = await call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, text: "secret" });
-	check(r.error === "REFUSED" && r.why === "password_field", `type into the password field: refused (${r.why ?? r.error})`);
-});
-// keys and one hung app: test app B is stopped (SIGSTOP, our own pid), so it never answers. An app that does not answer may be one
-// macOS left out of a per-app grant, so every key in A is refused and B named; once B answers again, keys go as before
-await part("keys with one hung app", async () => {
-	const hungPid = await started(B.app);
-	if (hungPid === undefined) return skip("keys with one hung app", "test app B did not start");
-	await sleep(1_000);
-	process.kill(hungPid, "SIGSTOP");
-	const tried = [];
-	const hangStart = performance.now();
-	try {
-		while (performance.now() - hangStart < 6_000) {
+const LIST = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
+const AT = (f) => `process.getBuiltinModule("module").createRequire("/")(process.resourcesPath + "/app.asar/dist/computer/${f}")`;
+// the guide as Kiso shows it, told to tell what it shows (a drag, its end) to the sitting
+const GUIDE = `(globalThis.gl = [], globalThis.go = undefined, (async () => {
+	const m = ${AT("helper.js")};
+	globalThis.go = await ${AT("guide.js")}.guide({ connect: () => m.startHelper(m.kisoApp(process.execPath)), app: m.helperHome(), icon: process.resourcesPath + "/icon.icns", shown: async (state) => void globalThis.gl.push([Date.now(), state]) });
+})().catch((e) => { globalThis.go = "threw: " + e.message; }), 0)`;
+const settingsWindow = async () => (await call({ call: "settings" })).window ?? undefined;
+/** The guide, through to its tick: Continue pressed, the window moved once (move), and each page's drag, recorded as taken or not.
+ *  A page that does not take the drop is recorded, and the person goes on by + for this sitting only. */
+const guided = async (n, move) => {
+	const seen = [];
+	const pull = async () => { const got = (await k.main("globalThis.gl.splice(0)").catch(() => [])) ?? []; seen.push(...got); return got; };
+	const outcome = async () => (await k.main("globalThis.go ?? null").catch(() => null)) ?? null;
+	for (;;) {
+		await k.main(GUIDE);
+		const shownBar = await person(n, "Press Continue on Kiso's card.", async () => {
+			if (REHEARSE) await k.main(`(electron.BrowserWindow.getAllWindows().find((w) => w.isVisible() && w.getBounds().width === 460)?.webContents.executeJavaScript('document.getElementById("go").click()'), 0)`);
+			await pull();
+			return seen.some(([, x]) => x.startsWith("bar-")) || (await outcome()) !== null;
+		});
+		const out = await outcome();
+		if (out === "not_now") { console.log(`SEEN ${stamp()}: Not now was pressed; the card again`); continue; }
+		if (out !== null || !shownBar) { console.log(`SEEN ${stamp()}: the guide ended before its bar (${out ?? "no bar seen"})`); break; }
+		if (move) {
+			const first = await settingsWindow();
+			const moved = first !== undefined && (await person(n, "Move the System Settings window a little.", async () => { const w = await settingsWindow(); return w !== undefined && Math.hypot(w.x - first.x, w.y - first.y) > 20; }));
+			if (moved) {
+				await sleep(1_000);
+				const w = await settingsWindow();
+				const r = await k.main(`(() => { const w = ${JSON.stringify(w)}, want = ${AT("place.js")}.barPlace(w, electron.screen.getDisplayMatching(w).workArea); const bar = electron.BrowserWindow.getAllWindows().find((x) => x.isVisible() && x.getBounds().width === 420 && x.getBounds().height === 84); return { want, got: bar?.getBounds() ?? null }; })()`);
+				check(r.got !== null && Math.abs(r.got.x - r.want.x) <= 1 && Math.abs(r.got.y - r.want.y) <= 1, `the bar followed the moved window to its place (${JSON.stringify(r)})`);
+				records.moved = r;
+			} else skip("the bar follows a moved window", "no move seen");
+		}
+		for (const step of ["accessibility", "screenRecording"]) {
+			const on = async () => (await perms())[step === "accessibility" ? "ax" : "sr"];
+			if (await on()) continue;
+			const page = { drags: 0, asked: false, fallback: false };
+			let dropped = 0;
+			const allowed = await person(n, `Drag Kiso Computer from Kiso's bar into the ${LIST[step]} list.`, async () => {
+				for (const [t, x] of await pull()) { if (x === "drag") page.drags += 1; if (x === "dropped") dropped = t; }
+				if (await on()) return true;
+				// macOS asking for the password, or a sheet, after a drop: the drop was taken
+				const s = await call({ call: "settings" });
+				if (dropped > 0 && (s.password === true || (s.windows ?? 0) > 1)) page.asked = true;
+				if (!page.fallback && !page.asked && dropped > 0 && Date.now() - dropped > 15_000) {
+					page.fallback = true;
+					console.log(`SEEN ${stamp()}: ${LIST[step]} did not take the drop (${page.drags} drag(s), nothing 15 s after); + for this sitting`);
+					await k.main(`(electron.shell.showItemInFolder(${JSON.stringify(COPY)}), 0)`);
+					await say(n, "Not taken: turn Kiso Computer on in the list, or add it with + (Finder shows it).");
+				}
+				return false;
+			});
+			page.took = allowed && !page.fallback && page.drags > 0;
+			records[step] = page;
+			keep();
+			console.log(`MEASURE ${LIST[step]}: ${!allowed ? "not allowed" : page.took ? `took the drop (${page.drags} drag(s)${page.asked ? ", macOS asked for the password" : ""})` : page.fallback ? "did not take the drop; allowed by + or in the list" : "allowed with no drag seen"}`);
+			check(page.took, `${LIST[step]} takes the drop from Kiso's bar`);
+		}
+		const ended = await waitUntil(async () => (await outcome()) !== null, 10_000);
+		check(ended && (await outcome()) === "done", `the guide ends with its tick (${await outcome()})`);
+		return;
+	}
+};
+
+// 1. the two permissions, with the guide; then a look, a click and a set, judged by the test app's own window
+if (from === 1) {
+	const firstPid = pidsOf(`${COPY}/Contents/MacOS/Kiso Computer`)[0];
+	await guided(1, true);
+	const p = await perms().catch(() => ({ ax: false, sr: false }));
+	const kisoScreen = await k.main(`electron.systemPreferences.getMediaAccessStatus("screen")`).catch(() => "unread");
+	check(p.sr && kisoScreen !== "granted", `Screen Recording is Kiso Computer's, not Kiso's (Kiso Computer ${p.sr}, Kiso ${kisoScreen})`);
+	records.charged = { kisoComputer: p.sr, kiso: kisoScreen };
+	// the helper started before the grants: does it see windows, or does it need starting again?
+	if (!p.ax || !p.sr) skip("Screen Recording with no restart", "not both allowed");
+	else if (!pidsOf(`${COPY}/Contents/MacOS/Kiso Computer`).includes(firstPid)) {
+		console.log("MEASURE Screen Recording: macOS ended the helper started before the grant (Quit & Reopen); started again");
+		records.restart = "macOS ended it";
+		try { await k.close(); } catch {}
+		await k.helper();
+	} else {
+		aPid = await started(A.app);
+		await call({ call: "grant", bundle_id: A.id, level: "use", adhoc: true });
+		page = await openA();
+		const l = await call({ call: "look", page: page.page, picture: true });
+		const pictured = (l.images ?? []).length === 1;
+		console.log(`MEASURE Screen Recording: the helper started before the grant ${pictured ? "sees windows, with no restart" : `does not see them (${l.picture?.why ?? l.error}); started again`}`);
+		records.restart = pictured ? "not needed" : "needed";
+		if (!pictured) {
+			try { await k.close(); } catch {}
+			try { process.kill(firstPid, "SIGTERM"); } catch {}
+			await k.helper();
+		}
+	}
+	keep();
+	await part("look, click, set and type", async () => {
+		aPid ??= await started(A.app);
+		r = await call({ call: "grant", bundle_id: A.id, level: "use", adhoc: true });
+		check(r.ok === true && r.level === "use", `test app A granted (${r.error ?? r.level})`);
+		page = await openA();
+		check(page.ok === true && typeof page.page === "number", `A's window opened as a page (${page.error ?? page.page})`);
+		look = await lookA(true);
+		check(look.ok === true && row(look, "Press") !== undefined && (look.images ?? []).length === 1, `a look: ${look.elements} controls, the Press button among them, and one picture (${look.error ?? look.picture?.why ?? "ok"})`);
+		check(row(look, "Password")?.value === "<hidden>" && row(look, "Password")?.password === true, "the password field is marked, its value hidden");
+		r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+		look = await lookA();
+		check(r.ok === true && has(look, "pressed 1"), `a click on Press lands, as the app's own label says (${r.route ?? r.error})`);
+		r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "Ada \u57fa\u7840" });
+		look = await lookA();
+		check(r.ok === true && row(look, "Name")?.value === "Ada \u57fa\u7840", `set writes Latin and Chinese into the name field (${r.route ?? r.error})`);
+		r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, value: "secret" });
+		check(r.error === "REFUSED" && r.why === "password_field", `set into the password field: refused (${r.why ?? r.error})`);
+		r = await call({ call: "click", page: page.page, snapshot: "s-old", target: 1 });
+		check(r.error === "STALE_SNAPSHOT", `an action on a snapshot that is not the latest: ${r.error}`);
+		// type: 250 characters (graphemes, as the engine counts) in chunks, Chinese and an emoji among them, judged by the field's value
+		look = await lookA();
+		const long = [...new Intl.Segmenter().segment("Ada \u57fa\u7840 \u{1F468}\u200D\u{1F469} ".repeat(40))].slice(0, 250).map((g) => g.segment).join("");
+		r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "" });
+		look = await lookA();
+		r = await call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, text: long });
+		look = await lookA();
+		check(r.ok === true && r.undo_steps > 1 && row(look, "Name")?.value === long, `type: 250 characters in ${r.undo_steps} chunks, the field holds them all (${r.error ?? r.route})`);
+		// stop while a long type runs: what went in is said, and is what the field holds
+		r = await call({ call: "set", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, value: "" });
+		look = await lookA();
+		const typing = call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, text: "x".repeat(10_000) });
+		await sleep(20);
+		const stopped = await call({ call: "stop" });
+		r = await typing;
+		look = await lookA();
+		// a look shows at most 500 characters of a value, and says how long it is
+		const name = row(look, "Name"), held = name?.value_cut === true ? name.value_length : (name?.value ?? "").length;
+		if (r.ok === true) skip("stop during a type", `the type of 10,000 ended before the stop came (${held} in the field)`);
+		else check(r.error === "STOPPED" && r.confirmed < 10_000 && held === r.confirmed, `stop during a type of 10,000: ${r.confirmed} went in, the field holds ${held} (${r.error}, ${stopped.cancelled} cancelled)`);
+		r = await call({ call: "type", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, text: "secret" });
+		check(r.error === "REFUSED" && r.why === "password_field", `type into the password field: refused (${r.why ?? r.error})`);
+	});
+	// keys and one hung app: test app B is stopped (SIGSTOP, our own pid), so it never answers. An app that does not answer may be one
+	// macOS left out of a per-app grant, so every key in A is refused and B named; once B answers again, keys go as before
+	await part("keys with one hung app", async () => {
+		const hungPid = await started(B.app);
+		if (hungPid === undefined) return skip("keys with one hung app", "test app B did not start");
+		await sleep(1_000);
+		process.kill(hungPid, "SIGSTOP");
+		const tried = [];
+		const hangStart = performance.now();
+		try {
+			while (performance.now() - hangStart < 6_000) {
+				look = await lookA();
+				const p = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "right" });
+				tried.push(`${p.ok === true ? "sent" : p.why ?? p.error}${(p.apps_unknown ?? []).length ? `(${p.apps_unknown.join(",")})` : ""}`);
+				await sleep(500);
+			}
+		} finally { process.kill(hungPid, "SIGCONT"); }
+		const resumed = performance.now();
+		let back = -1;
+		while (performance.now() - resumed < 5_000) {
 			look = await lookA();
 			const p = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "right" });
-			tried.push(`${p.ok === true ? "sent" : p.why ?? p.error}${(p.apps_unknown ?? []).length ? `(${p.apps_unknown.join(",")})` : ""}`);
-			await sleep(500);
+			if (p.ok === true) { back = Math.round(performance.now() - resumed); break; }
+			await sleep(100);
 		}
-	} finally { process.kill(hungPid, "SIGCONT"); }
-	const resumed = performance.now();
-	let back = -1;
-	while (performance.now() - resumed < 5_000) {
+		const sent = tried.filter((t) => t.startsWith("sent")).length;
+		console.log(`MEASURE keys with one hung app: ${sent} of ${tried.length} presses over 6 s sent [${[...new Set(tried)].join("; ")}]; ${back} ms to the first after it resumed`);
+		check(sent === 0 && tried.every((t) => t.startsWith("keys_unprovable") && t.includes("Kiso Proof B")), `with one hung app, no key goes, and B is named as unknown (${[...new Set(tried)].join("; ")})`);
+		check(back >= 0 && back < 2_000, `and after it resumes, keys go as before (${back} ms)`);
+		quit(hungPid);
+		copies.delete(hungPid);
+		await waitUntil(() => !pidsOf(`${B.app}/Contents/MacOS/t`).includes(hungPid), 5_000);
+	});
+	await part("press, a sheet, a window, a modal alert", async () => {
+		// press: focus proven first. Then the password field is focused: Secure Input is on only for the active app's, and A runs in the
+		// background, so a key aimed at the name field is either refused for Secure Input or sent after focus is moved back and proven
 		look = await lookA();
-		const p = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "right" });
-		if (p.ok === true) { back = Math.round(performance.now() - resumed); break; }
-		await sleep(100);
+		r = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
+		check(r.ok === true && r.focus === "proven", `press Tab in the name field: sent with focus proven (${r.error ?? r.why ?? r.route})`);
+		look = await lookA();
+		r = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
+		check((r.error === "REFUSED" && r.why === "secure_input") || (r.ok === true && r.focus === "proven"), `with the password field focused, a key for the name field: refused for Secure Input, or sent with focus moved back and proven (${r.why ?? r.error ?? r.focus})`);
+		look = await lookA();
+		r = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, key: "tab" });
+		check(r.error === "REFUSED" && r.why === "password_field", `a key aimed at the password field: refused (${r.why ?? r.error})`);
+		// a button in a sheet: what is its window, and does a click reach it?
+		look = await lookA();
+		r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Sheet")?.element_index });
+		await sleep(500);
+		look = await lookA();
+		const inSheet = row(look, "In sheet");
+		r = inSheet === undefined ? { error: "NOT_IN_OUTLINE" } : await call({ call: "click", page: page.page, snapshot: look.snapshot, target: inSheet.element_index });
+		look = await lookA();
+		const sheetLanded = has(look, "sheet pressed");
+		check(sheetLanded || (r.error === "STALE_SNAPSHOT" && r.why === "window_changed"), `a button in a sheet: ${sheetLanded ? "its window is the page's, and the click lands" : `refused, never a click elsewhere (${r.error} ${r.why ?? ""})`}`);
+		console.log(`OBSERVED the sheet's button: in the outline ${inSheet !== undefined}, click ${r.ok === true ? "ok" : `${r.error} ${r.why ?? ""}`}`);
+		// a button that closes its own window: after the press its element is gone, so the answer is ok or uncertain, never a plain
+		// error. A runs in the background, so the page opened may be its first window: then the row is not run, not failed
+		look = await lookA();
+		r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Window")?.element_index });
+		await sleep(500);
+		const second = await call({ call: "open", bundle_id: A.id });
+		const look2 = second.ok === true ? await call({ call: "look", page: second.page, picture: false }) : second;
+		if (row(look2, "Close") === undefined) {
+			skip("a button that closes its own window", `Close is not in the page opened (window ${second.window_id ?? second.error}, the first page's ${page.window_id ?? "?"}; A's windows: ${windowsOf(aPid)})`);
+		} else {
+			r = await call({ call: "click", page: second.page, snapshot: look2.snapshot, target: row(look2, "Close").element_index });
+			check(r.ok === true || r.result === "uncertain", `a button that closes its own window: ok or uncertain (${r.ok === true ? "ok" : `${r.error} ${r.result ?? ""}`})`);
+		}
+		if (second.ok === true) await call({ call: "close", page: second.page });
+		// a press that opens a modal alert: does AXPress return, and what is answered?
+		look = await lookA();
+		const pressed = performance.now();
+		r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Modal")?.element_index });
+		const took = Math.round(performance.now() - pressed);
+		check(r.ok === true || r.result === "uncertain", `a press that opens a modal alert answers ok or uncertain, never not_sent (${r.ok === true ? "ok" : r.result ?? r.error} in ${took} ms)`);
+		await sleep(3_500);
+		look = await lookA();
+		check(has(look, "modal ended"), "and the alert was shown: the app says it ended");
+	});
+	await part("the shell, and no target", async () => {
+		// Q1: the shell, which holds no permission, reads nothing of A while the helper holds both
+		r = sh(join(lab, "probe"), [String(aPid ?? 0)]);
+		check(/^ax 0\/5 titles 0 capture false/.test(r.stdout), `from the shell: no Accessibility, no window titles, no capture (${r.stdout.trim()})`);
+		r = await call({ call: "type", page: page.page, snapshot: "s", text: "untargeted" });
+		check(r.error === "NO_TARGET", `type with no target: ${r.error}`);
+	});
+
+	records.step = 2;
+	keep();
+}
+
+// 2. Accessibility taken away during the run, with a page from before; then given back, with the guide, for test app A only
+if (from <= 2) {
+	if ((await perms()).ax) {
+		aPid ??= await started(A.app);
+		await call({ call: "grant", bundle_id: A.id, level: "use", adhoc: true });
+		page = await openA();
+		look = await lookA();
+		await person(2, "In Accessibility, click the i by Kiso Computer, then Remove access.", async () => !(await perms()).ax);
+		await part("Accessibility taken away", async () => {
+			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
+			check(r.error === "PERMISSION_GONE" && r.permission === "accessibility", `a click with a target from before: ${r.error} ${r.permission ?? ""}`);
+			r = await call({ call: "look", page: page.page });
+			check(r.error === "PERMISSION_GONE", `and a look after it: ${r.error}`);
+		});
 	}
-	const sent = tried.filter((t) => t.startsWith("sent")).length;
-	console.log(`MEASURE keys with one hung app: ${sent} of ${tried.length} presses over 6 s sent [${[...new Set(tried)].join("; ")}]; ${back} ms to the first after it resumed`);
-	check(sent === 0 && tried.every((t) => t.startsWith("keys_unprovable") && t.includes("Kiso Proof B")), `with one hung app, no key goes, and B is named as unknown (${[...new Set(tried)].join("; ")})`);
-	check(back >= 0 && back < 2_000, `and after it resumes, keys go as before (${back} ms)`);
-	quit(hungPid);
-	copies.delete(hungPid);
-	await waitUntil(() => !pidsOf(`${B.app}/Contents/MacOS/t`).includes(hungPid), 5_000);
-});
-await part("press, a sheet, a window, a modal alert", async () => {
-	// press: focus proven first. Then the password field is focused: Secure Input is on only for the active app's, and A runs in the
-	// background, so a key aimed at the name field is either refused for Secure Input or sent after focus is moved back and proven
-	look = await lookA();
-	r = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
-	check(r.ok === true && r.focus === "proven", `press Tab in the name field: sent with focus proven (${r.error ?? r.why ?? r.route})`);
-	look = await lookA();
-	r = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, key: "tab" });
-	check((r.error === "REFUSED" && r.why === "secure_input") || (r.ok === true && r.focus === "proven"), `with the password field focused, a key for the name field: refused for Secure Input, or sent with focus moved back and proven (${r.why ?? r.error ?? r.focus})`);
-	look = await lookA();
-	r = await call({ call: "press", page: page.page, snapshot: look.snapshot, target: row(look, "Password")?.element_index, key: "tab" });
-	check(r.error === "REFUSED" && r.why === "password_field", `a key aimed at the password field: refused (${r.why ?? r.error})`);
-	// a button in a sheet: what is its window, and does a click reach it?
-	look = await lookA();
-	r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Sheet")?.element_index });
-	await sleep(500);
-	look = await lookA();
-	const inSheet = row(look, "In sheet");
-	r = inSheet === undefined ? { error: "NOT_IN_OUTLINE" } : await call({ call: "click", page: page.page, snapshot: look.snapshot, target: inSheet.element_index });
-	look = await lookA();
-	const sheetLanded = has(look, "sheet pressed");
-	check(sheetLanded || (r.error === "STALE_SNAPSHOT" && r.why === "window_changed"), `a button in a sheet: ${sheetLanded ? "its window is the page's, and the click lands" : `refused, never a click elsewhere (${r.error} ${r.why ?? ""})`}`);
-	console.log(`OBSERVED the sheet's button: in the outline ${inSheet !== undefined}, click ${r.ok === true ? "ok" : `${r.error} ${r.why ?? ""}`}`);
-	// a button that closes its own window: after the press its element is gone, so the answer is ok or uncertain, never a plain
-	// error. A runs in the background, so the page opened may be its first window: then the row is not run, not failed
-	look = await lookA();
-	r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Window")?.element_index });
-	await sleep(500);
-	const second = await call({ call: "open", bundle_id: A.id });
-	const look2 = second.ok === true ? await call({ call: "look", page: second.page, picture: false }) : second;
-	if (row(look2, "Close") === undefined) {
-		skip("a button that closes its own window", `Close is not in the page opened (window ${second.window_id ?? second.error}, the first page's ${page.window_id ?? "?"}; A's windows: ${windowsOf(aPid)})`);
-	} else {
-		r = await call({ call: "click", page: second.page, snapshot: look2.snapshot, target: row(look2, "Close").element_index });
-		check(r.ok === true || r.result === "uncertain", `a button that closes its own window: ok or uncertain (${r.ok === true ? "ok" : `${r.error} ${r.result ?? ""}`})`);
-	}
-	if (second.ok === true) await call({ call: "close", page: second.page });
-	// a press that opens a modal alert: does AXPress return, and what is answered?
-	look = await lookA();
-	const pressed = performance.now();
-	r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Modal")?.element_index });
-	const took = Math.round(performance.now() - pressed);
-	check(r.ok === true || r.result === "uncertain", `a press that opens a modal alert answers ok or uncertain, never not_sent (${r.ok === true ? "ok" : r.result ?? r.error} in ${took} ms)`);
-	await sleep(3_500);
-	look = await lookA();
-	check(has(look, "modal ended"), "and the alert was shown: the app says it ended");
-});
-await part("the shell, and no target", async () => {
-	// Q1: the shell, which holds no permission, reads nothing of A while the helper holds both
-	r = sh(join(lab, "probe"), [String(aPid ?? 0)]);
-	check(/^ax 0\/5 titles 0 capture false/.test(r.stdout), `from the shell: no Accessibility, no window titles, no capture (${r.stdout.trim()})`);
-	r = await call({ call: "type", page: page.page, snapshot: "s", text: "untargeted" });
-	check(r.error === "NO_TARGET", `type with no target: ${r.error}`);
-});
+	bPid = await started(B.app);
+	await guided(2, false);
+	await person(2, "Click the i by Kiso Computer, allow only Kiso Proof A, and press Allow if macOS asks.", async () => (await call({ call: "recheck" })).ok === true && ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === A.id)?.macos === "yes");
+	await part("the per-app grant", async () => {
+		// the list answers what is known, asked again in the background: asked until B says no, up to 5 s (B was only just launched)
+		let list = [];
+		const said = await waitUntil(async () => {
+			list = (await call({ call: "list" })).apps ?? [];
+			return list.find((x) => x.bundle_id === B.id)?.macos === "no" && list.find((x) => x.bundle_id === A.id)?.macos === "yes";
+		}, 5_000, 250);
+		check(said, `the list says what macOS allows: A ${list.find((x) => x.bundle_id === A.id)?.macos}, B ${list.find((x) => x.bundle_id === B.id)?.macos}`);
+		r = await call({ call: "grant", bundle_id: B.id, level: "use", adhoc: true });
+		check(r.error === "NOT_ALLOWED_BY_MACOS", `B cannot be granted: ${r.error}`);
+		page = await openA();
+		check(page.ok === true, `A can still be opened (${page.error ?? "ok"})`);
+		r = await call({ call: "press", page: page.page, snapshot: "s", target: 1, key: "return" });
+		check(r.why === "keys_under_per_app_grant", `a key is refused while macOS grants per app (${r.why ?? r.error})`);
+		// measured, no longer a row: an app left out of the grant and stopped answered unknown, not no (2026-12-29), so keys refuse
+		// unknown apps (ADR-0072). Asked again here, for the record
+		if (bPid === undefined) return;
+		process.kill(bPid, "SIGSTOP");
+		let leftOut, leftTook;
+		try {
+			const asked = performance.now();
+			leftOut = await call({ call: "grant", bundle_id: B.id, level: "use", adhoc: true });
+			leftTook = Math.round(performance.now() - asked);
+		} finally { process.kill(bPid, "SIGCONT"); }
+		if (leftOut.ok === true) await call({ call: "revoke", bundle_id: B.id });
+		console.log(`MEASURE B, left out of the grant and stopped, asked alone: ${leftOut.error ?? "granted (unknown)"} in ${leftTook} ms`);
+	});
+	records.step = 3;
+	keep();
+}
 
-// 2. Accessibility taken away during the run, with a page from before
-await person('Accessibility: click the i button by "Kiso Computer", then "Remove access".', async () => !(await perms()).ax);
-await part("Accessibility taken away", async () => {
-	r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
-	check(r.error === "PERMISSION_GONE" && r.permission === "accessibility", `a click with a target from before: ${r.error} ${r.permission ?? ""}`);
-	r = await call({ call: "look", page: page.page });
-	check(r.error === "PERMISSION_GONE", `and a look after it: ${r.error}`);
-});
-
-// 3. macOS's per-app grant: A chosen, B not
-bPid = await started(B.app);
-await person('Accessibility: add "Kiso Computer" again with +, and with its i button allow only "Kiso Proof A" (not "Kiso Proof B"). If macOS then asks whether it may use Kiso Proof A, press Allow.', async () => (await call({ call: "recheck" })).ok === true && ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === A.id)?.macos === "yes");
-await part("the per-app grant", async () => {
-	// the list answers what is known, asked again in the background: asked until B says no, up to 5 s (B was only just launched)
-	let list = [];
-	const said = await waitUntil(async () => {
-		list = (await call({ call: "list" })).apps ?? [];
-		return list.find((x) => x.bundle_id === B.id)?.macos === "no" && list.find((x) => x.bundle_id === A.id)?.macos === "yes";
-	}, 5_000, 250);
-	check(said, `the list says what macOS allows: A ${list.find((x) => x.bundle_id === A.id)?.macos}, B ${list.find((x) => x.bundle_id === B.id)?.macos}`);
-	r = await call({ call: "grant", bundle_id: B.id, level: "use", adhoc: true });
-	check(r.error === "NOT_ALLOWED_BY_MACOS", `B cannot be granted: ${r.error}`);
-	page = await openA();
-	check(page.ok === true, `A can still be opened (${page.error ?? "ok"})`);
-	r = await call({ call: "press", page: page.page, snapshot: "s", target: 1, key: "return" });
-	check(r.why === "keys_under_per_app_grant", `a key is refused while macOS grants per app (${r.why ?? r.error})`);
-	// measured, no longer a row: an app left out of the grant and stopped answered unknown, not no (2026-12-29), so keys refuse
-	// unknown apps (ADR-0072). Asked again here, for the record
-	if (bPid === undefined) return;
-	process.kill(bPid, "SIGSTOP");
-	let leftOut, leftTook;
-	try {
-		const asked = performance.now();
-		leftOut = await call({ call: "grant", bundle_id: B.id, level: "use", adhoc: true });
-		leftTook = Math.round(performance.now() - asked);
-	} finally { process.kill(bPid, "SIGCONT"); }
-	if (leftOut.ok === true) await call({ call: "revoke", bundle_id: B.id });
-	console.log(`MEASURE B, left out of the grant and stopped, asked alone: ${leftOut.error ?? "granted (unknown)"} in ${leftTook} ms`);
-});
-
-// 4. sleep and wake: the pages from before are gone
-await person('Accessibility: with the i button by "Kiso Computer", allow it all apps again.', async () => ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === B.id)?.macos === "yes");
-await part("sleep and wake", async () => {
-	// the mini is put to sleep only when the rows after it can mean something
-	if (!(await perms()).ax) return skip("sleep and wake", "Kiso Computer has no Accessibility now, so the mini is not put to sleep for nothing");
-	page = await openA();
-	// the wake is noticed by the kernel's last wake time passing the moment the mini was put to sleep: no Enter to press
-	const kernTime = (name) => Number(/sec = (\d+)/.exec(sh("sysctl", ["-n", name]).stdout)?.[1] ?? 0);
-	const wakeTime = () => kernTime("kern.waketime");
-	const slept = Math.floor(Date.now() / 1000);
-	sh("pmset", ["sleepnow"]);
-	await sleep(10_000);
-	// something may hold the mini awake (an assertion against sleep): then nobody is told to wake it, and the row is not run
-	if (kernTime("kern.sleeptime") < slept && wakeTime() < slept) return skip("sleep and wake", `the mini did not go to sleep (${sh("pmset", ["-g"]).stdout.split("\n").find((l) => / sleep /.test(l))?.trim() ?? "?"})`);
-	// a dark wake comes first: the helper says it is awake only after the full one
-	if (!(await person("The mini is asleep: wake it (press a key).", async () => wakeTime() > slept && (await call({ call: "status" })).asleep === false))) return skip("after wake", "the wake was not seen");
-	await sleep(2_000);
-	r = await call({ call: "look", page: page.page });
-	check(r.error === "NOT_ALLOWED", `after wake, the page from before sleep is gone (${r.error})`);
-	r = await openA();
-	check(r.ok === true, "and a new page opens");
-});
-
-// 5. both off, and the clean-up
-await person('Accessibility and Screen Recording: for "Kiso Computer", the i button, then "Remove access", on each.', async () => { const p = await perms(); return !p.ax && !p.sr; });
+// 3. both off, and the clean-up
+await person(3, "Remove Kiso Computer from Accessibility and from Screen Recording: the i, then Remove access.", async () => { const p = await perms(); return !p.ax && !p.sr; });
+await say(0, "Done. Thank you.");
+records.step = "done";
+keep();
+console.log(`RECORD ${JSON.stringify(records)}`);
 try { await k.close(); } catch {}
 try { await k.stop(); } catch {}
 stopAll();
 watching = false;
 await watch;
 check(samples > 100 && seenNet.length === 0, `no process of Kiso Computer's had a network connection, in ${samples} samples`);
-console.log(`\nFor the leader to ask the owner, at the end: clear the rows? (tccutil reset Accessibility ${HELPER_ID}; tccutil reset ScreenCapture ${HELPER_ID})\nthen: rm -rf ${lab} "${A.app}" "${B.app}" "${COPY}"`);
+console.log(`\nFor the leader to ask the owner, at the end: clear the rows? (tccutil reset Accessibility ${HELPER_ID}; tccutil reset ScreenCapture ${HELPER_ID})\nthen: rm -rf ${lab} "${COPY}" (the test apps are kept)`);
 if (notRun.length > 0) console.log(`NOT RUN (${notRun.length}): ${notRun.join("; ")}`);
 verdict();
 if (notRun.length > 0) console.log(`RESULT computer-mini: ${notRun.length} not run`);

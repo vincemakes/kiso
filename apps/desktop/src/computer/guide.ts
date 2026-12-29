@@ -128,6 +128,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			if (!dragging && dragSince > 0) {
 				dragSince = 0;
 				await say(windows.bar, "dropped()");
+				void o.shown?.("dropped", windows);
 			}
 			if (logoShown(s, dragging)) {
 				const to = listPoint(s.window), from = { x: bar.x + 52, y: bar.y + 42 };
