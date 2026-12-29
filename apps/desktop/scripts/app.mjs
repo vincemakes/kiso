@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildHelper, signHelper } from "./helper.mjs";
 
 const here = fileURLToPath(new URL("..", import.meta.url));
 const root = join(here, "../..");
@@ -120,6 +121,9 @@ try {
 } catch {
 	step("strip is not here: Node goes in whole");
 }
+// the one program that will hold Accessibility and Screen Recording (ADR-0071)
+step("building Kiso Computer");
+const computer = buildHelper(dirname(ownNode), version);
 
 // Signed here and not by the builder, which signs nothing in a pull request's build. Every piece of code from the inside out, each
 // with the hardened runtime; no identity is "-", ad hoc, which needs no secret. Electron's frameworks have no team when signed ad hoc,
@@ -140,10 +144,16 @@ const isMachO = (file) => {
 	closeSync(fd);
 	return ["cffaedfe", "cafebabe", "feedfacf", "bebafeca"].includes(magic.toString("hex"));
 };
-const code = readdirSync(realpathSync(app), { recursive: true, withFileTypes: true }).map((d) => join(d.parentPath, d.name)).filter((path) => path !== realpathSync(ownNode) && realpathSync(path) === path && (lstatSync(path).isDirectory() ? /\.(app|framework)$/.test(path) : isMachO(path)));
+const code = readdirSync(realpathSync(app), { recursive: true, withFileTypes: true }).map((d) => join(d.parentPath, d.name)).filter((path) => path !== realpathSync(ownNode) && !path.startsWith(realpathSync(computer)) && realpathSync(path) === path && (lstatSync(path).isDirectory() ? /\.(app|framework)$/.test(path) : isMachO(path)));
 const depth = (path) => path.split("/").length;
 for (const path of code.sort((a, b) => depth(b) - depth(a) || Number(lstatSync(a).isDirectory()) - Number(lstatSync(b).isDirectory()))) sign(path, path.endsWith(".app") ? ["--entitlements", appRights] : []);
+// Kiso Computer next: what it pins of Kiso.app (every file but itself and the app's own seal) is final now, and goes in under its seal
+const pinsOf = () => run(join(computer, "Contents/MacOS/Kiso Computer"), ["--pins", app]);
+const pins = JSON.parse(pinsOf());
+if (Object.keys(pins).length < 100) throw new Error(`Kiso Computer pinned ${Object.keys(pins).length} files of Kiso.app`);
+signHelper(computer, sign, pins);
 sign(app, ["--entitlements", appRights]); // last: its seal holds every piece above
+if (JSON.stringify(JSON.parse(pinsOf())) !== JSON.stringify(pins)) throw new Error("signing Kiso.app changed what Kiso Computer pins of it");
 run("codesign", ["--verify", "--deep", "--strict", app]);
 rmSync(staging, { recursive: true, force: true });
 step(`signed by ${identity === "-" ? "no one (ad hoc)" : identity}, team ${team}; ${spawnSync("codesign", ["-d", "-r-", app], { encoding: "utf8" }).stdout.trim()}`);

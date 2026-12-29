@@ -79,15 +79,15 @@ export const runs = (command, background) => ({ events: [{ type: "tool_call_end"
 const started = new Set();
 process.on("exit", () => started.forEach((child) => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL")));
 
-/** Where the app and its program are. */
-export const program = () => (PACKED === undefined ? { file: createRequire(import.meta.url)("electron"), args: [DESKTOP], root: join(DESKTOP, "node_modules/electron/dist") } : { file: join(proofCopy(PACKED), "Contents/MacOS/Kiso"), args: [], root: proofCopy(PACKED) });
+/** Where the app and its program are. `packed`: another packaged app than KISO_DESKTOP_APP, proved as it is (it has a debugger already). */
+export const program = (packed) => (packed !== undefined ? { file: join(packed, "Contents/MacOS/Kiso"), args: [], root: packed } : PACKED === undefined ? { file: createRequire(import.meta.url)("electron"), args: [DESKTOP], root: join(DESKTOP, "node_modules/electron/dist") } : { file: join(proofCopy(PACKED), "Contents/MacOS/Kiso"), args: [], root: proofCopy(PACKED) });
 
 /**
  * The packaged app's main has no debugger (ADR-0070), and these proofs read main through one: they prove a copy of it, the same bytes
  * but for that one fuse, signed again. Made once for each build and kept beside the system's temporary files. hardened.mjs proves the
  * app itself.
  */
-function proofCopy(app) {
+export function proofCopy(app) {
 	const seal = join(app, "Contents/_CodeSignature/CodeResources");
 	const dir = join(tmpdir(), `kiso-proof-app-${createHash("sha256").update(`${app}\n${readFileSync(seal)}`).digest("hex").slice(0, 12)}`);
 	const copy = join(dir, "Kiso.app");
@@ -104,9 +104,9 @@ function proofCopy(app) {
 }
 
 /** Start the app on a home of its own, its browser as it is by default whatever this shell has set (`env` says otherwise). `main`: an expression run in the main process, with `electron` in scope. */
-export async function start({ home, profile = join(home, "profile"), workspace, script, env = {}, args = [], page = true }) {
+export async function start({ home, profile = join(home, "profile"), workspace, script, env = {}, args = [], page = true, packed }) {
 	if (script !== undefined) writeFileSync(join(home, "faux.json"), JSON.stringify(script));
-	const { file, args: own, root } = program();
+	const { file, args: own, root } = program(packed);
 	const port = Number(env.KISO_DESKTOP_PORT ?? (await freePort()));
 	const portFile = join(profile, "DevToolsActivePort");
 	rmSync(portFile, { force: true }); // a profile started before holds that run's port

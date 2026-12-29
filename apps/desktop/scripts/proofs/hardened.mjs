@@ -91,7 +91,7 @@ check(!/Debugger listening/.test(r.said), "--inspect and SIGUSR1: no debugger li
 
 // the library names the program it was loaded into: a program Kiso starts (its login shell, git) is not Kiso, and is the same with or without it
 writeFileSync(join(lab, "lib.c"), `#include <stdio.h>\n#include <stdlib.h>\n#include <mach-o/dyld.h>\n__attribute__((constructor)) static void in(void) { char path[4096]; uint32_t size = sizeof path; if (_NSGetExecutablePath(path, &size) != 0) path[0] = 0; FILE *f = fopen(getenv("KISO_PROOF_MARK"), "a"); if (f) { fprintf(f, "library in %s\\n", path); fclose(f); } }\n`);
-execFileSync("clang", ["-dynamiclib", "-o", join(lab, "lib.dylib"), join(lab, "lib.c")]);
+execFileSync("clang", ["-mmacosx-version-min=15.0", "-dynamiclib", "-o", join(lab, "lib.dylib"), join(lab, "lib.c")]);
 r = await launch(PACKED, { env: { DYLD_INSERT_LIBRARIES: join(lab, "lib.dylib") } });
 const into = r.marked.split("\n").filter((line) => line !== "");
 // dyld keeps DYLD_* from a hardened program only while System Integrity Protection is on, as on a person's Mac; a machine with it off
