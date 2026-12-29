@@ -86,7 +86,7 @@ check(await waitUntil(async () => (await app.count(".tn-more")) > 0, 30_000), "l
 check(await waitUntil(async () => (await app.count("[data-placed]")) === 4, 30_000) && (await app.count("[data-kind=footer]")) === 0, "while the run goes on, the named files are drawn in place");
 const mid = await placed();
 check(mid === "The demo is >out/demo.webm,The demo is >out/phone.webm,The chart is>out/chart.png,The chart is>out/report.html", `each right below the paragraph that names it, in order (${mid})`);
-await waitUntil(async () => (await q(`[...document.querySelectorAll("video.pl-video")].every((v) => v.readyState >= 1)`)) === true, 10_000);
+await waitUntil(async () => (await q(`((v) => v.length === 2 && v.every((x) => x.readyState >= 1))([...document.querySelectorAll("video.pl-video")])`)) === true, 10_000);
 const s = await sizes();
 check(/out\/demo\.webm:280x158,out\/phone\.webm:89x158,out\/chart\.png:280x158,out\/report\.html:280x52/.test(s), `fixed sizes, never the column's width: landscape 280x158, portrait the same height by its ratio, a page a small card (${s})`);
 check((await q(`(() => { const [a, b] = document.querySelectorAll("video.pl-video"); return a.getBoundingClientRect().top === b.getBoundingClientRect().top && !a.autoplay && !a.controls && !b.controls && a.preload === "metadata" && a.paused && a.src.startsWith("http") && document.querySelectorAll(".pl-vid [data-act=play]").length === 2; })()`)) === true, "two videos side by side, metadata only, from the preview server: until pressed, no native controls, one play mark each");
@@ -96,7 +96,8 @@ const ln = await line();
 const key0 = await q(`(() => { const k = document.querySelector("[data-kind=group] .ph .tn-more"), p = k.closest(".ph"), t = p.querySelector(".tns"); return { label: k.getAttribute("aria-label"), height: Math.round(k.getBoundingClientRect().height), ring: getComputedStyle(k).boxShadow !== "none", right: Math.abs(t.getBoundingClientRect().right - p.getBoundingClientRect().right) < 1 }; })()`);
 const over1 = await both("1-midrun");
 check(over1 === 0, `at a phone's width nothing overflows (${over1})`);
-check(phoneLines[0].startsWith("1+5:one line,1:one line"), `at a phone's width a line keeps its label on one line and shows its newest picture, the rest in +N (${phoneLines[0]})`);
+// (the newest is not blank, so the blank ones behind it are not judged and count in +N)
+check(phoneLines[0].startsWith("1+7:one line,1:one line"), `at a phone's width a line keeps its label on one line and shows its newest picture, the rest in +N (${phoneLines[0]})`);
 // the portrait one, at its 89 px: a press of the mouse plays it, with the browser's controls from then on; a press on it stops it;
 // the keyboard does both (Enter on the mark, then Space on the video)
 const at = (sel) => q(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -112,7 +113,7 @@ await press(await at(tall));
 check(await waitUntil(async () => (await playing(tall)) === "paused", 5_000), "a press on it stops it, at its size");
 await q(`document.querySelector("[data-placed='out/demo.webm'] [data-act=play]").focus(); true`);
 await key("Enter", "Enter", 13, "\r");
-check(await waitUntil(async () => (await playing(wide)) === "playing" && (await q(`document.activeElement === document.querySelector(${JSON.stringify(wide)})`)) === true, 5_000), `by the keyboard: Enter on the mark plays it, and the video takes the focus`);
+check(await waitUntil(async () => (await playing(wide)) === "playing" && (await q(`document.activeElement === document.querySelector(${JSON.stringify(wide)})`)) === true, 5_000), `by the keyboard: Enter on the mark plays it, and the video takes the focus (${await q(`((v) => [v.paused, v.ended, v.currentTime.toFixed(1), document.activeElement?.tagName, v.controls].join())(document.querySelector(${JSON.stringify(wide)}))`)})`);
 await key(" ", "Space", 32, " ");
 check(await waitUntil(async () => (await playing(wide)) === "paused", 5_000), "and Space stops it");
 check((await q(`["out/demo.webm", "out/chart.png"].map((p) => document.querySelector("[data-chip='" + p + "'] rect").getAttribute("fill")).join()`)) === "#c2255c,#2f9e44", "a video's chip carries the video icon");
@@ -149,6 +150,10 @@ check((await app.count("[data-kind=answer] [data-chip='out/report.html']")) === 
 const over2 = await both("3-finished", "[data-kind=answer]", "center");
 check(over2 === 0, `at a phone's width nothing overflows, ended (${over2})`);
 // ---- with every step shown: a second turn draws its file in place while it runs; a file made in another turn is not drawn again
+// opened again, folded: the line asks from the newest back until three are not blank, so the three oldest are neither loaded nor judged
+await reload();
+const loaded = await q(`new Set(performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/desk/image/"))).size`);
+check(loaded === 5 && (await line()) === ln, `opened again, only the newest five pictures are loaded to find the three on the line (${loaded}: ${await line()})`);
 await reload(`document.cookie = "kiso-steps=on; path=/"; `);
 check((await placed()) === end, `after a reload, with every step shown, the same files at the same places (${await placed()})`);
 await app.click("[data-kind=group] .ph");

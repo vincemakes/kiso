@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
 import type { ArtifactRef } from "../../shared/frames.js";
 import { clock, fmt, t } from "../i18n/index.js";
 import { isPhone, onPhone } from "../state/phone.js";
@@ -14,6 +14,8 @@ import { FileIcon, KeyContext } from "./links.js";
 
 /** Whether the stream is pinned to the bottom (the person follows the newest): an image opens by itself only then. */
 export const PinnedContext = createContext<() => boolean>(() => true);
+/** The finished files a run's words name first, by the text that names them (rail/derive.ts placedIn). */
+export const PlacedContext = createContext<ReadonlyMap<string, readonly ArtifactRef[]>>(new Map());
 
 export const artifactsOf = (step: Step): readonly ArtifactRef[] => {
 	const all = step.output?.artifacts ?? [];
@@ -59,6 +61,7 @@ export function usePreview(wkey: string | null, path: string, on: boolean, thumb
 			.then((r) => (r.url === undefined ? setGot({ url: null, why: r.message ?? "refused" }) : gone ? void post("/desk/preview-close", { url: r.url }) : setGot({ url: (url = r.url), why: null })), () => setGot({ url: null, why: "unreachable" }));
 		return () => {
 			gone = true;
+			setGot({ url: null, why: null }); // a closed address is never used again
 			if (url !== null) void post("/desk/preview-close", { url });
 		};
 	}, [wkey, path, on, thumb]);
@@ -70,8 +73,7 @@ export function usePreview(wkey: string | null, path: string, on: boolean, thumb
 const BLANK = new Map<string, Promise<boolean>>();
 const blank = (src: string): Promise<boolean> =>
 	new Promise((done) => {
-		const img = new Image();
-		img.onerror = () => done(false);
+		const img = Object.assign(new Image(), { onerror: () => done(false) });
 		img.onload = () => {
 			try {
 				const c = Object.assign(document.createElement("canvas"), { width: 132, height: 84 }), s = Math.max(132 / img.naturalWidth, 84 / img.naturalHeight);
@@ -89,16 +91,20 @@ const blank = (src: string): Promise<boolean> =>
 		img.src = src;
 	});
 
-function useBlanks(focuses: readonly string[]): ReadonlySet<string> {
+/** The blank ones among the newest pictures, asked from the newest back until `max` are not blank: older ones are neither loaded nor judged. */
+function useBlanks(focuses: readonly string[], max: number): ReadonlySet<string> {
 	const key = useContext(KeyContext);
 	const [blanks, setBlanks] = useState<ReadonlySet<string>>(new Set());
 	const sig = focuses.join("\n");
 	useEffect(() => {
 		let alive = true;
 		const ask = (f: string): Promise<boolean> => BLANK.get(`${key}\n${f}`) ?? (BLANK.set(`${key}\n${f}`, srcOf(key, f).then((s) => s !== null && blank(s), () => false)), ask(f));
-		void Promise.all(focuses.map(ask)).then((b) => alive && setBlanks(new Set(focuses.filter((_, i) => b[i]))));
+		void (async (found: Set<string>) => {
+			for (let i = focuses.length - 1, kept = 0; i >= 0 && kept < max; i--) (await ask(focuses[i]!)) ? found.add(focuses[i]!) : kept++;
+			if (alive) setBlanks(found);
+		})(new Set());
 		return () => void (alive = false);
-	}, [sig, key]);
+	}, [sig, key, max]);
 	return blanks;
 }
 
@@ -149,11 +155,11 @@ export function Thumb({ a, big = false }: { readonly a: ArtifactRef; readonly bi
 }
 
 /** The newest three pictures a step or a group made (one on a phone), older ones behind +N at their left. Only pictures get a thumbnail: a file's tile showed
- *  its type's icon and nothing of the file (owner, 2026-11-02). On a group's line (`line`) a blank picture takes no place and is not counted. */
+ *  its type's icon and nothing of the file (owner, 2026-11-02). On a group's line (`line`) a blank one among the newest takes no place and is not counted. */
 export function Thumbs({ items: all, line = false }: { readonly items: readonly ArtifactRef[]; readonly line?: boolean }): ReactNode {
 	const max = useSyncExternalStore(onPhone, isPhone) ? 1 : 3;
 	const pictures = all.filter((a) => a.kind === "image");
-	const blanks = useBlanks(line ? pictures.map(focusOf) : []);
+	const blanks = useBlanks(line ? pictures.map(focusOf) : [], max);
 	const items = pictures.filter((a) => !blanks.has(focusOf(a)));
 	if (items.length === 0) return null;
 	return (
@@ -172,11 +178,14 @@ export function Thumbs({ items: all, line = false }: { readonly items: readonly 
 
 /** Finished files where the model's words named them, never the full width: a picture or a video at a fixed height (a portrait one narrower
  *  by its own ratio), a sound in a small player, anything else a small card of its name; a video plays only when pressed. A click opens
- *  it the one way; a file since deleted says so. */
+ *  it the one way; a file since deleted says so. A video or a sound holds a preview address and a player only near the view (a screen's height around), or once pressed. */
 export function Placed({ files }: { readonly files: readonly ArtifactRef[] }): ReactNode {
+	const [near, setNear] = useState(false);
+	const ref = useRef<HTMLDivElement>(null);
+	useEffect(() => ((o) => (o.observe(ref.current!), () => o.disconnect()))(new IntersectionObserver(([e]) => setNear(e!.isIntersecting), { rootMargin: "100% 0px" })), []);
 	return (
-		<div className="placed" data-kind="placed" onLoadCapture={tall} onLoadedMetadataCapture={tall}>
-			{files.map((a) => (a.kind === "image" ? <Thumb key={a.id} a={a} big /> : a.kind === "media" ? <Media key={a.id} focus={focusOf(a)} /> : <Card key={a.id} a={a} />))}
+		<div className="placed" data-kind="placed" ref={ref} onLoadCapture={tall} onLoadedMetadataCapture={tall}>
+			{files.map((a) => (a.kind === "image" ? <Thumb key={a.id} a={a} big /> : a.kind === "media" ? <Media key={a.id} focus={focusOf(a)} near={near} /> : <Card key={a.id} a={a} />))}
 		</div>
 	);
 }
@@ -188,10 +197,10 @@ const tall = (e: SyntheticEvent): void => {
 };
 
 /** A video shows its frame, one play mark and its length until it is pressed; then it plays in place with the browser's controls. */
-function Media({ focus }: { readonly focus: string }): ReactNode {
-	const { url, why } = usePreview(useContext(KeyContext), focus, true);
+function Media({ focus, near }: { readonly focus: string; readonly near: boolean }): ReactNode {
 	const [gone, setGone] = useState(false);
 	const [on, setOn] = useState(false);
+	const got = usePreview(useContext(KeyContext), focus, near || on), { why } = got, url = near || on ? got.url : null;
 	const [length, setLength] = useState("");
 	if (gone || why !== null) return <span className="pl-media gone" data-placed={focus}>{t.imageGone}</span>;
 	if (/\.(mp3|wav|m4a|ogg|flac)$/i.test(focus)) return url === null ? <span className="pl-audio" /> : <audio className="pl-audio" data-placed={focus} src={url} controls preload="metadata" onError={() => setGone(true)} />;
@@ -199,8 +208,8 @@ function Media({ focus }: { readonly focus: string }): ReactNode {
 		<span className="pl-vid" data-placed={focus}>
 			{url === null ? <span className="pl-video" /> : <video className="pl-video" src={`${url}#t=0.001`} controls={on} preload="metadata" onError={() => setGone(true)} onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(clock(e.currentTarget.duration * 1000))} />}
 			{on || url === null ? null : (
-				<button className="pl-play" data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={(e) => { const v = e.currentTarget.previousElementSibling as HTMLVideoElement; setOn(true); void v.play(); requestAnimationFrame(() => v.focus()); }}>
-					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="rgba(17,17,19,.6)" /><path d="M9.5 7.5 17 12l-7.5 4.5z" fill="#fff" /></svg>
+				<button className="pl-play" data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={(e) => { const v = e.currentTarget.previousElementSibling as HTMLVideoElement; setOn(true); v.controls = true; void v.play(); v.focus(); }}>
+					<svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="rgba(17,17,19,.6)" /><path d="M9.5 7.5 17 12l-7.5 4.5z" fill="#fff" /></svg>
 					{length === "" ? null : <span>{length}</span>}
 				</button>
 			)}

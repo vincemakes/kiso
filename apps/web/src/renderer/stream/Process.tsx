@@ -13,8 +13,8 @@ import { useSteps } from "../state/steps.js";
 import { useNamed } from "../state/kisopages.js";
 import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
-import { artifactsOf, PinnedContext, Thumbs } from "./Artifacts.js";
-import { PlacedContext, RunContext, WorkContext } from "./links.js";
+import { artifactsOf, PinnedContext, PlacedContext, Thumbs } from "./Artifacts.js";
+import { RunContext, WorkContext } from "./links.js";
 import { PageCard } from "./PageCard.js";
 import { SessionCard } from "./SessionCard.js";
 import { AskCard } from "./AskCard.js";
@@ -162,8 +162,8 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
  * thinking alone (thinking before narration) has no line of its own, unless it is where the run is now.
  */
 export function Process({ turn, items, tasks, onAnswer, interrupted = false }: Props): ReactNode {
-	const live = turn.phase === "running" && !interrupted;
 	const placed = useContext(PlacedContext);
+	const live = turn.phase === "running" && !interrupted;
 	// ADR-0062: a start_session call is drawn as its card or its line, after its group and never folded into it
 	const isMessage = (s: (typeof segments)[number] | undefined): boolean => s?.kind === "line" && s.item.kind === "peer" && s.item.event === "message";
 	// ADR-0062 § 10c: an ask_user call waiting for its answer is its question card, out of the group, once its questions are in (a

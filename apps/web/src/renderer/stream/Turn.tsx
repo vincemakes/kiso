@@ -5,13 +5,12 @@ import { split, type Ask, type Turn as TurnModel } from "../state/model.js";
 import { Answer, CopyButton } from "./Answer.js";
 import { MeAttachments } from "./Attachments.js";
 import { Approval } from "./Approval.js";
-import { ForkContext, OursContext, PlacedContext, RunContext, WorkContext } from "./links.js";
+import { ForkContext, OursContext, RunContext, WorkContext } from "./links.js";
 import { madeIn, placedIn } from "../rail/derive.js";
 import { RootContext } from "./root.js";
-import type { ArtifactRef } from "../../shared/frames.js";
 import { useNow } from "./useNow.js";
 import { Process } from "./Process.js";
-import { focusOf, nameOf, Picture } from "./Artifacts.js";
+import { focusOf, nameOf, Picture, PlacedContext } from "./Artifacts.js";
 import { artifactIcon, Check, Copy, Fork, I, Warn } from "./Icons.js";
 import { spanOf, type Held } from "../state/wait.js";
 import { useOpenArtifact } from "./Lightbox.js";
@@ -70,9 +69,8 @@ function ReplyActs({ turn, text }: { readonly turn: TurnModel; readonly text: st
 	);
 }
 
-/** What the run made, by the Outputs' rule, once each and in the order reached, after its answer, but for what its words named and drew
- *  in place; opened the one way. */
-function Made({ turn, placed }: { readonly turn: TurnModel; readonly placed: ReadonlyMap<string, readonly ArtifactRef[]> }): ReactNode {
+/** What the run made, by the Outputs' rule, once each and in the order reached, after its answer, but what its words drew in place; opened the one way. */
+function Made({ turn, placed }: { readonly turn: TurnModel; readonly placed: ReturnType<typeof placedIn> }): ReactNode {
 	const open = useOpenArtifact();
 	const drawn = new Set([...placed.values()].flat().map(focusOf));
 	const made = madeIn(turn, useContext(OursContext)).filter((a) => !drawn.has(focusOf(a)));

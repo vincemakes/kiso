@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { t } from "../i18n/index.js";
 import { useOpenTab } from "../panels/context.js";
 import { previewUrl } from "../state/panels.js";
-import type { ArtifactRef } from "../../shared/frames.js";
 
 /**
  * Links and file chips in narration and the answer. An outside http(s) link opens in a new browser tab; a link to
@@ -19,8 +18,6 @@ export const WorkContext = createContext("");
 export const RunContext = createContext("");
 /** What the Work made (rail/derive.ts oursOf), for its answers' chips. */
 export const OursContext = createContext<ReadonlySet<string>>(new Set());
-/** The finished files a run's words name first, by the text that names them (rail/derive.ts placedIn). */
-export const PlacedContext = createContext<ReadonlyMap<string, readonly ArtifactRef[]>>(new Map());
 /** Fork the Work in front at a run's end (the seq of its `terminal`); null where forking is not offered. */
 export const ForkContext = createContext<((atSeq: number) => void) | null>(null);
 
