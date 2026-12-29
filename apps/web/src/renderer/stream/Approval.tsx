@@ -49,7 +49,7 @@ function summary(ask: Ask): string {
 }
 
 /** An approval, as its own card. It is never folded into the process while open. */
-export function Approval({ ask, items, onAnswer }: { readonly ask: Ask; readonly items?: readonly Item[]; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
+export function Approval({ ask, items, onAnswer }: { readonly ask: Ask; readonly items?: readonly Item[]; readonly onAnswer: ((decisionId: string, allow: boolean, reason?: string) => void) | null }): ReactNode {
 	const [sent, setSent] = useState(false);
 	const session = useContext(WorkContext);
 	const named = useNamed(session, ask.name === "browser" ? ask.callId : undefined);

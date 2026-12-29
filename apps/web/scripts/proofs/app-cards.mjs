@@ -4,7 +4,7 @@
 // whose keys can be pressed. One question per app, with three choices (two for a look-only app); a step that is asked every time says
 // it in a title and one sentence, with no mono block; the picture card's key is Show; an app's own words are text, never markup; one-line
 // notes; and Settings' Your apps. Without the bridge none of it is drawn. Screenshots go outside the repository.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checker, clientFor, launchApp, pageUrl, scratch, sleep, startChrome, waitUntil } from "./lib.mjs";
 
@@ -99,8 +99,13 @@ check(await q(`[...document.querySelectorAll("[data-kind=ask] button")].every((b
 await app.shotBoth("app-cards-1-look-only");
 await emit([{ call: "c1", ...NUMBERS, act: "open", level: "use" }, { call: "k1", ...NUMBERS, act: "open", level: "use" }]);
 a = await waitUntil(async () => (await ask())?.keys.length === 3, 5_000) && (await ask());
-check(a.title === "Let Kiso use Numbers?" && a.keys.join("|") === "Allow in this conversation|Look only|Don't allow" && a.img === ICON && !a.pre, `once per app: three choices, with the app's own icon (${JSON.stringify({ ...a, ...(a?.img ? { img: a.img.slice(0, 22) } : {}), ...(a?.icon ? { icon: a.icon.slice(0, 22) } : {}) })})`);
+check(a.title === "Let Kiso use Numbers?" && (await q(`document.querySelector("[data-kind=ask] [data-field=adhoc]") === null`)) && a.keys.join("|") === "Allow in this conversation|Look only|Don't allow" && a.img === ICON && !a.pre, `once per app: three choices, with the app's own icon (${JSON.stringify({ ...a, ...(a?.img ? { img: a.img.slice(0, 22) } : {}), ...(a?.icon ? { icon: a.icon.slice(0, 22) } : {}) })})`);
 await app.shotBoth("app-cards-2-question");
+// an app signed ad hoc: the same question, and the owner's line under it (main's ADHOC_LINE, word for word)
+const ADHOC = "This app has no developer signature, so macOS can't tell who made it. Allow it only if you built it or trust it.";
+await emit([{ call: "c1", ...NUMBERS, act: "open", level: "use" }, { call: "k1", ...NUMBERS, act: "open", level: "use", adhoc: true, no: "NO-REASON" }]);
+check(await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=adhoc]")?.innerText === ${JSON.stringify(ADHOC)}`), 5_000) && (await ask()).keys.join("|") === "Allow in this conversation|Look only|Don't allow", "an app signed ad hoc: the same three choices, and the line that says so");
+await app.shotBoth("app-cards-2b-adhoc");
 await emit([{ call: "k1", ...NUMBERS, act: "click", name: "Delete", why: 'its name says "Delete", on a document that is not Kiso\'s copy' }]);
 a = await waitUntil(async () => (await ask())?.kind === "step", 5_000) && (await ask());
 check(a.title === 'Allow Kiso to click "Delete" in Numbers?' && a.keys.join("|") === "Allow once|Deny" && !a.pre && a.say === 'Kiso asks every time before a step like this: its name says "Delete", on a document that is not Kiso\'s copy.', `a step asked every time, with no picture: the title and one sentence say it (${JSON.stringify({ ...a, ...(a?.img ? { img: a.img.slice(0, 22) } : {}), ...(a?.icon ? { icon: a.icon.slice(0, 22) } : {}) })})`);
@@ -164,5 +169,15 @@ await plainTab.evaluate(`(document.querySelector("[data-act=settings]").click(),
 await sleep(800);
 check((await plainTab.evaluate(`document.querySelector("[data-act=apps]") === null && document.querySelector("[data-act=apps-setup]") === null`)) === true, "and Settings has no Your apps");
 await plainTab.close();
+// Don't allow on an ad hoc app's question: main's own sentence is what the model reads of the no
+await app.cdp("Page.navigate", { url: "about:blank" });
+await app.cdp("Page.navigate", { url: pageUrl(app.host(), { session: "apps" }) });
+await waitUntil(() => q(`window.__kiso !== undefined && document.querySelector("[data-kind=ask]") !== null`), 20_000);
+await emit([{ call: "k1", ...NUMBERS, act: "open", level: "use", adhoc: true, no: "The person did not allow Numbers, which has no developer signature." }]);
+await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=adhoc]") !== null`), 5_000);
+await q(`(document.querySelector("[data-kind=ask] [data-act=deny]").click(), true)`);
+// what the model reads of the denied call is on the host's own log
+const logged = () => readdirSync(data, { recursive: true }).some((f) => { try { return readFileSync(join(data, String(f)), "utf8").includes("The person did not allow Numbers, which has no developer signature."); } catch { return false; } });
+check(await waitUntil(async () => logged(), 8_000), "Don't allow sends main's sentence with the no, as the browser's steps send theirs");
 await app.close();
 verdict();

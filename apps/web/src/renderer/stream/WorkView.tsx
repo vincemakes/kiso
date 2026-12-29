@@ -322,7 +322,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{turns.length > 0 ? lead : null}
 					<OursContext.Provider value={ours.current}>
 					{turns.map((turn, i) => (
-						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} last={i === turns.length - 1} />
+						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow, reason) => void session.approve(id, allow, reason)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} last={i === turns.length - 1} />
 					))}
 					</OursContext.Provider>
 					{session.pending().map((w) => (

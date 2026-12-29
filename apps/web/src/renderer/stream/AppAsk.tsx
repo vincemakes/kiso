@@ -16,7 +16,7 @@ export const AppIcon = ({ apps, app }: { readonly apps: AppWork | undefined; rea
  * look-only app has no Look only), or for one step that is asked every time (Allow once, Deny). The level goes to main before the yes:
  * the answer itself stays a yes or a no. No mono block: the title and one sentence say it.
  */
-export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonly ask: Ask; readonly app: AppNamed; readonly apps: AppWork | undefined; readonly work: string | undefined; readonly items?: readonly Item[]; readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null }): ReactNode {
+export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonly ask: Ask; readonly app: AppNamed; readonly apps: AppWork | undefined; readonly work: string | undefined; readonly items?: readonly Item[]; readonly onAnswer: ((decisionId: string, allow: boolean, reason?: string) => void) | null }): ReactNode {
 	const [sent, setSent] = useState(false);
 	// an app's question carries its level (use: three answers; look, a look-only app: two); a file outside the folder alone is a yes or a no
 	const grant = app.act === "open" && app.level !== undefined, look = app.level === "look", file = line(app.copy?.split("/").at(-1) ?? "", 60);
@@ -24,7 +24,7 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 	const answer = async (allow: boolean, level?: "look" | "use"): Promise<void> => {
 		setSent(true);
 		if (level !== undefined && work !== undefined) await window.kisoBrowser?.call({ op: "computer-level", work, call: ask.callId, level }).catch(() => undefined);
-		onAnswer?.(ask.decisionId, allow);
+		onAnswer?.(ask.decisionId, allow, allow ? undefined : app.no);
 	};
 	const title = grant ? fmt(look ? t.app.look : t.app.use, { app: name }) : app.act === "open" ? fmt(t.app.file, { file, app: name }) : fmt(app.name === undefined ? t.app.actBare : t.app.act, { act: t.app.acts[app.act] ?? app.act, name: `"${line(app.name ?? "")}"`, app: name });
 	const say = grant ? `${look ? fmt(t.app.lookOnly, { app: name }) : ""}${app.outside === true ? fmt(t.app.fileToo, { file }) : ""}${t.app.say}` : app.act === "open" ? t.app.fileSay : app.why === undefined ? "" : fmt(t.app.plain, { why: line(app.why, 160) });
@@ -53,6 +53,7 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 				</div>
 			)}
 			{say === "" || (shot !== undefined && !grant) ? null : <div className="cu-say">{say}</div>}
+			{grant && app.adhoc === true ? <div className="cu-say" data-field="adhoc">{t.app.adhoc}</div> : null}
 			{grant && !here ? <div className="cu-say" data-field="at-mac">{t.app.atMac}</div> : grant ? [key(look ? t.app.allowLook : t.app.allow, true, look ? "look" : "use", "allow", true), look ? null : key(t.app.lookBtn, true, "look", "look"), key(t.app.no, false, undefined, "deny")] : [key(t.app.once, true, undefined, "allow", true), key(t.deny, false, undefined, "deny")]}
 		</div>
 	);

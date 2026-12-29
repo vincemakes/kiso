@@ -16,6 +16,9 @@ export interface AppNamed {
 	/** `open` with a file: its whole path; `outside`, when it is outside the conversation's folder (asked even for an app allowed) */
 	readonly copy?: string;
 	readonly outside?: true;
+	/** signed ad hoc: the card says so (main's ADHOC_LINE, word for word), and `no` is what the model reads of a Don't allow */
+	readonly adhoc?: true;
+	readonly no?: string;
 	readonly waiting?: true;
 	/** the app is not one Kiso may use, and why */
 	readonly refused?: string;

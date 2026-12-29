@@ -24,7 +24,7 @@ interface Props {
 	/** the run was cut off with the host */
 	readonly interrupted: boolean;
 	/** null while what is drawn is from before a switch away: the approval cards are shown, and cannot be answered yet */
-	readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null;
+	readonly onAnswer: ((decisionId: string, allow: boolean, reason?: string) => void) | null;
 	/** ADR-0062 § 10b: the last line can be taken back (null: it is running, so the button waits) */
 	readonly onRewind?: (() => void) | null;
 	/** the run is held because the model sent nothing, again: the person's choice */
