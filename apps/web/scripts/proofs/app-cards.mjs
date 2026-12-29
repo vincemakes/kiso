@@ -83,6 +83,12 @@ check(ring === "15.625%,12.5%,12.5%,7.5%" && (await ask()).say === "" && !(await
 await app.shotBoth("app-cards-3b-always-asks-picture");
 await emit([{ call: "k1", ...NUMBERS, act: "click", name: "Delete", why: "x", picture: { call: "c4", width: 640, height: 400 }, frame: [100, 50, 80, 30] }]);
 check(await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=app-picture]") !== null && document.querySelector("[data-kind=ask] .cu-ring") === null`), 5_000), "with no window size, the picture and no ring");
+const rings = () => q(`[...document.querySelectorAll("[data-kind=ask] .cu-ring")].map((r) => [r.classList.contains("cu-at") ? "dot" : "box", r.style.left, r.style.top].join(" ")).join(" | ")`);
+await emit([{ call: "k1", ...NUMBERS, act: "click", why: "x", picture: { call: "c4", width: 640, height: 400 }, at: [320, 100] }]);
+check(await waitUntil(async () => (await rings()) === "dot 50% 25%", 5_000), `a click at a point: a small ring there, in the picture's pixels, with no window size (${await rings()})`);
+await emit([{ call: "k1", ...NUMBERS, act: "drag", why: "x", picture: { call: "c4", width: 640, height: 400, window: [320, 200] }, ends: [{ frame: [16, 20, 32, 10] }, { at: [480, 300] }] }]);
+check(await waitUntil(async () => (await rings()) === "box 5% 10% | dot 75% 75%", 5_000) && (await ask()).title === "Allow Kiso to drag in Numbers?", `a drag: both ends, in order (${await rings()})`);
+await app.shotBoth("app-cards-3c-drag");
 await emit([{ call: "k1", ...NUMBERS, act: "open", copy: "/plans/Plan.numbers", outside: true }]);
 a = await waitUntil(async () => (await ask())?.title.startsWith("Let Kiso open a copy"), 5_000) && (await ask());
 check(a.title === "Let Kiso open a copy of Plan.numbers in Numbers?" && a.keys.join("|") === "Allow once|Deny" && a.say.startsWith("It is outside this conversation's folder."), `a file outside the folder, for an app already allowed: a yes or a no for that file (${JSON.stringify(a)})`);

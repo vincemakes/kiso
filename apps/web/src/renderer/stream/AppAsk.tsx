@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { fmt, t } from "../i18n/index.js";
 import type { AppNamed, AppWork } from "../state/computer.js";
 import type { Ask, Item } from "../state/model.js";
@@ -30,7 +30,11 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 	const say = grant ? `${look ? fmt(t.app.lookOnly, { app: name }) : ""}${app.outside === true ? fmt(t.app.fileToo, { file }) : ""}${t.app.say}` : app.act === "open" ? t.app.fileSay : app.why === undefined ? "" : fmt(t.app.plain, { why: line(app.why, 160) });
 	// the look's own picture, with the control ringed where it is; with no window size, the picture alone, and with no picture, the sentence
 	const shot = app.picture === undefined ? undefined : items.flatMap((i) => (i.kind === "step" && i.callId === app.picture!.call ? (i.output?.artifacts ?? []) : [])).find((a) => a.kind === "image");
-	const [w, h] = app.picture?.window ?? [0, 0], f = app.frame;
+	// a frame is in the window's points (no ring without its size); a point is in the picture's own pixels
+	const [w, h] = app.picture?.window ?? [0, 0], [pw, ph] = [app.picture?.width ?? 0, app.picture?.height ?? 0];
+	const box = (f: readonly number[]): CSSProperties | null => (w > 0 && h > 0 ? { left: `${(f[0]! / w) * 100}%`, top: `${(f[1]! / h) * 100}%`, width: `${(f[2]! / w) * 100}%`, height: `${(f[3]! / h) * 100}%` } : null);
+	const dot = (p: readonly number[]): CSSProperties | null => (pw > 0 && ph > 0 ? { left: `${(p[0]! / pw) * 100}%`, top: `${(p[1]! / ph) * 100}%` } : null);
+	const rings = [...(app.ends ?? []), ...(app.frame !== undefined ? [{ frame: app.frame }] : []), ...(app.at !== undefined ? [{ at: app.at }] : [])].map((e) => ((style) => style && { dot: !("frame" in e), style })("frame" in e ? box(e.frame) : dot(e.at)));
 	const key = (label: string, allow: boolean, level: "look" | "use" | undefined, act: string, pri = false): ReactNode => (
 		<button className={`btn${pri ? " pri" : ""}`} disabled={sent || onAnswer === null} onClick={() => void answer(allow, level)} data-act={act}>
 			{label}
@@ -45,7 +49,7 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 			{shot === undefined ? null : (
 				<div className="cu-pic" data-field="app-picture">
 					<Picture focus={focusOf(shot)} className="cu-img" />
-					{f === undefined || w <= 0 || h <= 0 ? null : <i className="cu-ring" style={{ left: `${(f[0] / w) * 100}%`, top: `${(f[1] / h) * 100}%`, width: `${(f[2] / w) * 100}%`, height: `${(f[3] / h) * 100}%` }} />}
+					{rings.map((r, i) => (r === null ? null : <i key={i} className={`cu-ring${r.dot ? " cu-at" : ""}`} style={r.style} />))}
 				</div>
 			)}
 			{say === "" || (shot !== undefined && !grant) ? null : <div className="cu-say">{say}</div>}

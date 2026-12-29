@@ -22,6 +22,9 @@ export interface AppNamed {
 	/** a step asked every time: the look whose picture it acts on (`call`), and the target's frame, both in the window's points */
 	readonly picture?: { readonly call: string; readonly width: number; readonly height: number; readonly window?: readonly [number, number] };
 	readonly frame?: readonly [number, number, number, number];
+	/** a click at a point: in the picture's pixels; a drag's two ends, each a frame in window points or a point in picture pixels */
+	readonly at?: readonly [number, number];
+	readonly ends?: readonly ({ readonly frame: readonly [number, number, number, number] } | { readonly at: readonly [number, number] })[];
 }
 export interface AppWork {
 	readonly named: readonly AppNamed[];

@@ -58,3 +58,4 @@
 .ask .cu-pic { position: relative; margin: 10px 0 12px; max-width: 560px; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 .5px var(--line); }
 .ask .cu-pic .cu-img { display: block; width: 100%; height: auto; }
 .ask .cu-ring { position: absolute; border-radius: 6px; box-shadow: 0 0 0 3px var(--amber); }
+.ask .cu-ring.cu-at { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; }
