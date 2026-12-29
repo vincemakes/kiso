@@ -224,7 +224,7 @@ const guided = async (n, move) => {
 				return false;
 			});
 			page.took = allowed && !page.fallback && page.drags > 0;
-			records[step] = page;
+			records[`step ${n}, ${LIST[step]}`] = page;
 			keep();
 			console.log(`MEASURE ${LIST[step]}: ${!allowed ? "not allowed" : page.took ? `took the drop (${page.drags} drag(s)${page.asked ? ", macOS asked for the password" : ""})` : page.fallback ? "did not take the drop; allowed by + or in the list" : "allowed with no drag seen"}`);
 			check(page.took, `${LIST[step]} takes the drop from Kiso's bar`);
