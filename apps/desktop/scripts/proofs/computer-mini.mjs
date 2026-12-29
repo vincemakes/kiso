@@ -415,7 +415,8 @@ if (from === 1) {
 		// E3: right and double click, a point, a drag. Points and right clicks go only with a proof's flags (they answer NOT_BUILT to
 		// the model's tool until this sitting has shown them); a point is in the picture's own pixels. The front app as macOS's own
 		// lsappinfo says it (no permission), before and after
-		const front = () => sh("lsappinfo", ["info", "-only", "name", sh("lsappinfo", ["front"]).stdout.trim()]).stdout.trim();
+		// by bundle id, not name: names are localized (the mini's Preview is not called Preview)
+		const front = () => /bundleID="([^"]*)"/.exec(sh("lsappinfo", ["info", sh("lsappinfo", ["front"]).stdout.trim()]).stdout)?.[1] ?? "unread";
 		await part("right and double click, a point, a drag", async () => {
 			const pressed = (l) => Number(/pressed (\d+)/.exec((l?.rows ?? []).map((x) => `${x.label} ${x.value}`).join(" "))?.[1] ?? -1);
 			const was = front();
@@ -472,7 +473,7 @@ if (from === 1) {
 			await part(`the front app, ${kind}`, async () => {
 				start();
 				await sleep(4_000);
-				if (front() === name) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
+				if (front() === id) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
 				const was = front();
 				await call({ call: "grant", bundle_id: id, level: "use", adhoc: true });
 				let p = { ok: false };
