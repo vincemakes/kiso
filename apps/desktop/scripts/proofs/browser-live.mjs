@@ -195,6 +195,7 @@ await post("run", { input: "Place a test order on the page and tell me if anythi
 const answered = new Set();
 const done = await waitUntil(async () => {
 	const now = await state();
+	if (now === undefined) return false; // not read this time: asked again
 	for (const q of now.pendingApprovals ?? []) if (!answered.has(q.decisionId)) (answered.add(q.decisionId), await post("approve", { decisionId: q.decisionId, allow: true }));
 	return steps.length === 0 && now.running === false;
 }, 120_000, 200);

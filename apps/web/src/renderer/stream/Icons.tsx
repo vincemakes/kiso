@@ -88,6 +88,7 @@ export const I = {
 	md: i16(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 15V9l2.5 3L12 9v6M16 9v6M14 13l2 2 2-2" /></>),
 	check: i16(<path d="M5 12.5 10 17l9-10" />),
 	computer: i16(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>),
+	clock: i16(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>),
 	warn: i16(<path d="M12 4 2.5 20h19L12 4ZM12 10v4M12 17.5v.01" />),
 	external: i16(<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />),
 	clip: i16(<path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />),
