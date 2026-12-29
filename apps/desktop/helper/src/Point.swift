@@ -106,6 +106,7 @@ enum Point {
 	/// Apps that brought themselves to the front on a posted event: no more points for them while this helper runs.
 	private static let lock = NSLock()
 	nonisolated(unsafe) private static var activates: Set<pid_t> = []
+	nonisolated(unsafe) static var trial: Set<String> = []
 	static func refused(_ pid: pid_t) -> Bool { lock.lock(); defer { lock.unlock() }; return activates.contains(pid) }
 
 	/// Waits, at most `within`, for the person to pause (no key, modifier or button held, nothing for half a second): true once they have.
@@ -133,7 +134,20 @@ enum Point {
 	static func post(_ events: [CGEvent], pid: pid_t, gate: Gate, effect: String) -> [String: Any] {
 		if !pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
+		// without macOS's leave to post events they are dropped without a word (a per-app Accessibility grant, the lab 2026-12-29)
+		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer send clicks: this needs Accessibility for Kiso Computer itself, not only for chosen apps."]) }
 		guard gate.claim() else { return Act.notSent }
+		let trial = Point.trial, window = Int(events.first?.getIntegerValueField(.mouseEventWindowUnderMousePointer) ?? 0)
+		let send = { (e: CGEvent) in if !(trial.contains("sky") && Behind.post(e, pid: pid)) { e.postToPid(pid) } }
+		let back = trial.contains("focus") ? Behind.borrow(pid: pid, window: window, front: front?.processIdentifier) : nil
+		defer { back?() }
+		if trial.contains("focus") && back == nil { return Act.fail("REFUSED", ["why": "behind_unavailable", "result": "not_sent", "test": Behind.test]) }
+		if trial.contains("focus") { Thread.sleep(forTimeInterval: 0.03) }
+		if trial.contains("fields"), let first = events.first, let moved = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: first.location, mouseButton: .left) {
+			for f in [CGEventField.mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent] { moved.setIntegerValueField(f, value: first.getIntegerValueField(f)) }
+			send(moved); Thread.sleep(forTimeInterval: 0.03)
+		}
+		var number: Int64 = 0
 		// a stop between events leaves no button down: the open down gets its up, where it was pressed
 		let stopped = { (i: Int, out: [String: Any]) -> [String: Any] in
 			if let up = ending(Array(events.prefix(i))) { up.postToPid(pid) }
@@ -142,8 +156,12 @@ enum Point {
 		for (i, e) in events.enumerated() {
 			if i > 0 && gate.isCancelled { return stopped(i, Act.fail("CANCELLED", ["result": "uncertain", "sent": i, "message": "Stopped part way; no button was left down."])) }
 			let sent = Date()
-			e.postToPid(pid)
-			Thread.sleep(forTimeInterval: 0.02)
+			if trial.contains("fields") {
+				if [.leftMouseDown, .rightMouseDown].contains(e.type) { number += 1 }
+				e.setIntegerValueField(.mouseEventNumber, value: 0x4b00 + number)
+			}
+			send(e)
+			Thread.sleep(forTimeInterval: trial.contains("fields") && [.leftMouseDown, .rightMouseDown].contains(e.type) ? 0.06 : 0.02)
 			if NSWorkspace.shared.frontmostApplication?.processIdentifier != front?.processIdentifier {
 				// the app took the front by itself: the person's app is put back, and this app gets no more points
 				lock.lock(); activates.insert(pid); lock.unlock()
@@ -218,6 +236,8 @@ enum Point {
 		guard proof.contains("events") else { return notYet }
 		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
 		let uncovered = proof.contains("uncovered")
+		trial = Set(proof).intersection(["fields", "focus", "sky"])   // a lab's measure only: which parts a point behind needs
+		if proof.contains("selftest") { return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test]) }
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
 		let window = frame(page.window), list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
