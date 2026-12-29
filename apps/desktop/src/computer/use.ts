@@ -43,12 +43,16 @@ export interface ComputerNamed {
 	/** E3: a click's point, in the picture's pixels (a small ring); a drag's two ends, each a frame or a point */
 	readonly at?: readonly [number, number];
 	readonly ends?: readonly ({ readonly frame: readonly [number, number, number, number] } | { readonly at: readonly [number, number] })[];
+	/** an app signed ad hoc (no developer signature): its card says so in a line of its own; `no`, what the model reads if the person says no */
+	readonly adhoc?: true;
+	readonly no?: string;
 }
 type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; refused: string | null };
 /** `copy`: the path of Kiso's copy it was opened for; `ours`: its window shows that document (AXDocument), never guessed; `button`: the
  *  window's default button in the last look */
 interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
-interface Need { readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
+/** `adhoc`: the cdhash of the build the person is asked about, which alone the grant covers */
+interface Need { readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
 export interface UseOptions {
 	readonly connect: () => Promise<HelperLink | { failed: string }>;
 	/** the permission guide, until both permissions are on: true when they are */
@@ -66,6 +70,10 @@ const WHY: Readonly<Record<string, string>> = { person_active: "the person is us
 /** a drag's end, or a point, as the model gave it: an entry, or a point in the picture's pixels (the helper places it) */
 const end = (v: unknown): unknown => (typeof v === "string" ? Number(v.replace(/^e/, "")) : v);
 const REFUSED: Readonly<Record<string, string>> = { kiso: "it is Kiso", developer_tools: "it runs code", browser: "it is a web browser, and the model has `browser`", system: "it changes the Mac's settings", secrets: "it holds passwords or money", unsigned: "nobody we can name signed it", adhoc_not_asked: "it is signed ad hoc" };
+/** the line an ad hoc app's card adds (the owner's words, 2026-12-29), and what the model reads after a no, or of a new build */
+export const ADHOC_LINE = "This app has no developer signature, so macOS can't tell who made it. Allow it only if you built it or trust it.";
+const adhocNo = (app: string): string => `The person did not allow ${app}, which has no developer signature. Do not ask for it again in this conversation: go on without it, or say so in your answer.`;
+const rebuilt = (app: string): string => `Nothing was done: ${app} is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.`;
 const run = (args: readonly string[]): Promise<void> => new Promise((done) => execFile("/usr/bin/open", [...args], { env: { PATH: "/usr/bin:/bin" } }, () => done()));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const no = (text: string): BrowserReply => ({ text, error: "refused" });
@@ -152,9 +160,11 @@ export class ComputerUse {
 	}
 
 	/** An app that does not run, from its bundle on disk: undefined when the helper cannot say (one older than `judge`), null when there is none. */
-	async #judge(name: string): Promise<App | null | undefined> {
-		const a = await this.#call({ call: "judge", name });
-		return a.ok ? { name: named(String(a["name"])), bundle_id: String(a["bundle_id"]), at_most: a["at_most"] as App["at_most"], refused: (a["refused"] as string | null) ?? null } : a.error === "NOT_FOUND" ? null : undefined;
+	async #judge(by: { name: string } | { bundle_id: string }): Promise<(App & { adhoc?: string }) | null | undefined> {
+		const a = await this.#call({ call: "judge", ...by });
+		// `adhoc`: the bundle's cdhash when it is signed ad hoc (a helper older than the field never says so, and refuses its grant)
+		const adhoc = a["signature"] === "adhoc" && typeof a["cdhash"] === "string" ? { adhoc: a["cdhash"] } : {};
+		return a.ok ? { name: named(String(a["name"])), bundle_id: String(a["bundle_id"]), at_most: a["at_most"] as App["at_most"], refused: (a["refused"] as string | null) ?? null, ...adhoc } : a.error === "NOT_FOUND" ? null : undefined;
 	}
 
 	#say(work: string, named: ComputerNamed): void {
@@ -178,7 +188,8 @@ export class ComputerUse {
 		if (action === "open") {
 			const name = named(String(input["app"]));
 			// one that does not run is judged from its bundle on disk (the helper's `judge`), so it is refused before it is asked or started
-			const app = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name) ?? (await this.#judge(name));
+			const running = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
+			const app: (App & { adhoc?: string }) | null | undefined = running ?? (await this.#judge({ name }));
 			if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
 			if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
 			// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
@@ -189,10 +200,13 @@ export class ComputerUse {
 			if (granted && !outside) return {};
 			const who = app?.name ?? name, where = doc === undefined ? "" : `a copy of ${doc.full}, outside this conversation's folder`;
 			if (!this.#present()) return { refused: granted ? `Nothing was done: ${where.replace(/^a copy of /, "")} is asked first, and only a person at this Mac can allow it. Nobody is at it now: do it another way.` : away(who) };
-			const seal = JSON.stringify(["open", name.toLowerCase(), doc?.full]);
+			// a new grant of an app signed ad hoc: asked with a line of its own, for this build only (its cdhash, in the seal too)
+			const adhoc = granted || app == null ? undefined : (running !== undefined ? await this.#judge({ bundle_id: app.bundle_id }) : app)?.adhoc;
+			const seal = JSON.stringify(["open", name.toLowerCase(), doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
 			const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
 			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, named: card };
-			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }) } };
+			const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
+			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
 		}
 		const page = this.#pages.get(String(input["page"]));
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
@@ -247,9 +261,9 @@ export class ComputerUse {
 		return items === undefined ? said(a) : { ...said(a), text: `${said(a).text}\nThe menu:\n${marked(named(page.app), items.map((i) => `${JSON.stringify(i.name)}${i.enabled ? "" : " (off)"}`))}` };
 	}
 
-	async #grant(work: string, bundle: string, level: "look" | "use"): Promise<boolean> {
-		const a = await this.#call({ call: "grant", conversation: work, bundle_id: bundle, level });
-		if (!a.ok) return false;
+	async #grant(work: string, bundle: string, level: "look" | "use", adhoc?: string): Promise<boolean | "rebuilt"> {
+		const a = await this.#call({ call: "grant", conversation: work, bundle_id: bundle, level, ...(adhoc !== undefined ? { adhoc: true, cdhash: adhoc } : {}) });
+		if (!a.ok) return a["why"] === "build_changed" ? "rebuilt" : false;
 		const of = this.#grants.get(work) ?? new Map<string, "look" | "use">();
 		this.#grants.set(work, of.set(bundle, a["level"] as "look" | "use"));
 		return a["level"] === level;
@@ -278,7 +292,9 @@ export class ComputerUse {
 		const key = `${work}\n${call.call ?? ""}`, level = this.#chosen.get(key) ?? "look";
 		this.#asked.delete(key);
 		this.#chosen.delete(key);
-		if (need.grant !== undefined && !(await this.#grant(work, app.bundle_id, level)) && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer refused it.`);
+		const granted = need.grant === undefined ? undefined : await this.#grant(work, app.bundle_id, level, need.adhoc);
+		if (granted === "rebuilt") return no(rebuilt(app.name));
+		if (granted === false && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer refused it.`);
 		if (!this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} is not allowed in this conversation.`);
 		const doc = call.document;
 		let copy: string | undefined;
@@ -295,6 +311,11 @@ export class ComputerUse {
 			a = await this.#call({ call: "open", conversation: work, bundle_id: app.bundle_id });
 			if (a.error !== "NO_WINDOW") break;
 			await sleep(250);
+		}
+		// the app the grant was for has been replaced under its name (a new build): its grant goes, and the next open asks again
+		if (!a.ok && a["why"] === "not_the_app_granted") {
+			this.revoke(work, app.bundle_id);
+			return no(rebuilt(app.name));
 		}
 		if (!a.ok) return said(a);
 		const id = `a${String(a["page"])}`;

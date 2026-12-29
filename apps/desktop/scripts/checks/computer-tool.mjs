@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ComputerTools, DESCRIPTION, OFFERS, PARAMETERS, desktopTools, words, wrongFields } from "../../dist/computer-tool.js";
-import { answerOf, ComputerUse, risk, said } from "../../dist/computer/use.js";
+import { ADHOC_LINE, answerOf, ComputerUse, risk, said } from "../../dist/computer/use.js";
 import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
 
 /** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */
@@ -261,6 +261,55 @@ test("Full access still asks for the app, and for a step that may send; Manual a
 	const r = await plan.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" });
 	assert.match(r.result.content, /plan mode only looks/);
 	assert.ok(!plan.helper.calls.some((c) => c.call === "click"));
+});
+
+test("an app signed ad hoc is asked with a line of its own, for this build only, in every conversation; a signed app is not", async () => {
+	assert.equal(ADHOC_LINE, "This app has no developer signature, so macOS can't tell who made it. Allow it only if you built it or trust it.", "the owner's words, 2026-12-29");
+	const ledger = { name: "Ledger", bundle_id: "app.roundfixture.ledger", at_most: "use", refused: null };
+	const state = { cdhash: "aaa", grantHash: undefined };
+	const list = () => ({ ok: true, apps: [ledger, { name: "Numbers", bundle_id: "com.apple.iWork.Numbers", at_most: "use", refused: null }, { name: "Terminal", bundle_id: "com.apple.Terminal", at_most: "no", refused: "developer_tools" }] });
+	const judge = (r) => (r.bundle_id === ledger.bundle_id ? { ok: true, ...ledger, path: "/Users/x/Ledger.app", signature: "adhoc", cdhash: state.cdhash, running: true } : r.bundle_id === "com.apple.iWork.Numbers" ? { ok: true, name: "Numbers", bundle_id: r.bundle_id, at_most: "use", refused: null, signature: "team", cdhash: null, running: true } : { ok: false, error: "NOT_FOUND" });
+	// the helper as it will be: an ad hoc grant needs `adhoc`, and is refused when the build is not the one asked about
+	const grant = (r) => (r.bundle_id !== ledger.bundle_id ? { ok: true, level: r.level } : r.adhoc !== true ? { ok: false, error: "REFUSED", why: "adhoc_not_asked" } : r.cdhash !== (state.grantHash ?? state.cdhash) ? { ok: false, error: "REFUSED", why: "build_changed" } : ((state.granted = r.cdhash), { ok: true, level: r.level }));
+	const open = (r) => (r.bundle_id === ledger.bundle_id && state.granted !== state.cdhash ? { ok: false, error: "NOT_ALLOWED", why: "not_the_app_granted" } : { ok: true, page: 7 });
+	const w = wired({ answers: { list, judge, grant, open } });
+	const first = await w.step({ action: "open", app: "Ledger" }, "l1");
+	assert.equal(first.verdict, "ask");
+	assert.deepEqual(w.told.at(-1).named.find((n) => n.call === "l1"), { call: "l1", app: "Ledger", bundle: ledger.bundle_id, act: "open", level: "use", adhoc: true, no: "The person did not allow Ledger, which has no developer signature. Do not ask for it again in this conversation: go on without it, or say so in your answer." }, "the card is the same app question, with the line's field and the model's reason for a no");
+	assert.deepEqual(w.helper.calls.find((c) => c.call === "grant"), { call: "grant", conversation: "w", bundle_id: ledger.bundle_id, level: "use", adhoc: true, cdhash: "aaa" }, "the grant names the build that was asked about");
+	assert.match(first.result.content, /^Page a7 of Ledger/);
+	// a signed app: the same card as ever, with no line and no `adhoc`
+	await w.step({ action: "open", app: "Numbers" }, "n1");
+	assert.deepEqual(w.told.at(-1).named.find((n) => n.call === "n1"), { call: "n1", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "open", level: "use" });
+	assert.ok(!w.helper.calls.some((c) => c.call === "grant" && c.bundle_id === "com.apple.iWork.Numbers" && "adhoc" in c), "a signed app's grant does not say ad hoc");
+	// a refused app stays refused above it: no signature is asked for
+	await w.step({ action: "open", app: "Terminal" }, "t1");
+	assert.ok(!w.helper.calls.some((c) => c.call === "judge" && c.bundle_id === "com.apple.Terminal"), "the look-only and refused rules come first");
+	// another conversation is asked again: nothing is remembered past one
+	const other = await w.use.answer("w2", { op: "judge", input: { action: "open", app: "Ledger" }, tier: "default", call: "o1" });
+	assert.equal(other.ask, true, "a second conversation asks again");
+	// the binary swapped under its name: the window is refused, the grant goes, and the next open asks again about the new build
+	state.cdhash = "bbb";
+	const swapped = await w.step({ action: "open", app: "Ledger" }, "l2");
+	assert.equal(swapped.verdict, "allow", "still granted in Kiso's mirror until the helper says otherwise");
+	assert.equal(swapped.result.content, "Nothing was done: Ledger is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.");
+	assert.ok(!w.use.grants().some((g) => g.bundle === ledger.bundle_id), "its grant went");
+	const again = await w.step({ action: "open", app: "Ledger" }, "l3");
+	assert.equal(again.verdict, "ask", "asked again");
+	assert.deepEqual(w.helper.calls.filter((c) => c.call === "grant" && c.bundle_id === ledger.bundle_id).at(-1), { call: "grant", conversation: "w", bundle_id: ledger.bundle_id, level: "use", adhoc: true, cdhash: "bbb" }, "for the new build");
+	assert.match(again.result.content, /^Page a7 of Ledger/);
+	// a yes for one build does not cover another: swapped between the card and its run, nothing is granted
+	const race = wired({ answers: { list, judge, grant, open } });
+	state.cdhash = "ccc";
+	const asked = await race.use.answer("w", { op: "judge", input: { action: "open", app: "Ledger" }, tier: "default", call: "r1" });
+	state.cdhash = "ddd";
+	const ran = await race.use.answer("w", { op: "run", input: { action: "open", app: "Ledger" }, tier: "default", call: "r1", allowed: true, seal: asked.seal });
+	assert.match(ran.text, /what the person said yes to has changed since/);
+	// and swapped between the run's judge and the grant itself: the helper's check says so
+	state.grantHash = "eee";
+	const late = await race.use.answer("w", { op: "run", input: { action: "open", app: "Ledger" }, tier: "default", call: "r2", allowed: true, seal: (await race.use.answer("w", { op: "judge", input: { action: "open", app: "Ledger" }, tier: "default", call: "r2" })).seal });
+	assert.match(late.text, /not the build the person allowed/);
+	assert.ok(!race.helper.calls.some((c) => c.call === "open"), "no window of a build nobody was asked about");
 });
 
 test("refused and look-only apps; a no to the card sends nothing; pay is the person's; text on screen widens nothing", async () => {
