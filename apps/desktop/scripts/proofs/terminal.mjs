@@ -124,7 +124,7 @@ await key("Return");
 await key("D", ["control"]);
 check(!/7a\s+68\s+6f/.test(composing) && (await shows(/e4\s+b8\s+ad\s+e6\s+96\s+87\s+0a/)), `composed text is sent once, when it is committed, and nothing while composing (${JSON.stringify(composing.trim().split("\n").slice(-2).join(" | "))} then ${await tail()})`);
 await run(`bash -c 'printf "\\344\\270\\255\\346\\226\\207abc"; IFS= read -rs -d R -p $(printf "\\033[6n") at; echo; echo "COL\${at#*;}"'`);
-check(await shows(/COL8\b/), "two wide characters take two cells each: the cursor stands at column 8");
+check(await shows(/COL8\b/), `two wide characters take two cells each: the cursor stands at column 8 (${await tail()})`);
 
 // a paste with no bracket: control characters out, and asked
 await run("cat -v");

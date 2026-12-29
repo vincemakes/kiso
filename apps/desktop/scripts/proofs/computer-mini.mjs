@@ -39,13 +39,15 @@ if (process.argv[2] === "setup") {
 	if (!existsSync(B.app)) testApp(lab, apps, "Kiso Proof B", B.id, {}, "testapp2");
 	if (!existsSync(S.app)) testApp(lab, apps, "Kiso Proof S", S.id, {}, "testswiftui");
 	if (!existsSync(E.app)) {
-		// Electron as it ships, with a page of its own: a window with a button and a counter
+		// Electron as it ships, with a page of its own: a window with a button and a counter. It comes to the front when it starts,
+		// even with open -g (the mini, 2026-12-29): the rows put another app in front first
 		sh("cp", ["-R", join(import.meta.dirname, "../../node_modules/electron/dist/Electron.app"), E.app]);
 		mkdirSync(join(E.app, "Contents/Resources/app"), { recursive: true });
 		writeFileSync(join(E.app, "Contents/Resources/app/package.json"), `{"name":"kiso-proof-e","main":"main.js"}\n`);
 		writeFileSync(join(E.app, "Contents/Resources/app/main.js"), `const { app, BrowserWindow } = require("electron");\napp.whenReady().then(() => new BrowserWindow({ width: 360, height: 240, title: "Kiso Proof E" }).loadURL("data:text/html,<p id=n>pressed 0</p><button onclick=\\"n.textContent='pressed '+(++c)\\">Press</button><script>let c=0</script>"));\n`);
 		sh("plutil", ["-replace", "CFBundleIdentifier", "-string", E.id, join(E.app, "Contents/Info.plist")]);
 		sh("plutil", ["-replace", "CFBundleName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
+		sh("plutil", ["-replace", "CFBundleDisplayName", "-string", "Kiso Proof E", join(E.app, "Contents/Info.plist")]);
 		sh("codesign", ["--force", "--deep", "--sign", "-", E.app]);
 	}
 	if (!existsSync(PICTURE)) sh("cp", [join(import.meta.dirname, "../../../web/resources/icon.png"), PICTURE]);
@@ -415,7 +417,8 @@ if (from === 1) {
 		// E3: right and double click, a point, a drag. Points and right clicks go only with a proof's flags (they answer NOT_BUILT to
 		// the model's tool until this sitting has shown them); a point is in the picture's own pixels. The front app as macOS's own
 		// lsappinfo says it (no permission), before and after
-		const front = () => sh("lsappinfo", ["info", "-only", "name", sh("lsappinfo", ["front"]).stdout.trim()]).stdout.trim();
+		// by bundle id, not name: names are localized (the mini's Preview is not called Preview)
+		const front = () => /bundleID="([^"]*)"/.exec(sh("lsappinfo", ["info", sh("lsappinfo", ["front"]).stdout.trim()]).stdout)?.[1] ?? "unread";
 		await part("right and double click, a point, a drag", async () => {
 			const pressed = (l) => Number(/pressed (\d+)/.exec((l?.rows ?? []).map((x) => `${x.label} ${x.value}`).join(" "))?.[1] ?? -1);
 			const was = front();
@@ -472,7 +475,7 @@ if (from === 1) {
 			await part(`the front app, ${kind}`, async () => {
 				start();
 				await sleep(4_000);
-				if (front() === name) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
+				if (front() === id) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
 				const was = front();
 				await call({ call: "grant", bundle_id: id, level: "use", adhoc: true });
 				let p = { ok: false };
