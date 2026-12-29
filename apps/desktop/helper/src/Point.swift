@@ -1,9 +1,9 @@
 // Right and double click, a click at a point, and drag (ADR-0072 §2, PR E3). Accessibility first: a right click is the element's
 // AXShowMenu, a double click its AXOpen. Only where there is no such action, or for a point, mouse events are posted to the app's
 // process (public CGEvent.postToPid, as E2's keys): never to the system, so the pointer never moves. A point is allowed only against
-// the look that carried the picture, in a window that has not moved since, where nothing covers it and Accessibility finds no control
+// the look that carried the picture, in a window that has not moved since, where no window of its own app covers it and Accessibility finds no control
 // there to use instead. Nothing goes while the person holds a key or a button or has just used one; the pointer and the front app are
-// read before and after every event, and if either changed the engine stops and says so. No private call.
+// read before and after every event, and if either changed the engine stops and says so. Private calls only in Behind.swift.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -16,9 +16,11 @@ enum Point {
 		return CGRect(origin: p, size: s)
 	}
 
-	/// The window in front at a screen point: the first on-screen window holding it, the helper's own (its overlay) left out.
-	static func top(at p: CGPoint, in list: [[String: Any]], ignoring own: pid_t) -> (id: Int, owner: String)? {
-		for w in list where (w[kCGWindowOwnerPID as String] as? Int32) != own && (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 {
+	/// The app's window in front at a screen point: its first on-screen window holding it. Only the page's own app covers it (a sheet,
+	/// a popover, a menu, a second window): events go to its process with the window's number, and another app's window over the
+	/// point, the Dock's included, receives none of them (the lab, 2026-12-29).
+	static func top(at p: CGPoint, in list: [[String: Any]], of app: pid_t) -> (id: Int, owner: String)? {
+		for w in list where (w[kCGWindowOwnerPID as String] as? Int32) == app && (w[kCGWindowAlpha as String] as? Double ?? 1) > 0 {
 			guard let b = w[kCGWindowBounds as String] as? [String: Double], (w[kCGWindowOwnerName as String] as? String) != "Window Server" else { continue }
 			if CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p) {
 				return (w[kCGWindowNumber as String] as? Int ?? 0, w[kCGWindowOwnerName as String] as? String ?? "")
@@ -237,7 +239,10 @@ enum Point {
 		// a lab's measure only: whether events reach the page with another app's window over the point (the cover rule left out)
 		let uncovered = proof.contains("uncovered")
 		trial = Set(proof).intersection(["fields", "focus", "sky"])   // a lab's measure only: which parts a point behind needs
-		if proof.contains("selftest") { return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test]) }
+		if proof.contains("selftest") {
+			let asked = proof.contains("askpost") ? CGRequestPostEventAccess() : nil   // a lab's one ask, on the person's yes
+			return Act.fail("REFUSED", ["why": "selftest", "test": Behind.test, "asked": asked as Any])
+		}
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
 		let window = frame(page.window), list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -250,11 +255,11 @@ enum Point {
 				if held.fields.masked { return .failure(Refusal(Act.fail("REFUSED", ["why": "password_field"]))) }
 				let c = CGPoint(x: held.frame.midX, y: held.frame.midY)
 				let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-				return uncovered || top(at: on, in: list, ignoring: getpid())?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
+				return uncovered || top(at: on, in: list, of: page.pid)?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
 			}
 			guard let c = points(v, scale: snap.scale) else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 			let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, ignoring: getpid())?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
+			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
 			guard let was = snap.image?.cropping(to: CGRect(x: square.minX * s, y: square.minY * s, width: square.width * s, height: square.height * s).integral),
 				let now = Picture.region(window: windowId, square, scale: s, cover: cover) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer could not check what lies at that point now."]))) }

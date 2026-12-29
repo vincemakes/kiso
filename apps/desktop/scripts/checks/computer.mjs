@@ -451,7 +451,10 @@ expect(noFacts["default_button"] is NSNull && noFacts["window_size"] is NSNull, 
 // E3: the window in front at a point, the helper's own overlay left out; a point refused unless all holds; the events themselves
 let wl = { (pid: Int32, id: Int, x: Double, y: Double, wd: Double, ht: Double) -> [String: Any] in [kCGWindowOwnerPID as String: pid, kCGWindowNumber as String: id, kCGWindowOwnerName as String: "x", kCGWindowBounds as String: ["X": x, "Y": y, "Width": wd, "Height": ht]] }
 let stack = [wl(getpid(), 1, 0, 0, 500, 500), wl(7, 2, 300, 300, 200, 200), wl(8, 3, 0, 0, 800, 800)]
-expect(Point.top(at: CGPoint(x: 100, y: 100), in: stack, ignoring: getpid())?.id == 3 && Point.top(at: CGPoint(x: 350, y: 350), in: stack, ignoring: getpid())?.id == 2, "the window in front at a point, our overlay not counted")
+expect(Point.top(at: CGPoint(x: 100, y: 100), in: stack, of: 8)?.id == 3, "another app's window over the page does not cover it: our overlay, an app at 300,300")
+let dock = [wl(3333, 1, 0, 0, 1920, 1080), wl(8, 4, 60, 60, 100, 100), wl(8, 3, 0, 0, 800, 800)]
+expect(Point.top(at: CGPoint(x: 100, y: 100), in: dock, of: 8)?.id == 4 && Point.top(at: CGPoint(x: 400, y: 400), in: dock, of: 8)?.id == 3, "the Dock's full-screen window covers nothing; the app's own sheet over its window does")
+expect(Point.top(at: CGPoint(x: 900, y: 900), in: dock, of: 8) == nil, "outside every window of the app: none, so refused as covered")
 let frame = CGRect(x: 100, y: 50, width: 600, height: 400)
 let allowed = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .nothing)
 expect(allowed == nil, "a point in an unmoved, uncovered window with nothing to use there may go")
@@ -542,7 +545,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 65, out);
+	assert.equal(out.trim().split("\n").length, 67, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
