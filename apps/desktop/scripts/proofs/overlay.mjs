@@ -161,7 +161,7 @@ try {
 	writeFileSync(join(lab, "main.swift"), PROBE);
 	const bundle = join(lab, "Overlay Probe.app"), bin = join(bundle, "Contents/MacOS");
 	mkdirSync(bin, { recursive: true });
-	execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-O", "-module-cache-path", join(lab, "mc"), ...sources, join(lab, "main.swift"), "-o", join(bin, "probe")], { stdio: ["ignore", "ignore", "inherit"] });
+	execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos15", "-O", "-module-cache-path", join(lab, "mc"), ...sources, join(lab, "main.swift"), "-o", join(bin, "probe")], { stdio: ["ignore", "ignore", "inherit"] });
 	writeFileSync(join(bundle, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.kiso-proof.overlay</string><key>CFBundleExecutable</key><string>probe</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`);
 	execFileSync("codesign", ["--force", "--sign", "-", bundle], { stdio: "ignore" });
 	const log = join(lab, "probe.log");
