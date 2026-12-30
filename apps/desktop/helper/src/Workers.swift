@@ -81,9 +81,12 @@ final class Workers {
 final class Gate {
 	private let lock = NSLock()
 	private var claimed = false, cancelled = false
+	/// the page the call acts on, set once by Flights.begin; -1 for a gate no flight knows
+	fileprivate(set) var page = -1
 
-	/// True when this send may go ahead: the call was not cancelled. Once cancelled, no later send of the call goes ahead either.
-	func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if cancelled { return false }; claimed = true; return true }
+	/// True when this send may go ahead: the call was not cancelled, and the person's hand did not just take the page's window (then it
+	/// is cancelled). Once cancelled, no later send of the call goes ahead either.
+	func claim() -> Bool { if page >= 0 && !isCancelled && Seam.hand(page) { cancel() }; lock.lock(); defer { lock.unlock() }; if cancelled { return false }; claimed = true; return true }
 	/// Cancels every send not yet claimed; true when one was claimed already.
 	@discardableResult func cancel() -> Bool { lock.lock(); defer { lock.unlock() }; cancelled = true; return claimed }
 	var sent: Bool { lock.lock(); defer { lock.unlock() }; return claimed }
@@ -97,6 +100,7 @@ final class Flights {
 	private let lock = NSLock()
 
 	func begin(_ gate: Gate, page: Int, conversation: String, bundleId: String) {
+		gate.page = page
 		lock.lock(); flights[ObjectIdentifier(gate)] = Flight(gate: gate, page: page, conversation: conversation, bundleId: bundleId); lock.unlock()
 	}
 	func end(_ gate: Gate) { lock.lock(); flights[ObjectIdentifier(gate)] = nil; lock.unlock() }

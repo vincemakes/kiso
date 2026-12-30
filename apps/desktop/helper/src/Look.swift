@@ -56,7 +56,8 @@ struct Snapshot {
 struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let unseen: Set<Int> }
 
 enum Look {
-	static let most = 800, deepest = 40, within = 2.0
+	/// deepest: as deep as Web.place climbs, since deep pages put real inputs below 40; the most and the time still bound the walk
+	static let most = 800, deepest = 200, within = 2.0
 
 	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var depths: [Int] = []; var truncated = false; var error: AXError? }
 
@@ -124,7 +125,7 @@ enum Look {
 		elements.keys.sorted().map { k in
 			let h = elements[k]!
 			var row: [String: Any] = ["element_index": k, "role": h.fields.role, "label": h.fields.name, "value": h.fields.shown, "password": h.fields.masked,
-				"enabled": h.fields.enabled, "frame": [h.frame.minX, h.frame.minY, h.frame.width, h.frame.height].map { Int($0.rounded()) }]
+				"enabled": h.fields.enabled, "frame": AX.whole(h.frame) ?? NSNull()]
 			if h.fields.cut && !h.fields.masked { row["value_cut"] = true; row["value_length"] = h.fields.length }
 			return row
 		}

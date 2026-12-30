@@ -2,7 +2,7 @@
 // probe, so no window is made), the page's calls for it, the helper's unasked lines, and what main adds to the tool's event (hold.ts).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,7 +31,7 @@ let o = Overlay.shared
 nonisolated(unsafe) var cancelled = 0
 Seam.cancel = { _ in cancelled += 1 }
 func at(_ p: Int) -> String { "\(Seam.blocked(p) ?? "acts") \(o.marked(page: p) ? "marked" : "unmarked")" }
-expect(at(1) == "acts unmarked", "a page never held is not the overlay's")
+expect(at(1) == "NO_WINDOW unmarked", "a page the overlay does not mark is refused: no edge, no bar, no Take over")
 // pid 1 has no app, so Show activates nothing on this machine
 Seam.held(1, 1, 101, "w")
 expect(at(1) == "acts marked", "turn 1 opens: marked, and it acts")
@@ -54,9 +54,9 @@ expect(at(1) == "LOOK_FIRST unmarked", "Return control with no run going: no mar
 Seam.looked(1) { false }
 expect(at(1) == "acts marked", "and back at it")
 o.set(1, .human); Seam.droppedAll("w"); Seam.dropped(1)
-expect(at(1) == "acts unmarked", "taken over, settled, the window closes: nothing left behind")
+expect(at(1) == "NO_WINDOW unmarked", "taken over, settled, the window closes: nothing left behind")
 Seam.held(2, 1, 102, "w"); Seam.held(3, 1, 103, "x"); Seam.droppedAll(nil)
-expect(at(2) == "acts unmarked" && at(3) == "acts unmarked", "asleep or a permission gone: every page goes")
+expect(at(2) == "NO_WINDOW unmarked" && at(3) == "NO_WINDOW unmarked", "asleep or a permission gone: every page goes")
 Seam.held(4, 1, 104, "w")
 expect(Seam.overlay?(["page": 4, "conversation": "x", "show": true])["error"] as? String == "NOT_ALLOWED" && Seam.overlay?(["page": 4, "conversation": "w", "show": true])["ok"] as? Bool == true, "Show: only the conversation that opened it")
 expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
@@ -75,7 +75,64 @@ expect(at(6) == "acts marked", "a look that arrived after the stop puts them bac
 let g = h.handle(["call": "guide"])
 expect(g["ok"] as? Bool == true && g["drag"] == nil && g["asked"] == nil && (g["picture"] is NSNull), "the guide's call answers with no conversation, asks nothing, takes no picture")
 Seam.held(5, 1, nil, "w")
-expect(at(5) == "acts unmarked", "a page with no window to mark is not the overlay's")
+expect(at(5) == "NO_WINDOW unmarked", "a page with no window number gets no marks, so it is not acted on")
+// the holder is the window's (the critique of 2026-12-30, M1): a new page of a window the person took is theirs; given back on any
+// page, all are; the bar's press is each page's; one edge and one bar for the window, the lowest marked page's
+var bar: [String] = []
+Seam.push = { l in bar.append("\(l["page"] as? Int ?? -1) \(l["press"] as? String ?? "")") }
+cancelled = 0
+Seam.cancel = { _ in cancelled += 1 }   // the helper made above set its own
+Seam.held(10, 1, 110, "w"); o.set(10, .human); Seam.held(11, 1, 110, "x"); Thread.sleep(forTimeInterval: 0.2)
+expect(at(11) == "TAKEN_OVER marked", "a new page of a window the person has taken is theirs, whatever conversation opened it")
+Seam.held(12, 1, 120, "w")
+expect(at(12) == "acts marked", "another window of the same app is not")
+o.set(11, .human); Thread.sleep(forTimeInterval: 0.2)
+expect(cancelled == 3, "taken over: what is in flight on every page of the window is cancelled")
+o.pressed(11, "give")
+expect(at(10) == "LOOK_FIRST marked" && at(11) == "LOOK_FIRST marked" && at(12) == "acts marked", "given back on one page: every page of the window, each looked at first")
+expect(bar.sorted() == ["10 give", "11 give"], "the press is told for each page of the window")
+// the person's hold outlives the page (A, 2026-12-30): the model closes the page and opens it again, and it is still theirs, the bar
+// up all the while; it ends with Return control, the window going, a revoke, or a sleep
+Seam.held(20, 1, 200, "w"); o.set(20, .human); Seam.closed(20); Seam.held(21, 1, 200, "w")
+expect(o.marked(page: 20) && at(21) == "TAKEN_OVER marked", "closed and opened again: still the person's, and the bar stays up")
+Seam.droppedAll("w")
+expect(o.marked(page: 20) && at(21) == "TAKEN_OVER marked", "a stop keeps the hold")
+Seam.closed(21)
+expect(o.marked(page: 20) && at(21) == "NO_WINDOW unmarked", "a page closed beside the kept hold goes; the hold stays")
+o.pressed(20, "give")
+Seam.held(22, 1, 200, "w")
+expect(at(20) == "NO_WINDOW unmarked" && at(22) == "acts marked", "Return control on the kept bar ends the hold: the next page of the window is Kiso's")
+Seam.held(23, 1, 201, "w"); o.set(23, .human); Seam.dropped(23); Seam.held(24, 1, 201, "w")
+expect(at(24) == "acts marked", "a revoke takes the page and the hold with it")
+// the person's hand (D, 2026-12-30): before every send of a write, and between the chunks of a long one, their input in the held
+// window, the one in front, refuses it and makes the window theirs, bar and all; at work in another window or app, it goes
+// what counts (the lead, 2026-12-30): a key, or a button pressed with the pointer inside the held window, newer than the app's coming
+// to the front and than this page's last check (2 s for its first); movement, scrolling and modifiers alone never do
+func took(front: pid_t? = 7, top: Int? = 41, fronted: Double? = 10, checked: Double? = nil, key: Double? = nil, click: Double? = nil, inside: Bool = true) -> Bool {
+	Hand.took(front: front, top: top, pid: 7, windowId: 41, fronted: fronted, checked: checked, now: 13, key: key, click: click, inside: inside)
+}
+expect(!took(), "watching with the mouse moving, or holding a modifier: no key, no press, not taken")
+expect(!took(fronted: 10.05, key: 10), "\u{2318}Tab to the app: the key came before it was in front, not taken")
+expect(!took(fronted: 10.05, click: 10, inside: true), "the click that brought it to the front: not taken")
+expect(took(click: 12.5, inside: true), "a click in the window, after it came to the front: taken")
+expect(took(key: 12.5), "a key in it: taken")
+expect(!took(top: 42, click: 12.5, inside: false) && !took(click: 12.5, inside: false), "a click in another window of the same app: not taken")
+expect(!took(fronted: nil, key: 12.5), "when it came to the front is not known: not taken")
+expect(took(fronted: 2, checked: 9, key: 10) && !took(fronted: 2, checked: 11, key: 10) && !took(fronted: 2, key: 10.5), "a slow typist: a key since the page's last check counts; one judged already does not; with no check, the last 2 s")
+expect(!took(front: 8, key: 12.5) && !took(top: 42, key: 12.5), "another app in front, or another window of it: not taken")
+// a press on the bar is no work in the window: giving back stamps the last check of every page of the window (the bar may lie in
+// a window that fills the screen); an app in front since before the helper started came there at the helper's start
+Seam.held(40, 1, 400, "w"); Seam.held(41, 1, 400, "w"); o.set(40, .human)
+let given = ProcessInfo.processInfo.systemUptime; o.set(41, .agent)
+expect((Hand.last(40) ?? 0) >= given && (Hand.last(41) ?? 0) >= given, "Return control stamps each page of the window: its own press takes nothing back")
+expect(Hand.frontTime(99_999) != nil && Hand.frontTime(99_999)! <= ProcessInfo.processInfo.systemUptime, "an app in front before the helper started came there at the helper's start")
+Hand.now = { _, _, w in w == 300 }
+Seam.held(30, 1, 300, "w"); Seam.held(31, 1, 301, "w")
+let mine = h.arrive(["call": "type", "page": 30, "conversation": "w"])!, theirs = h.arrive(["call": "set", "page": 31, "conversation": "w"])!
+expect(!mine.claim() && at(30) == "TAKEN_OVER marked" && bar.contains("30 take"), "their input in the held window: the write is refused and the window is theirs, bar and all")
+expect(theirs.claim() && at(31) == "acts marked", "at work in another window: the write goes")
+Hand.now = { _, _, _ in false }
+expect(Overlay.face([3: true, 2: false, 5: true]) == 3 && Overlay.face([2: false]) == nil, "one edge and one bar per window: the lowest page that is marked draws them")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
 let realBundle = Overlay.bundleOf
 Overlay.bundleOf = { [7: "com.apple.SecurityAgent", 8: "com.apple.accessibility.universalAccessAuthWarn", 9: "com.apple.LocalAuthentication.UIAgent", 10: "com.apple.iWork.Numbers"][$0] ?? "" }
@@ -91,7 +148,12 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 23, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 47, run.stdout);
+		// one check for every write, in the gate every send claims; an AX write waits for no one working elsewhere
+		assert.match(readFileSync(join(helper, "Workers.swift"), "utf8"), /func claim\(\) -> Bool \{[^\n]*Seam\.hand\(page\)/, "the gate asks the person's hand before each send");
+		assert.doesNotMatch(readFileSync(join(helper, "Web.swift"), "utf8"), /Point\.pause\(\)/, "a web field's write waits for no one");
+		// a close is the model's, so it keeps the person's hold, in the order of arrival and when handled; a revoke does not
+		assert.equal(readFileSync(join(helper, "Calls.swift"), "utf8").match(/Seam\.closed\(p\)/g)?.length, 2, "both of close's places keep the hold");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

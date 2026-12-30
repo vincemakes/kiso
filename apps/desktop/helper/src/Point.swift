@@ -37,21 +37,38 @@ enum Point {
 	/// marks a whole drawing area pressable (the lab 2026-12-29). Editable text is a control: it is set, never clicked into.
 	static let controls: Set<String> = ["AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField", "AXTextArea", "AXComboBox",
 		"AXSlider", "AXIncrementor", "AXTab", "AXMenuItem", "AXMenuBarItem", "AXRow", "AXDisclosureTriangle", "AXColorWell", "AXDateField", "AXSegmentedControl"]
-	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?) -> Hit {
+	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?, text: Bool = false) -> Hit {
 		if subrole == (kAXSecureTextFieldSubrole as String) { return .password }
+		if editable(role: role, text: text) { return .use(index) }   // editable text by the one rule: its role, or a web field or an editable group by its text
 		guard controls.contains(role) else { return .nothing }
 		if settable || actions.contains(where: usable.contains) { return .use(index) }
 		return .nothing
 	}
 
 	/// What is known of an element at the point and of its parents, from the element up.
-	struct Facts { let role: String, subrole: String, actions: [String], settable: Bool, index: Int? }
+	struct Facts { let role: String, subrole: String, actions: [String], settable: Bool, index: Int?; var text = false }
+
+	/// Editable text: one rule for it, whichever way it is named (the lead, 2026-12-30). At a point it is a control; by index a click
+	/// only focuses it through Accessibility, and a double, a right click or a drag is refused; never with "use its index", which by index would send it in a circle.
+	static func editable(role: String, text: Bool) -> Bool { text || ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) }
+	static func editable(_ held: Held) -> Bool { editable(role: held.fields.role, text: AX.settable(held.element, kAXSelectedTextAttribute)) }
+	/// By index there is no other entry to send the model to: what Kiso does not send, in words already approved (main's WHY).
+	static func textByIndex(_ i: Int) -> [String: Any] {
+		Act.fail("REFUSED", ["why": "events_not_proven", "element_index": i, "message": "Kiso Computer does not send that to editable text."])
+	}
+	static func useElement(_ i: Int?) -> [String: Any] {
+		Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
+	}
 	/// The element at the point and at most four parents, stopping at the window: a label or a picture inside a button is the button.
+	/// Past a web area or a scroll area the parents are the window's own frame: their selected text says nothing of the point (an
+	/// Electron window's outer groups claim it, the mini, 2026-12-30, and every point on E's pad read as text).
 	static func hit(_ chain: [Facts]) -> Hit {
+		var past = false
 		for f in chain.prefix(5) {
 			if f.role == (kAXWindowRole as String) { break }
-			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index)
+			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index, text: f.text && !past)
 			if h != .nothing { return h }
+			if ["AXWebArea", "AXScrollArea"].contains(f.role) { past = true }
 		}
 		return .nothing
 	}
@@ -67,7 +84,7 @@ enum Point {
 		switch hit {
 		case .password: return Act.fail("REFUSED", ["why": "password_field"])
 		case .unchecked: return Act.fail("REFUSED", ["why": "unchecked", "message": "Accessibility did not say what lies at that point, so nothing was sent."])
-		case .use(let i): return Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
+		case .use(let i): return useElement(i)
 		case .nothing: return nil
 		}
 	}
@@ -164,10 +181,14 @@ enum Point {
 		guard gate.claim() else { return Act.notSent }
 		// the window made key in its own app without raising it, for every point: a view that refuses the first mouse takes none otherwise
 		guard let back = Behind.borrow(pid: pid) else {
-			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "uncertain", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
+			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "not_sent", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
 		}
 		defer { back() }
+		#if KISO_LAB
+		if Lab.warm { Lab.waitFocused(pid) } else { Thread.sleep(forTimeInterval: Lab.focusWait) }
+		#else
 		Thread.sleep(forTimeInterval: 0.03)
+		#endif
 		// a stop between events leaves no button down: the open down gets its up, where it was pressed
 		let stopped = { (i: Int, out: [String: Any]) -> [String: Any] in
 			if let up = ending(Array(events.prefix(i))) { up.postToPid(pid) }
@@ -221,10 +242,13 @@ enum Point {
 			let (got, _) = AX.batch(e, [kAXRoleAttribute, kAXSubroleAttribute, kAXParentAttribute])
 			let index = snap.elements.keys.sorted().first { CFEqual(snap.elements[$0]!.element, e) }
 			// a drag may start on an item (a file, a row); only a control whose value can be set (a slider) is used by set instead
-			chain.append(Facts(role: got[kAXRoleAttribute] as? String ?? "", subrole: got[kAXSubroleAttribute] as? String ?? "", actions: drag ? [] : AX.actions(e), settable: AX.settable(e, kAXValueAttribute), index: index))
+			chain.append(Facts(role: got[kAXRoleAttribute] as? String ?? "", subrole: got[kAXSubroleAttribute] as? String ?? "", actions: drag ? [] : AX.actions(e), settable: AX.settable(e, kAXValueAttribute), index: index, text: AX.settable(e, kAXSelectedTextAttribute)))
 			guard let parent = AX.element(got[kAXParentAttribute]) else { break }
 			e = parent
 		}
+		#if KISO_LAB
+		Lab.chain = chain.map { ["role": $0.role, "text": $0.text, "settable": $0.settable, "index": $0.index as Any, "actions": $0.actions] }
+		#endif
 		return hit(chain)
 	}
 
@@ -234,17 +258,28 @@ enum Point {
 		return CGPoint(x: x / scale, y: y / scale)
 	}
 
-	/// Until a sitting has shown that apps do not come forward on posted events, they go only in a proof's calls.
 	/// A context menu holds the app's main thread while it is open (the mini, 2026-12-29): right click waits for its own proof.
 	static let noMenus = Act.fail("NOT_BUILT", ["why": "menus_not_proven", "message": "Kiso Computer does not yet right click: that waits for a proof."])
 
 	/// A click (right, double, at a point) or a drag that Accessibility cannot do, as events to the app's process.
 	static func act(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
+		byIndex(acted(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover), req)
+	}
+	/// A refusal that says "use the controls by their index" is a circle for a call that named an index: there it is what Kiso
+	/// does not send, in approved words, the first why kept as the cause
+	static func byIndex(_ out: [String: Any], _ req: [String: Any]) -> [String: Any] {
+		guard [req["target"], req["from"], req["to"]].contains(where: { $0 is Int }), ["focus_refused", "behind_unavailable", "use_element"].contains(out["why"] as? String ?? ""),
+			out["result"] as? String != "uncertain" else { return out }   // an uncertain answer is worded by main, without the message
+		var o = out; o["cause"] = out["why"]; o["why"] = "events_not_proven"; o["message"] = "Kiso Computer does not send that here."
+		return o
+	}
+	static func acted(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
 		let button = Button(rawValue: req["button"] as? String ?? "left") ?? .left, count = req["count"] as? Int ?? 1, item = req["item"] as? String
 		// only a proof names these (its list of what it measures); the model's tool never sends the key
 		let proof = Set(req["proof"] as? [String] ?? [])
 		if button == .right && !proof.contains("menu") { return noMenus }
 		if call == "click", let t = req["target"] as? Int, let held = snap.elements[t] {
+			if editable(held) { return textByIndex(t) }   // a double or a right click into editable text, refused as at a point
 			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, conversation: page.conversation, item: item, gate: gate) { return done }
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
@@ -265,6 +300,7 @@ enum Point {
 				guard let held = snap.elements[t] else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 				if let why = Look.stale(held, window: page.window, byPoint: true) { return .failure(Refusal(Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]))) }
 				if held.fields.masked { return .failure(Refusal(Act.fail("REFUSED", ["why": "password_field"]))) }
+				if editable(held) { return .failure(Refusal(textByIndex(t))) }   // a drag from or to editable text, refused as at a point
 				let c = CGPoint(x: held.frame.midX, y: held.frame.midY)
 				let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
 				return uncovered || top(at: on, in: list, of: page.pid)?.id == windowId ? .success(c) : .failure(Refusal(Act.fail("REFUSED", ["why": "covered"])))
@@ -311,7 +347,8 @@ enum Point {
 			// a right click by events may open a menu too: never left open
 			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
 			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
-			if menu["why"] as? String == "menu_unseen" && menu["menu_window"] as? Bool != true { return sent }   // no menu came: the click itself
+			// no menu came: the click itself, unless an item was named; then the item was not chosen, and the answer says so
+			if menu["why"] as? String == "menu_unseen" && menu["menu_window"] as? Bool != true && item == nil { return sent }
 			return menu
 		}
 	}

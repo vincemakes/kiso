@@ -225,7 +225,7 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 });
 
 test("the lab's switches are compiled only into the lab's engine: every lab word in the helper's sources stands inside #if KISO_LAB", () => {
-	const words = [/"typist"/, /"nocheck"/, /"selftest"/, /"askpost"/, /"uncovered"/, /kiso-lab/, /LabTypist/, /cghidEventTap/, /\bLab\./, /enum Lab\b/];
+	const words = [/"typist"/, /"webprobe"/, /"nocheck"/, /"selftest"/, /"askpost"/, /"uncovered"/, /kiso-lab/, /LabTypist/, /cghidEventTap/, /\bLab\./, /enum Lab\b/];
 	for (const f of readdirSync(helper).filter((x) => x.endsWith(".swift"))) {
 		// what is left outside the lab's blocks: from #if KISO_LAB to its #else or #endif
 		const outside = readFileSync(join(helper, f), "utf8").replace(/#if KISO_LAB[\s\S]*?(#else|#endif)/g, "$1");
@@ -440,6 +440,7 @@ expect(Act.menuRefusal(barIndex: 1, depth: 1, hasMenu: false) == nil && Act.menu
 let long = Fields(role: "AXTextArea", subrole: "", name: "Notes", value: String(repeating: "a", count: 600), enabled: true)
 expect(long.shown.count == 500 && long.cut && long.length == 600, "a value of 600 characters is shown cut, and says its length")
 expect(Look.rows([1: Held(element: AXUIElementCreateApplication(1), fields: long, frame: .zero)]).first?["value_length"] as? Int == 600, "the outline says it was cut, and how long it is")
+expect(Look.rows([1: Held(element: AXUIElementCreateApplication(1), fields: long, frame: .null), 2: Held(element: AXUIElementCreateApplication(1), fields: long, frame: CGRect(x: CGFloat.nan, y: 0, width: CGFloat.infinity, height: 2))]).allSatisfy { $0["frame"] is NSNull }, "an element with no frame, or one not finite, has no frame in its row, and the look does not stop")
 expect(Act.setRefusal(long, replaceWhole: false) == "value_shown_cut" && Act.setRefusal(long, replaceWhole: true) == nil, "set refuses it, unless it replaces the whole")
 expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), replaceWhole: true) == "password_field", "set never writes a password field")
 
@@ -454,6 +455,10 @@ expect(walked.truncated && names.count == 100, "a look that stops at its most sa
 expect(Array(names.prefix(21)) == [5000] + Array(1...20) && names.contains(6000) && names.contains(6001), "the rows on screen first, then what follows the list, before any row no one sees")
 expect(Array(names.suffix(77)) == Array(20..<97).map { rows[$0] }, "then the unseen rows, in order")
 expect(!Look.walk(0, most: 2000) { (n: Int) -> Result<Node<Int>, AXFailure>? in .success(Node(fields: long, frame: .zero, children: table.kids[n] ?? [], unseen: [])) }.truncated, "a look that reads everything is not truncated")
+// deep pages put real inputs below 40 (the lead, 2026-12-30): the look reaches as deep as Web.place climbs, still within its most
+let chain = { (deep: Int) in Look.walk(0) { (n: Int) -> Result<Node<Int>, AXFailure>? in .success(Node(fields: Fields(role: n == deep ? "AXTextField" : "AXGroup", subrole: "", name: "\\(n)", value: "", enabled: true), frame: .zero, children: n < deep ? [n + 1] : [], unseen: [])) } }
+expect(chain(150).elements.last?.1.role == "AXTextField" && Look.deepest == 200, "an input 150 levels down is in the look")
+expect(chain(1000).truncated == false && chain(1000).elements.count == 200, "a chain deeper than 200 stops at 200, not at the most")
 
 // what the model is shown, and the picture covered where a password field is
 expect(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "Password", value: "hunter2", enabled: true).shown == "<hidden>", "a password field's value is hidden")
@@ -476,9 +481,11 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 35, out);
+	assert.equal(out.trim().split("\n").length, 38, out);
 });
 
+// the calls Helper.handle gives to act, from its source
+const acting = /case ("click"[^:]*): return act\(/.exec(readFileSync(join(helper, "Calls.swift"), "utf8"))[1].split(", ").map((c) => c.slice(1, -1)).filter((c) => c !== "at");
 test("the engine's order of calls: gates on arrival, deadlines from the start, keys asked afresh, a cover that holds", () => {
 	const { out, status } = compiled(`${expectations}
 // a stop, or a close of the page, cancels every action that arrived before it, whatever the actions are still checking
@@ -494,6 +501,9 @@ expect(!second.claim(), "an action that arrived before its page's close sends no
 let looking = h.arrive(["call": "look", "page": 2, "conversation": "a"])
 _ = h.arrive(["call": "stop", "conversation": "a"])
 expect(looking?.isCancelled == true && h.arrive(["call": "list"]) == nil, "a look has a gate, so a stop after it is known when it ends (its marks stay down); a list has none")
+// every call that acts has its gate on arrival, so Stop and Take over cancel it while it is queued: drag lacked one (M4, 2026-12-30);
+// the list is read from the calls handed to act, all but \`at\`, which only asks what a point would hit and sends nothing
+${acting.map((c) => `expect(h.arrive(["call": "${c}", "page": 3, "conversation": "a"]) != nil, "${c} has a gate on arrival")`).join("\n")}
 
 // a call queued behind a long one of the same app is busy, not hung; a deadline counts from when the call starts
 let w = Workers()
@@ -646,6 +656,20 @@ expect(Point.hit([f("AXButton", [], false, 4)]) == .nothing, "a control with no 
 expect(Point.hit([label, window, pressable]) == .nothing && Point.hit([label, label, label, label, label, pressable]) == .nothing, "the parents stop at the window, and after four")
 expect(Point.probed(.success) == nil && Point.probed(.noValue) == .nothing && Point.probed(.cannotComplete) == .unchecked && Point.probed(.apiDisabled) == .unchecked, "the hit test: no value is nothing there, an error is unchecked")
 expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .unchecked)) == "unchecked", "and a point that could not be checked is refused")
+// one rule for editable text, whichever way it is named (the lead, 2026-12-30): a web text field or an editable group (its selected
+// text can be set) is a control at a point; by index it is focused through Accessibility only, and double, right and drag refused
+expect(Point.hit([Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 6, text: true)]) == .use(6) && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 2, text: true), f("AXGroup", [], false, 1)]) == .use(2), "editable text at a point is a control, whatever its role says (a web field, an editable group)")
+// E's pad at a point, as the mini read it (2026-12-30): the pad, its web area, a scroll area, then the window's outer groups, which
+// claim selected text; past the web area that claim is the window's, not the point's, so the pad is no text and the point goes on
+let padChain = [Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 11), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 8), Point.Facts(role: "AXScrollArea", subrole: "", actions: [], settable: false, index: 7), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: true, index: 6, text: true), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: true, index: 5, text: true)]
+expect(Point.hit(padChain) == .nothing && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 3), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 2, text: true), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 1)]) == .use(2), "past a web area the window's own groups are no text; an editable group inside the page still is")
+// a text area whose selected text cannot be set (read only, CMP AppKit's Rows on the mini, 2026-12-30) is editable text at a point
+// as it is by index: the same rule both ways, so a click there was refused at a point only once the role was read too
+expect(Point.hit([f("AXTextArea", [], false, 5), f("AXScrollArea", [], false, 4)]) == .use(5) && Point.hit([f("AXComboBox", [], false, 7)]) == .use(7) && Point.hit([f("AXStaticText", [], false, 2), f("AXGroup", [], false, 1)]) == .nothing, "at a point a text role is editable text whatever its selected text says, as it is by index")
+expect(Point.editable(role: "AXTextField", text: false) && Point.editable(role: "AXTextArea", text: false) && Point.editable(role: "AXComboBox", text: false) && Point.editable(role: "AXGroup", text: true) && !Point.editable(role: "AXStaticText", text: false) && !Point.editable(role: "AXButton", text: false) && !Point.editable(role: "AXCell", text: false), "editable text: the text roles, and anything whose selected text can be set (a cell in edit, a web field)")
+expect(why(Point.textByIndex(4)) == "events_not_proven" && (Point.textByIndex(4)["element_index"] as? Int) == 4 && why(Point.useElement(4)) == "use_element", "by index on editable text: refused as what Kiso does not send; at a point it is still use the entry")
+expect(["focus_refused", "behind_unavailable", "use_element"].allSatisfy { w in let o = Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": w, "message": "use the app's controls by their index instead"]), ["target": 3]); return why(o) == "events_not_proven" && o["cause"] as? String == w && !((o["message"] as? String ?? "").contains("index")) } && why(Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": "focus_refused"]), ["x": 3, "y": 4])) == "focus_refused", "by index, a refusal that would say use the index says what Kiso does not send; at a point it is unchanged")
+expect([Point.textByIndex(1), Point.textByIndex(9)].allSatisfy { why($0) != "use_element" && !(($0["message"] as? String ?? "").lowercased().contains("index")) }, "no refusal by index ever tells the model to use the index")
 ContextMenu.asked(41, conversation: "c1"); ContextMenu.asked(42, conversation: "c2")
 expect(ContextMenu.ours(conversation: "c1") == [41] && ContextMenu.ours(conversation: nil).sorted() == [41, 42] && ContextMenu.ours(conversation: "c3").isEmpty, "a menu is ours only where we asked for one, by conversation")
 expect(ContextMenu.cancel(43) && ContextMenu.ours(conversation: nil).count == 2, "an app we asked nothing of: its menu is not touched")
@@ -675,7 +699,10 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 80, out);
+	assert.equal(out.trim().split("\n").length, 87 + acting.length, out);
+	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
+	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
+	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
@@ -724,10 +751,318 @@ expect(Scroll.settled(CGPoint(x: 0, y: 100)) { CGPoint(x: 0, y: 100) } == CGPoin
 expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: -380), "scroll_to_visible")["ok"] as? Bool == true, "the page read back where it moved")
 // one step of a scroll bar is one view
 expect(abs(Scroll.next(0, way: .down, visible: 100, total: 500) - 0.25) < 1e-9, "100 of 500 shown: a quarter of the bar a step")
+expect(Scroll.Marks.first(261) { $0 >= 70 } == 70 && Scroll.Marks.first(261) { _ in true } == 0 && Scroll.Marks.first(261) { _ in false } == 261 && Scroll.Marks.first(0) { _ in true } == 0, "a long list's first row in view, found by halves")
+expect(Scroll.barFirst(0, to: 0.25, visible: 100, total: 500) == nil && Scroll.barFirst(1, to: 1, visible: 100, total: 500) == "bar_at_limit" && Scroll.barFirst(0, to: 1, visible: 300, total: 300) == "bar_step_unknown" && Scroll.barFirst(0, to: 0, visible: 300, total: 300) == "bar_at_limit", "a bar is set only with a step known: content as tall as the view goes to the wheel, a bar at its limit stays a claim")
 expect(Scroll.next(0.9, way: .down, visible: 100, total: 500) == 1 && Scroll.next(0.1, way: .up, visible: 100, total: 500) == 0, "never past either end")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 23, out);
+	assert.equal(out.trim().split("\n").length, 25, out);
+});
+test("the engine's Chromium fields: only a real input or textarea is written, the text spliced in, done only once it holds", () => {
+	const { out, status } = compiled(`${expectations}
+// 1. a contenteditable shows the roles of a field, and a range's bounds prove nothing: on F (Electron 45.7.0, Chromium 156.0.8078.129)
+// every element answered them, static text and contenteditables too (the slot, 2026-12-30), though frameForRange gives CGRectNull for
+// them. What does: AXNode::IsLeaf() is true for data().IsAtomicTextField() (a text field role and not kNonAtomicTextFieldRoot), whose
+// children are hidden from the platform tree, and never prunes a non-atomic one; so a real <input> or <textarea> has no AXChildren,
+// and a contenteditable with any content has some. ChromeAXNodeId is in AXPlatformNodeCocoa's attributes of every role.
+expect(Web.atomic(children: 0), "a leaf, its children read and none: written, empty or not (an empty contenteditable is one too)")
+expect(!Web.atomic(children: 1) && !Web.atomic(children: 3), "a contenteditable with content shows its children: refused")
+expect(!Web.atomic(children: nil), "children unread: never taken for none, refused")
+// after the write of an EMPTY leaf (the lead's pick, 2026-12-30): setInnerText gives a contenteditable a text child, a real field
+// stays a leaf; a child that shows within the wait, or children unread, means it was no real field: uncertain, never done
+expect(Web.grown(was: "", within: 0.1) { 1 } && Web.grown(was: "", within: 0.1) { nil }, "an empty leaf that grows a child, or whose children cannot be read: no done")
+var asked = 0
+expect(!Web.grown(was: "", within: 0.2) { asked += 1; return 0 } && asked > 1, "one that stays a leaf through the wait: done, read more than once")
+asked = 0
+expect(!Web.grown(was: "kept", within: 0.2) { asked += 1; return 1 } && asked == 0, "a leaf that held text before: not read again")
+// a leaf that reads only blanks (the lead, 2026-12-31): with a line break it is a rich editor's empty state (<br>, <p><br></p>,
+// <div><br></div>), refused before any write, as no <input> holds one; a textarea of blank lines is refused the same way (ADR-0073)
+for v in ["\\n", "\\n\\n", " \\n ", "\\u{200B}\\n", "\\u{2028}", "\\r\\n"] { expect(!Web.atomic(children: 0, value: v), "a leaf of only blanks with a line break: refused \\(v.unicodeScalars.map { $0.value })") }
+for v in ["", " ", "\\u{200B}", "\\u{FEFF}", "kept", "one\\ntwo"] { expect(Web.atomic(children: 0, value: v), "a leaf of no line break, or with text: written \\(v.unicodeScalars.map { $0.value })") }
+expect(Web.grown(was: " ", within: 0.1) { 1 } && Web.grown(was: "\\u{200B}", within: 0.1) { nil }, "a leaf of blanks without a line break is read again too: a child or none read is no done")
+asked = 0
+expect(!Web.grown(was: "\\u{200B}", within: 0.2) { asked += 1; return 0 } && asked > 1, "and stays done only once it stayed a leaf")
+// where type goes (the lead, 2026-12-31): at the selection only while the field itself reads focused, else at the end; an
+// unfocused Chromium field reads 0,0, which put typed text before the old (slot 2)
+func at(_ l: Int, _ n: Int, _ f: Bool, _ v: String) -> [Int] { Web.at(CFRange(location: l, length: n), focused: f, value: v).map { [$0.location, $0.length] } ?? [] }
+expect(at(0, 0, false, "start text") == [10, 0] && at(0, 0, false, "one\\ntwo\\nthree") == [13, 0], "unfocused, one line or several: at the end")
+expect(at(3, 0, true, "start text") == [3, 0] && at(2, 3, true, "start text") == [2, 3] && at(0, 0, true, "start text") == [0, 0], "focused: the caret, the selection, a real caret at 0")
+expect(at(4, 0, false, "start text") == [10, 0], "a caret the field lost with its focus: at the end")
+expect(Web.at(nil, focused: true, value: "abc") == nil && Web.at(CFRange(location: 0, length: 0), focused: false, value: nil) == nil, "no range when focused, or no value: none")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "start text", count: 10, range: Web.at(CFRange(location: 0, length: 0), focused: false, value: "start text"), whole: false, text: " appended").value == "start text appended", "unfocused prefilled: the whole value expected is the old, then the text")
+expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a contenteditable shown as a text area is never written")
+expect(Web.plan(role: "AXTextField", atomic: false, value: "", count: 0, range: CFRange(location: 0, length: 0), whole: false, text: "x").value == nil, "an empty contenteditable shown as a text field is not written either")
+expect(Web.plan(role: "AXGroup", atomic: true, value: "a", count: 1, range: CFRange(location: 1, length: 0), whole: false, text: "x").cause == "not_a_text_field", "only a text field or a text area")
+// 2. set writes the value too: the same guard
+expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: nil, whole: true, text: "gone").cause == "not_atomic", "set never replaces a contenteditable")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "old", count: 3, range: nil, whole: true, text: "new").value == "new", "set on a real field: the whole value")
+// a read-only or disabled field is not written: nothing sent, in the words set already uses
+expect(Web.plan(role: "AXTextField", atomic: true, settable: false, value: "kept", count: 4, range: CFRange(location: 4, length: 0), whole: false, text: "x").cause == "value_not_settable", "a read-only input: its value is not settable")
+expect(Web.plan(role: "AXTextField", atomic: true, settable: false, value: "kept", count: 4, range: nil, whole: true, text: "x").cause == "value_not_settable", "a disabled input: set refused the same way")
+// an atomic combo box (<input role=combobox>, a datalist) and a number field are written; a contenteditable combo box is not
+expect(Web.plan(role: "AXComboBox", atomic: true, value: "sea", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "rch").value == "search", "an atomic combo box is written")
+expect(Web.plan(role: "AXComboBox", atomic: false, value: "doc", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a non-atomic combo box is refused")
+expect(Web.plan(role: "AXIncrementor", atomic: true, value: "12", count: 2, range: CFRange(location: 2, length: 0), whole: false, text: "3").value == "123", "a number field is written")
+// the same text over the same selection, or a set to the value already there: a write would prove nothing, nothing is claimed
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: CFRange(location: 0, length: 3), whole: false, text: "abc").cause == "same_value", "the selection replaced by the same text: not typed")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: nil, whole: true, text: "abc").cause == "same_value", "set to the value already there: not set")
+// 3. only Chromium's web content takes this route, and in it only text roles or what is editable; anything else keeps the present one
+let chrome = ["ChromeAXNodeId", "AXEditableAncestor"], plainWeb = ["ChromeAXNodeId"]
+expect(Web.take(role: "AXTextField", names: plainWeb, settable: true, place: { .web }) == .web && Web.take(role: "AXGroup", names: chrome, settable: false, place: { .web }) == .web, "a web field, and any editable web element (it may be a contenteditable)")
+expect(Web.take(role: "AXSlider", names: plainWeb, settable: true, place: { .web }) == .present && Web.take(role: "AXDateTimeArea", names: plainWeb, settable: true, place: { .web }) == .present, "a slider or a date in a page: the present route")
+expect(Web.take(role: "AXTextField", names: chrome, settable: true, place: { .outside }) == .present, "Chromium's own views, outside a page: the present route")
+expect(Web.take(role: "AXTextField", names: ["AXEditableAncestor"], settable: true, place: { .unknown }) == .present, "WebKit's fields: the present route until measured")
+// an ARIA spinbutton or a date's month or day part is an incrementor that is not editable: not a text box, so the present route and
+// never the rich-text words; a number field is editable, and comes in that way
+expect(Web.take(role: "AXIncrementor", names: plainWeb, settable: true, place: { .web }) == .present, "a spinbutton or a date part: the present route, not refused as a text box")
+expect(Web.take(role: "AXIncrementor", names: chrome, settable: true, place: { .web }) == .web, "a number field, editable: the web route")
+// where it is cannot be told: nothing sent (type and set both come through Web.put), never the present set, which writes the value
+let deep = Web.place { _ in "AXGroup" }
+expect(deep == .unknown && Web.take(role: "AXGroup", names: chrome, settable: true, place: { deep }) == .refuse("place_unknown"), "a contenteditable 205 levels deep: unknown, refused")
+let broken = Web.place { $0 < 3 ? "AXGroup" : nil }
+expect(broken == .unknown && Web.take(role: "AXTextArea", names: chrome, settable: true, place: { broken }) == .refuse("place_unknown"), "a parent that cannot be read: unknown, refused")
+expect(Web.place { $0 < 5 ? "AXGroup" : "AXWebArea" } == .web && Web.place { $0 < 5 ? "AXGroup" : "AXWindow" } == .outside && Web.place { $0 < 2 ? "AXTextField" : "AXApplication" } == .outside, "a web area above: in a page; the window or the app reached first: outside")
+var walked = 0
+expect(Web.place { i in walked = i; return i < 150 ? "AXGroup" : "AXWebArea" } == .web && walked == 150, "a field 150 levels deep is in its page, the walk stopping at the answer")
+// the names unread: nothing can be told, so a text role or a settable value is refused under type and set alike
+expect(Web.take(role: "AXTextArea", names: nil, settable: false, place: { .web }) == .refuse("names_unread") && Web.take(role: "AXGroup", names: nil, settable: true, place: { .web }) == .refuse("names_unread"), "names unread: a text role or a settable value refused, nothing sent")
+expect(Web.take(role: "AXButton", names: nil, settable: false, place: { .web }) == .present, "names unread on a button, nothing settable: the present route, which writes nothing there")
+// the present set's own guard: Chromium, editable, no atomic proof: never written
+// the native Chromium views outside a page keep the present route, under the leaf rule: an empty or filled leaf is written, one
+// with children or children unread is not
+expect(!Web.presentSetRefused(chromium: true, editable: true, atomic: Web.atomic(children: 0)) && Web.presentSetRefused(chromium: true, editable: true, atomic: Web.atomic(children: 2)) && Web.presentSetRefused(chromium: true, editable: true, atomic: Web.atomic(children: nil)), "outside a page: a real field (a leaf, even empty) is written, a rich view or one unread is refused")
+expect(Web.presentSetRefused(chromium: true, editable: true, atomic: false) && !Web.presentSetRefused(chromium: true, editable: true, atomic: true) && !Web.presentSetRefused(chromium: true, editable: false, atomic: false) && !Web.presentSetRefused(chromium: false, editable: true, atomic: false), "the present set never writes a Chromium element that is editable and not proven atomic")
+expect(Web.put(Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "", name: "", value: "", enabled: true), frame: .zero), names: [], text: "x", whole: false, gate: Gate()) == nil, "an element that is not Chromium's: not this route")
+// 4. done only when the new value holds: two equal reads at least 150 ms apart
+let heldFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { "ab" } == "held" && Date().timeIntervalSince(heldFrom) >= 0.15, "a value that holds: held, after at least 150 ms")
+let revertFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { Date().timeIntervalSince(revertFrom) < 0.1 ? "ab" : "a" } == "old", "a controlled field that reverts it: never held")
+let otherFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { Date().timeIntervalSince(otherFrom) < 0.1 ? "ab" : "AB" } == "other", "a field that changes it after: never held")
+let lateFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { Date().timeIntervalSince(lateFrom) < 0.3 ? "a" : "ab" } == "held", "an update that comes 300 ms later: held")
+expect(Web.settle(want: "ab", old: "a", within: 0.2) { "a" } == "old", "a write that never reads back: the old value")
+// 5. nothing is sent unless the value is whole, the range inside it and on a character's edge (UTF-16, as Accessibility counts)
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 5, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "value_cut", "a value shorter than its count: not whole")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: nil, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "value_cut", "no count: not proven whole")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: nil, whole: false, text: "x").cause == "no_selection", "no range")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: CFRange(location: 2, length: 4), whole: false, text: "x").cause == "no_selection", "a range past the text")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "a\\u{1F600}", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "x").value == "a\\u{1F600}x", "after an emoji: three UTF-16 units")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "ce\\u{0301}", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "x").value == "ce\\u{0301}x", "after a combining accent")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "a\\u{1F600}b", count: 4, range: CFRange(location: 2, length: 0), whole: false, text: "x").cause == "no_selection", "a caret inside an emoji: nothing sent")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "ce\\u{0301}", count: 3, range: CFRange(location: 2, length: 0), whole: false, text: "x").cause == "no_selection", "a caret between a letter and its accent: nothing sent")
+expect(Web.plan(role: "AXTextArea", atomic: true, value: "one\\ntwo", count: 7, range: CFRange(location: 3, length: 0), whole: false, text: "\\nmid").value == "one\\nmid\\ntwo", "a line break goes in as text; a one-line field is judged by what reads back")
+// 5 and 6. just before the write: the value unchanged, the person not at the keys, and never this app's focused field in front
+expect(Web.before(front: false, focused: false, same: true) == nil, "behind, unchanged, nobody typing: written")
+expect(Web.before(front: false, focused: false, same: false) == "value_changed", "changed since it was read: nothing sent")
+expect(Web.before(front: false, focused: true, same: true) == nil, "behind with this field focused: written, as the person at work elsewhere loses no letters to it (their hand in this window is the gate's, Hand.swift)")
+expect(Web.before(front: true, focused: true, same: true) == "front_focused", "this app in front with this field focused: refused, not raced")
+expect(Web.before(front: true, focused: false, same: true) == nil, "in front, another field focused: written")
+// the focus a click gives is read back for up to 0.5 s: Chromium answers after its renderer's next update
+let focusFrom = Date()
+expect(AX.reads(0.5) { Date().timeIntervalSince(focusFrom) > 0.2 }, "a focus that reads back 200 ms later: proven")
+let neverFrom = Date()
+expect(!AX.reads(0.5) { false } && Date().timeIntervalSince(neverFrom) < 0.7, "a focus that never reads back: not proven, within about 0.5 s")
+// 4. a web password field: type and set refused before this route
+let secret = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: .zero)
+expect(Type.type(secret, text: "pw", window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field" && Act.set(secret, value: "pw", replaceWhole: true, window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field", "a password field: type and set refused, nothing read")
+// the owner's sentence (2026-12-30) for a text box of a web page without the proof; every other cause keeps its own answer
+let r = Web.refused("not_atomic")
+expect(r["why"] as? String == "rich_text" && r["cause"] as? String == "not_atomic" && r["result"] as? String == "not_sent" && r["message"] as? String == "Kiso cannot write into this kind of text box in a web page: put the text in your reply and ask the person to paste it", "a rich editor refused in the owner's words, its cause kept, nothing sent")
+expect(["not_a_text_field", "place_unknown"].allSatisfy { Web.refused($0)["why"] as? String == "rich_text" } && ["front_focused", "value_cut", "no_selection", "names_unread"].allSatisfy { Web.refused($0)["why"] as? String == "events_not_proven" }, "only the missing proof says so; the other causes keep their answers")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 76, out);
+	const web = readFileSync(join(helper, "Web.swift"), "utf8");
+	assert.doesNotMatch(web, /BoundsForRange/, "a range's bounds prove nothing and are not read");
+	assert.match(web, /== "held" else \{[\s\S]*?\n\t\t\}\n\t\tif grown\(was: old/, "the second read comes right after the value holds");
+	assert.match(web, /r = at\(Type\.cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\), focused: AX\.get\(e, kAXFocusedAttribute\)\.0 as\? Bool == true, value: v\)/, "the range the web plan and the caret use is the one at() picks");
+	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
+	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
+	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");
+	const set = act.slice(act.indexOf("static func set("), act.indexOf("static func menuRefusal"));
+	assert.ok(set.indexOf("Web.presentSetRefused(") > 0 && set.indexOf("Web.presentSetRefused(") < set.indexOf("AXUIElementSetAttributeValue"), "the present set checks the guard before it writes the value");
+	for (const f of ["Type.swift", "Act.swift"]) assert.match(readFileSync(join(helper, f), "utf8"), /Web\.put\(/, `${f} sends a Chromium field by its value`);
+});
+test("the model reads a refused rich editor in the owner's words, after main's prefix", async () => {
+	const { said } = await import("../../dist/computer/use.js");
+	const text = "Kiso cannot write into this kind of text box in a web page: put the text in your reply and ask the person to paste it";
+	const r = said({ ok: false, error: "REFUSED", why: "rich_text", cause: "not_atomic", result: "not_sent", message: text });
+	assert.equal(r.text, `Nothing was done: ${text}`);
+	assert.equal(r.error, "refused");
+});
+
+// the window's number (B, 2026-12-30): two windows of an app on one frame with no title to tell them apart (a browser's twins on this
+// Mac: 3 apps of 31) gave none, so no marks and every action refused; the window server's own number for the AX window comes first
+test("the engine's window number: the window server's own for the window, else one window of the app by frame and title", () => {
+	const { out, status } = compiled(`${expectations}
+func w(_ n: Int, pid: Int32 = 7, layer: Int = 0, x: CGFloat = 0, name: String = "") -> [String: Any] {
+	[kCGWindowNumber as String: n, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowName as String: name,
+	 kCGWindowBounds as String: ["X": x, "Y": 0, "Width": 800, "Height": 600] as [String: CGFloat]]
+}
+let at = CGPoint.zero, size = CGSize(width: 800, height: 600)
+let twins = [w(41), w(42)]
+expect(AX.number(exact: nil, list: twins, pid: 7, position: at, size: size, title: "") == nil, "twins with no number of their own: none, as before")
+expect(AX.number(exact: 42, list: twins, pid: 7, position: at, size: size, title: "") == 42, "twins: the window server's number for the window")
+expect(AX.number(exact: 42, list: [w(41), w(42, pid: 8)], pid: 7, position: at, size: size, title: "") == 41, "a number of another app's window is not taken: the frame decides")
+expect(AX.number(exact: 42, list: [w(41), w(42, layer: 3)], pid: 7, position: at, size: size, title: "") == 41, "nor one off the windows' layer")
+expect(AX.number(exact: 99, list: [w(41), w(42, x: 50)], pid: 7, position: at, size: size, title: "") == 41, "a number not in the list: the frame decides")
+expect(AX.number(exact: nil, list: [w(41, name: "A"), w(42, name: "B")], pid: 7, position: at, size: size, title: "B") == 42, "the frame and the title, as before")
+expect(Behind.test["window_number"] == true, "this macOS has the window server's number for an Accessibility window (the self-test says so)")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 7, out);
+	assert.match(readFileSync(join(helper, "Behind.swift"), "utf8"), /"_AXUIElementGetWindow"/, "looked up at run time with the other private calls");
+});
+
+// a hidden window (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for a window that is minimised,
+// on another Space or fully covered (lab-occl: an outline with no fields, an old picture); a look says so. Fully covered is one
+// the windows above that hold the whole frame between them (one, or two halves of a split screen: the lead, 2026-12-31), each
+// opaque by its alpha, on the windows' layer and not Kiso Computer's own; a transparent one, or covers that leave any strip, are no cover
+test("the engine's hidden window: minimised, on another Space, or held whole by the opaque windows above; never where it cannot be told", () => {
+	const { out, status } = compiled(`${expectations}
+func w(pid: Int32 = 8, layer: Int = 0, alpha: Double = 1, x: CGFloat = 0, y: CGFloat = 0, width: CGFloat = 800, height: CGFloat = 600, on: Bool = true) -> [String: Any] {
+	[kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha, kCGWindowIsOnscreen as String: on,
+	 kCGWindowBounds as String: ["X": x, "Y": y, "Width": width, "Height": height] as [String: CGFloat]]
+}
+let t = w(pid: 7, x: 100, y: 100), me: pid_t = 99
+expect(Look.hidden(minimised: true, target: t, above: [], me: me), "minimised")
+expect(Look.hidden(minimised: false, target: w(pid: 7, on: false), above: [], me: me), "not on screen: another Space")
+expect(!Look.hidden(minimised: false, target: t, above: [], me: me), "nothing above: shown")
+expect(!Look.hidden(minimised: false, target: nil, above: [w(x: 0, y: 0, width: 2000, height: 2000)], me: me), "the window unread: not said")
+expect(!Look.hidden(minimised: false, target: [kCGWindowIsOnscreen as String: true], above: [w(x: 0, y: 0, width: 2000, height: 2000)], me: me), "its frame unread: not said")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100)], me: me), "one window on the same frame")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 80, y: 60, width: 900, height: 700)], me: me), "one larger window round it")
+expect(Look.hidden(minimised: false, target: t, above: [w(pid: 7, x: 100, y: 100)], me: me), "a window of the same app (a browser's twins)")
+expect(!Look.hidden(minimised: false, target: t, above: [w(alpha: 0.6, x: 100, y: 100)], me: me), "a transparent window: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, height: 599)], me: me), "one point row short: no cover")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400), w(pid: 9, x: 500, y: 100, width: 400)], me: me), "two halves side by side (a split screen)")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 0, y: 0, width: 520, height: 2000), w(pid: 9, x: 480, y: 0, width: 1000, height: 2000)], me: me), "two overlapping halves")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400, height: 300), w(x: 500, y: 100, width: 400, height: 300), w(x: 100, y: 400, width: 400, height: 300), w(x: 500, y: 400, width: 400, height: 300)], me: me), "four quarters")
+expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400), w(pid: 9, x: 501, y: 100, width: 399)], me: me), "two halves with a strip of one point between them: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400), w(pid: 9, alpha: 0.9, x: 500, y: 100, width: 400)], me: me), "one half transparent: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400, height: 300), w(x: 500, y: 100, width: 400, height: 300), w(x: 100, y: 400, width: 400, height: 300)], me: me), "three quarters: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(pid: 99, x: 0, y: 0, width: 2000, height: 2000)], me: me), "Kiso Computer's own window: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(layer: 25, x: 0, y: 0, width: 2000, height: 2000)], me: me), "a window off the windows' layer: no cover")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 18, out);
+	assert.match(readFileSync(join(helper, "Window.swift"), "utf8"), /out\["hidden"\] = hidden\(window\)/, "every look says it");
+});
+
+// the picture's size (C, 2026-12-30): a picture in a tool's answer over the model's limits is refused, not shrunk, on the standard
+// tier (at most 1,568 px on its long edge and 1,568 cells of 28 px), and 1,600 px wide was over it; one budget by default, main's if
+// it sends one, and the points and the comparison of a point's surroundings read the picture's own scale
+test("the engine's picture budget: the largest size within 1,568 px and 1,568 cells, its shape kept, one scale for points and the check", () => {
+	const { out, status } = compiled(`${expectations}
+let b = Picture.Budget()
+func cells(_ s: (Int, Int)) -> Int { Int((Double(s.0) / 28).rounded(.up) * (Double(s.1) / 28).rounded(.up)) }
+expect(b.edge == 1568 && b.cells == 1568 && b.cell == 28, "the default budget")
+expect(b.fit(2880, 1800) == (1390, 868) && cells((1390, 868)) <= 1568 && cells((1391, 869)) > 1568, "a 1440x900 window on a Retina screen: 1390x868, the largest within the cells")
+expect(b.fit(800, 600) == (800, 600), "a small window is never made larger")
+expect(b.fit(1200, 2800) == (672, 1568), "a tall one: the long edge decides")
+expect(Picture.Budget(["edge": 1000, "cells": 800]).edge == 1000 && Picture.Budget(["edge": 1000, "cells": 800]).cells == 800, "main's budget when it sends one")
+expect(Picture.Budget(["edge": 0, "cells": -3, "cell": 0]).edge == 1568 && Picture.Budget(["cells": "x"]).cells == 1568, "a budget that makes no sense is the default")
+// main's short edge (the lead, 2026-12-30), for models that shrink a picture's short side to 768 without saying so
+let s768 = Picture.Budget(["edge": 1568, "short": 768])
+expect(s768.fit(2880, 1800) == (1228, 767) && s768.fit(1200, 2800) == (672, 1568) && s768.fit(700, 500) == (700, 500), "a short edge of 768: 1228x767, the shape kept; a tall one already within it, and a small one, as before")
+expect(Picture.Budget(["short": 10]).fit(2880, 1800) == b.fit(2880, 1800) && Picture.Budget(["short": "x"]).fit(2880, 1800) == b.fit(2880, 1800), "a short edge that makes no sense is no limit")
+// a window of odd size: the scale is the picture's width over the window's, as the look keeps it
+let (wp, hp) = b.fit(2002, 1334), scale = Double(wp) / 1001
+let corner = Point.points(["x": wp, "y": hp], scale: scale)!
+expect(abs(corner.x - 1001) < 0.01 && abs(corner.y - 667) <= 1, "a 1001x667 window: the picture's far corner is the window's (\\(wp)x\\(hp))")
+expect(Int((1001 * scale).rounded()) == wp && abs(Int((667 * scale).rounded()) - hp) <= 1, "the check of a point's surroundings takes the window at the same scale")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 10, out);
+	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
+	assert.match(calls, /Picture\.Budget\(req\["budget"\]\)/, "the look takes main's budget");
+	assert.match(calls, /Picture\.of\(window: number, cover: cover, budget: budget\)/, "and its picture is made within it");
+});
+
+// work chat and meeting apps (S2, 2026-12-30): they say they are business apps and claim no chat scheme, so mail and chat being look
+// only (the owner's ruling) holds for them only by bundle id: each id as the vendor declares it (App Store, the app, its own help)
+test("the engine's look-only chat and meeting apps: each by its bundle id, whatever category it says", () => {
+	const { out, status } = compiled(`${expectations}
+let nowhere = URL(fileURLWithPath: "/nonexistent/App.app")
+func look(_ id: String) -> Bool { let c = Apps.ceiling(id: id, url: nowhere, kiso: "/no-kiso"); return c.0 == .look && c.1 == nil }
+expect(look("com.tinyspeck.slackmacgap"), "Slack (com.tinyspeck.slackmacgap) is look only")
+expect(look("com.microsoft.teams2"), "new Teams (com.microsoft.teams2) is look only")
+expect(look("com.tencent.WeWorkMac"), "WeCom (com.tencent.WeWorkMac) is look only")
+expect(look("5ZSL2CJU2T.com.dingtalk.mac"), "DingTalk (5ZSL2CJU2T.com.dingtalk.mac) is look only")
+expect(look("com.bytedance.macos.feishu"), "Feishu (com.bytedance.macos.feishu) is look only")
+expect(look("com.larksuite.macos.lark"), "Lark (com.larksuite.macos.lark) is look only")
+expect(look("com.tencent.meeting"), "Tencent Meeting (com.tencent.meeting) is look only")
+expect(look("com.tencent.tencentmeeting"), "VooV Meeting (com.tencent.tencentmeeting) is look only")
+expect(!look("com.example.notes") && Apps.ceiling(id: "com.example.notes", url: nowhere, kiso: "/no-kiso").0 == .use, "an app on no list is still Use")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 9, out);
+});
+
+// the app's language (the lead, 2026-12-30): the localization macOS picks for it, so main can ask before a named click in an app that
+// shows neither English nor Chinese; in BCP 47, whatever the bundle's own spelling; none where it cannot be told
+test("the engine's language of an app: the localization picked under its languages, canonical, and none when it has none", () => {
+	const { out, status } = compiled(`${expectations}
+expect(Apps.language(localizations: ["en", "de", "Base"], preferences: ["de-DE"]) == "de", "German under German")
+expect(Apps.language(localizations: ["English", "zh_CN"], preferences: ["zh-Hans-CN"]) == "zh-Hans" && Apps.language(localizations: ["English", "zh_CN"], preferences: ["fr-FR"]) == "en", "an old bundle's spellings, as BCP 47")
+expect(Apps.language(localizations: ["en_GB", "fr"], preferences: ["en-US"]) == "en-GB" && Apps.language(localizations: ["ja", "zh-Hant"], preferences: ["zh-Hant-TW"]) == "zh-Hant", "a region or script kept")
+expect(Apps.language(localizations: ["Base"], preferences: ["en"]) == nil && Apps.language(localizations: [], preferences: ["en"]) == nil, "an app with no localization of its own: none")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 4, out);
+	assert.match(readFileSync(join(helper, "Calls.swift"), "utf8"), /\.merging\(Apps\.language\(app\)\)/, "open answers it");
+});
+
+// the window of Kiso's copy (S5, 2026-12-30): open with a file took the app's focused window, perhaps the person's own document; now
+// only the window whose document resolves to the copy, or, where the app gives no window a document, one that was not there before
+test("the engine's window for a document: the one showing the copy, else a new window where no window says its document, never the focused one", () => {
+	const { out, status } = compiled(`${expectations}
+let d = NSTemporaryDirectory() + "kiso-doc-\\(getpid())"
+try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+let file = d + "/My Budget #1.numbers"
+FileManager.default.createFile(atPath: file, contents: Data())
+try? FileManager.default.createSymbolicLink(atPath: d + "/link.numbers", withDestinationPath: file)
+let want = Doc.resolved(file)!
+expect(want.hasPrefix("/private/"), "resolved through /private")
+expect(Doc.resolved(URL(fileURLWithPath: file).absoluteString) == want && URL(fileURLWithPath: file).absoluteString.contains("%20%231"), "a percent-encoded file URL is the same file")
+expect(Doc.resolved(d + "/link.numbers") == want && Doc.resolved(file.replacingOccurrences(of: "/private/", with: "/")) == want, "a link to it, and its path without /private, too")
+expect(Doc.resolved("") == nil && Doc.resolved("relative/x") == nil, "nothing that is not a path")
+let other = "/private/tmp/other.numbers"
+expect(Doc.pick(want: want, docs: [other, want], numbers: [1, 2], before: [1, 2]) == 1, "the window showing the copy, wherever it stands")
+expect(Doc.pick(want: want, docs: [want, want], numbers: [3, 4], before: []) == 0, "the copy in two windows or two tabs: the frontmost of them")
+expect(Doc.pick(want: want, docs: [other], numbers: [1], before: []) == nil, "only the person's document shows: none, never the focused window")
+expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: [5]) == 1, "no window says its document: the one that was not there before")
+expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: [5, 6]) == nil, "and none new: none")
+expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: nil) == nil, "and nothing known of before: none")
+expect(Doc.pick(want: want, docs: [other, nil], numbers: [5, 6], before: [5]) == nil, "an app that does say its documents, and not this one: none")
+// never the focused window: a document that names no file is none; a try that finds none notes nothing, as main tries again
+func none(_ r: Result<(AXUIElement, Int?)?, AXFailure>) -> Bool { if case .success(nil) = r { return true }; return false }
+expect(none(Doc.window(getpid(), "not a path", within: 0)) && none(Doc.window(getpid(), 5, within: 0)), "a document that is no path: none, not the focused window")
+expect(Doc.noted(getpid()) == nil, "and nothing noted of the app's windows")
+try? FileManager.default.removeItem(atPath: d)
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 13, out);
+	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
+	assert.match(calls, /Doc\.window\(pid, req\["document"\], within:/, "open takes the document's window");
+	assert.match(calls, /err\("NO_WINDOW", req\["document"\] == nil \? \[:\] : \["why": "document"\]\)/, "and says when none shows it");
+	assert.match(calls, /Doc\.by\(w\.0, req\["document"\], pid\)/, "and how the window was found");
 });

@@ -8,12 +8,16 @@ enum Seam {
 	nonisolated(unsafe) static var held: (_ page: Int, _ pid: pid_t, _ windowId: Int?, _ conversation: String) -> Void = { _, _, _, _ in }
 	/// Just before the engine acts: where, in screen points (an element's centre, or a point); nil for a key or a scroll.
 	nonisolated(unsafe) static var acting: (_ page: Int, _ at: CGPoint?) -> Void = { _, _ in }
-	/// A page closed, revoked or taken away.
+	/// A page the model closed: it goes, but a hold of the person's on its window stays with the window (Overlay.swift).
+	nonisolated(unsafe) static var closed: (_ page: Int) -> Void = { _ in }
+	/// A page revoked or taken away.
 	nonisolated(unsafe) static var dropped: (_ page: Int) -> Void = { _ in }
 	/// Every page of a conversation (stop), or of all (nil: sleep, a permission gone).
 	nonisolated(unsafe) static var droppedAll: (_ conversation: String?) -> Void = { _ in }
 	/// Before an action, right after its page is checked: a refusal (TAKEN_OVER, LOOK_FIRST) or nil.
 	nonisolated(unsafe) static var blocked: (_ page: Int) -> String? = { _ in nil }
+	/// At a write's gate, on a worker thread: the person's hand on the page's window (Hand.swift); true when it took the window.
+	nonisolated(unsafe) static var hand: (_ page: Int) -> Bool = { _ in false }
 	/// A look of the page ended with its snapshot kept.
 	nonisolated(unsafe) static var looked: (_ page: Int, _ stopped: () -> Bool) -> Void = { _, _ in }
 	/// Set by the helper: cancels what is in flight for a page at once, and closes a menu a right click left open (a take over).

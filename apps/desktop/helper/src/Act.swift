@@ -31,6 +31,15 @@ enum Act {
 
 	static func click(_ held: Held, window: AXUIElement, gate: Gate) -> [String: Any] {
 		if let f = fresh(held, window) { return f }
+		// editable text is never pressed and never sent events: a click only gives it the focus, read back (the lead, 2026-12-30)
+		if Point.editable(held) {
+			guard AX.settable(held.element, kAXFocusedAttribute) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
+			guard gate.claim() else { return notSent }
+			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+			if r != .success { return sentAnswer(r, [:]) }
+			return AX.reads(0.5, { AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true }) ? ["ok": true, "effect": "focused", "route": "ax_focus"]
+				: fail("UNCERTAIN", ["result": "uncertain", "why": "nothing_changed"])
+		}
 		guard AX.actions(held.element).contains(kAXPressAction) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 		guard gate.claim() else { return notSent }
 		return sentAnswer(AXUIElementPerformAction(held.element, kAXPressAction as CFString), ["effect": "pressed", "route": "ax_press"])
@@ -49,6 +58,10 @@ enum Act {
 				"This field holds \(held.fields.length) characters and only the first \(Fields.shownMost) were shown: writing it back would cut the rest. Say replace_whole to replace all of it."])
 		}
 		if let f = fresh(held, window) { return f }
+		// the names read once, for both guards: unread, a settable value is refused by the first
+		let names = Web.names(held.element)
+		if let web = Web.put(held, names: names, text: value, whole: true, gate: gate) { return web }
+		if Web.presentSetRefused(chromium: names?.contains("ChromeAXNodeId") ?? true, editable: names?.contains("AXEditableAncestor") ?? true, atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
 		guard gate.claim() else { return notSent }
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)

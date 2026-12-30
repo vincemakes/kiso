@@ -100,7 +100,7 @@ final class Helper {
 		return Apps.signedAs(page.pid, page.bundleId) ? .success(page) : .failure(Refused("bundle_changed", "none"))
 	}
 
-	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set"]
+	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set", "drag"]
 
 	/// On the thread that reads the socket, in the order calls arrive, before any call is dispatched: an action's gate is registered
 	/// first, and stop, close and revoke cancel what is in flight at once. So no action that arrived before a stop is sent after it.
@@ -112,7 +112,7 @@ final class Helper {
 		// finds nothing to act on, and one that arrived before is cancelled
 		case "close":
 			if let p = req["page"] as? Int {
-				locked { if pages[p]?.conversation == conversation { pages[p] = nil; Seam.dropped(p) } }
+				locked { if pages[p]?.conversation == conversation { pages[p] = nil; Seam.closed(p) } }
 				flights.cancel(page: p, conversation: conversation)
 			}
 		case "revoke":
@@ -187,10 +187,10 @@ final class Helper {
 		case "open": return open(req, conversation, gate)
 		case "look":
 			guard let p = req["page"] as? Int else { return err("BAD_REQUEST") }
-			return look(p, conversation, picture: req["picture"] as? Bool ?? true, gate)
+			return look(p, conversation, picture: req["picture"] as? Bool ?? true, budget: Picture.Budget(req["budget"]), gate)
 		case "close":
 			if let p = req["page"] as? Int, locked({ pages[p]?.conversation == conversation }) {
-				locked { pages[p] = nil }; Seam.dropped(p)
+				locked { pages[p] = nil }; Seam.closed(p)
 				restoreManual()
 			}
 			return ["ok": true]
@@ -240,11 +240,11 @@ final class Helper {
 			// an Electron app builds its tree for Accessibility only when asked to: see ADR-0072 §2
 			let a = AX.app(pid), key = "AXManualAccessibility" as CFString
 			let turned = electron && Helper.switchOn(read: { AX.get(a, key as String).0 as? Bool }, set: { AXUIElementSetAttributeValue(a, key, kCFBooleanTrue) })
-			return (turned, AX.window(pid))
+			return (turned, Doc.window(pid, req["document"], within: 2.0))
 		}) { (turned, found) in
 			switch found {
 			case .failure(let f): return err(AX.code(f.code) == "NOT_RESPONDING" ? "APP_NOT_RESPONDING" : AX.code(f.code))
-			case .success(nil): return err("NO_WINDOW")
+			case .success(nil): return err("NO_WINDOW", req["document"] == nil ? [:] : ["why": "document"])
 			case .success(let w?):
 				let id = locked { () -> Int in
 					if turned { manual.insert(pid) }
@@ -256,12 +256,12 @@ final class Helper {
 				Seam.held(id, pid, w.1, conversation)
 				// held first, then asked: a stop that came meanwhile cancelled the gate before it settled the conversation's pages
 				if gate?.isCancelled == true { locked { pages[id] = nil }; Seam.dropped(id); return Act.notSent }
-				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)]
+				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)].merging(Doc.by(w.0, req["document"], pid)) { $1 }.merging(Apps.language(app)) { $1 }
 			}
 		}
 	}
 
-	private func look(_ id: Int, _ conversation: String, picture: Bool, _ gate: Gate? = nil) -> [String: Any] {
+	private func look(_ id: Int, _ conversation: String, picture: Bool, budget: Picture.Budget = Picture.Budget(), _ gate: Gate? = nil) -> [String: Any] {
 		let checked = checkPage(id, conversation, use: false)
 		guard case .success(let page) = checked else { if case .failure(let r) = checked { return r.answer }; return err("NOT_ALLOWED") }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
@@ -274,7 +274,7 @@ final class Helper {
 			if truncated { out["truncated_why"] = "The window has more than \(Look.most) controls: those on screen were read first." }
 			if picture && e != nil { out["picture"] = ["error": "CANNOT_CAPTURE", "why": "partial_look"] }
 			else if picture {
-				switch pictured(page, elements) {
+				switch pictured(page, elements, budget) {
 				case .png(let data, let w, let h, let image): out["images"] = [["type": "png", "width": w, "height": h, "data": data]]; shot = image
 				case .denied:
 					if let g = permissionGone() { return g }
@@ -300,12 +300,12 @@ final class Helper {
 
 	/// The window's picture with every password field covered, its frames read again after the picture: one that moved meanwhile
 	/// means a second picture; one that moved again, none.
-	private func pictured(_ page: Page, _ elements: [Int: Held]) -> Picture.Outcome {
+	private func pictured(_ page: Page, _ elements: [Int: Held], _ budget: Picture.Budget) -> Picture.Outcome {
 		guard let number = page.windowId else { return .cannot("no_window_number") }
 		let fields = elements.values.filter { $0.fields.masked }
 		var cover = fields.map { $0.frame }
 		for _ in 0..<2 {
-			let shot = Picture.of(window: number, cover: cover)
+			let shot = Picture.of(window: number, cover: cover, budget: budget)
 			guard case .png = shot else { return shot }
 			if fields.isEmpty { return shot }
 			guard case .done(let after) = workers.run(page.pid, "look", within: 1.0, { Look.frames(fields, page.window) }) else { return .cannot("fields_unread") }

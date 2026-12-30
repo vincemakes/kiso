@@ -59,7 +59,7 @@ enum Keys {
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return Act.fail("REFUSED", ["why": "focus_unproven", "message": "Kiso Computer could not prove where the key would go."]) }
 			guard gate.claim() else { return Act.notSent }
 			_ = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-			Thread.sleep(forTimeInterval: 0.05)
+			_ = AX.reads(0.5) { focused(held, window, pid: pid) }
 		}
 		// proven again just before the key, since focus can move between the two
 		guard focused(held, window, pid: pid), !secureInput() else { return gate.sent ? keyNotSent("focus_unproven") : Act.fail("REFUSED", ["why": "focus_unproven", "result": "not_sent"]) }

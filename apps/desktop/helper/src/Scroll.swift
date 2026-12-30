@@ -13,6 +13,13 @@ enum Scroll {
 		return min(1, max(0, value + ((way == .down || way == .right) ? step : -step)))
 	}
 
+	/// Why the bar is not set, if it is not: at the limit of this way (a claim the wheel proves), or no step known, since content no
+	/// taller than the view says nothing of how far one view is (CMP SwiftUI's lazy outline is the view's own size, and one step took
+	/// the whole list, the mini, 2026-12-30); the wheel goes one view instead.
+	static func barFirst(_ value: Double, to: Double, visible: Double, total: Double) -> String? {
+		to == value ? "bar_at_limit" : total <= visible ? "bar_step_unknown" : nil
+	}
+
 	/// The held element's scroll area: itself, or the nearest one around it.
 	static func area(_ e: AXUIElement) -> AXUIElement? {
 		var here: AXUIElement? = e
@@ -36,18 +43,23 @@ enum Scroll {
 		if fellFrom == nil, let bar = AX.element(got[vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute]), AX.settable(bar, kAXValueAttribute),
 			let value = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue {
 			let content = AX.elements(got[kAXChildrenAttribute]).first.flatMap { AX.size(AX.get($0, kAXSizeAttribute).0) } ?? size
-			let to = next(value, way: way, visible: Double(vertical ? size.height : size.width), total: Double(vertical ? content.height : content.width))
-			if to == value { return ["ok": true, "effect": "at_end", "route": "scroll_bar", "from": value, "to": value] }
-			let marks = Marks(area, view: frame)
-			guard gate.claim() else { return Act.notSent }
-			let r = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: to))
-			if r != .success { return Act.sentAnswer(r, [:]) }
-			let now = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue ?? -1
-			// the bar's own value is not the page: a view may take the value and not move (Preview, computer-compare 2026-12-29),
-			// so the page's content is read back; only what moved is "scrolled", and a page that did not move goes on to the wheel
-			if let by = marks.moved() { return ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now, "moved": by] }
-			if marks.empty { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": "scroll_bar", "why": "content_unread", "from": value, "to": now]) }
-			fellFrom = "scroll_bar_did_not_move"
+			let visible = Double(vertical ? size.height : size.width), total = Double(vertical ? content.height : content.width)
+			let to = next(value, way: way, visible: visible, total: total)
+			// the bar at the limit of this way is a claim to be proven: a wheel step that way must move nothing (CMP SwiftUI's bar read
+			// its top while the list stood at its bottom, computer-compare 2026-12-29)
+			fellFrom = barFirst(value, to: to, visible: visible, total: total)
+			if fellFrom == nil {
+				let marks = Marks(area, view: frame)
+				guard gate.claim() else { return Act.notSent }
+				let r = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: to))
+				if r != .success { return Act.sentAnswer(r, [:]) }
+				let now = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue ?? -1
+				// the bar's own value is not the page: a view may take the value and not move (Preview, computer-compare 2026-12-29),
+				// so the page's content is read back; only what moved is "scrolled", and a page that did not move goes on to the wheel
+				if let by = marks.moved() { return ["ok": true, "effect": "scrolled", "route": "scroll_bar", "from": value, "to": now, "moved": by] }
+				if marks.empty { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": "scroll_bar", "why": "content_unread", "from": value, "to": now]) }
+				fellFrom = "scroll_bar_did_not_move"
+			}
 		}
 		// 2. by the page: an element about one view past the visible edge, scrolled into view, and the page read back
 		if fellFrom == nil, way == .up || way == .down, let aim = target(area, view: frame, way: way, read: { e in
@@ -82,7 +94,8 @@ enum Scroll {
 		wheel.postToPid(pid)
 		var answer = marks.empty ? Act.fail("UNCERTAIN", ["result": "uncertain", "route": "wheel_to_pid", "why": "content_unread"])
 			: marks.moved().map { ["ok": true, "effect": "scrolled", "route": "wheel_to_pid", "moved": $0] as [String: Any] }
-			?? Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": "wheel_to_pid", "message": "The scroll was sent and nothing moved: the area may be at its end."])
+			?? (fellFrom == "bar_at_limit" ? ["ok": true, "effect": "at_end", "route": "wheel_to_pid", "proof": "bar_at_limit_and_wheel_moved_nothing"]
+			: Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": "wheel_to_pid", "why": fellFrom ?? "wheel_moved_nothing", "message": "The scroll was sent and nothing moved, and the bar does not stand at its end: look before going on."]))
 		if let f = fellFrom { answer["first"] = f }
 		return answer
 	}
@@ -99,17 +112,34 @@ enum Scroll {
 				guard r == .success else { continue }
 				let role = got[kAXRoleAttribute] as? String ?? ""
 				if let p = AX.point(got[kAXPositionAttribute]), let z = AX.size(got[kAXSizeAttribute]), CGRect(origin: p, size: z).intersects(view),
-					role != kAXScrollBarRole, z.height < view.height * 2 { out.append((e, p)) }
-				if role != kAXScrollBarRole { queue.append(contentsOf: AX.elements(got[kAXChildrenAttribute]).prefix(60)) }
+					role != kAXScrollBarRole { out.append((e, p)) }   // a long text is one tall element that moves whole (TextEdit)
+				if role != kAXScrollBarRole { queue.append(contentsOf: Marks.shown(AX.elements(got[kAXChildrenAttribute]), view: view)) }
 			}
 			held = out
+		}
+		/// At most 60 children, from the first that reaches the view: a long list's rows are in order, so the first is found by halves.
+		/// The first 60 alone held no row in view once a list was scrolled past them (CMP SwiftUI's 261 rows, the mini, 2026-12-30).
+		static func shown(_ kids: [AXUIElement], view: CGRect) -> ArraySlice<AXUIElement> {
+			guard kids.count > 60 else { return kids[...] }
+			let start = first(kids.count) { i in
+				let (got, _) = AX.batch(kids[i], [kAXPositionAttribute, kAXSizeAttribute])
+				guard let p = AX.point(got[kAXPositionAttribute]), let z = AX.size(got[kAXSizeAttribute]) else { return false }
+				return p.y + z.height > view.minY && p.x + z.width > view.minX
+			}
+			return kids[min(start, kids.count - 60)..<min(kids.count, min(start, kids.count - 60) + 60)]
+		}
+		/// The first index of 0..<count where `reached` holds, by halves, `reached` turning true once and staying true; count if never.
+		static func first(_ count: Int, _ reached: (Int) -> Bool) -> Int {
+			var lo = 0, hi = count
+			while lo < hi { let mid = (lo + hi) / 2; if reached(mid) { hi = mid } else { lo = mid + 1 } }
+			return lo
 		}
 		/// How far most of them moved, read until they move or for 0.4 s; nil when none moved.
 		func moved(within: Double = 0.4) -> [Int]? {
 			let end = Date().addingTimeInterval(within)
 			repeat {
 				var counts: [[Int]: Int] = [:]
-				for (e, p) in held { if let q = AX.point(AX.get(e, kAXPositionAttribute).0) { let d = [Int((q.x - p.x).rounded()), Int((q.y - p.y).rounded())]; if d != [0, 0] { counts[d, default: 0] += 1 } } }
+				for (e, p) in held { if let q = AX.point(AX.get(e, kAXPositionAttribute).0) { let d = [AX.whole(q.x - p.x), AX.whole(q.y - p.y)]; if d != [0, 0] { counts[d, default: 0] += 1 } } }
 				if let best = counts.max(by: { $0.value < $1.value }) { return best.key }
 				Thread.sleep(forTimeInterval: 0.03)
 			} while Date() < end
@@ -134,7 +164,7 @@ enum Scroll {
 	/// Whether the page moved, read back: nothing moved is not "scrolled".
 	static func moved(_ before: CGPoint?, _ after: CGPoint?, _ route: String) -> [String: Any] {
 		guard let b = before, let a = after else { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": route, "why": "position_unread"]) }
-		let by = Int((a.y - b.y).rounded()), across = Int((a.x - b.x).rounded())
+		let by = AX.whole(a.y - b.y), across = AX.whole(a.x - b.x)
 		if by == 0 && across == 0 { return Act.fail("NO_EFFECT", ["result": "sent_nothing_moved", "route": route, "message": "The scroll was sent and nothing moved: the area may be at its end."]) }
 		return ["ok": true, "effect": "scrolled", "route": route, "moved": [across, by]]
 	}

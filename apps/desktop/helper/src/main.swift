@@ -92,14 +92,20 @@ func serve(_ fd: Int32) -> Never {
 	}
 }
 
+/// A refusal at accept closes only the writing side, so main's hello still lands and the refusal is read; kept until main lets go, 5 s in all
+func refuse(_ fd: Int32, _ o: [String: Any]) {
+	writeLine(fd, o); shutdown(fd, SHUT_WR); let end = Date() + 5
+	Thread.detachNewThread { var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0), b = [UInt8](repeating: 0, count: 512)
+		while Date() < end, poll(&p, 1, Int32(max(0, end.timeIntervalSinceNow * 1000))) > 0, read(fd, &b, b.count) > 0 {}; close(fd) }
+}
 var accepted = false
 Thread.detachNewThread {
 	while true {
 		let fd = accept(server, nil, nil)
 		if fd < 0 { continue }
-		if accepted { writeLine(fd, ["ok": false, "error": "ONE_CONNECTION"]); close(fd); continue }
+		if accepted { refuse(fd, ["ok": false, "error": "ONE_CONNECTION"]); continue }
 		let why = peer(fd).map { Peer.refusal($0.0, pid: $0.1, kiso: kiso, team: team, pins: pins) } ?? "no_peer"
-		if let w = why { writeLine(fd, ["ok": false, "error": "PEER_REFUSED", "why": w]); close(fd); continue }
+		if let w = why { refuse(fd, ["ok": false, "error": "PEER_REFUSED", "why": w]); continue }
 		accepted = true
 		Thread.detachNewThread { serve(fd) }
 	}
