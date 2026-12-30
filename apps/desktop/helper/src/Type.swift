@@ -89,7 +89,7 @@ enum Type {
 	/// A native field not focused gets the focus first, as a person's click gives it (the lead, 2026-12-31): an unfocused SwiftUI field
 	/// takes a value write into its view and not the app's own value, a false done; focused, set and type hold (Kiso Proof N, slot 5).
 	/// Only while the app is behind: in front, the focus is the person's and is never moved. taken: the field reads focused; took: it was moved;
-	/// and what puts it back (also when taken and not read focused): "restored", "moved", or nil (nothing was focused, or not moved).
+	/// and what puts it back (also when not read focused, then said "moved"): "restored", "moved", or nil (nothing was focused, or not moved).
 	static func focus(_ e: AXUIElement) -> (taken: Bool, took: Bool, back: () -> String?) {
 		var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
 		return focus(e, focused: { AX.get($0, kAXFocusedAttribute).0 as? Bool == true }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
@@ -98,7 +98,8 @@ enum Type {
 	static func focus<E>(_ e: E, focused: @escaping (E) -> Bool, front: Bool, current: E?, take: @escaping (E) -> Bool) -> (taken: Bool, took: Bool, back: () -> String?) {
 		if focused(e) { return (true, false, { nil }) }
 		guard !front, take(e) else { return (false, false, { nil }) }
-		return (AX.reads(0.5, { focused(e) }), true, { current.map { b in _ = take(b); return AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
+		let taken = AX.reads(0.5, { focused(e) })   // not read focused: where the focus ends cannot be known (it may move late), so "moved", unread
+		return (taken, true, { current.map { b in _ = take(b); return taken && AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
 	}
 	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }

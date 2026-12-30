@@ -176,6 +176,11 @@ with a picture), lets the card ring the control; without it no ring is drawn. Al
 - **A see-through cover is read as a cover.** `hidden` counts the opaque windows above, alone or together (two halves side by side
   agree with macOS). A window with an alpha of 1 whose content is see-through cannot be told from an opaque one in the window list,
   so a window under it is said `hidden` while it shows: a needless "may be old", never a missed one.
+- **A field that takes the focus late can lose its text to a later type.** A native field not focused is given the focus for a
+  set or type, and the focus is put back after. A field that refuses the focus and takes it later is answered "focus moved", since
+  where the focus ends cannot be known; if it then selects all its text, as an AppKit field does on taking the focus, a later type
+  writes over that selection. Measured on a field made for it (Kiso Proof N's N Slow, which takes the focus 0.7 s after refusing it,
+  slot 7, 2026-12-31).
 - **Another Space is untried.** A window on another Space is not on screen and is said `hidden`; no row has tried it.
 
 ## 7. What the card is drawn from

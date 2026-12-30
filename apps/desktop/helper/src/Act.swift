@@ -69,9 +69,8 @@ enum Act {
 		let back = focus.back()   // put back before the read: a field may commit or revert as it loses the focus
 		if r != .success { return sentAnswer(r, back.map { ["focus": $0] } ?? [:]) }
 		let (now, _) = AX.get(held.element, kAXValueAttribute)
-		var out = focus.taken && (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": !focus.taken ? "focus_not_taken" : "value_reads_otherwise"])
-		if let b = back { out["focus"] = b }
-		return out
+		let out = focus.taken && (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": !focus.taken ? "focus_not_taken" : "value_reads_otherwise"])
+		return back.map { b in out.merging(["focus": b]) { $1 } } ?? out
 	}
 
 	/// Menus no path may reach, by position and structure, in any language: the Apple menu (the menu bar's first item: Restart, Shut
