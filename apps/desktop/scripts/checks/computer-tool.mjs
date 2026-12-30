@@ -34,9 +34,10 @@ if (process.argv[2] === "arm") {
 	writeFileSync(join(process.env.KISO_HOME, "config.json"), JSON.stringify({ model: "m", models: { m: { kind: "openai-compat", model: "m", baseUrl: `http://127.0.0.1:${model.address().port}/v1`, apiKeyEnv: "COMPUTER_CHECK_KEY" } } }));
 	const { startFromEnv } = await import("@vincemakes/kiso-web/dist/main/env.js");
 	const browser = arm === "before" ? undefined : desktopTools(undefined, arm === "on" ? new ComputerTools(() => undefined) : undefined);
-	const host = await startFromEnv({ port: 0, browser });
+	// the host takes its token out of the environment as it starts: the run asks with the one it was given
+	const token = process.env.KISO_WEB_TOKEN, host = await startFromEnv({ port: 0, browser });
 	const { createClient } = await import("@vincemakes/kiso-client");
-	await createClient({ baseUrl: `${host.origin}/v1/sessions`, headers: () => ({ authorization: `Bearer ${process.env.KISO_WEB_TOKEN}` }) }).session("w").run("Say ok.");
+	await createClient({ baseUrl: `${host.origin}/v1/sessions`, headers: () => ({ authorization: `Bearer ${token}` }) }).session("w").run("Say ok.");
 	for (let i = 0; i < 100 && bodies.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
 	writeFileSync(out, bodies[0] ?? "");
 	await host.close(1_000);
@@ -346,7 +347,7 @@ test("an app signed ad hoc is asked with a line of its own, for this build only,
 	const ledger = { name: "Ledger", bundle_id: "app.roundfixture.ledger", at_most: "use", refused: null };
 	const state = { cdhash: "aaa", grantHash: undefined };
 	const list = () => ({ ok: true, apps: [ledger, { name: "Numbers", bundle_id: "com.apple.iWork.Numbers", at_most: "use", refused: null }, { name: "Terminal", bundle_id: "com.apple.Terminal", at_most: "no", refused: "developer_tools" }] });
-	const judge = (r) => (r.bundle_id === ledger.bundle_id ? { ok: true, ...ledger, path: "/Users/x/Ledger.app", signature: "adhoc", cdhash: state.cdhash, running: true } : r.bundle_id === "com.apple.iWork.Numbers" ? { ok: true, name: "Numbers", bundle_id: r.bundle_id, at_most: "use", refused: null, signature: "team", cdhash: null, running: true } : { ok: false, error: "NOT_FOUND" });
+	const judge = (r) => (r.bundle_id === ledger.bundle_id ? { ok: true, ...ledger, path: "/Applications/Ledger.app", signature: "adhoc", cdhash: state.cdhash, running: true } : r.bundle_id === "com.apple.iWork.Numbers" ? { ok: true, name: "Numbers", bundle_id: r.bundle_id, at_most: "use", refused: null, signature: "team", cdhash: null, running: true } : { ok: false, error: "NOT_FOUND" });
 	// the helper as it will be: an ad hoc grant needs `adhoc`, and is refused when the build is not the one asked about
 	const grant = (r) => (r.bundle_id !== ledger.bundle_id ? { ok: true, level: r.level } : r.adhoc !== true ? { ok: false, error: "REFUSED", why: "adhoc_not_asked" } : r.cdhash !== (state.grantHash ?? state.cdhash) ? { ok: false, error: "REFUSED", why: "build_changed" } : ((state.granted = r.cdhash), { ok: true, level: r.level }));
 	const open = (r) => (r.bundle_id === ledger.bundle_id && state.granted !== state.cdhash ? { ok: false, error: "NOT_ALLOWED", why: "not_the_app_granted" } : { ok: true, page: 7 });
