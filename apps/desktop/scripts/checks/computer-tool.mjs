@@ -15,7 +15,7 @@ import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
 
 /** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */
 const folders = () => ({ folder: mkdtempSync(join(tmpdir(), "kiso-folder-")), dir: mkdtempSync(join(tmpdir(), "kiso-sessions-")) });
-const work = (tier = "default", at = folders()) => ({ ...browserWork("w", "w", at.folder, at.dir, () => tier, { commands: () => [], heed: () => undefined }, undefined), address: async () => "" });
+const work = (tier = "default", at = folders(), model) => ({ ...browserWork("w", "w", at.folder, at.dir, () => tier, { commands: () => [], heed: () => undefined }, undefined, model), address: async () => "" });
 const ctx = (callId = "c1") => ({ callId, signal: new AbortController().signal });
 
 /** One arm, in a process of its own: the web host with a recording model, one run; the first request's body is written to a file. */
@@ -123,12 +123,12 @@ function helperDouble(answers = {}, state = {}) {
 }
 
 /** The host's half and main's, joined as the app joins them; `asked` is the person's answer to a card. */
-function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders(), taken } = {}) {
+function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders(), taken, model } = {}) {
 	const helper = helperDouble(answers, state);
 	const opened = [], told = [];
 	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), ...(taken !== undefined ? { taken } : {}), open: async (args) => void opened.push(args) });
 	const tools = new ComputerTools((m) => m.type === "computer" && void use.answer(m.work, m.call).then((r) => tools.answer(m.id, r)));
-	const ext = tools.for(work(tier, at));
+	const ext = tools.for(work(tier, at, model));
 	const step = async (input, id = `c${helper.calls.length}`) => {
 		const verdict = (await ext.approvals[0].decide({ name: "computer", input }, ctx(id))).action;
 		if (verdict === "ask" && !yes) return { verdict };
@@ -684,6 +684,22 @@ test("taken over, then taken back with Stop using: allowed again, the app opens 
 	const again = await w.step({ action: "open", app: "Numbers" });
 	assert.equal(again.verdict, "ask", "the app is asked for again");
 	assert.match(again.result.content, /^Page a7 of Numbers/, "and opens: no hold is left behind");
+});
+
+test("the picture is fitted for the model that reads it: Claude gets the helper's own fit, any other a short edge of 768", async () => {
+	let now = { kind: "anthropic", model: "claude-opus-5-6" };
+	const w = wired({ model: () => now });
+	await w.step({ action: "open", app: "Numbers" });
+	assert.equal("fit" in w.helper.calls.findLast((c) => c.call === "look"), false, "a model we vouch for: nothing is sent");
+	now = { kind: "openai-compat", model: "gpt-4o" }; // switched in the middle of the conversation
+	await w.step({ action: "look", page: "a7" });
+	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").fit, { long: 1568, short: 768 }, "a tile model never shrinks it further");
+	now = { kind: "anthropic", model: "some-gateway-model" };
+	await w.step({ action: "look", page: "a7" });
+	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").fit, { long: 1568, short: 768 }, "an Anthropic route to a model that is not Claude is not vouched for");
+	const none = wired();
+	await none.step({ action: "open", app: "Numbers" });
+	assert.deepEqual(none.helper.calls.findLast((c) => c.call === "look").fit, { long: 1568, short: 768 }, "no model known: the safe fit");
 });
 
 test("a page the helper could not number has no bar, so no Stop or Take over: it is looked at, and no step is sent there", async () => {

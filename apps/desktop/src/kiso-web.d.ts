@@ -16,6 +16,7 @@ declare module "@vincemakes/kiso-web/dist/main/env.js" {
 		readonly commands: () => readonly number[];
 		readonly heed: (heard: (what: "ended" | "settled" | "over", pid?: number) => void) => void;
 		readonly document: (path: string) => { readonly full: string; readonly inside: boolean; readonly copies: string } | { readonly refused: string };
+		readonly model?: () => { readonly kind: string; readonly model: string };
 	}
 	/** What the browser tool uses of the agent's extension and tool types (packages/core, and the runtime's `pictures`). */
 	export interface ToolContext {

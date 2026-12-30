@@ -50,7 +50,7 @@ export const { description: DESCRIPTION, parameters: PARAMETERS } = words();
 export type Tier = ReturnType<BrowserWork["tier"]>;
 /** `judge`: may it run, or must the person be asked first; `run`: do it, `allowed` when the person said yes, to what `seal` names.
  *  `document`: `open`'s file as the conversation's own rules place it (BrowserWork.document), judged afresh for each. */
-export type ComputerCall = { readonly op: "judge" | "run"; readonly input: Readonly<Record<string, unknown>>; readonly tier: Tier; readonly call?: string; readonly allowed?: boolean; readonly seal?: string; readonly document?: ReturnType<BrowserWork["document"]> };
+export type ComputerCall = { readonly op: "judge" | "run"; readonly input: Readonly<Record<string, unknown>>; readonly tier: Tier; readonly model?: { readonly kind: string; readonly model: string }; readonly call?: string; readonly allowed?: boolean; readonly seal?: string; readonly document?: ReturnType<BrowserWork["document"]> };
 export type FromComputer =
 	| { readonly type: "computer"; readonly id: number; readonly work: string; readonly call: ComputerCall }
 	/** what the conversation asked and was not yet sent is not sent; or the conversation is over */
@@ -138,7 +138,7 @@ export class ComputerTools {
 						if (yes !== undefined && Date.now() - yes.at > YES_MS) return { content: "Nothing was done: the person's yes is more than two minutes old. Look again: it is asked again.", isError: true, errorKind: "precondition" };
 						const seal = yes?.seal, allowed = yes !== undefined;
 						const stopped = new Promise<BrowserReply>((resolve) => ctx.signal.addEventListener("abort", () => (this.#tell({ type: "computer-stop", work: work.id }), resolve({ text: STOPPED, error: "failed" }))));
-						const run = { op: "run" as const, input, tier: work.tier(), allowed, ...document(input), ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}) };
+						const run = { op: "run" as const, input, tier: work.tier(), allowed, ...document(input), ...((m) => (m !== undefined ? { model: { kind: m.kind, model: m.model } } : {}))(work.model?.()), ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}) };
 						const { text, error, picture } = ctx.signal.aborted ? { text: "Stopped.", error: "refused" as const, picture: undefined } : await Promise.race([ask(run), stopped]);
 						return error !== undefined ? { content: text, isError: true, ...(error === "refused" ? { errorKind: "precondition" } : {}) } : { content: text, isError: false, ...(picture !== undefined ? { pictures: [{ bytes: picture }] } : {}) };
 					},

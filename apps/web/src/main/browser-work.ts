@@ -25,6 +25,8 @@ export interface BrowserWork {
 	 *  the places the file tools never read; whether it is inside the folder or one the Work was given; and the Work's own folder for
 	 *  its copies, which goes with the Work when it is deleted (not when it is archived). */
 	readonly document: (path: string) => { readonly full: string; readonly inside: boolean; readonly copies: string } | { readonly refused: string };
+	/** the model the Work's run uses now, read when asked: the `computer` tool fits its pictures to it */
+	readonly model?: () => { readonly kind: string; readonly model: string };
 }
 export type BrowserFor = (work: BrowserWork) => KisoExtension;
 
@@ -37,10 +39,11 @@ export function inFolder(workspace: string, path: string): string {
 /** A path in `roots` (each through its links), or one of them. */
 const within = (roots: readonly string[], full: string): boolean => roots.some((r) => existsSync(r) && ((root) => full === root || full.startsWith(root + sep))(realpathSync(r)));
 
-export function browserWork(id: string, sessionId: string, workspace: string, dir: string, tier: () => PermissionMode, tasks: TaskHub, previews: Previews): BrowserWork {
+export function browserWork(id: string, sessionId: string, workspace: string, dir: string, tier: () => PermissionMode, tasks: TaskHub, previews: Previews, model?: () => { readonly kind: string; readonly model: string }): BrowserWork {
 	return {
 		id,
 		tier,
+		...(model !== undefined ? { model } : {}),
 		document: (path) => {
 			if (!isAbsolute(path) || /[\0\r\n]/.test(path)) return { refused: "name the document by its whole path" };
 			const full = diskPath(resolve(path));
