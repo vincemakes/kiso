@@ -42,14 +42,14 @@ enum Type {
 		let e = held.element
 		guard gate.claim() else { return Act.notSent }
 		let focus = focus(e)
-		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"]) }
+		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"].merging(focus.back().map { ["focus": $0] } ?? [:]) { x, _ in x }) }
 		// a field focused for this types at its end, whatever focusing selected (an AppKit field selects all of it)
 		if focus.took, let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) {
 			var end = CFRange(location: n, length: 0)
 			if let v = AXValueCreate(.cfRange, &end) { _ = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
 		}
-		var out = typed(e, text, gate, atEnd: focus.took)
-		if let b = focus.back() { out["focus"] = b }
+		var out = typed(e, text, gate, atEnd: focus.took), held = AX.get(e, kAXValueAttribute).0 as? String   // read again once the focus is back: a field may commit or correct on leaving
+		if let b = focus.back() { out["focus"] = b; if out["ok"] as? Bool == true && AX.get(e, kAXValueAttribute).0 as? String != held { out = Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_changed_on_leaving", "focus": b]) } }
 		return out
 	}
 
@@ -88,8 +88,8 @@ enum Type {
 
 	/// A native field not focused gets the focus first, as a person's click gives it (the lead, 2026-12-31): an unfocused SwiftUI field
 	/// takes a value write into its view and not the app's own value, a false done; focused, set and type hold (Kiso Proof N, slot 5).
-	/// Only while the app is behind: in front, the focus is the person's and is never moved. nil: not taken; else whether it was moved,
-	/// and what puts it back: "restored", "moved" (the earlier element did not take it back), or nil (nothing was focused, or not moved).
+	/// Only while the app is behind: in front, the focus is the person's and is never moved. taken: the field reads focused; took: it was moved;
+	/// and what puts it back (also when taken and not read focused): "restored", "moved", or nil (nothing was focused, or not moved).
 	static func focus(_ e: AXUIElement) -> (taken: Bool, took: Bool, back: () -> String?) {
 		var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
 		return focus(e, focused: { AX.get($0, kAXFocusedAttribute).0 as? Bool == true }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
@@ -97,8 +97,8 @@ enum Type {
 	}
 	static func focus<E>(_ e: E, focused: @escaping (E) -> Bool, front: Bool, current: E?, take: @escaping (E) -> Bool) -> (taken: Bool, took: Bool, back: () -> String?) {
 		if focused(e) { return (true, false, { nil }) }
-		guard !front, take(e), AX.reads(0.5, { focused(e) }) else { return (false, false, { nil }) }   // red: a take not read focused is not put back
-		return (true, true, { current.map { b in _ = take(b); return AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
+		guard !front, take(e) else { return (false, false, { nil }) }
+		return (AX.reads(0.5, { focused(e) }), true, { current.map { b in _ = take(b); return AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
 	}
 	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }
