@@ -10,13 +10,8 @@ import ApplicationServices
 import Foundation
 
 enum Web {
-	/// Chromium's content: an attribute only Chromium has.
 	/// The element's attribute names; nil when they cannot be read, which is an answer of its own: nothing can be told from it.
-	static func names(_ e: AXUIElement) -> [String]? {
-		var names: CFArray?
-		guard AXUIElementCopyAttributeNames(e, &names) == .success, let n = names as? [String] else { return nil }
-		return n
-	}
+	static func names(_ e: AXUIElement) -> [String]? { var n: CFArray?; return AXUIElementCopyAttributeNames(e, &n) == .success ? n as? [String] : nil }
 	enum Place: Equatable { case web, outside, unknown }
 	/// Where the element is: in a web page (a web area above it), outside one (the walk reached the window or the application without
 	/// one: Chromium's own views carry ChromeAXNodeId too), or unknown: a parent read failed, or Look.deepest parents gave no answer. The walk stops at the first answer.
@@ -85,17 +80,11 @@ enum Web {
 		// the field already reads so: a write would prove nothing, and nothing is claimed of it
 		return out == value ? (nil, "same_value") : (out, nil)
 	}
-	static func edge(_ value: String, _ at: Int) -> Bool {
-		let ns = value as NSString
-		return at >= 0 && at <= ns.length && (at == ns.length || ns.rangeOfComposedCharacterSequence(at: at).location == at)
-	}
+	static func edge(_ value: String, _ at: Int) -> Bool { let ns = value as NSString; return at >= 0 && at <= ns.length && (at == ns.length || ns.rangeOfComposedCharacterSequence(at: at).location == at) }
 
 	/// What stops the write just before it: the value changed since it was read, or this app in front with this field focused, where
 	/// the person may be typing into it (refused, never raced). The person's hand on the window is the gate's (Hand.swift).
-	static func before(front: Bool, focused: Bool, same: Bool) -> String? {
-		if !same { return "value_changed" }
-		return front && focused ? "front_focused" : nil
-	}
+	static func before(front: Bool, focused: Bool, same: Bool) -> String? { !same ? "value_changed" : front && focused ? "front_focused" : nil }
 
 	/// After the write: "held" once two reads at least `hold` apart both give `want`, nothing else between; else "old" when the old
 	/// value reads at the end, "other" for anything else (the page reverted, formatted or changed it).

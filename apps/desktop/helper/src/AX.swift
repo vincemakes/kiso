@@ -53,17 +53,14 @@ enum AX {
 		return (out, .success)
 	}
 
-	static func point(_ v: Any?) -> CGPoint? {
+	/// An AXValue of `type`, read into a copy of `empty`; nil when `v` is none or no AXValue.
+	static func value<T>(_ v: Any?, _ type: AXValueType, _ empty: T) -> T? {
 		guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
-		var p = CGPoint.zero
-		return AXValueGetValue(v as! AXValue, .cgPoint, &p) ? p : nil
+		var out = empty
+		return AXValueGetValue(v as! AXValue, type, &out) ? out : nil
 	}
-
-	static func size(_ v: Any?) -> CGSize? {
-		guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
-		var s = CGSize.zero
-		return AXValueGetValue(v as! AXValue, .cgSize, &s) ? s : nil
-	}
+	static func point(_ v: Any?) -> CGPoint? { value(v, .cgPoint, CGPoint.zero) }
+	static func size(_ v: Any?) -> CGSize? { value(v, .cgSize, CGSize.zero) }
 
 	static func elements(_ v: Any?) -> [AXUIElement] {
 		guard let list = v as? [Any] else { return [] }

@@ -71,9 +71,5 @@ enum Type {
 		return Act.fail(why == "stopped" ? "STOPPED" : "PARTIAL", o)
 	}
 
-	static func cfRange(_ v: Any?) -> CFRange? {
-		guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
-		var r = CFRange()
-		return AXValueGetValue(v as! AXValue, .cfRange, &r) ? r : nil
-	}
+	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }
