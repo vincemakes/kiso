@@ -11,6 +11,8 @@ export interface AppNamed {
 	readonly bundle?: string;
 	readonly act: string;
 	readonly level?: "look" | "use";
+	/** Drawn from the call's own input: main has not said the app's level yet. */
+	readonly unnamed?: true;
 	readonly name?: string;
 	readonly why?: string;
 	/** `open` with a file: its whole path; `outside`, when it is outside the conversation's folder (asked even for an app allowed) */
@@ -73,7 +75,7 @@ const of = (sessionId: string): AppWork | undefined => [...all].find(([w]) => w.
 export const useApps = (sessionId: string): AppWork | undefined => useSyncExternalStore(subscribe, () => of(sessionId));
 export const appNamed = (w: AppWork | undefined, call: string | undefined): AppNamed | undefined => (call === undefined ? undefined : w?.named.find((n) => n.call === call));
 /** A card for a call main has not named yet (a reload, a phone, a late event): from the call's own input, in plain words. */
-export const appOf = (callId: string, i: Readonly<Record<string, unknown>>): AppNamed => ((act) => ({ call: callId, app: typeof i["app"] === "string" && act === "open" ? i["app"] : "", act, ...(act === "open" ? { level: "use" as const } : {}) }))(String(i["action"] ?? ""));
+export const appOf = (callId: string, i: Readonly<Record<string, unknown>>): AppNamed => ((act) => ({ call: callId, app: typeof i["app"] === "string" && act === "open" ? i["app"] : "", act, unnamed: true as const, ...(act === "open" ? { level: "use" as const } : {}) }))(String(i["action"] ?? ""));
 /** The page's work, as main names it, for a call back to main. */
 export const workOf = (sessionId: string): string | undefined => [...all.keys()].find((w) => w.slice(w.lastIndexOf("/") + 1) === sessionId);
 /** The run stops when the person presses Stop on the bar of one of its apps (a press heard before this view was drawn is not acted on). */

@@ -97,7 +97,11 @@ await waitUntil(() => q(`document.querySelector("[data-kind=ask]") !== null`), 2
 const plain = await ask();
 check(plain !== null && !plain.pre && plain.kind === "grant" && plain.title === "Let Kiso use Mail?" && plain.keys.length === 3, `before main says anything of the call (a reload, a late event), the question is said from the call's own input, never as code (${JSON.stringify({ ...plain, ...(plain?.img ? { img: plain.img.slice(0, 22) } : {}), ...(plain?.icon ? { icon: plain.icon.slice(0, 22) } : {}) })})`);
 
+// until main names the call its app's level is not known (Mail is look-only): no yes that would then mean less is offered
+const keysOn = () => q(`[...document.querySelectorAll("[data-kind=ask] button")].filter((b) => !b.disabled).map((b) => b.dataset.act).join()`);
+check((await keysOn()) === "look,deny", `before main names the call, Allow in this conversation waits; Look only and Don't allow can be pressed (${await keysOn()})`);
 await emit([{ call: "c1", ...NUMBERS, act: "open", level: "look", copy: "Budget 2027.numbers" }, { call: "k1", ...MAIL, act: "open", level: "look" }]);
+check(await waitUntil(async () => (await keysOn()) === "allow,deny", 3_000), "named look-only: its two keys, both pressable");
 let a = await waitUntil(async () => (await ask())?.kind === "grant", 5_000) && (await ask());
 check(a.title.startsWith("Let Kiso look at Mail <img src=x") && a.title.endsWith("…?") && a.keys.join("|") === "Allow looking|Don't allow" && !a.pre, `a look-only app: its own question, two choices, no mono block (${JSON.stringify({ ...a, ...(a?.img ? { img: a.img.slice(0, 22) } : {}), ...(a?.icon ? { icon: a.icon.slice(0, 22) } : {}) })})`);
 check(a.say.startsWith("Mail <img") && a.say.includes("is look only") && a.say.endsWith("stay in this conversation."), `one sentence (${a.say})`);
