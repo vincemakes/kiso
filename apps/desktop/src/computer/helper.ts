@@ -129,6 +129,8 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 		const socket: Socket = createConnection(path);
 		const waiting = new Map<number, (a: Answer) => void>();
 		let next = 0;
+		// what the helper said before it was asked anything (its refusal at accept): every call is answered it, the hello first
+		let refused: Answer | undefined;
 		const lines = new Lines();
 		let ended = (): void => undefined;
 		const closed = new Promise<void>((r) => (ended = r));
@@ -146,7 +148,8 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 					link.heard?.(answer);
 					continue;
 				}
-				// a refusal comes before any request has been answered, and with no id
+				// a refusal comes before any request has been answered, and with no id; it may come before the hello is asked
+				if (answer["id"] === undefined && !answer.ok) refused ??= answer;
 				const id = typeof answer["id"] === "number" ? answer["id"] : [...waiting.keys()][0];
 				if (id === undefined) continue;
 				waiting.get(id)?.(answer);
@@ -154,7 +157,7 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 			}
 		});
 		socket.once("close", () => {
-			for (const done of waiting.values()) done({ ok: false, error: "HELPER_GONE", result: "uncertain" });
+			for (const done of waiting.values()) done(refused ?? { ok: false, error: "HELPER_GONE", result: "uncertain" });
 			waiting.clear();
 			rmSync(dir, { recursive: true, force: true });
 			ended();
@@ -162,6 +165,7 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 		const link: HelperLink = {
 			call: (request) =>
 				new Promise((done) => {
+					if (refused !== undefined) return done(refused);
 					if (socket.destroyed) return done({ ok: false, error: "HELPER_GONE" });
 					const id = ++next;
 					waiting.set(id, done);
