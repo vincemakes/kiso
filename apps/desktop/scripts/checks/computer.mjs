@@ -379,6 +379,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(out.trim().split("\n").length, 36, out);
 });
 
+// the calls Helper.handle gives to act, from its source
+const acting = /case ("click"[^:]*): return act\(/.exec(readFileSync(join(helper, "Calls.swift"), "utf8"))[1].split(", ").map((c) => c.slice(1, -1)).filter((c) => c !== "at");
 test("the engine's order of calls: gates on arrival, deadlines from the start, keys asked afresh, a cover that holds", () => {
 	const { out, status } = compiled(`${expectations}
 // a stop, or a close of the page, cancels every action that arrived before it, whatever the actions are still checking
@@ -394,6 +396,9 @@ expect(!second.claim(), "an action that arrived before its page's close sends no
 let looking = h.arrive(["call": "look", "page": 2, "conversation": "a"])
 _ = h.arrive(["call": "stop", "conversation": "a"])
 expect(looking?.isCancelled == true && h.arrive(["call": "list"]) == nil, "a look has a gate, so a stop after it is known when it ends (its marks stay down); a list has none")
+// every call that acts has its gate on arrival, so Stop and Take over cancel it while it is queued: drag lacked one (M4, 2026-12-30);
+// the list is read from the calls handed to act, all but \`at\`, which only asks what a point would hit and sends nothing
+${acting.map((c) => `expect(h.arrive(["call": "${c}", "page": 3, "conversation": "a"]) != nil, "${c} has a gate on arrival")`).join("\n")}
 
 // a call queued behind a long one of the same app is busy, not hung; a deadline counts from when the call starts
 let w = Workers()
@@ -589,7 +594,10 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 87, out);
+	assert.equal(out.trim().split("\n").length, 87 + acting.length, out);
+	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
+	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
+	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

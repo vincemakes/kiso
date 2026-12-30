@@ -31,7 +31,7 @@ let o = Overlay.shared
 nonisolated(unsafe) var cancelled = 0
 Seam.cancel = { _ in cancelled += 1 }
 func at(_ p: Int) -> String { "\(Seam.blocked(p) ?? "acts") \(o.marked(page: p) ? "marked" : "unmarked")" }
-expect(at(1) == "acts unmarked", "a page never held is not the overlay's")
+expect(at(1) == "NO_WINDOW unmarked", "a page the overlay does not mark is refused: no edge, no bar, no Take over")
 // pid 1 has no app, so Show activates nothing on this machine
 Seam.held(1, 1, 101, "w")
 expect(at(1) == "acts marked", "turn 1 opens: marked, and it acts")
@@ -54,9 +54,9 @@ expect(at(1) == "LOOK_FIRST unmarked", "Return control with no run going: no mar
 Seam.looked(1) { false }
 expect(at(1) == "acts marked", "and back at it")
 o.set(1, .human); Seam.droppedAll("w"); Seam.dropped(1)
-expect(at(1) == "acts unmarked", "taken over, settled, the window closes: nothing left behind")
+expect(at(1) == "NO_WINDOW unmarked", "taken over, settled, the window closes: nothing left behind")
 Seam.held(2, 1, 102, "w"); Seam.held(3, 1, 103, "x"); Seam.droppedAll(nil)
-expect(at(2) == "acts unmarked" && at(3) == "acts unmarked", "asleep or a permission gone: every page goes")
+expect(at(2) == "NO_WINDOW unmarked" && at(3) == "NO_WINDOW unmarked", "asleep or a permission gone: every page goes")
 Seam.held(4, 1, 104, "w")
 expect(Seam.overlay?(["page": 4, "conversation": "x", "show": true])["error"] as? String == "NOT_ALLOWED" && Seam.overlay?(["page": 4, "conversation": "w", "show": true])["ok"] as? Bool == true, "Show: only the conversation that opened it")
 expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
@@ -72,7 +72,22 @@ let late = h.arrive(["call": "look", "conversation": "w", "page": 6])
 Seam.looked(6) { late?.isCancelled == true }
 expect(at(6) == "acts marked", "a look that arrived after the stop puts them back")
 Seam.held(5, 1, nil, "w")
-expect(at(5) == "acts unmarked", "a page with no window to mark is not the overlay's")
+expect(at(5) == "NO_WINDOW unmarked", "a page with no window number gets no marks, so it is not acted on")
+// the holder is the window's (the critique of 2026-12-30, M1): a new page of a window the person took is theirs; given back on any
+// page, all are; the bar's press is each page's; one edge and one bar for the window, the lowest marked page's
+var bar: [String] = []
+Seam.push = { l in bar.append("\(l["page"] as? Int ?? -1) \(l["press"] as? String ?? "")") }
+cancelled = 0
+Seam.held(10, 1, 110, "w"); o.set(10, .human); Seam.held(11, 1, 110, "x"); Thread.sleep(forTimeInterval: 0.2)
+expect(at(11) == "TAKEN_OVER marked", "a new page of a window the person has taken is theirs, whatever conversation opened it")
+Seam.held(12, 1, 120, "w")
+expect(at(12) == "acts marked", "another window of the same app is not")
+o.set(11, .human); Thread.sleep(forTimeInterval: 0.2)
+expect(cancelled == 3, "taken over: what is in flight on every page of the window is cancelled")
+o.pressed(11, "give")
+expect(at(10) == "LOOK_FIRST marked" && at(11) == "LOOK_FIRST marked" && at(12) == "acts marked", "given back on one page: every page of the window, each looked at first")
+expect(bar.sorted() == ["10 give", "11 give"], "the press is told for each page of the window")
+expect(Overlay.face([3: true, 2: false, 5: true]) == 3 && Overlay.face([2: false]) == nil, "one edge and one bar per window: the lowest page that is marked draws them")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
 expect(Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "Numbers"]), "macOS asking for a password is told apart")
 exit(0)
@@ -83,7 +98,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 21, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 27, run.stdout);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
