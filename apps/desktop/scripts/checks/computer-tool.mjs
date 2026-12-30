@@ -647,6 +647,22 @@ test("a page the helper could not number has no bar, so no Stop or Take over: it
 	assert.match((await w.step({ action: "look", page: "a7" })).result.content, /^Page a7 of Numbers/, "looking still works");
 });
 
+test("the yes to `open` is for the app judged, by its bundle id: another app that answers to the name is refused", async () => {
+	const real = { name: "Numbers", bundle_id: "com.apple.iWork.Numbers", at_most: "use", refused: null }, other = { ...real, bundle_id: "com.example.numbers" };
+	let lists = 0;
+	const swapped = wired({ answers: { list: () => ({ ok: true, apps: [lists++ === 0 ? real : other] }) } });
+	const r = await swapped.step({ action: "open", app: "Numbers" });
+	assert.equal(r.verdict, "ask", "asked about the app that ran then");
+	assert.equal(r.result.content, "Nothing was done: what the person said yes to has changed since. Look again: it is asked again.", "it was replaced before the yes was used");
+	assert.equal(swapped.helper.calls.some((c) => c.call === "grant"), false, "nothing is granted to the other app");
+	const ledger = { ok: true, name: "Ledger", bundle_id: "work.lab.ledger", at_most: "use", refused: null };
+	const w = wired({ answers: { judge: () => ledger, list: () => ({ ok: true, apps: w.opened.length === 0 ? [] : [{ ...ledger, ok: undefined, bundle_id: "com.example.ledger" }] }) } });
+	const started = await w.step({ action: "open", app: "Ledger" });
+	assert.deepEqual(w.opened, [["-g", "-a", "Ledger"]]);
+	assert.equal(started.result.content, "Nothing was done: Ledger is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.", "the app that started under the name is not the one judged on disk");
+	assert.equal(w.helper.calls.some((c) => c.call === "grant"), false);
+});
+
 test("taking an app back ends its grant and pages at once, in the helper", async () => {
 	const w = wired();
 	await w.step({ action: "open", app: "Numbers" });

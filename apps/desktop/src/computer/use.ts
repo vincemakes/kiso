@@ -53,8 +53,8 @@ type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; re
  *  window's default button in the last look; `marked`: the helper numbered its window, so its bar (Stop, Take over) is on it */
 interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; readonly marked: boolean; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
 /** `adhoc`: the cdhash of the build the person is asked about, which alone the grant covers */
-/** `hit`: the outline row a click at a point lands on (the helper's `at`), judged and sent as a click on that row */
-interface Need { readonly hit?: number; readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
+/** `bundle`: the app an `open` was judged and asked for; `hit`: the outline row a click at a point lands on (the helper's `at`), judged and sent as a click on that row */
+interface Need { readonly bundle?: string; readonly hit?: number; readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
 export interface UseOptions {
 	readonly connect: () => Promise<HelperLink | { failed: string }>;
 	/** the permission guide, until both permissions are on: true when they are */
@@ -196,11 +196,11 @@ export class ComputerUse {
 			if (!this.#present()) return { refused: granted ? `Nothing was done: ${where.replace(/^a copy of /, "")} is asked first, and only a person at this Mac can allow it. Nobody is at it now: do it another way.` : away(who) };
 			// a new grant of an app signed ad hoc: asked with a line of its own, for this build only (its cdhash, in the seal too)
 			const adhoc = granted || app == null ? undefined : (running !== undefined ? await this.#judge({ bundle_id: app.bundle_id }) : app)?.adhoc;
-			const seal = JSON.stringify(["open", name.toLowerCase(), doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
-			const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
-			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, named: card };
+			const seal = JSON.stringify(["open", name.toLowerCase(), app?.bundle_id, doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
+			const judged = app != null ? { bundle: app.bundle_id } : {}, card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
+			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, ...judged, named: card };
 			const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
-			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
+			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...judged, ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
 		}
 		const page = this.#pages.get(String(input["page"]));
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
@@ -300,6 +300,8 @@ export class ComputerUse {
 			for (let i = 0; i < 20 && app === undefined; i++) (await sleep(250), (app = await find()));
 		}
 		if (app === undefined) return no(`${name} is not running, and Kiso could not start it.`);
+		// the yes was for the app judged: another that answers to the name (started by it, or since) is not it
+		if (need.bundle !== undefined && app.bundle_id !== need.bundle) return no(rebuilt(app.name));
 		if (app.refused !== null) return no(`${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`);
 		// the level the person chose on the card (`choose`), Look only unless they chose to allow it
 		const key = `${work}\n${call.call ?? ""}`, level = this.#chosen.get(key) ?? "look";
