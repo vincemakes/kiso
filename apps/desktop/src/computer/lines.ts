@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { plain } from "../browser/live.js";
 import type { Row } from "./risk.js";
 
 /** What the model reads of the `computer` tool in main's own words (ADR-0073): why an app is refused, and the lines of a look. */
@@ -17,6 +18,8 @@ export const notCopyHere = (app: string): string => `Nothing was done: Kiso cann
 
 /** `open` of an app that shows no window (the leader's words, 2026-12-30, pending the owner) */
 export const noWindow = (app: string): string => `Nothing was done: ${app} shows no window Kiso can use. Open one with \`file\`, or ask the person to open its window.`;
+/** a name an app gives itself, or the model gives it: one line, 60 characters at most */
+export const named = (name: string): string => plain(name, 60) ?? "the app";
 /** What an app shows, between marks it cannot know beforehand; a mark in its own text is broken up. */
 export function marked(app: string, lines: readonly string[]): string {
 	const id = randomBytes(3).toString("hex");
