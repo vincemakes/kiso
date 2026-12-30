@@ -428,15 +428,19 @@ test("a yes covers the step it was given for: a run without the card's yes sends
 
 test("text written into an editable area of a page, not a plain field: the owner's words, for that cause alone", async () => {
 	const OWNER = "The text is in the field, but the field turned out to be an editable area of the page, not a plain text field: anything in it that was not shown was replaced, and the page was not told of the change, so it may not keep it. Kiso does not repeat it: look before you act again.";
-	// the helper's answer after a write whose field turned out not to be a leaf (Type.swift's partial, with its cause)
-	const leaf = { ok: false, error: "PARTIAL", result: "uncertain", why: "uncertain", cause: "not_a_leaf_after_write", confirmed: 0, maybe_in: 5, of: 5, message: "The first 5 characters were written, but the field reads otherwise than expected (the app may have corrected or formatted them): look at it before typing again." };
-	let types = 0;
-	const w = wired({ answers: { type: () => (types++, leaf) } });
+	// the helper's answers after a write whose field turned out not to be a leaf, as engine e3 (f7d93ab2) sends them: type's partial
+	// (Type.swift) and set's (Web.swift), the cause in `cause`, never in `why`
+	const leaf = { ok: false, error: "PARTIAL", result: "uncertain", why: "field_reads_otherwise", cause: "not_a_leaf_after_write", confirmed: 0, maybe_in: 3, of: 3, message: "The first 3 characters were written, but the field reads otherwise than expected (the app may have corrected or formatted them): look at it before typing again.", grew_ms: 196 };
+	const setLeaf = { ok: false, error: "UNCERTAIN", result: "uncertain", why: "value_reads_otherwise", cause: "not_a_leaf_after_write", route: "ax_value", grew_ms: 199 };
+	let sent = 0;
+	const w = wired({ answers: { type: () => (sent++, leaf), set: () => (sent++, setLeaf) } });
 	await w.step({ action: "open", app: "Numbers" });
-	const r = await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e3", text: "hello" });
-	assert.deepEqual([r.result.content, r.result.isError, types], [OWNER, true, 1], "said in the owner's words, and typed once");
+	const r = await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e3", text: "cov" });
+	assert.deepEqual([r.result.content, r.result.isError, sent], [OWNER, true, 1], "type: said in the owner's words, and typed once");
+	const v = await w.step({ action: "set", page: "a7", snapshot: "s-1", target: "e3", text: "cov" });
+	assert.deepEqual([v.result.content, v.result.isError, sent], [OWNER, true, 2], "set: the same words, and set once");
 	assert.equal(said(leaf).error, "failed");
-	for (const other of [{ ...leaf, cause: "kAXErrorCannotComplete" }, { ...leaf, cause: undefined }, { ...leaf, cause: undefined, why: "field_reads_otherwise" }, { ...leaf, result: "partial", maybe_in: 0 }, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }, { ok: false, error: "REFUSED", why: "not_a_leaf_after_write" }])
+	for (const other of [{ ...leaf, cause: "kAXErrorCannotComplete" }, { ...leaf, cause: undefined }, { ...setLeaf, cause: undefined }, { ...setLeaf, cause: "kAXErrorCannotComplete" }, { ...leaf, result: "partial", maybe_in: 0 }, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }, { ok: false, error: "REFUSED", why: "not_a_leaf_after_write" }])
 		assert.notEqual(said(other).text, OWNER, JSON.stringify(other));
 });
 
