@@ -495,6 +495,10 @@ test("`open` with a file works in the window that shows Kiso's copy, never the p
 		assert.match((await fresh.step({ action: "open", app: "Numbers", file })).result.content, /^A copy of .* is open/, "the page is kept, to look at and press in");
 		assert.equal((await fresh.step({ action: "type", page: "a8", snapshot: "s-1", target: "e2", text: "x" })).result.content, here, "but typing waits until it shows the copy");
 		assert.equal((await fresh.step({ action: "click", page: "a8", snapshot: "s-1", target: "e3" })).result.content, "Done (pressed). Look to see what changed.");
+		// no window shows the copy, and none counts as new (the app ran before Kiso's first open of it): said in the same words
+		const none = wired({ answers: { open: () => ({ ok: false, error: "NO_WINDOW", why: "document" }) }, at: w.at });
+		assert.equal((await none.step({ action: "open", app: "Numbers", file })).result.content, theirs.result.content, "never the bare code");
+		assert.equal(none.helper.calls.filter((c) => c.call === "open").length, 12, "tried for 3 s: a window that comes up meanwhile is found");
 		assert.equal(w.helper.calls.length, sent);
 		assert.equal(readFileSync(file, "utf8"), "mine");
 	} finally {

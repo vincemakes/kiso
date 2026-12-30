@@ -330,7 +330,7 @@ export class ComputerUse {
 			this.revoke(work, app.bundle_id);
 			return no(rebuilt(app.name));
 		}
-		if (!a.ok) return said(a);
+		if (!a.ok) return copy !== undefined && a.error === "NO_WINDOW" ? no(notCopy(app.name)) : said(a); // no window shows the copy, or none is new
 		// with a file, the window that shows the copy (the helper's choice): any other may be the person's own document, let go at once.
 		// A window new since the last open, from an app that names no document, is kept: it proves nothing, so typing there is refused
 		if (copy !== undefined && a["found_by"] !== "new_window" && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
