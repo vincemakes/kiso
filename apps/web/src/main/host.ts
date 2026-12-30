@@ -15,6 +15,7 @@ import type { Settings } from "./settings.js";
 import { Auth } from "./auth.js";
 import { cameFrom, type Remote } from "./remote.js";
 import { ApprovalWatch, type Notice, type Presence } from "./approvals.js";
+import { Phones, readBody } from "./phones.js";
 import { deskApi, type DeskContext } from "./desk-api.js";
 import { Refusal } from "./files.js";
 import { History } from "./history.js";
@@ -207,7 +208,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const entry = (): string | null => { try { return /src="(\/assets\/[^"]+\.js)"/.exec(readFileSync(join(rendererDir, "index.html"), "utf8"))?.[1] ?? null; } catch { return null; } };
 	const started = entry();
 	const tokenBytes = Buffer.from(token);
-	let auth: Auth | undefined;
+	let auth: Auth | undefined, phones: Phones | undefined;
+	const phoneDev = process.env["KISO_WEB_PHONE_DEV"] === "1"; // ADR-0074 § 2: the phone doors at this computer's address too, for the Simulator only
 
 	const remote = options.remote;
 	const away = (req: IncomingMessage): boolean => remote !== undefined && req.headers.host === remote.host;
@@ -217,12 +219,13 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	const requestLog = options.requestLog;
 	// written only when it changes: the person in front of a Work clears it every second
 	const unread = (sessionId: string, on: boolean): void => void ((options.settings.marksOf(sessionId).unread === true) !== on && options.settings.mark(sessionId, "unread", on));
-	const watch = new ApprovalWatch(() => spaces.values(), options.notify, () => presence, unread);
+	const tell = (n: Notice): void => (options.notify?.(n), void phones!.tell(n, spaces.get(n.key)));
+	const watch = new ApprovalWatch(() => spaces.values(), tell, () => presence, unread);
 	watch.start();
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
 	const updates = new UpdateWatch({ home, version: VERSION ?? "0.0.0", installed: versionOnDisk, build: () => ({ started, now: entry() }), choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
 	updates.start();
-	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, pickFolder: options.pickFolder ?? pickFolder, asks, updates, prStates, devices: { list: (req) => auth!.list(req), revoke: (id) => auth!.revoke(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }) };
+	const desk: DeskContext = { home, settings: options.settings, current, history, spaceFor, setPresence: (p) => (presence = p), notices: (seq) => watch.since(seq), previews, pickFolder: options.pickFolder ?? pickFolder, asks, updates, prStates, devices: { list: (req) => [...phones!.list(sessionOf(req)), ...auth!.list(req)], revoke: async (id) => (await auth!.revoke(id)) || phones!.drop(id) }, ...(remote === undefined ? {} : { remote: { away, pair: () => pairLink()! } }), ...(remote === undefined && !phoneDev ? {} : { phonePair: () => `KISO-PAIR-1 ${Buffer.from(JSON.stringify({ u: remote?.origin ?? `http://127.0.0.1:${port}`, c: auth!.code(remote?.origin) })).toString("base64url")}` }) };
 
 	let origins: ReadonlySet<string> = new Set();
 	let hosts: ReadonlySet<string> = new Set();
@@ -272,6 +275,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				return refuse(res, 503, why);
 			}
 			return cookie === null ? refuse(res, 401, "the connect code is unknown, used or expired: run kiso web") : answer(res, 200, { ok: true }, { "set-cookie": cookie });
+		}
+		if (path.startsWith("/auth/device") && req.method === "POST" && (away(req) || phoneDev)) {
+			if (away(req) ? req.headers.origin !== remote!.origin : !origins.has(req.headers.origin ?? "")) return refuse(res, 403, "Origin not allowed");
+			return ((reply) => answer(res, reply.status, reply.body, reply.cookie === undefined ? {} : { "set-cookie": reply.cookie }))(await phones!.door(path, await readBody(req), auth!.at(req)));
 		}
 		if (path === "/auth/code" && req.method === "POST") return bearerOk(req) ? answer(res, 200, { code: auth!.code() }) : refuse(res, 401, "missing or wrong token");
 		res.writeHead(404);
@@ -332,6 +339,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				opened.set(res, session);
 				res.once("close", () => opened.delete(res));
 			}
+			if (url.pathname.startsWith("/desk/device-") && req.method === "POST") {
+				const session = sessionOf(req), reply = session === null ? { status: 401, body: {} } : await phones!.desk(url.pathname, await readBody(req), session, (key) => (key === current.key ? current : spaceFor(key)));
+				return answer(res, reply.status, reply.body);
+			}
 			if (url.pathname.startsWith("/desk/")) {
 				const answer = await deskApi(desk, req, url);
 				if (Buffer.isBuffer(answer.body) || answer.body === null) {
@@ -364,6 +375,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	origins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
 	hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 	auth = new Auth(home, port, remote);
+	phones = new Phones(home, auth, VERSION);
 
 	watchFile(join(kisoHome(), "auth.json"), { interval: 1000 }, () => [...spaces.values()].forEach((space) => [...space.opened()].forEach((id) => void space.reopen(id).catch(() => {})))); // a key stored meanwhile reaches open Works (a running one once it settles)
 	const cutting = setInterval(() => opened.size > 0 && cutRevoked(), 1_000);
