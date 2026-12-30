@@ -37,6 +37,7 @@ enum Type {
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
 		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }
+		if let web = Web.put(held, text: text, whole: false, gate: gate) { return web }
 		let e = held.element
 		// nothing is sent yet: a read that says no may be the field not yet answering (AppKit, the first long type, 1 in 10,
 		// computer-compare 2026-12-30); it is asked once more after 80 ms, and never again after anything was sent

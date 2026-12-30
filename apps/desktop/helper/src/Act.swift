@@ -37,7 +37,7 @@ enum Act {
 			guard gate.claim() else { return notSent }
 			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
 			if r != .success { return sentAnswer(r, [:]) }
-			return AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true ? ["ok": true, "effect": "focused", "route": "ax_focus"]
+			return AX.reads(0.5, { AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true }) ? ["ok": true, "effect": "focused", "route": "ax_focus"]
 				: fail("UNCERTAIN", ["result": "uncertain", "why": "nothing_changed"])
 		}
 		guard AX.actions(held.element).contains(kAXPressAction) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
@@ -58,6 +58,7 @@ enum Act {
 				"This field holds \(held.fields.length) characters and only the first \(Fields.shownMost) were shown: writing it back would cut the rest. Say replace_whole to replace all of it."])
 		}
 		if let f = fresh(held, window) { return f }
+		if let web = Web.put(held, text: value, whole: true, gate: gate) { return web }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
 		guard gate.claim() else { return notSent }
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)

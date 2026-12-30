@@ -77,6 +77,13 @@ enum AX {
 		return AXUIElementCopyActionNames(e, &a) == .success ? (a as? [String] ?? []) : []
 	}
 
+	/// True once `ok` reads true, read for at most `within` seconds: Chromium answers a write after its renderer's next update.
+	static func reads(_ within: Double, _ ok: () -> Bool) -> Bool {
+		let end = Date().addingTimeInterval(within)
+		while !ok() { if Date() >= end { return false }; Thread.sleep(forTimeInterval: 0.03) }
+		return true
+	}
+
 	static func settable(_ e: AXUIElement, _ name: String) -> Bool {
 		var b: DarwinBoolean = false
 		return AXUIElementIsAttributeSettable(e, name as CFString, &b) == .success && b.boolValue
