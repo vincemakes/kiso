@@ -1,5 +1,5 @@
-// A point into an app that is not in front (plan section 17): the only private calls of this helper, all here, looked up at run
-// time, never linked, and they may break with a macOS release. A window server event record makes the target window key in its own
+// A point into an app that is not in front (plan section 17), and a window's own number (AX.number): the only private calls of this
+// helper, all here, looked up at run time, never linked, and they may break with a macOS release. A window server event record makes the target window key in its own
 // app's eyes without raising it or taking the front, and gives key back afterwards (a view that refuses the first mouse, AppKit's
 // default, takes a click only in a key window). SkyLight's window point puts a click's place in its window beside its place on the
 // screen: setting the screen place clears it, and AppKit reads the one, SwiftUI and Chromium the other (the lab 2026-12-29). When
@@ -21,6 +21,15 @@ enum Behind {
 	private typealias SetWin = @convention(c) (CGEvent, CGPoint) -> Void
 	private static let getWin = sym(sky, "SLEventGetWindowLocation", GetWin.self)
 	private static let setWin = sym(sky, "SLEventSetWindowLocation", SetWin.self)
+	private typealias AXWindow = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+	private static let axWindow = sym(hi, "_AXUIElementGetWindow", AXWindow.self)
+
+	/// The window server's number for an Accessibility window, or nil (no such call, or none): AX.number checks it against the list.
+	static func windowNumber(_ w: AXUIElement) -> Int? {
+		var id: CGWindowID = 0
+		guard let axWindow, axWindow(w, &id) == .success, id != 0 else { return nil }
+		return Int(id)
+	}
 
 	/// The event's window-local point (top left), kept apart from its screen place; nil when this macOS has no such call.
 	static func windowPoint(_ e: CGEvent) -> CGPoint? { getWin.map { $0(e) } }
@@ -29,7 +38,7 @@ enum Behind {
 
 	/// The self-test: which of the private calls this macOS has.
 	static var test: [String: Bool] {
-		["focus_record": record != nil && psnOf != nil, "window_point": getWin != nil && setWin != nil, "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess()]
+		["focus_record": record != nil && psnOf != nil, "window_point": getWin != nil && setWin != nil, "trusted": AXIsProcessTrusted(), "post_events": CGPreflightPostEventAccess(), "window_number": axWindow != nil]
 	}
 	/// Every private call a point needs is there.
 	static var ready: Bool { record != nil && psnOf != nil && getWin != nil && setWin != nil }

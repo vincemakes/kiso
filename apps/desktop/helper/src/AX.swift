@@ -90,7 +90,7 @@ enum AX {
 	}
 
 	/// The app's window to work on: its focused one, else its main one, else its first; shown or not (an app opened in the background
-	/// may have its window off screen). Its window-server number where exactly one window of the app has its frame and title.
+	/// may have its window off screen). Its window-server number: see number(exact:...).
 	static func window(_ pid: pid_t) -> Result<(AXUIElement, Int?)?, AXFailure> {
 		let app = app(pid)
 		let (got, r) = batch(app, [kAXFocusedWindowAttribute, kAXMainWindowAttribute, kAXWindowsAttribute])
@@ -102,12 +102,17 @@ enum AX {
 	static func number(of window: AXUIElement, pid: pid_t) -> Int? {
 		let (got, r) = batch(window, [kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute])
 		guard r == .success, let p = point(got[kAXPositionAttribute]), let s = size(got[kAXSizeAttribute]) else { return nil }
-		let title = got[kAXTitleAttribute] as? String ?? ""
 		let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+		return number(exact: Behind.windowNumber(window), list: list, pid: pid, position: p, size: s, title: got[kAXTitleAttribute] as? String ?? "")
+	}
+	/// The window server's own number for the AX window (`exact`) when it is a window of the app on the windows' layer; else the one
+	/// window of the app with its frame and title, where exactly one has them (two on one frame with no title to tell, none).
+	static func number(exact: Int?, list: [[String: Any]], pid: pid_t, position p: CGPoint, size s: CGSize, title: String) -> Int? {
+		let ours = { (w: [String: Any]) in (w[kCGWindowOwnerPID as String] as? Int32) == pid && (w[kCGWindowLayer as String] as? Int) == 0 }
+		if let exact, list.contains(where: { ours($0) && ($0[kCGWindowNumber as String] as? Int) == exact }) { return exact }
 		let near = { (a: CGFloat, b: CGFloat) in abs(a - b) <= 1 }
 		let same = list.filter { w in
-			guard (w[kCGWindowOwnerPID as String] as? Int32) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
-				let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+			guard ours(w), let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
 			let name = w[kCGWindowName as String] as? String ?? ""
 			return near(b["X"] ?? -1, p.x) && near(b["Y"] ?? -1, p.y) && near(b["Width"] ?? -1, s.width) && near(b["Height"] ?? -1, s.height)
 				&& (name.isEmpty || title.isEmpty || name == title)
