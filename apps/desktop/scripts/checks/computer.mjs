@@ -131,6 +131,7 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	assert.equal(keyOf("sheet", "accessibility", null), null, "macOS's sheet after the add: words, no key");
 	assert.deepEqual(asideWords("away", "screenRecording", "Bluetooth"), ["This is Bluetooth", "Next: Screen Recording"]);
 	assert.ok(asideWords("away", "accessibility", "x".repeat(200))[0].length <= 36, "a page's title is cut short");
+	assert.equal(asideWords("away", "accessibility", "Screen & System Audio Recording")[0], "This is Screen & System Audio…", "and cut between words, with an ellipsis");
 	assert.deepEqual([pageOf("Bedienungshilfen", { accessibility: "Bedienungshilfen" }), pageOf("Bildschirmaufnahme", { accessibility: "Bedienungshilfen" })], ["accessibility", "other"], "a title in the Mac's language: known once seen just after the guide opened that page");
 	assert.ok(!/Override|Choose apps/.test(asideWords("sheet", "accessibility")[1]), "macOS's sheet: one text in every language, no button names, which macOS gives in the Mac's language");
 	// the drag is Kiso Computer's own: Electron's offers copy alone outside the app, and the list refused it
@@ -148,9 +149,10 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	assert.equal(drags({ accessibility: false, screenRecording: false }), 2);
 	assert.equal(drags({ accessibility: true, screenRecording: false }), 1);
 	assert.equal(drags({ accessibility: true, screenRecording: true }), 0);
-	assert.deepEqual(cardWords("first", 2), ["Let Kiso use your apps", "macOS asks you to allow it. It takes two drags,\nand Kiso shows you where."]);
-	assert.deepEqual(cardWords("first", 1), ["Let Kiso use your apps", "macOS asks you to allow it. It takes one drag,\nand Kiso shows you where."]);
-	assert.deepEqual(cardWords("updated", 1), ["Kiso was updated", "macOS asks you to allow it again. It takes one drag,\nand Kiso shows you where."]);
+	// the steps are clicks in System Settings now, no drag: the card counts permissions
+	assert.deepEqual(cardWords("first", 2), ["Let Kiso use your apps", "macOS asks you to allow two permissions\nin System Settings. Kiso shows you each step."]);
+	assert.deepEqual(cardWords("first", 1), ["Let Kiso use your apps", "macOS asks you to allow one permission\nin System Settings. Kiso shows you each step."]);
+	assert.deepEqual(cardWords("updated", 1), ["Kiso was updated", "macOS asks you to allow it again: one permission\nin System Settings. Kiso shows you each step."]);
 	assert.equal(cardWords("closed", 2)[0], "System Settings was closed");
 	assert.deepEqual(barWords("accessibility", 2), ["Drag Kiso Computer up into the list", "Accessibility, so it can use your apps"]);
 	assert.deepEqual(barWords("screenRecording", 2), ["And once more", "Screen Recording, so it can see their windows"]);

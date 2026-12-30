@@ -41,10 +41,10 @@ export function follow(w: Watch, s: Settings): ["here" | "wait" | "closed" | "fa
 
 /** How many drags are left. */
 export const drags = (p: Permissions): number => (p.accessibility === true ? 0 : 1) + (p.screenRecording === true ? 0 : 1);
-const many = (n: number): string => (n === 1 ? "one drag" : "two drags");
+const many = (n: number): string => `${n === 1 ? "one permission" : "two permissions"}\nin System Settings. Kiso shows you each step.`;
 export function cardWords(mode: "first" | "updated" | "closed", n: number): [string, string] {
 	if (mode === "closed") return ["System Settings was closed", "Kiso still needs your permission.\nContinue opens it where you left off."];
-	return mode === "updated" ? ["Kiso was updated", `macOS asks you to allow it again. It takes ${many(n)},\nand Kiso shows you where.`] : ["Let Kiso use your apps", `macOS asks you to allow it. It takes ${many(n)},\nand Kiso shows you where.`];
+	return mode === "updated" ? ["Kiso was updated", `macOS asks you to allow it again: ${many(n)}`] : ["Let Kiso use your apps", `macOS asks you to allow ${many(n)}`];
 }
 export function barWords(step: Step | "finish", n: number): [string, string] {
 	if (step === "finish") return ["Kiso can use your apps", "Back to your task"];
@@ -65,7 +65,8 @@ export function asideWords(a: Aside, step: Exclude<Step, "done">, title = ""): [
 	if (a === "finder") return ["Press + under the list", "Or drag Kiso Computer in from the Finder window"];
 	// one text in every language: macOS names the sheet's buttons in the Mac's own
 	if (a === "sheet") return ["Pick what Kiso may use", "Every app, or only the ones you pick. With picked apps some clicks, drags and keys won't work."];
-	if (a === "away") return [`This is ${title.slice(0, 28)}`, `Next: ${PAGE[step]}`];
+	// a long title is cut between words, with an ellipsis
+	if (a === "away") return [`This is ${title.length <= 28 ? title : `${/\s/.test(title.slice(0, 29)) ? title.slice(0, 29).replace(/\s+\S*$/, "") : title.slice(0, 27)}…`}`, `Next: ${PAGE[step]}`];
 	return ["macOS asks once more: Allow", "So Kiso can see the windows it uses"];
 }
 /** The bar's one key: back to the page from another, or the page opened again while it cannot be read; none else. */
