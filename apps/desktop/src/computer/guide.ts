@@ -3,7 +3,7 @@ import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { type Aside, asideWords, WIDE, barPlace, barWords, cardWords, drags, follow, fresh, type GuideState, keyOf, listPoint, logoShown, pageOf, type Permissions, type Settings, type Step, stepOf } from "./place.js";
+import { type Aside, asideWords, caller, WIDE, barPlace, barWords, cardWords, drags, follow, fresh, type GuideState, keyOf, listPoint, logoShown, pageOf, type Permissions, type Settings, type Step, stepOf } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
@@ -61,19 +61,8 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			await sleep(50);
 		}
 	};
-	let link = await o.connect();
-	const call = async (req: Record<string, unknown>): Promise<Answer> => {
-		for (const until = Date.now() + 30_000; ; ) {
-			if (!("failed" in link)) {
-				const a = await link.call(req);
-				if (a.error !== "HELPER_GONE") return a;
-			}
-			// macOS may end Kiso Computer at the Screen Recording grant ("Quit & Reopen"): connected again, and the guide goes on
-			if (Date.now() > until) return { ok: false, error: "HELPER_GONE" };
-			await sleep(1_000);
-			link = await o.connect();
-		}
-	};
+	// macOS may end Kiso Computer at the Screen Recording grant ("Quit & Reopen"): connected again, and the guide goes on
+	const helper = caller(await o.connect(), o.connect, sleep), call = helper.call as (req: Record<string, unknown>) => Promise<Answer>;
 	// the drag is Kiso Computer's own, from a see-through panel over the bar's icon (Drag.swift): Electron's offers copy alone
 	const icon = (at: Rect | null, picture?: number): Promise<GuideState> => call({ call: "guide", icon: at && [at.x + 12, at.y + 10, 64, 64], ...(picture !== undefined ? { picture } : {}) }) as Promise<GuideState>;
 	// once a drop was not taken, the bar offers +; its picker opens at Applications, so a link to the copy stands there meanwhile. It is
@@ -84,12 +73,13 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	let plus: Aside | null = null;
 	const end = async (out: Outcome): Promise<Outcome> => {
 		unlink();
+		const link = helper.now();
 		if (!("failed" in link)) await link.call({ call: "guide", icon: null }).catch(() => undefined);
 		for (const w of Object.values(windows)) w.destroy();
 		if (!("failed" in link)) link.close();
 		return out;
 	};
-	if ("failed" in link) return end("failed");
+	if ("failed" in helper.now()) return end("failed");
 
 	// read first: with nothing left to allow there is no card at all, and the card and the bar say how many drags are left
 	let perms = (await call({ call: "status" })) as Permissions;

@@ -1,6 +1,25 @@
 /** The permission guide's choices that need no window (ADR-0071): where its bar stands, where the logo points, the next step. */
 
 export type Rect = { x: number; y: number; width: number; height: number };
+type Reply = Record<string, unknown> & { ok?: boolean; error?: string };
+export type Line = { call(req: Record<string, unknown>): Promise<Reply> } | { failed: string };
+/** The guide's calls to Kiso Computer: macOS may end it at the Screen Recording grant ("Quit & Reopen"), so a call that finds it gone
+ *  connects again each second, up to 30 s, and the guide goes on with the new one. `now` is the link in use. */
+export function caller<L extends Line>(first: L, connect: () => Promise<L>, sleep: (ms: number) => Promise<unknown>, clock = Date.now): { call: (req: Record<string, unknown>) => Promise<Reply>; now: () => L } {
+	let link = first;
+	const call = async (req: Record<string, unknown>): Promise<Reply> => {
+		for (const until = clock() + 30_000; ; ) {
+			if (!("failed" in link)) {
+				const a = await link.call(req);
+				if (a.error !== "HELPER_GONE") return a;
+			}
+			if (clock() > until) return { ok: false, error: "HELPER_GONE" };
+			await sleep(1_000);
+			link = await connect();
+		}
+	};
+	return { call, now: () => link };
+}
 export type Permissions = { ok?: unknown; accessibility?: unknown; screenRecording?: unknown };
 /** System Settings as the helper sees it, with no permission: its window, how many it has (a sheet is one more), macOS asking. */
 export type Settings = { down?: boolean; ok: boolean; window?: Rect | null; windows?: number; password?: boolean };
@@ -90,10 +109,12 @@ export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
 	// asked, macOS shows its own question first and keeps it until answered (27.3, measured); its button names are Apple's as shown on
 	// 15 and later, not yet seen on a Mac of ours. Whether it then offers Quit & Reopen, and what that does to the helper, is not known
 	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: ["In macOS's question, click Open System Settings, not Deny", ...SWITCH] };
+	// 27.3: + shows a menu with Recently Requested only shortly after the app asked (reported, not documented; on the mini, 12 minutes
+	// after one ask, + went straight to the chooser), so the step holds either way. A drag into the chooser is not promised until seen
 	if (era !== "override") return { page: era === "list" ? "Accessibility" : "Device Control and Data Access", steps: SWITCH };
 	return {
 		page: "System & App Protection Override",
-		steps: ["Click + below the list", `Choose ${ME} under Recently Requested`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
+		steps: ["Click + below the list", `Choose ${ME}, or find it in Applications in the window that opens`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
 		note: "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.",
 	};
 }

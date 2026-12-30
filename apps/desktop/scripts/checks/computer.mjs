@@ -23,6 +23,25 @@ test("Kiso Computer never calls what could ask macOS for a permission", () => {
 	}
 });
 
+test("the guide's helper ended half way (macOS's Quit & Reopen) is connected again, and the guide ends done with the grant seen", async () => {
+	const { caller, stepOf } = await import("../../dist/computer/place.js");
+	const asked = [];
+	let reopened = 0, clock = 0;
+	const old = { call: async (req) => (asked.push(["old", req.call]), asked.length === 1 ? { ok: true, accessibility: true, screenRecording: false } : { ok: false, error: "HELPER_GONE" }) };
+	const fresh = { call: async (req) => (asked.push(["new", req.call]), { ok: true, accessibility: true, screenRecording: true }) };
+	const h = caller(old, async () => (reopened++, reopened === 1 ? { failed: "Kiso Computer could not start" } : fresh), async (ms) => (clock += ms), () => clock);
+	assert.equal(stepOf(await h.call({ call: "status" })), "screenRecording", "before the grant");
+	assert.equal(stepOf(await h.call({ call: "status" })), "done", "the grant, read by the helper started again");
+	assert.equal(reopened, 2, "a start that failed is tried again a second later");
+	assert.equal(h.now(), fresh, "the guide goes on with the new link, and ends it");
+	assert.deepEqual(asked, [["old", "status"], ["old", "status"], ["new", "status"]]);
+	// one that never comes back: after 30 s the guide is told the helper is gone, and ends failed
+	const dead = caller(old, async () => ({ failed: "Kiso Computer could not start" }), async (ms) => (clock += ms), () => clock);
+	assert.deepEqual(await dead.call({ call: "status" }), { ok: false, error: "HELPER_GONE" });
+	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
+	assert.match(guideJs, /caller\(await o\.connect\(\), o\.connect, sleep\)/, "the guide calls through it");
+});
+
 test("main's client says Kiso Computer is missing from a Kiso without it, before starting anything", async () => {
 	const { startHelper } = await import("../../dist/computer/helper.js");
 	const kiso = mkdtempSync(join(tmpdir(), "kiso-fake-app-"));
@@ -96,7 +115,7 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	const { eraOf, stepsFor, paneOf, cardPlace, lit, NAME } = await import("../../dist/computer/place.js");
 	assert.deepEqual(["15.6", "26.4.1", "27.0", "27.2.1", "27.3", "27.3.1", "28.0"].map(eraOf), ["list", "list", "control", "control", "override", "override", "override"], "26 and before; 27.0 to 27.2; 27.3 and later");
 	const now = stepsFor("accessibility", "override");
-	assert.deepEqual(now.steps, ["Click + below the list", `Choose ${NAME} under Recently Requested`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"]);
+	assert.deepEqual(now.steps, ["Click + below the list", `Choose ${NAME}, or find it in Applications in the window that opens`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"]);
 	assert.equal(now.page, "System & App Protection Override");
 	assert.equal(now.note, "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.");
 	for (const era of ["list", "control"]) assert.deepEqual(stepsFor("accessibility", era).steps, [`Turn on ${NAME} in the list`, "Use Touch ID or your password"], era);
