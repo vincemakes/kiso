@@ -43,7 +43,8 @@ enum Web {
 	/// (Chromium's views), and anything else (sliders, dates, WebKit, native apps), the present route. Where it cannot be told (the
 	/// names unread, for a text role or a settable value; the place unknown) nothing is sent, since the present set writes the value.
 	static func take(role: String, names: [String]?, settable: Bool, place: () -> Place) -> Take {
-		let text = ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor"].contains(role)
+		// an incrementor is no text role (an ARIA spinbutton, a date's part): a number field comes in as editable
+		let text = ["AXTextField", "AXTextArea", "AXComboBox"].contains(role)
 		guard let names else { return text || settable ? .refuse("names_unread") : .present }
 		guard names.contains("ChromeAXNodeId"), text || names.contains("AXEditableAncestor") else { return .present }
 		switch place() {
