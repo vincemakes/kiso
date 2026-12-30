@@ -292,6 +292,34 @@ test("the proxy refuses a name that resolves to this computer, and its server se
 	}
 });
 
+test("the proxy tries each checked address in turn: one that does not connect is passed for the next; every one is checked first", async () => {
+	const local = await counted();
+	const shut = createServer();
+	await new Promise((ok) => shut.listen(0, "127.0.0.1", ok));
+	const closed = shut.address().port;
+	await new Promise((ok) => shut.close(ok));
+	const real = dialing.current;
+	const dialed = [];
+	dialing.current = {
+		lookup: async (name) => ({ "two.test": ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"], "dead.test": ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.35"], "late.test": ["93.184.216.34", "10.0.0.1"] })[name],
+		connect: (address, port) => (dialed.push(address), connect(address === "93.184.216.34" ? local.port : closed, "127.0.0.1")),
+	};
+	const proxy = new SiteProxy();
+	const port = await proxy.start();
+	try {
+		assert.match(await through(port, "CONNECT two.test:443 HTTP/1.1\r\nhost: two.test:443\r\n\r\n"), /^HTTP\/1\.1 200 Connection Established\r\n\r\nHTTP\/1\.1 200 OK/);
+		assert.deepEqual(dialed, ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"]);
+		assert.match(await through(port, "CONNECT dead.test:443 HTTP/1.1\r\nhost: dead.test:443\r\n\r\n"), /^HTTP\/1\.1 502 /, "none connects");
+		dialed.length = 0;
+		assert.match(await through(port, "CONNECT late.test:443 HTTP/1.1\r\nhost: late.test:443\r\n\r\n"), /^HTTP\/1\.1 403 /, "a private address after a public one");
+		assert.deepEqual(dialed, [], "and nothing was dialled");
+	} finally {
+		dialing.current = real;
+		proxy.close();
+		local.close();
+	}
+});
+
 test("under a fake-IP resolver, which answers 198.18.x.x for every name, what Kiso can judge by the name or the address is still refused", async () => {
 	const local = await counted();
 	const real = dialing.current;

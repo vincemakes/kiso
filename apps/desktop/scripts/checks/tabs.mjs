@@ -16,7 +16,7 @@ class Contents {
 	getURL = () => this.url;
 	getTitle = () => "Drafts";
 	loadURL = async (url) => void (this.url = url);
-	setWindowOpenHandler = () => undefined;
+	setWindowOpenHandler = (opens) => void (this.opens = opens);
 	setWebRTCIPHandlingPolicy = () => undefined;
 	navigationHistory = { clear: () => undefined, canGoBack: () => false, canGoForward: () => false };
 	debugger = { attach: () => undefined, on: () => undefined, isAttached: () => false, sendCommand: ok };
@@ -30,7 +30,10 @@ class Win {
 	getContentBounds = () => ({ x: 0, y: 0, width: 1200, height: 800 });
 	getContentSize = () => [1200, 800];
 }
-globalThis.electronStandIn = { BaseWindow: Win, WebContentsView: View, shell: any(), session: { fromPartition: () => any() } };
+/** what each partition was told to listen for, in order */
+const listened = [];
+const store = () => new Proxy(function () {}, { get: (_t, key) => (key === "then" ? undefined : key === "on" ? (name, fn) => listened.push([name, fn]) : any()) });
+globalThis.electronStandIn = { BaseWindow: Win, WebContentsView: View, shell: any(), session: { fromPartition: store } };
 const electron = "data:text/javascript,const e = globalThis.electronStandIn; export const BaseWindow = e.BaseWindow, WebContentsView = e.WebContentsView, shell = e.shell, session = e.session;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
 const { BrowserTabs } = await import("../../dist/browser/tabs.js");
@@ -67,4 +70,18 @@ test("a hand-over, made on a copy, is one in the event, and the person has the p
 	assert.equal(last().holder, "human");
 	tabs.models();
 	assert.equal(last().handed, 1, "counted once, on the tab itself");
+});
+
+test("a page that opens a new tab, or tries a download, says so at its next read", async () => {
+	const { tabs, tab } = await opened();
+	const page = tabs.get(tab.id).view.webContents;
+	assert.deepEqual(page.opens({ url: "http://127.0.0.1:5173/b" }), { action: "deny" });
+	await new Promise((done) => setTimeout(done, 20));
+	const other = tabs.modelTabs("w1")[1];
+	assert.ok(other !== undefined, "it is a tab of its own");
+	assert.deepEqual(tab.said, [`It opened page ${other.id} in a new tab`]);
+	let prevented = 0;
+	for (const [name, fn] of listened) if (name === "will-download") fn({ preventDefault: () => prevented++ }, { getFilename: () => "invoice.pdf" }, page);
+	assert.ok(prevented >= 1, "and the download is refused");
+	assert.deepEqual(tab.said.slice(1), ["It tried to download invoice.pdf, which is refused"]);
 });

@@ -1,7 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { BaseWindow, session as sessions, shell, WebContentsView, type Event, type Rectangle, type Session, type WebContents } from "electron";
 import type { Go, Owner, Rect, TabEvent } from "./calls.js";
-import { decidePersonRequest, decideRequest, type Decision, type RequestFacts } from "./policy.js";
+import { decidePersonRequest, decideRequest, safeKey, type Decision, type RequestFacts } from "./policy.js";
 import { Lease } from "./lease.js";
 import { liven, place, type Live } from "./live.js";
 import { PageRecord } from "./record.js";
@@ -40,7 +40,7 @@ export interface Tab extends Live {
 	readonly agent: string | undefined;
 	/** what this document was refused, by the one listener that judges its requests */
 	readonly refused: RefusedRequest[];
-	/** what the page asked of the person and nobody was shown, since it was last read */
+	/** what the page did that only words tell, since it was last read: what it asked of the person and nobody was shown, a new tab, a download */
 	readonly said: string[];
 	/** the document's HTTP status */
 	status: number;
@@ -71,6 +71,8 @@ const sites = new WeakSet<Session>();
 export const isSite = (page: WebContents): boolean => sites.has(page.session);
 
 const http = (url: string): boolean => /^https?:\/\//i.test(url);
+/** a sentence for the model at the page's next read; a few at most */
+const note = (tab: Pick<Tab, "said"> | undefined, what: string): void => void (tab !== undefined && tab.said.length < 20 && tab.said.push(what));
 
 /** Nothing of the system's: no permission, no device, no download. Both partitions. */
 function closeDoors(session: Session): void {
@@ -148,6 +150,8 @@ export class BrowserTabs {
 			if (!decision.allow && tab !== undefined && tab.refused.length < REFUSED_KEPT) tab.refused.push({ url: keptAddress(details.url), at: Date.now() });
 			answer({ cancel: !decision.allow });
 		});
+		// refused, as in every partition (closeDoors); the page that tried hears of it
+		session.on("will-download", (_event, item, from) => note([...this.#tabs.values()].find((t) => t.view.webContents === from), `It tried to download ${kept(item.getFilename())}, which is refused`));
 		this.#agents.set(site ? `${SITE_PARTITION}${key}` : key, agent);
 		return agent;
 	}
@@ -235,7 +239,7 @@ export class BrowserTabs {
 	 * refused rather than shown. It answers when the page has loaded, or as it is after LOAD_MS; `failed` says why nothing came. The page is in
 	 * use from its first moment, and it is the caller who ends that (`use.calls`).
 	 */
-	async openModel(key: string, url: string, width: number = MODEL_SIZE.width, site = siteOf(url) !== null): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
+	async openModel(key: string, url: string, width: number = MODEL_SIZE.width, site = siteOf(url) !== null, opener?: Tab): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
 		const work = key;
 		const agent = this.#agent((key = safeKey(key)), site);
 		const entry = this.#decide(agent, { url, resourceType: "mainFrame" });
@@ -244,6 +248,7 @@ export class BrowserTabs {
 		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return { error: `at most ${MODEL_TAB_LIMIT} tabs` };
 		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return { error: `at most ${ALL_MODEL_TABS} tabs in all` };
 		const tab = this.#add("model", agent.session, key);
+		note(opener, `It opened page ${tab.id} in a new tab`);
 		tab.use.calls++;
 		tab.size.width = width;
 		const page = tab.view.webContents;
@@ -252,20 +257,19 @@ export class BrowserTabs {
 		const check = (event: { preventDefault: () => void; url: string; isMainFrame: boolean }): void => void (!this.#decide(agent, { url: event.url, resourceType: event.isMainFrame ? "mainFrame" : "subFrame" }, tab).allow && (event.preventDefault(), tab.refused.length < REFUSED_KEPT && tab.refused.push({ url: keptAddress(event.url), at: Date.now() })));
 		page.on("will-frame-navigate", check);
 		page.on("will-redirect", check);
-		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next, undefined, agent.site).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));
+		page.setWindowOpenHandler(({ url: next }) => (void this.openModel(key, next, undefined, agent.site, tab).then((made) => "tab" in made && this.#tabs.has(made.tab) && this.#tabs.get(made.tab)!.use.calls--), { action: "deny" }));
 		try {
 			// the debugger's page domain answers only once there is a document
 			await page.loadURL("about:blank");
 			page.debugger.attach("1.3");
 			// DevTools or a crash: what was sent is uncertain, and no snapshot of it holds
 			page.debugger.on("detach", () => this.close(tab.id, "no debugger"));
-			const say = (what: string): void => void (tab.said.length < 20 && tab.said.push(what));
 			page.debugger.on("message", (_event, method, params: { type?: string; message?: string }) => {
 				tab.record.heard(method, params);
-				if (method === "Page.fileChooserOpened") say("a file chooser was refused");
+				if (method === "Page.fileChooserOpened") note(tab, "Not shown to anyone: a file chooser was refused");
 				if (method !== "Page.javascriptDialogOpening") return;
 				// leaving a page is always allowed; every other question is answered with Cancel
-				if (params.type !== "beforeunload") say(`the page showed a message (${params.type}), answered with Cancel: ${kept(String(params.message))}`);
+				if (params.type !== "beforeunload") note(tab, `Not shown to anyone: the page showed a message (${params.type}), answered with Cancel: ${kept(String(params.message))}`);
 				void page.debugger.sendCommand("Page.handleJavaScriptDialog", { accept: params.type === "beforeunload" }).catch(() => undefined);
 			});
 			// the network's is listened to and not asked to stop anything: the one listener above judges (section 7 of the design)
@@ -394,7 +398,3 @@ export class BrowserTabs {
 		this.#lifted = false;
 	}
 }
-
-/** A partition's name from a kiso session id: the id itself when it is short and plain, else a hash of all of it, after a mark that no
- *  plain id has. So two ids never share a store. */
-export const safeKey = (key: string): string => (/^[A-Za-z0-9_-]{1,64}$/.test(key) ? key : `~${createHash("sha256").update(key).digest("hex")}`);

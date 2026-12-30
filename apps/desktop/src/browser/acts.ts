@@ -2,7 +2,7 @@ import type { WebContents } from "electron";
 import { brief, outlineOf, text, type AxNode, type Target } from "./outline.js";
 import { name } from "./live.js";
 import { siteOf } from "./outside.js";
-import { lined, secretField } from "./redact.js";
+import { lined, oneLine, secretField } from "./redact.js";
 import { apart, cleanOf, docOf, inTime, loaded, pause } from "./script.js";
 import type { Clean } from "./redact.js";
 import type { Act, BrowserCall, BrowserReply } from "./steps.js";
@@ -29,6 +29,8 @@ export type Seen = Omit<Snapshot, "id" | "lease">;
 
 const KEPT = 5;
 const SETTLE_MS = 300;
+/** the requests an act started are waited for this long at most: a page that never stops asking is read as it is then */
+const REQUESTS_MS = 5_000;
 const LOAD_MS = 10_000;
 const MAX_CHANGED = 20;
 const snapshots = new WeakMap<object, { next: number; readonly all: Snapshot[] }>();
@@ -98,7 +100,7 @@ const VALUE = `function () { return this.isContentEditable ? this.innerText : th
 type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string, boolean?])[] };
 
 const stale = (why: string): BrowserReply => ({ text: `STALE_SNAPSHOT: ${why} Nothing was done. Look again, and act on the new snapshot.`, error: "refused" });
-const notActionable = (why: string): BrowserReply => ({ text: `NOT_ACTIONABLE: ${why} Nothing was done.`, error: "refused" });
+const notActionable = (why: string, quoted?: readonly string[]): BrowserReply => ({ text: `NOT_ACTIONABLE: ${why} Nothing was done.`, error: "refused", ...(quoted !== undefined ? { quoted } : {}) });
 
 /** How `type` puts text in: typed, or set (a native list, a date); or why it cannot. */
 function routeOf({ tag, type, ro }: Where): "typed" | "set" | string {
@@ -147,7 +149,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		if (was === undefined || node === undefined) return stale(`${call.target} is not an entry of ${snapshot.id} that can be acted on.`);
 		const now = await ask<{ nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[] }>(page, "Accessibility.getPartialAXTree", { backendNodeId: node, fetchRelatives: false }).catch(() => ({ nodes: [] }));
 		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
-		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} "${was.name}" it was.`);
+		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
 		where = await on(page, node, STATE);
 		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown.`);
@@ -157,9 +159,9 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const route = call.act === "type" && where !== undefined ? routeOf(where) : undefined;
 	if (route !== undefined && route !== "typed" && route !== "set") return notActionable(`${call.target} ${route}.`);
 	const option = where?.tag === "SELECT" ? where.options.find(([label, value]) => label.trim() === call.text!.trim() || value === call.text) : undefined;
-	if (where?.tag === "SELECT" && option === undefined) return notActionable(`${call.target} has no option "${call.text}". Its options: ${where.options.filter((o) => o[2] !== true).slice(0, 20).map(([label]) => `"${label}"`).join(", ")}.`);
+	if (where?.tag === "SELECT" && option === undefined) return notActionable(`${call.target} has no option "${call.text}". Its options are below.`, where.options.filter((o) => o[2] !== true).slice(0, 20).map(([label]) => `- "${oneLine(label, 200)}"`));
 	// a person cannot choose a disabled option; neither may the model
-	if (option?.[2] === true) return notActionable(`${call.target}'s option "${option[0]}" is disabled.`);
+	if (option?.[2] === true) return notActionable(`${call.target}'s option "${call.text}" is disabled.`);
 	const from = { url: page.getURL(), title: page.getTitle() };
 	const secret = call.act === "type" && where !== undefined && (/password|one-time-code|\bcc-/i.test(where.filled) || secretField(`${where.filled} ${snapshot.targets.get(node!)!.name}`));
 	if (secret) tab.record.secrets.add(call.text!);
@@ -176,8 +178,14 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	if (call.call !== undefined) name(tab, { call: call.call, site: siteOf(from.url) ?? URL.parse(from.url)?.host ?? "", ...(named ? { name: named } : {}) }, true);
 	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, named?.slice(0, 40));
 	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
+	const since = Date.now();
 	await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
 	await pause(SETTLE_MS);
+	// what a click fetched is read, not "Nothing changed" before it came; once it came, the page is given time to draw it
+	if (tab.record.waiting(since)) {
+		for (const end = Date.now() + REQUESTS_MS; tab.record.waiting(since) && Date.now() < end; ) await pause(50);
+		await pause(SETTLE_MS);
+	}
 	await loaded(page, LOAD_MS);
 	const holds = call.act === "type" && node !== undefined ? await on<string | readonly string[]>(page, node, VALUE).catch(() => undefined) : undefined;
 	const seen = await read();
