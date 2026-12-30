@@ -154,4 +154,16 @@ describe("the second review of the computer's side", () => {
 		expect(got.map((g) => g.body.kind).sort()).toEqual(["answered", "answered", "answered", "approval", "approval", "approval"]);
 		for (const r of ["r1", "r2", "r3"]) expect(new Set(got.filter((g) => g.path.includes(`/${r}/`)).map((g) => g.body.collapse)).size).toBe(1);
 	});
+	it("a failed read of a conversation's questions is not an answer", async () => {
+		const answered: string[] = [];
+		let failing = false;
+		const space = { key: "w1", workspace: "/w/garden", opened: () => ["s1"], service: { isRunning: () => true, pendingApprovals: async () => (failing ? Promise.reject(new Error("read failed")) : [{ decisionId: "d1", name: "shell", input: {} }]) } };
+		const watch = new ApprovalWatch(() => [space as never], () => undefined, () => null, () => undefined, (n) => answered.push(n.decisionId ?? ""));
+		await watch.poll();
+		failing = true;
+		await watch.poll();
+		failing = false;
+		await watch.poll();
+		expect(answered).toEqual([]);
+	});
 });

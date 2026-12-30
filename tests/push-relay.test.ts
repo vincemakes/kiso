@@ -171,4 +171,12 @@ describe("the second review", () => {
 		await entry.instance.alarm();
 		expect((await call("DELETE", `/v1/phones/${id}`, undefined, "send14")).status).toBe(404);
 	});
+	it("keeps an address's count only as long as the count needs", async () => {
+		await call("POST", "/v1/phones", { token: token(15), env: "sandbox", phoneHash: hash("phone15"), sendHash: hash("send15") });
+		const entry = objects.get("ip:203.0.113.7")!;
+		expect(entry.alarm - Date.now()).toBeGreaterThan(86_400_000 - 5_000);
+		expect(entry.alarm - Date.now()).toBeLessThanOrEqual(86_400_000);
+		await entry.instance.alarm();
+		expect(entry.data.size).toBe(0);
+	});
 });

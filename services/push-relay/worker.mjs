@@ -59,6 +59,8 @@ export class Phone {
 		if (op === "register-from") {
 			if (!(await this.#take([[DAY_MS, 30]]))) return json(429, {});
 			await this.storage.put("taken", this.taken);
+			// nothing of an address stays longer than its count needs: a day after its last registration
+			await this.storage.setAlarm(Date.now() + DAY_MS);
 			return json(200, {});
 		}
 		if (op === "create") return await this.storage.put("row", body), await this.#refresh(true), json(200, {});

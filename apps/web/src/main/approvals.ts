@@ -101,7 +101,9 @@ export class ApprovalWatch {
 				const running = space.service.isRunning(sessionId);
 				if (running) this.#running.add(id);
 				else if (this.#running.delete(id) && away) this.#announce({ kind: "done", key: space.key, sessionId, folder });
-				const pending = running ? await space.service.pendingApprovals(sessionId).catch(() => []) : [];
+				// a failed read is not an answer: this conversation waits for the next look, and what it was told stays as it was
+				const pending = running ? await space.service.pendingApprovals(sessionId).catch(() => null) : [];
+				if (pending === null) continue;
 				const told = this.#told.get(id) ?? new Set<string>();
 				const still = new Set<string>();
 				for (const approval of pending) {
