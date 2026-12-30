@@ -90,3 +90,49 @@ rejected (it would turn the gate into a toggle) and should stay rejected.
   granted restart without re-ask, digest change re-asks, non-TTY
   refusal, cross-level name conflict, refused stickiness, plus the
   mcp-server conflict and the mcp/skills merge unit coverage.
+
+## Amendment 1 (2026-12-29, issue #706 part 2): the trust store is private
+
+The trust gate can run before first-run makes the kiso home, so
+`recordTrust` may be the home's first creator. It now makes the home 0700
+and `trust.jsonl` 0600 whatever the umask, and tightens an existing
+`trust.jsonl` that is wider when it next records a verdict. The other
+writers that may come first (the CLI's preferences, learned windows,
+update cache and don't-ask-again file; the task manager's task root; the
+web host's update cache and sign-in file) pass the same modes. An
+existing home keeps the mode its owner gave it. Windows has no mode bits.
+Test: `apps/cli/tests/home-first-creator-modes.test.ts` (umask 000).
+
+## Amendment 2 (2026-12-29, issue #704): the digest covers what can load or be read
+
+The digest covered `extensions/*.mjs`, `mcp.json`, `skills/<name>/SKILL.md`
+and `config.json` and called anything deeper inert. It was not: an
+extension's imports from below `.kiso/extensions` run, and `read_skill`
+serves any file in a skill's folder. Now, in `projectArtifacts`:
+
+- once a top-level `extensions/*.mjs` exists, every entry below
+  `extensions/` is hashed with its path; for a skill whose `SKILL.md`
+  exists, every entry of its folder;
+- a symlink adds its own entry (its text) and the content it reaches,
+  under the link's path, files and folders; a link to a folder above it
+  is recorded as a loop and not entered; a link to nothing or to itself
+  reaches nothing;
+- past 2,000 entries or 64 MiB, or on a read error, the check fails
+  CLOSED: `unchecked` carries the reason, there is no digest, no question
+  and no record, and nothing loads;
+- a project with none of the newly covered entries keeps its digest
+  exactly (pinned against main's code); a project whose existing `x.mjs`
+  or skill folder is itself a symlink is asked once more;
+- the question lists the old rows one by one and groups the rest, one row
+  per folder below `extensions/`, one for its other top-level files, one
+  per skill folder.
+
+NOT covered, stated: code an extension imports from outside
+`.kiso/extensions` (the project's source, a parent `node_modules`, the
+neighbours of a link's real target). Covering it would mean following
+imports; trusting the project trusts that code as it stands.
+
+Tests: `packages/runtime/tests/trust-coverage.test.ts` (pins, grouping,
+bounds, and a seeded property test: everything `read_skill` serves and
+everything a top-level extension can reach by a relative path is
+covered).

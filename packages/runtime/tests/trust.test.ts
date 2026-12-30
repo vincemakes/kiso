@@ -100,14 +100,17 @@ describe("E3: projectArtifacts", () => {
 		expect(b!.digest).toBe(a!.digest);
 	});
 
-	it("a non-*.mjs file in extensions/ and a nested skill are inert — not in the manifest", async () => {
+	// #704 reversed the first half: a file below extensions/ can be imported,
+	// so it is covered once an extension loads (trust-coverage.test.ts). A
+	// skill nested below another folder is still never loaded.
+	it("a non-*.mjs file in extensions/ is covered; a nested skill without its own SKILL.md is not", async () => {
 		const cwd = makeProject({
 			"extensions/README.txt": "notes\n",
 			"extensions/real.mjs": "export default { name: \"real\", tools: [] };\n",
 			"skills/nested/deep/SKILL.md": "---\nname: deep\ndescription: x\n---\n",
 		});
 		const artifacts = await projectArtifacts(cwd);
-		expect(artifacts!.files.map((f) => f.path)).toEqual(["extensions/real.mjs"]);
+		expect(artifacts!.files.map((f) => f.path)).toEqual(["extensions/README.txt", "extensions/real.mjs"]);
 	});
 
 	it("⑪ kisoHome — KISO_HOME first, then HOME, never a hard-coded ~ (finding #11)", () => {

@@ -97,3 +97,27 @@ as SHIPPED, read ADR-0029 and its 2026-08-09 Amendment — the composed
 chain is deny > allow > ask, a LATER allow beats an EARLIER ask, a
 throwing policy counts as ask, and an all-abstain chain reaches the human
 (ADR-0042). The implementation is `packages/runtime/src/compose.ts`.
+
+## Amendment 1 (2026-12-29, issue #706): observers are isolated
+
+"Observers all run in order" was not true when one threw: the composed
+observer awaited each source in turn, so a throw skipped every later
+source, and the kernel swallows the rejection of `onEvent`, `onPause`,
+`onStop` and `onRetry`, so the skip was silent. Now, in
+`composeHooks` only (the kernel is unchanged):
+
+- every source's `onPreLlm`, `onEvent`, `onPause`, `onStop` and `onRetry`
+  runs, whatever an earlier one did;
+- an extension's failure is caught where it happens and reported on stderr
+  once per extension and hook, with the `[extensions]` prefix the loader and
+  `disposeExtensions` already use. For `onPreLlm` this is a change: an
+  extension's throw used to end the run; nothing documented that, and an
+  observer cannot now end a run by failing;
+- the host's own hook is not an extension: its rejection is kept and
+  rethrown after the extensions have run, so the kernel sees what it saw
+  before (swallowed for the lifecycle observers; for `onPreLlm`, the run
+  still ends);
+- the answering hooks (`onUserMessage`, `onPreTool`, `onPostTool`) are
+  unchanged.
+
+Tests: `packages/runtime/tests/compose-observers.test.ts`.

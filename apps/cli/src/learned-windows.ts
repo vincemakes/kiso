@@ -95,7 +95,7 @@ export function recordLearnedWindow(model: string, baseUrl: string | undefined, 
 	const next: Table = { ...current, [key]: { tokens, observedAt: today.toISOString().slice(0, 10) } };
 	table = next;
 	try {
-		mkdirSync(dirname(path), { recursive: true });
+		mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 		const tmp = `${path}.${process.pid}.tmp`;
 		writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
 		renameSync(tmp, path);

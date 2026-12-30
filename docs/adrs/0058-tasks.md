@@ -1449,3 +1449,17 @@ Section 7 gives a checkpoint a footer with the tasks the model was told of. It h
 2. **An ended task is its id and how it ended.** The 20 the model was told of last are listed; the others are a count.
 3. **Where to look.** When a task ended, the footer names the place of an ended task's output. Its command and its notice are in the session's log, which `recall` reads where a host has it.
 4. **Unchanged**: the state is the last one the model was told, never the journal's; the footer is written once, with the checkpoint, and never recomputed. A checkpoint already on disk keeps its long list until the next one replaces it.
+
+## Amendment 23 — a torn tail is sealed, never appended onto (2026-12-29, issue #705)
+
+A writer that died mid-record left a fragment with no newline. The next append was joined onto it, so the next record was lost, or every later read failed. The journal has several writers (the runner, the manager in each host), so a fragment is never cut off either: another writer's record may already follow it.
+
+1. **Seal.** Before its record, a writer whose journal ends in an unreadable run writes, in the same write, the newline the run lacks and `{"type":"torn_tail","ts":…,"bytes":N}`, N being the run's length in bytes.
+2. **Read.** A run is skipped only when such a marker follows it directly with the same N. A marker anywhere else is ignored. Any other unreadable line followed by a record is still corruption, with its line number. A marker is never a record.
+3. **A complete last record lacking only its newline is a record**: the newline goes first, no marker.
+4. **The old fault stays loud.** A line with a complete record joined onto a fragment gets a newline and no marker, so reading it still fails.
+5. **A short write** is a torn tail of the writer's own: it is sealed and the whole record is written again in one write. A second short write throws, as a failed write does today.
+6. **The runner** reads its planned record and polls for a stop through the same framing: a torn or sealed line is neither.
+7. **An older kiso** reading a sealed journal throws, as it does today on a torn one.
+
+Gated by `task-journal-torn-705` (a cut at every byte of a last record, inside multi-byte characters too; both writers in both orders; a planted short write with a second writer between; two real processes; a real runner).

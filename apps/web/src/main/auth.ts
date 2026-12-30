@@ -65,7 +65,7 @@ function readWeb(file: string): WebFile {
 }
 
 function writeWeb(file: string, data: WebFile): void {
-	mkdirSync(dirname(file), { recursive: true });
+	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 	const tmp = `${file}.${process.pid}.tmp`;
 	writeFileSync(tmp, `${JSON.stringify(data, null, "\t")}\n`, { mode: 0o600 });
 	chmodSync(tmp, 0o600);
@@ -77,7 +77,7 @@ function writeWeb(file: string, data: WebFile): void {
  *  taken over by identity, possession asked again right before the write. `change` answers null to leave the file alone; it may be
  *  asked twice. Exported for the proof. */
 export async function updateSessions(file: string, change: (sessions: readonly Session[]) => readonly Session[] | null): Promise<void> {
-	mkdirSync(dirname(file), { recursive: true });
+	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 	for (const deadline = Date.now() + LOCK_WAIT_MS; ; await new Promise((r) => setTimeout(r, 50))) {
 		let lock: LockHandle | undefined;
 		try {

@@ -1591,7 +1591,9 @@ export async function collectWriter(info, manager) {
 	const man = JSON.parse(readFileSync(join(manifestDir, `${childId}.json`), "utf8"));
 	const taskDir = dirname(info.outputPath);
 	const journal = join(taskDir, "journal.jsonl");
-	const done = (outcome, reason) => appendFileSync(journal, `${JSON.stringify({ type: "collected", ts: Date.now(), outcome, ...(reason !== undefined ? { reason } : {}) })}\n`);
+	// #705: through the host's journal append (it seals a torn tail first)
+	const done = (outcome, reason) =>
+		typeof manager.recordCollected === "function" ? manager.recordCollected(info.id, outcome, reason) : appendFileSync(journal, `${JSON.stringify({ type: "collected", ts: Date.now(), outcome, ...(reason !== undefined ? { reason } : {}) })}\n`);
 	const ws = man.workspace;
 	const stopped = info.stoppedBy !== undefined;
 	const { record } = readChildResult(taskDir);

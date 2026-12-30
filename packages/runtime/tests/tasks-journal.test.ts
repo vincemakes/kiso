@@ -57,8 +57,17 @@ describe("ADR-0058 §6 — the verdict table", () => {
 		const file = join(dir, "journal.jsonl");
 		appendRecord(file, planned);
 		appendFileSync(file, '{"type":"command_sta\n');
-		appendRecord(file, { type: "terminal", ts: now, exitCode: 0, signal: null });
+		// a record written past it with no seal (Amendment 23): corruption
+		appendFileSync(file, `${JSON.stringify({ type: "terminal", ts: now, exitCode: 0, signal: null })}\n`);
 		expect(() => readRecords(file)).toThrow(TaskJournalCorruptError);
+	});
+	it("Amendment 23: a writer seals an unreadable last line, ended or not, and the record after it reads", () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-journal-"));
+		const file = join(dir, "journal.jsonl");
+		appendRecord(file, planned);
+		appendFileSync(file, '{"type":"command_sta\n');
+		appendRecord(file, { type: "terminal", ts: now, exitCode: 0, signal: null });
+		expect(readRecords(file)).toEqual([planned, { type: "terminal", ts: now, exitCode: 0, signal: null }]);
 	});
 });
 

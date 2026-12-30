@@ -70,8 +70,8 @@ function readCache(kisoHome: string): UpdateCache | null {
 
 function writeCache(kisoHome: string, c: UpdateCache): void {
 	try {
-		mkdirSync(dirname(cachePath(kisoHome)), { recursive: true });
-		writeFileSync(cachePath(kisoHome), `${JSON.stringify(c)}\n`, "utf8");
+		mkdirSync(dirname(cachePath(kisoHome)), { recursive: true, mode: 0o700 });
+		writeFileSync(cachePath(kisoHome), `${JSON.stringify(c)}\n`, { encoding: "utf8", mode: 0o600 });
 	} catch {
 		// an unwritable home means we check again next time — the only
 		// cost is a request, and there is nothing here worth a message.
