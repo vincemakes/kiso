@@ -131,6 +131,13 @@ test("the lab's switches are compiled only into the lab's engine: every lab word
 		for (const w of words) assert.ok(!w.test(outside), `${f} has ${w} outside #if KISO_LAB`);
 	}
 	assert.ok(!/KISO_LAB/.test(readFileSync(fileURLToPath(new URL("../helper.mjs", import.meta.url)), "utf8")), "the helper that ships is built without the lab's flag");
+	// the lab's own file is test code and lives apart (the lead, 2026-12-31): never in the shipped sources, whole inside the flag, and
+	// the shipping build reads the helper's src only
+	const lab = fileURLToPath(new URL("../lab/Lab.swift", import.meta.url)), ship = readFileSync(fileURLToPath(new URL("../helper.mjs", import.meta.url)), "utf8");
+	assert.ok(!readdirSync(helper).includes("Lab.swift"), "Lab.swift is not among the shipped sources");
+	assert.match(readFileSync(lab, "utf8"), /^(\/\/.*\n)*#if KISO_LAB\n[\s\S]*\n#endif\n$/, "the lab's file is wholly inside #if KISO_LAB");
+	assert.match(ship, /readdirSync\(join\(here, "src"\)\)/, "the shipping build lists the helper's src");
+	assert.doesNotMatch(ship, /scripts\/lab|\blab\//, "and names no lab folder");
 });
 
 /** The helper's files but main.swift, compiled with `probe` as its main; what it prints, one row a line. */
