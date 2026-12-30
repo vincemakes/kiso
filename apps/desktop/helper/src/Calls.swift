@@ -112,7 +112,7 @@ final class Helper {
 		// finds nothing to act on, and one that arrived before is cancelled
 		case "close":
 			if let p = req["page"] as? Int {
-				locked { if pages[p]?.conversation == conversation { pages[p] = nil; Seam.dropped(p) } }
+				locked { if pages[p]?.conversation == conversation { pages[p] = nil; Seam.closed(p) } }
 				flights.cancel(page: p, conversation: conversation)
 			}
 		case "revoke":
@@ -189,7 +189,7 @@ final class Helper {
 			return look(p, conversation, picture: req["picture"] as? Bool ?? true, gate)
 		case "close":
 			if let p = req["page"] as? Int, locked({ pages[p]?.conversation == conversation }) {
-				locked { pages[p] = nil }; Seam.dropped(p)
+				locked { pages[p] = nil }; Seam.closed(p)
 				restoreManual()
 			}
 			return ["ok": true]

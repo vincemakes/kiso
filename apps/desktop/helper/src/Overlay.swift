@@ -20,6 +20,7 @@ final class Overlay {
 		Seam.held = { o.hold(page: $0, pid: $1, windowId: $2, conversation: $3) }
 		Seam.acting = { page, at in if let at { o.act(page: page, at: at) } }
 		Seam.dropped = { page in o.drop { p, _ in p == page } }
+		Seam.closed = { o.close(page: $0) }
 		Seam.droppedAll = { c in if let c { o.settle(conversation: c) } else { o.drop { _, _ in true } } }
 		Seam.overlay = { o.call($0, conversation: $0["conversation"] as? String ?? "") }
 		Seam.blocked = { o.refusal(page: $0) }
@@ -28,8 +29,8 @@ final class Overlay {
 
 	enum Holder: String { case agent, human }
 	/// One page, the helper's only word on who has it. `marked`: its edge, cursor and bar are up (the model acts only on a page
-	/// marked); `idle`: no run of its conversation is going.
-	private struct State { let pid: pid_t, windowId: Int, conversation: String; var holder = Holder.agent, mustLook = false, marked = true, idle = false }
+	/// marked); `idle`: no run of its conversation is going; `kept`: closed by the model, kept for the person's hold on its window.
+	private struct State { let pid: pid_t, windowId: Int, conversation: String; var holder = Holder.agent, mustLook = false, marked = true, idle = false, kept = false }
 	private var states: [Int: State] = [:]   // any thread, under its own lock: never the helper's
 	private let lock = NSLock()
 	private var held: [Int: Mark] = [:]      // the main thread only
@@ -103,6 +104,15 @@ final class Overlay {
 			}
 		}
 		if h == .human { DispatchQueue.global().async { pages.forEach { Seam.cancel($0) } } }
+		// given back: a hold kept past its page ends with it
+		else { lock.lock(); let ended = pages.filter { states[$0]?.kept == true }; lock.unlock(); drop { p, _ in ended.contains(p) } }
+	}
+
+	/// the model closed the page: it goes, unless the person holds its window and it is the window's last page; then it stays, bar
+	/// and all, so the next page of that window is the person's too, until Return control, the window going, a revoke or a sleep
+	func close(page: Int) {
+		lock.lock(); let keep = states[page]?.holder == .human && window(of: page) == [page]; if keep { states[page]?.kept = true }; lock.unlock()
+		if keep { sync(page) } else { drop { p, _ in p == page } }
 	}
 
 	/// a press on the window's bar, told to main for each of its pages
