@@ -13,6 +13,7 @@ extension Look {
 		var out = facts(elements, default: AX.element(got[kAXDefaultButtonAttribute]), size: pictured ? AX.size(got[kAXSizeAttribute]) : nil)
 		out["document"] = document(window)
 		out["dialog"] = dialog(elements).map { [$0.lowerBound, $0.upperBound] } ?? NSNull()
+		out["hidden"] = hidden(window)
 		return out
 	}
 
@@ -31,7 +32,21 @@ extension Look {
 		return ranges.last
 	}
 
-	static func hidden(minimised: Bool, target: [String: Any]?, above: [[String: Any]], me: pid_t) -> Bool { false }   // red: to be written
+	/// Minimised, on another Space or hidden, or held whole by one window above on the windows' layer, opaque by its alpha and not
+	/// Kiso Computer's own (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for such a window, so
+	/// its outline can miss controls and its picture be old (lab-occl). False where it cannot be told: no window number, none read.
+	static func hidden(_ window: AXUIElement) -> Bool {
+		let n = Behind.windowNumber(window), list = { (o: CGWindowListOption) in n.flatMap { CGWindowListCopyWindowInfo(o, CGWindowID($0)) as? [[String: Any]] } ?? [] }
+		return hidden(minimised: AX.get(window, kAXMinimizedAttribute).0 as? Bool == true, target: list(.optionIncludingWindow).first, above: list(.optionOnScreenAboveWindow), me: getpid())
+	}
+	static func hidden(minimised: Bool, target: [String: Any]?, above: [[String: Any]], me: pid_t) -> Bool {
+		guard !minimised else { return true }
+		guard let t = target else { return false }
+		guard t[kCGWindowIsOnscreen as String] as? Bool == true else { return true }   // the key is left out for a window off screen
+		guard let f = bounds(t) else { return false }
+		return above.contains { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowOwnerPID as String] as? pid_t != me && ($0[kCGWindowAlpha as String] as? Double ?? 0) >= 1 && bounds($0)?.contains(f) == true }
+	}
+	static func bounds(_ w: [String: Any]) -> CGRect? { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
 
 	static func facts(_ elements: [Int: Held], default button: AXUIElement?, size: CGSize?) -> [String: Any] {
 		let index = button.flatMap { b in elements.keys.sorted().first { CFEqual(elements[$0]!.element, b) } }
