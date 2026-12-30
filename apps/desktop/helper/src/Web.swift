@@ -56,13 +56,14 @@ enum Web {
 	/// The present set's own guard: a Chromium element that is editable and not proven an atomic field is never written by value.
 	static func presentSetRefused(chromium: Bool, editable: Bool, atomic: Bool) -> Bool { chromium && editable && !atomic }
 
-	/// A real input or textarea: a leaf, its children read and none. An empty contenteditable is a leaf too, and nothing tells it from
-	/// an empty field: an empty leaf is refused (the lead to choose).
-	static func atomic(_ e: AXUIElement) -> Bool {
-		let (kids, r) = AX.get(e, kAXChildrenAttribute)
-		return atomic(children: r == .success ? (kids as? [AXUIElement])?.count : nil, role: AX.get(e, kAXRoleAttribute).0 as? String ?? "", empty: (AX.get(e, kAXValueAttribute).0 as? String ?? "").isEmpty)
-	}
-	static func atomic(children: Int?, role: String, empty: Bool) -> Bool { children == 0 && !empty }
+	/// A real input or textarea: a leaf, its children read and none (a failed read is never none). An empty contenteditable is a leaf
+	/// too, and nothing tells it from an empty field before the write: after it, `grown` does.
+	static func atomic(_ e: AXUIElement) -> Bool { atomic(children: children(e)) }
+	static func atomic(children: Int?) -> Bool { children == 0 }
+	static func children(_ e: AXUIElement) -> Int? { let (k, r) = AX.get(e, kAXChildrenAttribute); return r == .success ? (k as? [AXUIElement])?.count : nil }
+	/// After writing an empty leaf: a child within `within` (setInnerText gives a contenteditable one), or children unread: no done.
+	static let grow = 1.0
+	static func grown(wasEmpty: Bool, within: Double = grow, _ children: () -> Int?) -> Bool { wasEmpty && AX.reads(within) { children() != 0 } }
 
 	/// The value to write, or why nothing may be. `whole`: the text replaces the value (set); else it goes in at the selection, whose
 	/// edges must fall between characters (UTF-16, as Accessibility counts), and the value must be read whole.
@@ -140,6 +141,9 @@ enum Web {
 		if w != .success { return Act.sentAnswer(w, [:]) }
 		guard settle(want: new, old: old, { AX.get(e, kAXValueAttribute).0 as? String }) == "held" else {
 			return whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise")
+		}
+		if grown(wasEmpty: old.isEmpty, { children(e) }) {
+			return whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "cause": "not_a_leaf_after_write", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise", cause: "not_a_leaf_after_write")
 		}
 		var out: [String: Any] = ["ok": true, "effect": whole ? "set" : "typed", "route": "ax_value", "undo_steps": 0]
 		if !whole { out["characters"] = text.count }
