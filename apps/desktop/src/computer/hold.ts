@@ -13,8 +13,9 @@ export interface Holds {
 	/** what goes to kiso's page: the tool's event with the icons and holders added */
 	tell(event: TabEvent): void;
 	show(work: string, page: string): Promise<void>;
-	/** who holds each page of a conversation: use.ts refuses to open a new page on an app the person took over */
-	holders(work: string): Readonly<Record<string, "agent" | "human">>;
+	/** the person holds a window of this app, from any conversation (the helper's holder is the window's): use.ts refuses to open it
+	 *  again until they give it back */
+	taken(bundle: string): boolean;
 	/** Settings' rows: on now, on at the next start, the permissions (when the helper runs), and the apps allowed now */
 	settings(grants: () => readonly { work: string; app: string; bundle: string; level: "look" | "use" }[] | undefined): Promise<object>;
 }
@@ -26,6 +27,8 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 	let helper: HelperLink | undefined;
 	const icons = new Map<string, Promise<string | undefined>>();
 	const held = new Map<string, Record<string, "agent" | "human">>();
+	/** each page's app, as it was opened: a page keeps its holder past the model's close, and goes with its window (`gone`) */
+	const apps = new Map<string, string>();
 	const last = new Map<string, Told>();
 	/** Stop on a bar: the page stops the conversation's run when this grows (stream/WorkView.tsx) */
 	const stops = new Map<string, number>();
@@ -43,7 +46,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 	const heard = (e: Record<string, unknown>): void => {
 		const work = String(e["conversation"] ?? ""), page = `a${String(e["page"])}`;
 		const of = { ...held.get(work) };
-		if (e["event"] === "gone") delete of[page];
+		if (e["event"] === "gone") delete of[page], apps.delete(`${work}\n${page}`);
 		else if (e["press"] === "stop") (stop(work), stops.set(work, (stops.get(work) ?? 0) + 1));
 		else if (e["press"] === "take" || e["press"] === "give") of[page] = e["press"] === "take" ? "human" : "agent";
 		held.set(work, of);
@@ -58,7 +61,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 			link.call = async (request) => {
 				// who holds a page is the helper's: it refuses an action itself; main only draws what it hears
 				const a = await call(request), work = String(request["conversation"] ?? "");
-				if (a.ok && request["call"] === "open") held.set(work, { ...held.get(work), [`a${String(a["page"])}`]: "agent" });
+				if (a.ok && request["call"] === "open") held.set(work, { ...held.get(work), [`a${String(a["page"])}`]: "agent" }), apps.set(`${work}\na${String(a["page"])}`, String(request["bundle_id"]));
 				return a;
 			};
 			void link.closed.then(() => ((helper = undefined), held.clear()));
@@ -71,7 +74,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 			const allowed = await Promise.all((grants() ?? []).map(async (g) => ({ ...g, ...((i) => (i === undefined ? {} : { icon: i }))(await icons.get(g.bundle)) })));
 			return { on, next: next(), ...(s !== undefined ? { permitted: s["accessibility"] === true && s["screenRecording"] === true } : {}), ...(on ? { allowed } : {}) };
 		},
-		holders: (work) => held.get(work) ?? {},
+		taken: (bundle) => [...held].some(([work, of]) => Object.entries(of).some(([page, h]) => h === "human" && apps.get(`${work}\n${page}`) === bundle)),
 		// the person asked for it: the app's window comes to the front
 		show: async (work, page) => void (await helper?.call({ call: "overlay", conversation: work, page: Number(page.slice(1)), show: true })),
 	};

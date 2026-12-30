@@ -157,7 +157,6 @@ test("main adds each app's icon and who holds each page; the bar's Stop stops th
 	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
 	await w.settle();
 	assert.deepEqual(w.sent.at(-1).held, { a3: "human" }, "Take over on the bar is told to the page");
-	assert.deepEqual(w.h.holders("w"), { a3: "human" }, "and main's use.ts reads it");
 	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "stop" });
 	await w.settle();
 	assert.deepEqual(w.stops, ["w"]);
@@ -167,6 +166,28 @@ test("main adds each app's icon and who holds each page; the bar's Stop stops th
 	assert.deepEqual(w.sent.at(-1).held, {}, "a window that went is held no more");
 	await w.h.show("w", "a3");
 	assert.deepEqual(w.calls.at(-1), { call: "overlay", conversation: "w", page: 3, show: true }, "Show asks the helper, which checks the page is the conversation's");
+});
+
+test("an app the person took a window of is theirs until they give it back or the window goes, whatever the model closes", async () => {
+	const w = wired({ open: (r) => ({ ok: true, page: r.bundle_id === "com.apple.iWork.Numbers" ? 3 : 4 }) });
+	const N = "com.apple.iWork.Numbers";
+	await w.link.call({ call: "open", conversation: "w", bundle_id: N });
+	await w.link.call({ call: "open", conversation: "w", bundle_id: "com.apple.TextEdit" });
+	assert.equal(w.h.taken(N), false);
+	// the helper tells each page of the window; typing or clicking in it while Kiso writes is told as the same press
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	await w.settle();
+	assert.equal(w.h.taken(N), true, "use.ts refuses a fresh open of it");
+	assert.equal(w.h.taken("com.apple.TextEdit"), false, "another app is not");
+	await w.link.call({ call: "open", conversation: "x", bundle_id: "com.apple.TextEdit" });
+	assert.equal(w.h.taken(N), true, "for every conversation: the helper's holder is the window's");
+	await w.link.call({ call: "close", conversation: "w", page: 3 });
+	assert.equal(w.h.taken(N), true, "the model's close does not hand it back");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "give" });
+	assert.equal(w.h.taken(N), false, "Return control does");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	w.link.heard({ event: "gone", page: 3, conversation: "w" });
+	assert.equal(w.h.taken(N), false, "and so does the window going");
 });
 
 test("Settings lists the tool's own grants, with the icons main has; it never starts the helper", async () => {

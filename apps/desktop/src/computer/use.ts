@@ -64,8 +64,8 @@ export interface UseOptions {
 	readonly open?: (args: readonly string[]) => Promise<void>;
 	/** someone is at the Mac now: a new app is asked only then (not from a phone, nor in a run nobody watches) */
 	readonly present?: () => boolean;
-	/** who holds each page of a conversation, as the helper's bar told it (hold.ts): a page the person took over is theirs */
-	readonly held?: (work: string) => Readonly<Record<string, "agent" | "human">>;
+	/** the person holds a window of this app, as the helper's bar told it (hold.ts), from any conversation, page closed or not */
+	readonly taken?: (bundle: string) => boolean;
 }
 
 const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu", "drag"]);
@@ -171,7 +171,6 @@ export class ComputerUse {
 	}
 
 	readonly #present = (): boolean => this.#o.present?.() ?? true;
-	readonly #taken = (work: string, bundle: string): boolean => [...this.#pages].some(([id, p]) => p.work === work && p.bundle === bundle && this.#o.held?.(work)[id] === "human");
 
 	/** What a call needs of the person, judged the same way before it is asked and again as it runs. */
 	async #need(work: string, call: ComputerCall): Promise<Need> {
@@ -183,8 +182,8 @@ export class ComputerUse {
 			const running = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
 			const app: (App & { adhoc?: string }) | null | undefined = running ?? (await this.#judge({ name }));
 			if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
-			// the person took a window of it over: a new page would hand it back to the model (the helper's holder is per page)
-		if (app != null && this.#taken(work, app.bundle_id)) return { refused: said({ ok: false, error: "TAKEN_OVER" }).text };
+			// the person took a window of it over: it is theirs until they give it back (the helper keeps the holder past a close)
+		if (app != null && this.#o.taken?.(app.bundle_id) === true) return { refused: said({ ok: false, error: "TAKEN_OVER" }).text };
 		if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
 			// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
 			if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
@@ -249,7 +248,6 @@ export class ComputerUse {
 		if (page === undefined || page.work !== work) return no(`There is no page ${id}: \`open\` the app first.`);
 		const helperPage = Number(id.slice(1));
 		if (action === "close") {
-			if (this.#o.held?.(work)[id] === "human") return said({ ok: false, error: "TAKEN_OVER" });
 			this.#pages.delete(id);
 			await this.#call({ call: "close", conversation: work, page: helperPage });
 			return { text: `Page ${id} closed; ${page.app} goes on.` };
