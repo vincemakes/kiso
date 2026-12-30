@@ -99,7 +99,7 @@ Follow a run, approve, send or stop.<br>A conversation moves between terminal, b
 - **Plain-file extensions.** An `.mjs` file, no build step; MCP, skills and subagents are built in. [Extensions](docs/extensions.md)
 - **Works talk to each other** in kiso web: one finds another, writes to it, or starts a new one. [Sessions](docs/web-sessions.md)
 - **Small and readable.** A kernel capped at 2,200 lines (2,128 of 2,200 today), a JSONL log per session, and 57 ADRs, each with why. [Design](docs/architecture.md)
-- **Measured.** Every release is benched against the one before it, paired, on the same route. [Bench](bench/README.md)
+- **Measured.** Each minor release (0.x.0) is benched against the one before it, paired, on the same route. [Bench](bench/README.md)
 
 `?` shows the keys in a session and `/help` lists the commands. `ctrl+v` attaches the clipboard image on macOS; elsewhere, put the image's path in your message. All of it: [docs/cli.md](docs/cli.md).
 

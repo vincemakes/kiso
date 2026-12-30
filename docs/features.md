@@ -42,6 +42,6 @@ An extension is a plain `.mjs` file — no build step. Five ship built in: MCP, 
 ## Under the hood
 
 - **Small and inspectable.** The kernel is capped at 2,200 lines; a session is a JSONL log you can read; every design decision is an [ADR](adrs/README.md), with why, and when to overturn it.
-- **Measured.** Every release is benched against the one before it, paired, on the same route; the numbers are in [bench/README.md](../bench/README.md).
+- **Measured.** Each minor release (0.x.0) is benched against the one before it, paired, on the same route; the numbers are in [bench/README.md](../bench/README.md).
 
 Keys, commands and the status row: [cli.md](cli.md). `?` shows the keys in a session and `/help` lists the commands. `ctrl+v` attaches the clipboard image on macOS; elsewhere, put the image's path in your message.
