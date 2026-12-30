@@ -6,7 +6,7 @@
 // and leaves the person's bar, and a window that went takes its overlay along. Pictures,
 // light and dark, are drawn from the probe's own windows in their order on screen, which needs no Screen Recording. macOS asking for
 // a password: no process but macOS can make that window, so the list of windows the overlay reads has one added over the window.
-// Opens windows: the mini or the Desktop job only. KISO_OVERLAY_SHOTS: where the pictures go (else a temporary folder).
+// Opens windows: the Desktop job (in all.mjs) or the mini. KISO_OVERLAY_SHOTS, else KISO_DESKTOP_SHOTS: where the pictures go (else a temporary folder).
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ import { checker } from "./lib.mjs";
 const { check, verdict } = checker("overlay");
 const src = fileURLToPath(new URL("../../helper/src", import.meta.url));
 const lab = mkdtempSync(join(tmpdir(), "kiso-overlay-"));
-const shots = process.env.KISO_OVERLAY_SHOTS ?? join(lab, "shots");
+const kept = process.env.KISO_OVERLAY_SHOTS ?? process.env.KISO_DESKTOP_SHOTS, shots = kept ?? join(lab, "shots");
 mkdirSync(shots, { recursive: true });
 const PROBE = String.raw`import AppKit
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -178,7 +178,7 @@ try {
 	check(lines.length === 22, `every row ran (${lines.length} of 22)${lines.length === 22 ? "" : `\n${said}`}`);
 	check(readdirSync(shots).filter((f) => f.startsWith("overlay-")).length === 12, `twelve pictures in ${shots}`);
 } finally {
-	if (process.env.KISO_OVERLAY_SHOTS === undefined) rmSync(lab, { recursive: true, force: true });
+	if (kept === undefined) rmSync(lab, { recursive: true, force: true });
 	else rmSync(join(lab, "mc"), { recursive: true, force: true });
 }
 verdict();
