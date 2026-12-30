@@ -179,3 +179,26 @@ final class SecondReviewTests: XCTestCase {
 		XCTAssertFalse(Navigation.mayDownload(URL(string: "https://mac-studio.tail1234.ts.net/x"), origin: nil))
 	}
 }
+
+/// The review of the computer's side (PR 723) that reaches the phone.
+final class ComputerSideReviewTests: XCTestCase {
+	/// Right-to-left letters reorder a command on screen without any format character: refused, as the host refuses them.
+	func testRightToLeftLettersAreRefused() {
+		for text in ["echo \u{05E9}\u{05DC}\u{05D5}\u{05DD}", "rm \u{0645}\u{0631}\u{062D}\u{0628}\u{0627} -rf", "ls a\u{0661}b", "a\u{07C0}b", "a\u{FB1D}b",
+		             "a\u{FB50}b", "a\u{FE70}b", "a\u{10900}b", "a\u{1E900}b"] {
+			XCTAssertFalse(Drawable.command(text), text)
+		}
+		XCTAssertTrue(Drawable.command("echo \u{03A9}\u{03BC}\u{03AD}\u{03B3}\u{03B1} caf\u{00E9}"))
+	}
+
+	/// A question answered elsewhere replaces its notice with one that offers nothing and shows no command.
+	func testAnAnsweredNoticeOffersNothing() {
+		let now = Date()
+		let notice = Notice(v: 1, kind: "answered", computer: "mac-studio", folder: "garden-planner", key: "w1", session: "s1", decision: "d1",
+		                    issued: now.timeIntervalSince1970 * 1000, tool: nil, shows: nil, digest: nil)
+		let shown = NoticeView.make(notice, keyId: "k1", allowOnNotice: true, now: now)
+		XCTAssertEqual(shown?.title, "garden-planner was answered")
+		XCTAssertEqual(shown?.category, Category.answered)
+		XCTAssertNil(shown?.info["digest"])
+	}
+}

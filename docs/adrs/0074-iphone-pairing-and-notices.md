@@ -83,8 +83,11 @@ Simulator. Otherwise `/auth/device` answers 404 there.
 - A secret the Keychain cannot give now (`errSecInteractionNotAllowed`: the phone is locked) is not a missing one. Only
   `errSecItemNotFound` counts as gone; every other status keeps the pairing and waits for the phone to be unlocked.
 - The session lasts 24 h; the app trades again quietly when it comes back after 12 h, and once on a 401 page load.
-- Wrong device secrets have a counter of their own (ten in two minutes, then device sessions are refused for two
-  minutes), apart from pairing codes, so a signed-out phone that keeps retrying cannot block pairing.
+- Wrong device secrets are not counted. A device secret is 256 random bits, so a limit protects nothing, and a shared count
+  would let anyone keep every phone out by sending ten wrong ones. Pairing codes keep their limit (§ 2).
+- Each trade drops that phone's older sessions but the newest (a request may still carry it), and phone sessions never count
+  against the 50 the host keeps for browsers: a phone that signs in often cannot sign the person's browsers out.
+- The three doors are matched by their whole path; `/auth/device-anything` is not one of them.
 - A phone row ends when signed out, or 90 days after its last use (counted by the host).
 
 ## 4. Notices
@@ -107,7 +110,9 @@ sealed: AES-256-GCM(noticeKey, nonce, plaintext, aad = "kiso-notice/1/" + keyId)
 - the input's keys are within `{command, description, foregroundMs}`: `background`, `readyWhen`, `timeoutMs` or any key not
   listed changes what happens, or how long it may run, without being shown, so the notice gets no `shows`;
 - the command is drawn as itself: no code point of the Unicode categories Cc, Cf, Cn, Co, Cs, Zl, Zp, Mn, Me, and no
-  space separator other than U+0020. That excludes newlines, tabs, the bidirectional controls (U+202A–U+202E, U+2066–U+2069),
+  space separator other than U+0020, and no right-to-left letter or digit (the blocks U+0590–U+08FF, U+FB1D–U+FDFF,
+  U+FE70–U+FEFF, U+10800–U+10FFF and U+1E800–U+1EFFF: Hebrew, Arabic, Syriac, Thaana, NKo and the rest, which reorder the text
+  around them on screen with no format character at all). That excludes newlines, tabs, the bidirectional controls (U+202A–U+202E, U+2066–U+2069),
   zero-width characters (U+200B–U+200D, U+2060, U+FEFF), variation selectors and tag characters. No space at either end and no
   two spaces in a row, which could push the rest out of sight. The text is never altered: such a command simply gets no `shows`;
 - it is at most 160 code points;
@@ -157,22 +162,33 @@ says: "Your lock screen shows notice text, so commands Kiso asks about are visib
 - On the phone, the shown title and body stay in Notification Center until cleared. Where iOS keeps delivered notices, and under
   which protection class, Apple does not document **[read: Apple Platform Security; `removeDeliveredNotifications`]**. In the
   Simulator a delivered notice with its text outlived reinstalling the app (§ 8).
-- So a notice that carried a command is replaced once its decision no longer waits: same `apns-collapse-id`, sealed,
-  "Answered on mac-studio", no command, `interruption-level: passive`, no sound, priority 5. Only for decisions a command notice
-  was really sent for; a notice without a command gets no replacement. If the person had already swiped the first away, the
-  replacement may appear on its own as a quiet entry in Notification Center **[guess, § 8 item 3]**; that is accepted for command
-  notices only, since the alternative is the command staying behind. When the app comes to the front it removes all its delivered
+- So an approval notice is replaced once its decision no longer waits, however it was answered (on the page, on a phone, or the
+  run ended): the host's watch sees the decision leave and sends `answered` with the same `apns-collapse-id`, sealed, "garden-planner
+  was answered" / "on mac-studio", no command and no actions, `interruption-level: passive`, no sound, priority 5. Every approval
+  notice gets one, with or without a command, since a stale "waiting for you" is wrong too. If the person had already swiped the
+  first away, the replacement may appear on its own as a quiet entry in Notification Center **[guess, § 8 item 3]**. When the app comes to the front it removes all its delivered
   notices: the page shows what still waits.
 - The extension writes nothing to disk. It hands the app, in `userInfo`, only `{keyId, key, session, decision, issued, digest}`;
   never the command.
-- On the computer the notice key sits in `web.json` beside the session hashes. A process that can read that file can already
-  sign in as the person; with two relay secrets it still cannot move the phone's relay row (§ 5).
+- On the computer the notice key and the relay send secret sit in `web.json` beside the session hashes. They are live secrets, so
+  `web.json` is on the list of files the model's tools may not read, beside `auth.json`. A process that can read that file can
+  already sign in as the person; with two relay secrets it still cannot move the phone's relay row (§ 5).
 
 ## 5. The relay
 
 A Cloudflare Worker, `services/push-relay/`, public. It holds the APNs `.p8` key as a Worker secret and stores, per phone,
-`id → {token, env, sha256(phoneSecret), sha256(sendSecret), lastUsed}`; nothing else. Rows unused for 90 days are dropped. No
-request or payload logging.
+`{token, env, sha256(phoneSecret), sha256(sendSecret)}` and the last day's send times; nothing else. Rows unused for 90 days are
+dropped. No request or payload logging.
+
+**Each phone is one Durable Object** (SQLite storage, on the free plan), holding its row and its counters; registrations are
+counted in an object named after the address. Workers KV was the first draft and is wrong here, by Cloudflare's own limits
+(read 2026-12-30): one write a second per key, so two notices at once make one `put` fail and lose the push; a write may take
+60 s or more to reach other places, so re-putting the row on a notice can write an old device token over a new one; and the free
+plan allows 1,000 writes a day, which three writes a notice spends at about 330 notices a day across every phone. KV with a daily
+refresh and the rate-limit binding was weighed and is not smaller: the binding counts per place and only over 10 or 60 seconds,
+so the hourly limit would still need a counter. A Durable Object takes one request at a time, so the counters are exact; a notice
+never writes the row; it costs one write (its time, written after the push and allowed to fail, so a failed counter never loses
+a push), and the 90-day end is an alarm moved at most once a day. The free plan allows 100,000 such writes a day.
 
 ** Two secrets, both made by the phone.** The **phone secret** stays on the phone: it alone may change the device token or
 delete the row. The **send secret** goes to the computer at pairing: it may send, and delete the row at sign-out. A stolen
@@ -183,7 +199,7 @@ delete the row. The **send secret** goes to the computer at pairing: it may send
 | `POST /v1/phones` | the phone | `{token, env: "sandbox" \| "production", phoneHash, sendHash}` | makes `id` (16 random bytes); 30 a day per IP |
 | `PUT /v1/phones/<id>` | the phone, `Authorization: Bearer <phoneSecret>` | `{token}` | a new device token |
 | `DELETE /v1/phones/<id>` | the phone (phone secret) or the computer (send secret) | — | forgets the row |
-| `POST /v1/phones/<id>/notices` | the computer, Bearer send secret | `{kind: "approval" \| "done" \| "answered", collapse, k}` | builds the push of § 4.1 itself and sends it; `k` ≤ 3 KB; `collapse` 22 characters; 60 an hour, 10 a minute per id |
+| `POST /v1/phones/<id>/notices` | the computer, Bearer send secret | `{kind: "approval" \| "done" \| "answered", collapse, k}` (the kind one of these three exactly) | builds the push of § 4.1 itself and sends it; `k` ≤ 3 KB; `collapse` 22 characters; 60 an hour, 10 a minute per id |
 
 The computer cannot choose the category, the visible text, the topic or the thread: the relay writes them. "answered" goes out
 with `category: "done"`, `interruption-level: passive`, no sound, priority 5.

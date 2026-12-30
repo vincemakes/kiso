@@ -7,6 +7,8 @@ enum Category {
 	/// Deny, Open. What every approval push says, so that a notice the extension did not open can never offer Allow.
 	static let approvalOpen = "approval-open"
 	static let done = "done"
+	/// no actions: a question answered elsewhere, replacing the notice that asked it (same collapse id)
+	static let answered = "answered"
 }
 
 enum Action {
@@ -41,6 +43,10 @@ enum NoticeView {
 		switch notice.kind {
 		case "done":
 			return Shown(title: "\(notice.folder) is done", body: "on \(notice.computer)", category: Category.done, thread: notice.computer, info: info)
+		case "answered":
+			guard let decision = notice.decision else { return nil }
+			info["decision"] = decision
+			return Shown(title: "\(notice.folder) was answered", body: "on \(notice.computer)", category: Category.answered, thread: notice.computer, info: info)
 		case "approval":
 			guard let decision = notice.decision else { return nil }
 			info["decision"] = decision

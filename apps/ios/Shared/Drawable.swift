@@ -25,7 +25,13 @@ enum Drawable {
 		return true
 	}
 
+	/// Right-to-left letters and digits (Hebrew, Arabic, Syriac, Thaana, NKo and the rest, with their presentation forms): with no
+	/// format character at all they reorder the text around them on screen, so what is read is not what runs. The same blocks as the
+	/// host's.
+	static let rightToLeft: [ClosedRange<UInt32>] = [0x0590 ... 0x08FF, 0xFB1D ... 0xFDFF, 0xFE70 ... 0xFEFF, 0x10800 ... 0x10FFF, 0x1E800 ... 0x1EFFF]
+
 	private static func drawnAsItself(_ scalar: Unicode.Scalar) -> Bool {
+		if rightToLeft.contains(where: { $0.contains(scalar.value) }) { return false }
 		switch scalar.properties.generalCategory {
 		// Cc: newlines, tabs, escapes. Cf: the bidirectional controls, zero-width characters, tag characters.
 		// Cn, Co, Cs: nothing a font is known to draw. Zl, Zp, Zs: separators other than U+0020, which is handled above.
