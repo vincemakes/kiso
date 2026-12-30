@@ -6,9 +6,10 @@ import type { KisoExtension } from "@vincemakes/kiso-core";
 import { kisoHome, readEnvironment } from "@vincemakes/kiso-runtime";
 import { isSecretLocation } from "@vincemakes/kiso-secrets";
 import { diskPath } from "@vincemakes/kiso-tools-node";
-import type { PermissionMode } from "./agent.js";
+import type { ModelChoice, PermissionMode } from "./agent.js";
 import { isProtected, Refusal, resolveInside } from "./files.js";
 import type { Previews } from "./preview.js";
+import type { Settings } from "./settings.js";
 import type { TaskHub } from "./tasks.js";
 
 /** What the desktop app's browser tool may ask of the Work it is made for (apps/desktop/src/browser/tool.ts). `kiso web` makes none. */
@@ -29,6 +30,13 @@ export interface BrowserWork {
 	readonly model?: () => { readonly kind: string; readonly model: string };
 }
 export type BrowserFor = (work: BrowserWork) => KisoExtension;
+
+/** The model a Work's run uses, as the desktop's tools read it: a profile's own kind and model, or the adapter's. */
+const workModel = (m: ModelChoice): { readonly kind: string; readonly model: string } => (m.kind === "profile" ? m.profile : { kind: m.kind, model: m.model });
+/** The desktop's tools for the Work `id` of a folder (`key`), built when the Work opens: its tier and model are read when asked. */
+export function desktopBrowser(browser: BrowserFor, key: string, workspace: string, dir: string, settings: Pick<Settings, "tierOf" | "model">, previews: Previews, id: string, tasks: TaskHub): KisoExtension {
+	return browser(browserWork(`${key}/${id}`, id, workspace, dir, () => settings.tierOf(id), tasks, previews, () => workModel(settings.model({ sessionId: id, sessionsDir: dir }))));
+}
 
 /** A file as the model names it (relative, whole, or a file: address), relative to the folder, which may itself be named through a link. */
 export function inFolder(workspace: string, path: string): string {
