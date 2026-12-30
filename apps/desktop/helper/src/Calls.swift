@@ -239,7 +239,7 @@ final class Helper {
 			// an Electron app builds its tree for Accessibility only when asked to: see ADR-0072 §2
 			let a = AX.app(pid), key = "AXManualAccessibility" as CFString
 			let turned = electron && Helper.switchOn(read: { AX.get(a, key as String).0 as? Bool }, set: { AXUIElementSetAttributeValue(a, key, kCFBooleanTrue) })
-			return (turned, Doc.window(pid, req["document"] as? String, within: 2.0))
+			return (turned, Doc.window(pid, req["document"], within: 2.0))
 		}) { (turned, found) in
 			switch found {
 			case .failure(let f): return err(AX.code(f.code) == "NOT_RESPONDING" ? "APP_NOT_RESPONDING" : AX.code(f.code))

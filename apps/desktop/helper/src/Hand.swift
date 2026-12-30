@@ -3,7 +3,8 @@
 // (Gate.claim): before each send, and between the chunks of a long one. Work is a key pressed, or a mouse button pressed with the
 // pointer inside the held window, newer than the moment the app came to the front (the key or click that brought it forward is not
 // work in it) and than this page's last check, or than 2 s ago at its first, so a slow typist is not missed. Movement, scrolling and
-// modifiers alone are not work; when the app came to the front is not known (it was there before the helper started), nothing is.
+// modifiers alone are not work. An app in front since before the helper started came there at the helper's start. A press on Kiso's
+// own bar is not work either: giving back stamps the last check of each page of the window (Overlay.set).
 // Work in another app, or another window of the same app, does not count: an AX write takes no letter of theirs. Kiso's own events
 // never count: they go to the app's process (postToPid), not through the HID system, whose state alone is read.
 import AppKit
@@ -20,8 +21,15 @@ enum Hand {
 	private static let lock = NSLock()
 	nonisolated(unsafe) private static var fronted: [pid_t: Double] = [:], checked: [Int: Double] = [:]
 	private static func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
+	nonisolated(unsafe) private static var started: Double?
+	/// when the app last came to the front, or the helper's start; nil before watch()
+	static func frontTime(_ pid: pid_t) -> Double? { locked { fronted[pid] ?? started } }
+	/// the page's last check; stamped by a check and by giving the window back
+	static func last(_ page: Int) -> Double? { locked { checked[page] } }
+	static func stamp(_ page: Int) { let now = ProcessInfo.processInfo.systemUptime; locked { checked[page] = now } }
 	/// once, at start (Overlay.install): when each app comes to the front
 	static func watch() {
+		locked { started = ProcessInfo.processInfo.systemUptime }
 		NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { n in
 			guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
 			let at = ProcessInfo.processInfo.systemUptime
@@ -39,7 +47,7 @@ enum Hand {
 		let frame = (top?[kCGWindowBounds as String] as! CFDictionary?).flatMap { CGRect(dictionaryRepresentation: $0) }
 		let pointer = CGEvent(source: nil)?.location
 		let since = { (t: CGEventType) in now - CGEventSource.secondsSinceLastEventType(s, eventType: t) }
-		return took(front: pid, top: top?[kCGWindowNumber as String] as? Int, pid: pid, windowId: windowId, fronted: locked { fronted[pid] }, checked: last, now: now,
+		return took(front: pid, top: top?[kCGWindowNumber as String] as? Int, pid: pid, windowId: windowId, fronted: frontTime(pid), checked: last, now: now,
 			key: since(.keyDown), click: max(since(.leftMouseDown), since(.rightMouseDown)), inside: frame.map { f in pointer.map { f.contains($0) } ?? false } ?? false)
 	}
 }

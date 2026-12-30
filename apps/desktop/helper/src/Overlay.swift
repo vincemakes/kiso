@@ -106,8 +106,8 @@ final class Overlay {
 			}
 		}
 		if h == .human { DispatchQueue.global().async { pages.forEach { Seam.cancel($0) } } }
-		// given back: a hold kept past its page ends with it
-		else { lock.lock(); let ended = pages.filter { states[$0]?.kept == true }; lock.unlock(); drop { p, _ in ended.contains(p) } }
+		// given back: the press on the bar is no work in the window, and a hold kept past its page ends with it
+		else { pages.forEach(Hand.stamp); lock.lock(); let ended = pages.filter { states[$0]?.kept == true }; lock.unlock(); drop { p, _ in ended.contains(p) } }
 	}
 
 	/// the model closed the page: it goes, unless the person holds its window and it is the window's last page; then it stays, bar

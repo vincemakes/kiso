@@ -24,17 +24,18 @@ enum Doc {
 		return numbers.firstIndex { $0.map { !before.contains($0) } ?? false }
 	}
 
-	/// open's window: with no document, as ever (AX.window); with one, picked until `within` seconds have gone
-	static func window(_ pid: pid_t, _ document: String?, within: Double) -> Result<(AXUIElement, Int?)?, AXFailure> {
-		defer { note(pid) }
-		guard let document, let want = resolved(document) else { return AX.window(pid) }
+	/// open's window: with no document, as ever (AX.window); with one, picked until `within` seconds have gone, and one that names no
+	/// file is none. The app's windows are noted only when one is taken, so main's next try still finds a window that came meanwhile.
+	static func window(_ pid: pid_t, _ document: Any?, within: Double) -> Result<(AXUIElement, Int?)?, AXFailure> {
+		guard let document else { defer { note(pid) }; return AX.window(pid) }
+		guard let want = (document as? String).flatMap(resolved) else { return .success(nil) }
 		let fresh = NSRunningApplication(processIdentifier: pid)?.launchDate.map { -$0.timeIntervalSinceNow < 20 } ?? false
 		let before = locked { seen[pid] } ?? (fresh ? [] : nil), end = Date().addingTimeInterval(within)
 		while true {
 			let (got, r) = AX.batch(AX.app(pid), [kAXWindowsAttribute])
 			if r != .success { return .failure(AXFailure(code: r)) }
 			let ws = AX.elements(got[kAXWindowsAttribute]), nums = ws.map { AX.number(of: $0, pid: pid) }
-			if let i = pick(want: want, docs: ws.map { (AX.get($0, kAXDocumentAttribute).0 as? String).flatMap(resolved) }, numbers: nums, before: before) { return .success((ws[i], nums[i])) }
+			if let i = pick(want: want, docs: ws.map { (AX.get($0, kAXDocumentAttribute).0 as? String).flatMap(resolved) }, numbers: nums, before: before) { note(pid); return .success((ws[i], nums[i])) }
 			if Date() >= end { return .success(nil) }
 			Thread.sleep(forTimeInterval: 0.1)
 		}
@@ -53,5 +54,7 @@ enum Doc {
 		let mine = Set(list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowNumber as String] as? Int })
 		locked { seen[pid] = mine }
 	}
+	/// what is noted of the app's windows, for the checks
+	static func noted(_ pid: pid_t) -> Set<Int>? { locked { seen[pid] } }
 	private static func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 }
