@@ -985,7 +985,7 @@ expect(want.hasPrefix("/private/"), "resolved through /private")
 expect(Doc.resolved(URL(fileURLWithPath: file).absoluteString) == want && URL(fileURLWithPath: file).absoluteString.contains("%20%231"), "a percent-encoded file URL is the same file")
 expect(Doc.resolved(d + "/link.numbers") == want && Doc.resolved(file.replacingOccurrences(of: "/private/", with: "/")) == want, "a link to it, and its path without /private, too")
 expect(Doc.resolved("") == nil && Doc.resolved("relative/x") == nil, "nothing that is not a path")
-let other = "/private/tmp/other.numbers"
+let other = d + "/other.numbers"   // in the probe's own folder, not the shown copy
 expect(Doc.pick(want: want, docs: [other, want], numbers: [1, 2], before: [1, 2]) == 1, "the window showing the copy, wherever it stands")
 expect(Doc.pick(want: want, docs: [want, want], numbers: [3, 4], before: []) == 0, "the copy in two windows or two tabs: the frontmost of them")
 expect(Doc.pick(want: want, docs: [other], numbers: [1], before: []) == nil, "only the person's document shows: none, never the focused window")
