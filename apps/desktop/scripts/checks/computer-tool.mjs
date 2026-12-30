@@ -746,6 +746,9 @@ test("a page the helper could not number has no bar, so no Stop or Take over: it
 	const later = wired({ answers: { click: () => ({ ok: false, error: "NO_WINDOW" }) } });
 	await later.step({ action: "open", app: "Numbers" });
 	assert.equal((await later.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).result.content, "Nothing was done: that window is gone or Kiso can no longer mark it; `open` the app again.");
+	// an app that shows no window at all: opening again would only say the same, so it says what helps (pending the owner)
+	const bare = wired({ answers: { open: () => ({ ok: false, error: "NO_WINDOW" }) } });
+	assert.equal((await bare.step({ action: "open", app: "Numbers" })).result.content, "Nothing was done: Numbers shows no window Kiso can use. Open one with `file`, or ask the person to open its window.");
 });
 
 test("the yes to `open` is for the app judged, by its bundle id: another app that answers to the name is refused", async () => {

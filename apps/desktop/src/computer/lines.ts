@@ -15,6 +15,8 @@ export const unmarked = (app: string): string => `Nothing was done: Kiso cannot 
 export const notCopy = (app: string): string => `Nothing was done: ${app} did not show Kiso's copy in a window Kiso can tell apart, and the one it shows may be the person's own document. Ask the person to quit ${app} and try again, or to do this step themselves.`;
 export const notCopyHere = (app: string): string => `Nothing was done: Kiso cannot tell whether this window of ${app} shows its copy or the person's own document, so it does not type there. Look again once; if it is still so, ask the person to do this step.`;
 
+/** `open` of an app that shows no window (the leader's words, 2026-12-30, pending the owner) */
+export const noWindow = (app: string): string => `Nothing was done: ${app} shows no window Kiso can use. Open one with \`file\`, or ask the person to open its window.`;
 /** What an app shows, between marks it cannot know beforehand; a mark in its own text is broken up. */
 export function marked(app: string, lines: readonly string[]): string {
 	const id = randomBytes(3).toString("hex");
