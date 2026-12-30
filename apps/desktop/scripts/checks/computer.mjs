@@ -802,6 +802,10 @@ expect(b.fit(800, 600) == (800, 600), "a small window is never made larger")
 expect(b.fit(1200, 2800) == (672, 1568), "a tall one: the long edge decides")
 expect(Picture.Budget(["edge": 1000, "cells": 800]).edge == 1000 && Picture.Budget(["edge": 1000, "cells": 800]).cells == 800, "main's budget when it sends one")
 expect(Picture.Budget(["edge": 0, "cells": -3, "cell": 0]).edge == 1568 && Picture.Budget(["cells": "x"]).cells == 1568, "a budget that makes no sense is the default")
+// main's short edge (the lead, 2026-12-30), for models that shrink a picture's short side to 768 without saying so
+let s768 = Picture.Budget(["edge": 1568, "short": 768])
+expect(s768.fit(2880, 1800) == (1228, 767) && s768.fit(1200, 2800) == (672, 1568) && s768.fit(700, 500) == (700, 500), "a short edge of 768: 1228x767, the shape kept; a tall one already within it, and a small one, as before")
+expect(Picture.Budget(["short": 10]).fit(2880, 1800) == b.fit(2880, 1800) && Picture.Budget(["short": "x"]).fit(2880, 1800) == b.fit(2880, 1800), "a short edge that makes no sense is no limit")
 // a window of odd size: the scale is the picture's width over the window's, as the look keeps it
 let (wp, hp) = b.fit(2002, 1334), scale = Double(wp) / 1001
 let corner = Point.points(["x": wp, "y": hp], scale: scale)!
@@ -811,7 +815,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 8, out);
+	assert.equal(out.trim().split("\n").length, 10, out);
 	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
 	assert.match(calls, /Picture\.Budget\(req\["budget"\]\)/, "the look takes main's budget");
 	assert.match(calls, /Picture\.of\(window: number, cover: cover, budget: budget\)/, "and its picture is made within it");
