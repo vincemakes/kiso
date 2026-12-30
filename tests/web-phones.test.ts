@@ -1,8 +1,14 @@
 // Kiso for iPhone, the computer's side (ADR-0074): what a notice may show, the digest an answer is checked against, the seal the
-// phone opens.
+// phone opens, and the QR code it scans: the standard's published values, then read back by a reader that is not ours.
+import { execFileSync } from "node:child_process";
 import { createDecipheriv } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { digestOf, drawable, seal, showsOf } from "../apps/web/src/main/phones.js";
+import { codewords, formatBits, qr, remainder, versionBits } from "../apps/web/src/renderer/settings/qr.js";
 
 describe("what a notice may show (§ 4.1)", () => {
 	it("draws plain commands, and nothing that is not drawn as itself", () => {
@@ -40,3 +46,42 @@ describe("the seal (§ 4.1)", () => {
 		expect(seal(plain, "k2", key, nonce).c).not.toBe(c);
 	});
 });
+
+describe("the pairing QR code (§ 2)", () => {
+	it("matches the standard's published values", () => {
+		// "HELLO WORLD" at 1-M (ISO/IEC 18004 annex I, as tutorials reproduce it): its data codewords and their ten EC codewords
+		expect(remainder([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10)).toEqual([196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
+		// the format strings of level M, masks 0 to 7 (Table C.1), and the version strings of 7 to 10 (Table D.1)
+		expect([0, 1, 2, 3, 4, 5, 6, 7].map((m) => formatBits(m).toString(2).padStart(15, "0"))).toEqual(["101010000010010", "101000100100101", "101111001111100", "101101101001011", "100010111111001", "100000011001110", "100111110010111", "100101010100000"]);
+		expect([7, 8, 9, 10].map((v) => versionBits(v).toString(2).padStart(18, "0"))).toEqual(["000111110010010100", "001000010110111100", "001001101010011001", "001010010011010011"]);
+		expect(codewords(new TextEncoder().encode("a"), 1)).toHaveLength(26);
+		expect(qr("a")).toHaveLength(21);
+		expect(qr("x".repeat(213))).toHaveLength(57);
+		expect(() => qr("x".repeat(214))).toThrow();
+	});
+
+	// Apple's own reader (Core Image), on a Mac: the text read back from a picture of each code, versions 1 to 10
+	it.skipIf(process.platform !== "darwin")("is read back by an independent reader", () => {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-qr-"));
+		const texts = [1, 20, 60, 100, 120, 150, 213].map((n, i) => `KISO-PAIR-1 ${Buffer.from(JSON.stringify({ u: "https://mac-studio.tail4b2c.ts.net", c: "q".repeat(Math.max(0, n - 70)) + i })).toString("base64url")}`.slice(0, Math.max(n, 1)));
+		expect(texts.map((t) => (qr(t).length - 17) / 4)).toEqual([1, 2, 4, 6, 7, 8, 10]); // versions, 7 and up with their version strings
+		const files = texts.map((t, i) => {
+			const m = qr(t), scale = 6, quiet = 4, w = (m.length + quiet * 2) * scale;
+			const rows = Array.from({ length: w }, (_, y) => Buffer.from([0, ...Array.from({ length: w }, (_, x) => (m[Math.floor(y / scale) - quiet]?.[Math.floor(x / scale) - quiet] === true ? 0 : 255))]));
+			const chunk = (type: string, data: Buffer): Buffer => { const b = Buffer.alloc(8 + data.length + 4); b.writeUInt32BE(data.length, 0); b.write(type, 4); data.copy(b, 8); b.writeUInt32BE(crc(Buffer.concat([Buffer.from(type), data])), 8 + data.length); return b; };
+			const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(w, 4); head[8] = 8; head[9] = 0;
+			const file = join(dir, `${i}.png`);
+			writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]));
+			return file;
+		});
+		const reader = join(dir, "read.swift");
+		writeFileSync(reader, `import CoreImage\nlet d = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!\nfor p in CommandLine.arguments.dropFirst() { let f = d.features(in: CIImage(contentsOf: URL(fileURLWithPath: p))!).compactMap { ($0 as? CIQRCodeFeature)?.messageString }; print(f.first ?? "<none>") }\n`);
+		expect(execFileSync("swift", [reader, ...files], { encoding: "utf8", timeout: 120_000 }).trim().split("\n")).toEqual(texts);
+	}, 150_000);
+});
+
+const crc = (b: Buffer): number => {
+	let c = ~0;
+	for (const byte of b) for (let k = 0, x = (c ^ byte) & 0xff; k < 8; k++) (x = x & 1 ? 0xedb88320 ^ (x >>> 1) : x >>> 1), k === 7 && (c = (c >>> 8) ^ x);
+	return ~c >>> 0;
+};

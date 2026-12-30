@@ -273,7 +273,8 @@
   "tests/tmpdir-root-pty.test.ts",
   "tests/tool-schema-closed-world.test.ts",
   "packages/runtime/tests/environment.test.ts",
-  "packages/tools-node/tests/environment-access.test.ts"
+  "packages/tools-node/tests/environment-access.test.ts",
+  "tests/web-phones.test.ts"
  ],
  "exempt": [
   {
