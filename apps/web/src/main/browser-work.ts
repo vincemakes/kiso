@@ -33,9 +33,9 @@ export type BrowserFor = (work: BrowserWork) => KisoExtension;
 
 /** The model a Work's run uses, as the desktop's tools read it: a profile's own kind and model, or the adapter's. */
 const workModel = (m: ModelChoice): { readonly kind: string; readonly model: string } => (m.kind === "profile" ? m.profile : { kind: m.kind, model: m.model });
-/** The desktop's tools for each Work of a folder (`key`): its Work, with the run's tier and model read when asked. */
-export function desktopBrowser(browser: BrowserFor, key: string, workspace: string, dir: string, settings: Pick<Settings, "tierOf" | "model">, previews: Previews): (id: string, tasks: TaskHub) => KisoExtension {
-	return (id, tasks) => browser(browserWork(`${key}/${id}`, id, workspace, dir, () => settings.tierOf(id), tasks, previews, () => workModel(settings.model({ sessionId: id, sessionsDir: dir }))));
+/** The desktop's tools for the Work `id` of a folder (`key`), built when the Work opens: its tier and model are read when asked. */
+export function desktopBrowser(browser: BrowserFor, key: string, workspace: string, dir: string, settings: Pick<Settings, "tierOf" | "model">, previews: Previews, id: string, tasks: TaskHub): KisoExtension {
+	return browser(browserWork(`${key}/${id}`, id, workspace, dir, () => settings.tierOf(id), tasks, previews, () => workModel(settings.model({ sessionId: id, sessionsDir: dir }))));
 }
 
 /** A file as the model names it (relative, whole, or a file: address), relative to the folder, which may itself be named through a link. */

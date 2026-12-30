@@ -186,6 +186,7 @@ export function createSpace(options: SpaceOptions): Space {
 		store,
 		hooks: {
 			onSettled: async (s: { readonly sessionId: string; readonly runId: string }) => {
+				tasks.settled(s.sessionId); // the desktop's `computer` lets go of the app's window (ADR-0073)
 				options.onSettled?.(s.sessionId, s.runId, store);
 				if (stale.has(s.sessionId)) await reopen(s.sessionId).catch(() => {}); // a run that won the race keeps it stale; another error is the next run's to say
 				wakeMay.add(s.sessionId);
