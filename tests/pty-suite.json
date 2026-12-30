@@ -1,6 +1,7 @@
 {
  "pty": [
   "apps/cli/tests/read-picture-child.test.ts",
+  "apps/cli/tests/home-first-creator-modes.test.ts",
   "apps/cli/tests/aci6-one-routing-policy.test.ts",
   "apps/cli/tests/apply-patch-0490.test.ts",
   "apps/cli/tests/astra-f1-endpoint-e2e.test.ts",
@@ -221,6 +222,7 @@
   "packages/runtime/tests/tasks-detach.test.ts",
   "packages/runtime/tests/tasks-identity-cache.test.ts",
   "packages/runtime/tests/tasks-journal.test.ts",
+  "packages/runtime/tests/task-journal-torn-705.test.ts",
   "packages/runtime/tests/tasks-lost-track.test.ts",
   "packages/runtime/tests/tasks-unknown-states.test.ts",
   "packages/runtime/tests/zombie-holder-lock.test.ts",

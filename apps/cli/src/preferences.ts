@@ -78,7 +78,7 @@ export function setPreference<K extends keyof Preferences>(key: K, value: NonNul
 	const chosen = (now: Preferences): NonNullable<Preferences[K]> => (typeof value === "function" ? value(now) : value);
 	prefs = { ...read(path), [key]: chosen(preferences()) };
 	try {
-		mkdirSync(dirname(path), { recursive: true });
+		mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 		withOwnedDirLockSync(`${path}.lock`, () => {
 			const now = read(path);
 			const next: Preferences = { ...now, [key]: chosen(now) };

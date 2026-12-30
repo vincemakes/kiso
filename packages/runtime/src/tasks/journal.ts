@@ -89,11 +89,113 @@ export type TaskRecord =
 /** A transition as the model is told it — a notice's or a result's name. */
 export type ClaimedTransition = "ready" | "exited" | "failed" | "stopped" | "unknown";
 
-/** Append one record and fsync it before returning — the write-ahead step. */
-export function appendRecord(file: string, record: TaskRecord): void {
-	const fd = openSync(file, "a");
+/**
+ * ADR-0058 Amendment 23 (#705) — a torn tail is SEALED, never truncated.
+ *
+ * The runner, the manager (in every kiso process that holds the task) and a
+ * runner left by an older kiso all append to one journal, so cutting bytes
+ * off it could cut another writer's record. Instead, a writer that finds
+ * the journal ending in an unreadable run (a record cut by a crash or a
+ * short write) appends, in the SAME write as its record, a `torn_tail`
+ * marker naming the run's length in bytes. `readRecords` skips a run only
+ * when such a marker follows it directly with the matching length; any
+ * other unreadable line followed by a record is still corruption.
+ *
+ * - a complete record that lacks only its newline is a record: the newline
+ *   goes first, no marker;
+ * - a line from the old fault — a fragment with a complete record joined
+ *   onto it — is never sealed, so such a journal stays loudly corrupt;
+ * - two writers sealing the same run both write a marker; the second
+ *   follows a record, not the run, and is ignored;
+ * - a marker is framing, never returned as a record.
+ *
+ * `packages/tools-node/src/journal-frame.ts` carries the same writer side
+ * for the runner (it cannot import this package); a test keeps the two
+ * byte-identical.
+ */
+export const TORN_TAIL = "torn_tail";
+
+type Line = { readonly start: number; readonly end: number };
+type Kind = { readonly kind: "blank" } | { readonly kind: "bad"; readonly text: string } | { readonly kind: "record"; readonly value: unknown };
+
+function linesOf(buf: Buffer): Line[] {
+	const out: Line[] = [];
+	for (let start = 0; start < buf.length; ) {
+		const nl = buf.indexOf(0x0a, start);
+		if (nl < 0) {
+			out.push({ start, end: buf.length });
+			break;
+		}
+		out.push({ start, end: nl });
+		start = nl + 1;
+	}
+	return out;
+}
+
+function classify(buf: Buffer, l: Line): Kind {
+	const text = buf.toString("utf8", l.start, l.end);
+	if (text.trim() === "") return { kind: "blank" };
 	try {
-		writeSync(fd, `${JSON.stringify(record)}\n`);
+		return { kind: "record", value: JSON.parse(text) as unknown };
+	} catch {
+		return { kind: "bad", text };
+	}
+}
+
+const isMarker = (v: unknown): v is { type: string; bytes: number } => typeof v === "object" && v !== null && (v as { type?: unknown }).type === TORN_TAIL && typeof (v as { bytes?: unknown }).bytes === "number";
+
+/** The old fault: a fragment with a complete record appended onto it. No
+ *  record nests an object with a "type" key, so a real fragment never
+ *  holds one. */
+function isJoined(text: string): boolean {
+	for (let p = text.indexOf('{"type":"', 1); p > 0; p = text.indexOf('{"type":"', p + 1)) {
+		try {
+			const v = JSON.parse(text.slice(p)) as unknown;
+			if (typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string") return true;
+		} catch {
+			// not a record from here
+		}
+	}
+	return false;
+}
+
+/** What goes before the next record, given the journal's bytes now. */
+export function sealFor(buf: Buffer, ts: number = Date.now()): Buffer {
+	if (buf.length === 0) return Buffer.alloc(0);
+	const endsLine = buf[buf.length - 1] === 0x0a;
+	const lines = linesOf(buf);
+	let runStart = -1;
+	let joined = false;
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const c = classify(buf, lines[i]!);
+		if (c.kind === "blank") continue;
+		if (c.kind === "record") break;
+		runStart = lines[i]!.start;
+		if (isJoined(c.text)) joined = true;
+	}
+	const newline = Buffer.from(endsLine ? "" : "\n");
+	if (runStart < 0 || joined) return newline;
+	const bytes = (endsLine ? buf.length - 1 : buf.length) - runStart;
+	return Buffer.concat([newline, Buffer.from(`${JSON.stringify({ type: TORN_TAIL, ts, bytes })}\n`)]);
+}
+
+/** Tests only: the write a short write is planted in. */
+export const journalIo = { write: (fd: number, buf: Buffer): number => writeSync(fd, buf) };
+
+/** Append one record and fsync it before returning — the write-ahead step.
+ *  A short write leaves this writer's own half as a torn tail: it is
+ *  sealed and the WHOLE record written again, once — never the remainder,
+ *  which another writer's record may already follow. */
+export function appendRecord(file: string, record: TaskRecord): void {
+	const line = Buffer.from(`${JSON.stringify(record)}\n`);
+	const fd = openSync(file, "a", 0o600);
+	try {
+		let out = Buffer.concat([sealFor(readFileSync(file)), line]);
+		if (journalIo.write(fd, out) !== out.length) {
+			out = Buffer.concat([sealFor(readFileSync(file)), line]);
+			const n = journalIo.write(fd, out);
+			if (n !== out.length) throw new Error(`task journal ${file}: a short write, twice (${n} of ${out.length} bytes)`);
+		}
 		if (process.platform === "win32") syncFile(file);
 		else fsyncSync(fd);
 	} finally {
@@ -141,22 +243,34 @@ export class TaskJournalCorruptError extends Error {
 	}
 }
 
-/** Every complete record, in order. A torn LAST line (a write cut by a
- *  crash) is not a record: it is dropped, never guessed at. An unreadable
- *  line with a record after it is corruption, and it fails loudly — the
- *  verdicts are inferences from what is present, so nothing is skipped. */
+/** Every complete record, in order. A torn LAST run (a write cut by a
+ *  crash) is not a record: it is dropped, never guessed at. A run sealed by
+ *  a matching `torn_tail` marker directly after it is skipped. Any other
+ *  unreadable line with a record after it is corruption, and it fails
+ *  loudly — the verdicts are inferences from what is present, so nothing
+ *  is skipped. */
 export function readRecords(file: string): TaskRecord[] {
 	if (!existsSync(file)) return [];
+	const buf = readFileSync(file);
 	const out: TaskRecord[] = [];
-	const lines = readFileSync(file, "utf8").split("\n");
+	let run: { readonly line: number; readonly start: number } | null = null;
+	const lines = linesOf(buf);
 	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i]!;
-		if (line.trim() === "") continue;
-		try {
-			out.push(JSON.parse(line) as TaskRecord);
-		} catch {
-			if (lines.slice(i + 1).some((l) => l.trim() !== "")) throw new TaskJournalCorruptError(file, i + 1);
+		const l = lines[i]!;
+		const c = classify(buf, l);
+		if (c.kind === "blank") continue;
+		if (c.kind === "bad") {
+			run ??= { line: i + 1, start: l.start };
+			continue;
 		}
+		if (isMarker(c.value)) {
+			// honoured only directly after its run, with its length; elsewhere ignored
+			if (run !== null && c.value.bytes !== l.start - 1 - run.start) throw new TaskJournalCorruptError(file, run.line);
+			run = null;
+			continue;
+		}
+		if (run !== null) throw new TaskJournalCorruptError(file, run.line);
+		out.push(c.value as TaskRecord);
 	}
 	return out;
 }

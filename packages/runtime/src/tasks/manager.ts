@@ -260,12 +260,12 @@ export class TaskManager {
 	 *  task's own directory. */
 	#newTaskDir(): { readonly id: string; readonly dir: string } {
 		if (!existsSync(this.root)) {
-			mkdirSync(this.root, { recursive: true });
+			mkdirSync(this.root, { recursive: true, mode: 0o700 });
 			fsyncDir(dirname(this.root));
 		}
 		const id = this.#nextId();
 		const dir = join(this.root, id);
-		mkdirSync(dir);
+		mkdirSync(dir, { mode: 0o700 });
 		fsyncDir(this.root);
 		return { id, dir };
 	}
@@ -452,6 +452,13 @@ export class TaskManager {
 		}
 		this.#seen.set(info.id, this.#kindOf(info));
 		return true;
+	}
+
+	/** 0.49.0 B: a writer's collection ended — its `collected` record,
+	 *  written through the journal's own append (ADR-0058 Amendment 23: a
+	 *  torn tail is sealed first), by the collector the host gave. */
+	recordCollected(id: string, outcome: CollectionOutcome, reason?: string): void {
+		appendRecord(join(this.root, id, JOURNAL), { type: "collected", ts: Date.now(), outcome, ...(reason !== undefined ? { reason } : {}) });
 	}
 
 	/** 3e: a running foreground command that can become a task now —

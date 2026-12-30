@@ -132,23 +132,54 @@ export function promptPerAttempt(adapter: Adapter, compose: () => string | undef
  * no extension provides hooks.
  */
 export function composeHooks(existing: HookHost | undefined, extensions: readonly KisoExtension[]): HookHost | undefined {
-	const extHooks = extensions.flatMap((e) => (e.hooks === undefined ? [] : [e.hooks]));
-	if (extHooks.length === 0) return existing;
+	const extSources = extensions.flatMap((e) => (e.hooks === undefined ? [] : [{ name: e.name, hooks: e.hooks }]));
+	if (extSources.length === 0) return existing;
+	const extHooks = extSources.map((s) => s.hooks);
 	const out: HookHost = { ...existing };
 	const sources: readonly HookHost[] = existing === undefined ? extHooks : [existing, ...extHooks];
+	// ADR-0028 Amendment 1 (#706): every observer runs, whatever an earlier
+	// one did. A sequential await let one throw skip every later source, and
+	// the kernel swallows the combined rejection of all but onPreLlm, so the
+	// skip was silent. Now an extension's failure is caught where it happens
+	// and reported once per extension and hook, on stderr with the
+	// `[extensions]` prefix the loader and disposeExtensions already use; the
+	// remaining observers still run. The host's own hook is not an
+	// extension: its rejection is kept and rethrown after the extensions
+	// have run, so the kernel treats it exactly as before (swallowed for the
+	// lifecycle observers, and for onPreLlm it still ends the run).
 	type Observer = (payload: never, ctx: HookContext) => Promise<void>;
-	const observers = (key: (h: HookHost) => Observer | undefined): Observer | undefined => {
-		const handlers = sources.map(key).filter((h): h is Observer => h !== undefined);
-		if (handlers.length <= 1) return handlers[0];
+	const reported = new Set<string>();
+	const observers = (key: "onPreLlm" | "onEvent" | "onPause" | "onStop" | "onRetry"): Observer | undefined => {
+		const own = existing?.[key] as Observer | undefined;
+		const named = extSources.flatMap((s) => (s.hooks[key] === undefined ? [] : [{ name: s.name, h: s.hooks[key] as Observer }]));
+		if (named.length === 0) return own;
 		return async (payload, ctx) => {
-			for (const h of handlers) await h(payload, ctx);
+			let ownFailure: { error: unknown } | null = null;
+			if (own !== undefined) {
+				try {
+					await own(payload, ctx);
+				} catch (error) {
+					ownFailure = { error };
+				}
+			}
+			for (const { name, h } of named) {
+				try {
+					await h(payload, ctx);
+				} catch (error) {
+					const id = `${name}\0${key}`;
+					if (reported.has(id)) continue;
+					reported.add(id);
+					console.error(`[extensions] ${name}: ${key} failed: ${error instanceof Error ? error.message : String(error)} (later failures of this hook are not reported)`);
+				}
+			}
+			if (ownFailure !== null) throw ownFailure.error;
 		};
 	};
 	// onRetry (ADR-0005 Amendment 2) is an observer like the rest: every
 	// source hears every retry, in order — the CLI's status row and an
 	// extension's logger must not be made to take turns.
 	for (const key of ["onPreLlm", "onEvent", "onPause", "onStop", "onRetry"] as const) {
-		const handler = observers((h) => h[key]);
+		const handler = observers(key);
 		if (handler !== undefined) (out as Record<string, unknown>)[key] = handler;
 	}
 	const messageHandlers = sources

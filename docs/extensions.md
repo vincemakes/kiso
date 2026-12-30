@@ -436,9 +436,32 @@ terminal's checklist cell, and the verify offer after a plan's last step.
 ## Project-level `.kiso` — trusted by content digest, not by directory
 
 A repo's own `.kiso` directory is a capability surface: cloned code that
-executes on your machine the moment you run `kiso chat` in it. Three
-artifact kinds are recognized there — `extensions/*.mjs`, `mcp.json`, and
-`skills/<name>/SKILL.md` — and they share ONE trust gate (ADR-0037):
+executes on your machine the moment you run `kiso chat` in it. Four
+artifact kinds are recognized there — `extensions/*.mjs`, `mcp.json`,
+`skills/<name>/SKILL.md` and `config.json` — and they share ONE trust gate
+(ADR-0037):
+
+- **What the digest covers.** Once a top-level `extensions/*.mjs` exists,
+  every file below `extensions/`, at any depth (what an extension imports
+  from its own folder runs too); for each skill with a `SKILL.md`, every
+  file in that skill's folder (`read_skill` serves them); `mcp.json`;
+  `config.json`. A symlink counts as its target path and as what it
+  reaches, files and folders alike. The question lists the files that
+  load directly one by one and groups the rest (`extensions/lib/  12
+  files`, `skills/review/  4 more files`).
+- **What it does not cover.** Code an extension imports from OUTSIDE
+  `.kiso/extensions` — the project's own source, a `node_modules` above
+  it — is not in the digest: covering it honestly would mean following
+  every import. Trusting the project trusts what it imports from there,
+  as it stands when it loads.
+- **A bound.** Past 2,000 files or 64 MiB below `extensions/` and
+  `skills/`, or when a file there cannot be read, the project is not
+  trusted and nothing loads, with one line that says why — never a
+  partial digest. This holds for a project trusted before, too: it is not
+  asked and does not load. Move dependencies such as `node_modules` to
+  the project's own folder, outside `.kiso` — and know that kiso does not
+  check what an extension imports from there, nor a script that
+  `mcp.json` starts.
 
 - **First discovery.** The CLI lists every artifact (file name + digest
   short prefix) and asks once — on a terminal a panel, `trust this
@@ -457,7 +480,7 @@ artifact kinds are recognized there — `extensions/*.mjs`, `mcp.json`, and
   re-asked. Re-evaluate by deleting the `trust.jsonl` line for that
   project, or by changing an artifact file.
 - **The trust dies with the files.** The digest is a sha256 over the
-  sorted artifact paths and contents — `git pull` that changes `.kiso`
+  sorted paths and contents of everything it covers — `git pull` that changes `.kiso`
   makes you decide again. Same project, same files, same verdict: the
   gate never re-asks.
 - **Non-TTY (CI, pipes).** Never asks, never loads — one stderr line
