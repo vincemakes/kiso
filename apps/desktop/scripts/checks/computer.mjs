@@ -115,10 +115,11 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	// Accessibility is a page of its own, and not the one asked for
 	const { pageOf } = await import("../../dist/computer/place.js");
 	assert.equal(stepsFor("screenRecording", "override").page, "Screen & System Audio Recording");
-	assert.deepEqual(["override", "control", "list"].map((e) => pageOf("Screen & System Audio Recording", {}, e)), ["screenRecording", "screenRecording", "screenRecording"], "this title is the Screen Recording page");
-	assert.deepEqual(["System & App Protection Override", "Accessibility", "Device Control and Data Access"].map((t) => pageOf(t, {}, "override")), ["accessibility", "other", "other"], "27.3");
-	assert.deepEqual(["Device Control and Data Access", "Accessibility"].map((t) => pageOf(t, {}, "control")), ["accessibility", "other"], "27.0 to 27.2");
-	assert.deepEqual(["Accessibility", "System & App Protection Override"].map((t) => pageOf(t, {}, "list")), ["accessibility", "other"], "26 and before");
+	// no English word decides a page: on a Chinese Mac the titles are its own; a title is a page's once learned as it opened
+	const zh = { accessibility: "\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", screenRecording: "\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3" };
+	assert.deepEqual([pageOf("\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", zh), pageOf("\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3", zh), pageOf("\u8f85\u52a9\u529f\u80fd", zh), pageOf("\u8bbe\u5907\u63a7\u5236\u4e0e\u6570\u636e\u8bbf\u95ee", zh)], ["accessibility", "screenRecording", "other", "other"], "a Chinese Mac");
+	assert.deepEqual([pageOf("Screen & System Audio Recording", { screenRecording: "Screen & System Audio Recording" }), pageOf("Accessibility", { accessibility: "System & App Protection Override" })], ["screenRecording", "other"], "27.3 in English: the Screen Recording page counts, Accessibility is another page");
+	assert.deepEqual(["Accessibility", "System & App Protection Override", "Screen & System Audio Recording"].map((t) => pageOf(t)), ["other", "other", "other"], "nothing learned: no English title is taken for a page");
 	// the two ticks say what each permission gives, the same on every system: a page's name would send people to the wrong page
 	const html = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
 	assert.ok(html.includes('<span id="p-accessibility">Click and type</span><span id="p-screenRecording">See windows</span>'));
@@ -137,7 +138,8 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	// the sitting: the bar said Accessibility while Settings stood on Screen Recording. The page is read from its window's title once
 	// Accessibility allows it; before, it is not known, and the bar offers to open it again; it never turns the page by itself
 	const { pageOf, keyOf, asideWords } = await import("../../dist/computer/place.js");
-	assert.deepEqual([pageOf("Accessibility"), pageOf("Screen & System Audio Recording"), pageOf("Bluetooth"), pageOf(null), pageOf("")], ["accessibility", "screenRecording", "other", null, null]);
+	const en = { accessibility: "Accessibility", screenRecording: "Screen & System Audio Recording" };
+	assert.deepEqual([pageOf("Accessibility", en), pageOf("Screen & System Audio Recording", en), pageOf("Bluetooth", en), pageOf(null, en), pageOf("", en)], ["accessibility", "screenRecording", "other", null, null]);
 	assert.equal(keyOf(null, "accessibility", null), "Open it again", "Accessibility's page cannot be read before it is on: the key opens it again");
 	assert.equal(keyOf(null, "screenRecording", "screenRecording"), null, "on the right page: no key");
 	assert.equal(keyOf("away", "screenRecording", "other"), "Go back", "on another page: the bar says so, and the key goes back");

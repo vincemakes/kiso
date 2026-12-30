@@ -3,7 +3,7 @@ import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { type Aside, asideWords, eraOf, WIDE, barPlace, barWords, cardWords, drags, follow, fresh, type GuideState, keyOf, listPoint, logoShown, pageOf, type Permissions, type Settings, type Step, stepOf } from "./place.js";
+import { type Aside, asideWords, WIDE, barPlace, barWords, cardWords, drags, follow, fresh, type GuideState, keyOf, listPoint, logoShown, pageOf, type Permissions, type Settings, type Step, stepOf } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
@@ -147,7 +147,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			if (typeof g.ended === "string") (await say(windows.bar, "dropped()"), void o.shown?.(`dropped ${g.ended}`, windows), void o.shown?.("dropped", windows));
 			dragging = g.drag === "on";
 			// besides its step the bar says: the sheet after the add, or that the person reads another page (it never turns the page itself)
-			const page = settled ? pageOf(g.page, known, eraOf(process.getSystemVersion())) : null, aside: Aside | null = step === "accessibility" && (s.windows ?? 0) > 1 && s.password !== true ? "sheet" : page !== null && page !== step ? "away" : plus;
+			const page = settled ? pageOf(g.page, known) : null, aside: Aside | null = step === "accessibility" && (s.windows ?? 0) > 1 && s.password !== true ? "sheet" : page !== null && page !== step ? "away" : plus;
 			if (aside !== saying) {
 				await say(windows.bar, aside === null ? `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})` : `step("note", ${JSON.stringify(asideWords(aside, step, String(g.page ?? "")))})`);
 				keyed = keyOf(aside, step, page) !== null;

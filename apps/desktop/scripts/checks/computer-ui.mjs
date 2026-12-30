@@ -78,7 +78,12 @@ expect(Drag.ops(Drag.mask) == "copy|link" && Drag.ops([]) == "none", "the drag o
 Seam.held(5, 1, nil, "w")
 expect(at(5) == "acts unmarked", "a page with no window to mark is not the overlay's")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
-expect(Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "Numbers"]), "macOS asking for a password is told apart")
+let realBundle = Overlay.bundleOf
+Overlay.bundleOf = { [7: "com.apple.SecurityAgent", 8: "com.apple.accessibility.universalAccessAuthWarn", 9: "com.apple.LocalAuthentication.UIAgent", 10: "com.apple.iWork.Numbers"][$0] ?? "" }
+// a Chinese Mac names its processes in Chinese: only the bundle id counts, never the owner name
+expect(Overlay.asks([kCGWindowOwnerPID as String: Int32(7), kCGWindowOwnerName as String: "\\u{5b89}\\u{5168}\\u{4ee3}\\u{7406}"]) && Overlay.asks([kCGWindowOwnerPID as String: Int32(8), kCGWindowOwnerName as String: "\\u{8f85}\\u{52a9}\\u{529f}\\u{80fd}\\u{6388}\\u{6743}"]) && Overlay.asks([kCGWindowOwnerPID as String: Int32(9), kCGWindowOwnerName as String: "coreautha"]), "macOS asking for a password or a permission is told apart by bundle id, in any language")
+expect(!Overlay.asks([kCGWindowOwnerPID as String: Int32(10), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: Int32(11), kCGWindowOwnerName as String: "universalAccessAuthWarn"]), "an app that names itself SecurityAgent is not macOS asking")
+Overlay.bundleOf = realBundle
 exit(0)
 }
 RunLoop.main.run()
@@ -87,7 +92,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 23, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 24, run.stdout);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

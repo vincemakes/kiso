@@ -139,11 +139,14 @@ final class Overlay {
 	}
 
 	/// macOS asking for a password or a permission: its security agent, its authentication sheet, its alerts about access
-	private static let askers: Set<String> = ["SecurityAgent", "coreautha", "UserNotificationCenter", "universalAccessAuthWarn", "tccd"]
+	/// by bundle id, never by owner name: owner names come in the Mac's language (a Chinese Mac names System Settings in Chinese)
+	private static let askers: Set<String> = ["com.apple.SecurityAgent", "com.apple.UserNotificationCenter", "com.apple.accessibility.universalAccessAuthWarn"]
+	/// a process's bundle id; the overlay proof gives its made-up prompt one
+	static var bundleOf: (pid_t) -> String = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier ?? "" }
 	static func asks(_ w: [String: Any]) -> Bool {
 		guard let pid = w[kCGWindowOwnerPID as String] as? pid_t else { return false }
-		let b = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
-		return askers.contains(w[kCGWindowOwnerName as String] as? String ?? "") || b == "com.apple.SecurityAgent" || b.hasPrefix("com.apple.LocalAuthentication")
+		let b = bundleOf(pid)
+		return askers.contains(b) || b.hasPrefix("com.apple.LocalAuthentication")
 	}
 	/// a window's frame in AppKit's points (from the bottom left of the first screen)
 	private static func bounds(_ w: [String: Any]) -> CGRect? {

@@ -145,9 +145,11 @@ cover.orderOut(nil); wait(0.4)
 // macOS asking for a password over the window: only macOS can make that window, so the list the overlay reads has it added
 let real = Overlay.onScreen
 let prompt: [String: Any] = [kCGWindowOwnerName as String: "SecurityAgent", kCGWindowOwnerPID as String: Int32(1), kCGWindowBounds as String: CGRect(x: app.frame.midX - 130, y: NSScreen.screens[0].frame.maxY - app.frame.midY - 90, width: 260, height: 180).dictionaryRepresentation]
+let realBundle = Overlay.bundleOf
+Overlay.bundleOf = { $0 == 1 ? "com.apple.SecurityAgent" : realBundle($0) }
 Overlay.onScreen = { [prompt] + real() }; wait(0.4)
 expect(panels().isEmpty, "macOS asking for a password over the window: the edge and the bar stand aside")
-Overlay.onScreen = real; wait(0.4)
+Overlay.onScreen = real; Overlay.bundleOf = realBundle; wait(0.4)
 expect(panels().count == 2 && placed(), "and come back when it has gone")
 app.setFrame(NSRect(x: app.frame.minX, y: screen.minY + 8, width: 500, height: 240), display: true); wait(0.5)
 expect(bar.map { $0.frame.minY == app.frame.minY + 10 && $0.frame.maxY <= app.frame.maxY } ?? false, "with no room below the window, the bar sits over its bottom edge")

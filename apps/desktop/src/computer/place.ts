@@ -54,11 +54,10 @@ export function barWords(step: Step | "finish", n: number): [string, string] {
 
 /** Kiso Computer's part (its `guide` call, Drag.swift): its drag from the bar, how one ended, Settings' window title, the first picture. */
 export type GuideState = { ok?: boolean; drag?: string; ended?: string; page?: string | null; picture?: string | null };
-/** Settings' page by its title, in the Mac's language (one seen just after the guide opened a page is that page's); null before Accessibility. */
-export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}, era: Era = "list"): Step | "other" | null =>
-	typeof title !== "string" || title === "" ? null : ((Object.keys(known) as Step[]).find((k) => known[k] === title) ?? (ACCESS[era].test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other"));
-/** The first permission's page on each system (on 27.3 Accessibility is another page, not the one asked for). */
-const ACCESS: Record<Era, RegExp> = { list: /accessibility/i, control: /device control/i, override: /protection override/i };
+/** Settings' page by its title, in the Mac's language: a title seen just after the guide opened a page is that page's, and any
+ *  other is another page. No English word is matched: a Chinese Mac shows its titles in Chinese. null with no title. */
+export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}): Step | "other" | null =>
+	typeof title !== "string" || title === "" ? null : ((Object.keys(known) as Step[]).find((k) => known[k] === title) ?? "other");
 const PAGE = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
 /** What the bar says besides its step: the sheet macOS shows after the add, the person on another page, the first picture's question. */
 export type Aside = "sheet" | "away" | "picture" | "plus" | "finder";
