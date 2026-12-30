@@ -55,7 +55,7 @@ extension Lab {
 		while let (e, d) = todo.popLast(), seen < 3000 {
 			seen += 1
 			let role = AX.get(e, kAXRoleAttribute).0 as? String ?? "", n = Web.names(e) ?? []
-			if ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor"].contains(role) || n.contains("AXEditableAncestor") {
+			if ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor", "AXWebArea"].contains(role) || n.contains("AXEditableAncestor") {   // the web area: its raw child count
 				let v = AX.get(e, kAXValueAttribute).0
 				out.append(["role": role, "label": AX.get(e, kAXDescriptionAttribute).0 as? String ?? AX.get(e, kAXTitleAttribute).0 as? String ?? "",
 					"chromium": n.contains("ChromeAXNodeId"), "editable": n.contains("AXEditableAncestor"), "place": "\(Web.place(e))", "place_ms": { let t = Date(); _ = Web.place(e); return Int(Date().timeIntervalSince(t) * 1000) }(), "atomic": Web.atomic(e), "children": { let (k, r) = AX.get(e, kAXChildrenAttribute); return r == .success ? "\((k as? [AXUIElement])?.count ?? -1)" : "error \(r.rawValue)" }(),
