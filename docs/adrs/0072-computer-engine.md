@@ -111,8 +111,8 @@ wheel scroll each check it first and answer `NOT_ALLOWED_BY_MACOS` (`post_events
 A look, `AXPress`, `set` and `type` work under either.
 
 **On, as measured.** A point, a drag and a double click sent as events go without any proof named, since the sitting's rows
-(the mini, 2026-12-29: AppKit, SwiftUI, Electron and Numbers, 20 of 20 each behind another app, uncovered and covered, the front
-app never changed). Where the private calls above are missing they answer `NOT_SUPPORTED` before anything is sent. A right click
+(the mini, 2026-12-29: AppKit, SwiftUI, Electron and Numbers, 20 of 20 each behind another app's window, some with a small window of another
+app over the point (an 80x50 patch, not a window macOS counts as covered), the front app never changed). Where the private calls above are missing they answer `NOT_SUPPORTED` before anything is sent. A right click
 stays `NOT_BUILT` (`menus_not_proven`) unless the call names `["menu"]`: Numbers' context menu item was not taken (0 of 5).
 
 **An act says ok only for what it changed.** A scroll is judged by its page's content, read from up to 40 elements shown in the
