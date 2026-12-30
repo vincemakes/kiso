@@ -2,7 +2,7 @@
 // probe, so no window is made), the page's calls for it, the helper's unasked lines, and what main adds to the tool's event (hold.ts).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,6 +88,19 @@ expect(cancelled == 3, "taken over: what is in flight on every page of the windo
 o.pressed(11, "give")
 expect(at(10) == "LOOK_FIRST marked" && at(11) == "LOOK_FIRST marked" && at(12) == "acts marked", "given back on one page: every page of the window, each looked at first")
 expect(bar.sorted() == ["10 give", "11 give"], "the press is told for each page of the window")
+// the person's hold outlives the page (A, 2026-12-30): the model closes the page and opens it again, and it is still theirs, the bar
+// up all the while; it ends with Return control, the window going, a revoke, or a sleep
+Seam.held(20, 1, 200, "w"); o.set(20, .human); Seam.closed(20); Seam.held(21, 1, 200, "w")
+expect(o.marked(page: 20) && at(21) == "TAKEN_OVER marked", "closed and opened again: still the person's, and the bar stays up")
+Seam.droppedAll("w")
+expect(o.marked(page: 20) && at(21) == "TAKEN_OVER marked", "a stop keeps the hold")
+Seam.closed(21)
+expect(o.marked(page: 20) && at(21) == "NO_WINDOW unmarked", "a page closed beside the kept hold goes; the hold stays")
+o.pressed(20, "give")
+Seam.held(22, 1, 200, "w")
+expect(at(20) == "NO_WINDOW unmarked" && at(22) == "acts marked", "Return control on the kept bar ends the hold: the next page of the window is Kiso's")
+Seam.held(23, 1, 201, "w"); o.set(23, .human); Seam.dropped(23); Seam.held(24, 1, 201, "w")
+expect(at(24) == "acts marked", "a revoke takes the page and the hold with it")
 expect(Overlay.face([3: true, 2: false, 5: true]) == 3 && Overlay.face([2: false]) == nil, "one edge and one bar per window: the lowest page that is marked draws them")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
 expect(Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "Numbers"]), "macOS asking for a password is told apart")
@@ -99,7 +112,9 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 27, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 32, run.stdout);
+		// a close is the model's, so it keeps the person's hold, in the order of arrival and when handled; a revoke does not
+		assert.equal(readFileSync(join(helper, "Calls.swift"), "utf8").match(/Seam\.closed\(p\)/g)?.length, 2, "both of close's places keep the hold");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
