@@ -10,7 +10,7 @@ import { Chevron, toolIcon } from "./Icons.js";
 import { artifactsOf, InPlace, Thumbs } from "./Artifacts.js";
 import { Chip, WorkContext } from "./links.js";
 import { useNamed } from "../state/kisopages.js";
-import { appNamed, useApps } from "../state/computer.js";
+import { appNamed, personHas, useApps, useBeside } from "../state/computer.js";
 import { useNow } from "./useNow.js";
 import { useRelative } from "./root.js";
 import { useResized } from "./useResized.js";
@@ -129,7 +129,9 @@ export function Step({ step, task, frozen = false, shown = false, onShow, quiet 
 	const [wide, setWide] = useState(false);
 	useResized(box, (el) => setWide(el.scrollWidth > el.clientWidth + 1), true, [lines.length, step.status]);
 	const images = artifactsOf(step).some((a) => a.kind === "image");
-	const work = useContext(WorkContext), app = appNamed(useApps(work), step.name === "computer" ? step.callId : undefined);
+	const work = useContext(WorkContext), apps = useApps(work), app = appNamed(apps, step.name === "computer" ? step.callId : undefined), beside = useBeside().on;
+	// while the person has the app, nothing is being done in it: the row says Kiso waits for them, with no time going on
+	const waiting = personHas(apps, step);
 	const page = useNamed(work, step.name === "browser" ? step.callId : undefined);
 	const object = rel(objectOf(step, (app ?? page)?.name));
 	const chip = step.status === "done" && (step.name === "write_file" || step.name === "edit_file") && !object.startsWith("/") && !object.startsWith("..");
@@ -141,16 +143,17 @@ export function Step({ step, task, frozen = false, shown = false, onShow, quiet 
 		<div className={`step ${step.status}${shown ? " shown" : ""}`} data-kind="step" data-tool={step.name} data-shown={opens ? shown : undefined}>
 			<div className={`s-row${opens ? " click" : ""}`} onClick={opens ? (e) => (e.target as Element).closest("[data-chip]") ?? onShow?.() : undefined} {...(quiet && opens ? { role: "button", tabIndex: 0, "aria-expanded": shown, onKeyDown: pressed(() => onShow?.()) } : {})}>
 				<span className="s-ic">{running ? <Busy seed={step.id} /> : toolIcon(step.name)}</span>
-				{quiet && named !== null ? null : <span className="s-verb">{replaced ? t.qReplaced : quiet ? verbIn(step, running ? t.doing : t.done) : (t.verb[wordOf(step)] ?? pretty(step.name))}</span>}
-				{named !== null ? <span className="s-name" title={object}>{named}</span> : chip ? <Chip path={object} /> : object === "" ? null : <code className="s-obj">{object}</code>}
+				{waiting ? <span className="s-verb">{t.app.waitingIn}</span> : quiet && named !== null ? null : <span className="s-verb">{replaced ? t.qReplaced : quiet ? verbIn(step, running ? t.doing : t.done) : (t.verb[wordOf(step)] ?? pretty(step.name))}</span>}
+				{waiting ? <code className="s-obj">{app?.app || t.app.anApp}</code> : named !== null ? <span className="s-name" title={object}>{named}</span> : chip ? <Chip path={object} /> : object === "" ? null : <code className="s-obj">{object}</code>}
 				<Delta d={delta(step)} />
 				{opens ? <Chevron /> : null}
 				{step.taskId !== null ? <span className="bgtag">{t.moved}</span> : null}
 				<span className="s-sp" />
 				{/* while its images are open in place, the row does not repeat them */}
-				{images && shown ? null : <Thumbs items={artifactsOf(step)} />}
+				{/* beside an app, an app's row shows what its look saw (the picture card stands aside there) */}
+				{images && shown ? null : <Thumbs items={beside && step.output?.look !== undefined ? (step.output.artifacts ?? []).filter((a) => a.kind === "image").slice(-1) : artifactsOf(step)} />}
 				{/* a call the model is still writing, or one not yet started, has no time of its own (it read a frozen 0.0s); its place stays, so thumbnails line up */}
-				<span className="s-time">{(step.status === "calling" && step.startedAt === null) || (quiet && ms < 1000 && step.status !== "interrupted") ? null : step.status === "interrupted" ? t.stepInterrupted : `${(ms / 1000).toFixed(1)}s`}</span>
+				<span className="s-time">{waiting || (step.status === "calling" && step.startedAt === null) || (quiet && ms < 1000 && step.status !== "interrupted") ? null : step.status === "interrupted" ? t.stepInterrupted : `${(ms / 1000).toFixed(1)}s`}</span>
 			</div>
 			{images && shown ? <InPlace step={step} /> : null}
 			{/* a background task: one line, a spinner at its start while it runs (the sliding bar under it is gone) */}

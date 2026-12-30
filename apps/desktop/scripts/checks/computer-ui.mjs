@@ -140,6 +140,31 @@ Overlay.bundleOf = { [7: "com.apple.SecurityAgent", 8: "com.apple.accessibility.
 expect(Overlay.asks([kCGWindowOwnerPID as String: Int32(7), kCGWindowOwnerName as String: "\\u{5b89}\\u{5168}\\u{4ee3}\\u{7406}"]) && Overlay.asks([kCGWindowOwnerPID as String: Int32(8), kCGWindowOwnerName as String: "\\u{8f85}\\u{52a9}\\u{529f}\\u{80fd}\\u{6388}\\u{6743}"]) && Overlay.asks([kCGWindowOwnerPID as String: Int32(9), kCGWindowOwnerName as String: "coreautha"]), "macOS asking for a password or a permission is told apart by bundle id, in any language")
 expect(!Overlay.asks([kCGWindowOwnerPID as String: Int32(10), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: Int32(11), kCGWindowOwnerName as String: "universalAccessAuthWarn"]), "an app that names itself SecurityAgent is not macOS asking")
 Overlay.bundleOf = realBundle
+// the strip in Kiso's window beside the app: its keys go the bar's own way (no second state), only for the conversation that holds
+// the page; the bar stands aside only while that window is on screen here (not minimised, hidden or on another Space)
+nonisolated(unsafe) var pushed: [String] = []
+Seam.push = { l in pushed.append("\(l["event"] ?? "")/\(l["press"] ?? "")") }
+Seam.held(7, 1, 107, "w"); Seam.cancel = { _ in cancelled += 1 }; let was = cancelled
+expect(Seam.overlay?(["page": 7, "conversation": "x", "press": "take"])["error"] as? String == "NOT_ALLOWED" && at(7) == "acts marked" && pushed.isEmpty, "the strip's keys: only the conversation that holds the page")
+expect(Seam.overlay?(["page": 7, "conversation": "w", "press": "drop"])["error"] as? String == "BAD_REQUEST", "the strip has three keys and no other")
+_ = Seam.overlay?(["page": 7, "conversation": "w", "press": "take"]); Thread.sleep(forTimeInterval: 0.2)
+expect(at(7) == "TAKEN_OVER marked" && cancelled == was + 1 && pushed == ["bar/take"], "Take over in the strip: refused at once, in flight cancelled, told to main as the bar's")
+_ = Seam.overlay?(["page": 7, "conversation": "w", "press": "give"]); _ = Seam.overlay?(["page": 7, "conversation": "w", "press": "stop"])
+expect(at(7) == "LOOK_FIRST marked" && pushed == ["bar/take", "bar/give", "bar/stop"], "Return control and Stop in the strip: as the bar's")
+let kiso: [[String: Any]] = [[kCGWindowNumber as String: 900]]
+expect(o.barShown(page: 7, in: kiso) && o.barShown(page: 7, in: []), "no strip: the bar shows")
+expect(Seam.overlay?(["page": 7, "conversation": "x", "strip": 900])["error"] as? String == "NOT_ALLOWED" && o.barShown(page: 7, in: kiso), "a strip only from the conversation that holds the page")
+_ = Seam.overlay?(["page": 7, "conversation": "w", "strip": 900])
+expect(!o.barShown(page: 7, in: kiso) && o.barShown(page: 7, in: []), "the strip on screen: no bar; Kiso's window minimised, hidden or on another Space: the bar")
+// one bar for the window (the engine's, 2026-12-30): the strip of one of its pages stands for all of them; another window keeps its bar
+Seam.held(8, 1, 107, "w"); Seam.held(9, 1, 108, "w")
+expect(!o.barShown(page: 8, in: kiso) && o.barShown(page: 9, in: kiso), "the strip stands for every page of its window, and only of its window")
+Seam.closed(8); Seam.closed(9)
+_ = Seam.overlay?(["page": 7, "conversation": "w", "strip": NSNull()])
+expect(o.barShown(page: 7, in: kiso), "the strip gone: the bar is back")
+// Kiso's window beside, on top, over the held window: a point there is still the app's (events go to its process, not the screen)
+let over: [[String: Any]] = [[kCGWindowOwnerPID as String: Int32(999), kCGWindowNumber as String: 900, kCGWindowOwnerName as String: "Kiso", kCGWindowBounds as String: ["X": 0.0, "Y": 0.0, "Width": 380.0, "Height": 800.0]], [kCGWindowOwnerPID as String: Int32(1), kCGWindowNumber as String: 107, kCGWindowOwnerName as String: "Numbers", kCGWindowBounds as String: ["X": 0.0, "Y": 0.0, "Width": 600.0, "Height": 500.0]]]
+expect(Point.top(at: CGPoint(x: 50, y: 50), in: over, of: 1)?.id == 107, "Kiso's window over the held window does not cover it for an act")
 exit(0)
 }
 RunLoop.main.run()
@@ -148,7 +173,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 47, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 57, run.stdout);
 		// one check for every write, in the gate every send claims; an AX write waits for no one working elsewhere
 		assert.match(readFileSync(join(helper, "Workers.swift"), "utf8"), /func claim\(\) -> Bool \{[^\n]*Seam\.hand\(page\)/, "the gate asks the person's hand before each send");
 		assert.doesNotMatch(readFileSync(join(helper, "Web.swift"), "utf8"), /Point\.pause\(\)/, "a web field's write waits for no one");
@@ -171,6 +196,7 @@ test("the page's calls for an app: exactly their keys, a page as `a<n>`, a level
 	assert.deepEqual(parseCall({ op: "computer-level", work: "f/s", call: "c1", level: "use" }), { op: "computer-level", work: "f/s", call: "c1", level: "use" });
 	assert.ok(parseCall({ op: "computer-show", work: "f/s", page: "a12" }));
 	assert.ok(parseCall({ op: "computer-setup" }) && parseCall({ op: "computer-settings" }) && parseCall({ op: "computer-switch", on: false }));
+	assert.ok(parseCall({ op: "beside" }) && parseCall({ op: "computer-press", work: "f/s", page: "a3", press: "give" }) && parseCall({ op: "computer-strip", work: "f/s", page: "a3" }) && parseCall({ op: "computer-strip", work: "", page: "" }));
 	for (const bad of [
 		{ op: "computer-level", work: "f/s", call: "c1", level: "full" },
 		{ op: "computer-level", work: "f/s", call: "c1" },
@@ -178,6 +204,11 @@ test("the page's calls for an app: exactly their keys, a page as `a<n>`, a level
 		{ op: "computer-show", work: "f/s", page: "a1", show: true },
 		{ op: "computer-switch", on: "yes" },
 		{ op: "computer-setup", work: "f/s" },
+		{ op: "beside", on: true },
+		{ op: "computer-press", work: "f/s", page: "a3", press: "drop" },
+		{ op: "computer-press", work: "f/s", page: "", press: "stop" },
+		{ op: "computer-strip", work: "f/s", page: "3" },
+		{ op: "computer-strip", work: "f/s" },
 	])
 		assert.equal(parseCall(bad), null, JSON.stringify(bad));
 });
@@ -205,7 +236,7 @@ test("what the helper says unasked is heard as such, and never taken for the ans
 function wired(answers = {}) {
 	const calls = [], sent = [], stops = [];
 	const link = { call: async (r) => (calls.push(r), answers[r.call]?.(r) ?? { ok: true }), close: () => undefined, closed: new Promise(() => undefined) };
-	const h = holds((e) => sent.push(e), (w) => stops.push(w), true, async (b) => (b === "com.apple.iWork.Numbers" ? "data:image/png;base64,AAAA" : undefined), () => true);
+	const h = holds((e) => sent.push(e), (w) => stops.push(w), true, async (b) => (b === "com.apple.iWork.Numbers" ? "data:image/png;base64,AAAA" : undefined), () => true, () => 900);
 	h.link(link);
 	const named = [{ call: "c1", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "open" }];
 	return { h, link, calls, sent, stops, named, settle: () => new Promise((r) => setTimeout(r, 10)) };
@@ -219,7 +250,7 @@ test("main adds each app's icon and who holds each page; the bar's Stop stops th
 	w.h.tell({ type: "computer", work: "w", named: w.named });
 	await w.settle();
 	assert.equal(w.sent[0], other, "any other event is passed on as it is");
-	assert.deepEqual(w.sent[1], { type: "computer", work: "w", named: w.named, icons: { "com.apple.iWork.Numbers": "data:image/png;base64,AAAA" }, held: { a3: "agent" }, stops: 0 });
+	assert.deepEqual(w.sent[1], { type: "computer", work: "w", named: w.named, icons: { "com.apple.iWork.Numbers": "data:image/png;base64,AAAA" }, held: { a3: "agent" }, stops: 0, apps: { a3: "com.apple.iWork.Numbers" } });
 	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
 	await w.settle();
 	assert.deepEqual(w.sent.at(-1).held, { a3: "human" }, "Take over on the bar is told to the page");
@@ -288,6 +319,43 @@ test("a hold the helper ends without a bar event ends here too: revoke, sleep, a
 	end();
 	await w.settle();
 	assert.equal(w.h.taken(N), false, "the helper ended: nothing it held is held");
+});
+
+// Kiso's window beside the app (src/beside.ts): its strip has the bar's keys, and the bar stands aside while the strip shows
+test("the strip's keys go the bar's way, through the helper, and main keeps no holder of its own", async () => {
+	const w = wired({ open: () => ({ ok: true, page: 3 }) });
+	assert.ok(!w.h.holding());
+	await w.link.call({ call: "open", conversation: "w", bundle_id: "com.apple.iWork.Numbers" });
+	assert.ok(w.h.holding(), "Kiso holds an app: the key to go beside is offered");
+	for (const press of ["take", "give", "stop"]) {
+		await w.h.press("w", "a3", press);
+		assert.deepEqual(w.calls.at(-1), { call: "overlay", conversation: "w", page: 3, press });
+	}
+	w.h.tell({ type: "computer", work: "w", named: w.named });
+	await w.settle();
+	assert.deepEqual([w.sent.at(-1).held, w.stops], [{ a3: "agent" }, []], "nothing changes in main until the helper tells it, as for the bar");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	await w.settle();
+	assert.deepEqual(w.sent.at(-1).held, { a3: "human" });
+});
+
+test("the bar stands aside for the one page the strip shows: another conversation's app keeps its bar", async () => {
+	const pages = { "com.apple.iWork.Numbers": 3, "com.apple.mail": 4 };
+	const w = wired({ open: (r) => ({ ok: true, page: pages[r.bundle_id] }) });
+	await w.link.call({ call: "open", conversation: "w", bundle_id: "com.apple.iWork.Numbers" });
+	await w.link.call({ call: "open", conversation: "v", bundle_id: "com.apple.mail" });
+	const strips = () => w.calls.filter((c) => "strip" in c).map((c) => `${c.conversation}/${c.page} ${c.strip}`);
+	await w.h.strip("w", "a3");
+	assert.deepEqual(strips(), ["w/3 900"], "only Numbers' bar stands aside: Mail, the other conversation's, keeps its own");
+	await w.h.strip("w", "a3");
+	assert.deepEqual(strips(), ["w/3 900"], "said once");
+	await w.h.strip("v", "a4");
+	assert.deepEqual(strips(), ["w/3 900", "w/3 null", "v/4 900"], "the person goes to the other conversation: the strip follows, and Numbers has its bar again");
+	await w.h.strip("x", "a9");
+	assert.deepEqual(strips(), ["w/3 900", "w/3 null", "v/4 900", "v/4 null"], "a page no conversation holds has no strip");
+	await w.h.strip("v", "a4");
+	await w.h.strip("", "");
+	assert.equal(strips().at(-1), "v/4 null", "back to the full window: every bar is back");
 });
 
 test("Settings lists the tool's own grants, with the icons main has; it never starts the helper", async () => {

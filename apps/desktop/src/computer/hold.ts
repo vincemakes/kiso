@@ -4,7 +4,8 @@ import type { HelperLink } from "./helper.js";
 /**
  * What the person sees of the model's `computer` tool beside its cards: each app's icon, who holds each page (the overlay's bar in Kiso
  * Computer: Stop, Take over, Return control), the apps allowed now (ComputerUse's grants, for Settings), and the picture card's Show.
- * Who holds a page is the helper's alone (Overlay.swift): it refuses an action there; main only draws what it hears.
+ * Who holds a page is the helper's alone (Overlay.swift): it refuses an action there; main only draws what it hears. Beside the app
+ * (src/beside.ts), the strip in Kiso's window has the bar's keys: they go to the helper as the bar's do, and come back as the bar's.
  */
 type Told = Extract<TabEvent, { type: "computer" }>;
 export interface Holds {
@@ -18,19 +19,29 @@ export interface Holds {
 	taken(bundle: string): boolean;
 	/** the Mac is going to sleep: the helper drops every page, and so every hold, with no bar event */
 	forget(): void;
+	/** some conversation holds an app: the key to go beside it is offered */
+	holding(): boolean;
+	/** a key of the strip, the bar's way */
+	press(work: string, page: string, press: "stop" | "take" | "give"): Promise<void>;
+	/** the page the strip shows ("" for none): its bar stands aside while Kiso's window shows it (Overlay.swift) */
+	strip(work: string, page: string): Promise<void>;
 	/** Settings' rows: on now, on at the next start, the permissions (when the helper runs), and the apps allowed now */
 	settings(grants: () => readonly { work: string; app: string; bundle: string; level: "look" | "use" }[] | undefined): Promise<object>;
 }
 
 const BUNDLE = /^[\w.-]{1,255}$/;
 
-/** `icon`: the app's own icon as a data URL (apps.ts), asked once per app; `on`: the tool is on in this run of Kiso. No Electron here. */
-export function holds(send: (event: TabEvent) => void, stop: (work: string) => void, on: boolean, iconOf: (bundle: string) => Promise<string | undefined>, next: () => boolean): Holds {
+/** `icon`: the app's own icon as a data URL (apps.ts), asked once per app; `on`: the tool is on in this run of Kiso; `kiso`: the number
+ *  of Kiso's window. No Electron here. */
+export function holds(send: (event: TabEvent) => void, stop: (work: string) => void, on: boolean, iconOf: (bundle: string) => Promise<string | undefined>, next: () => boolean, kiso: () => number | undefined): Holds {
 	let helper: HelperLink | undefined;
 	const icons = new Map<string, Promise<string | undefined>>();
 	const held = new Map<string, Record<string, "agent" | "human">>();
-	/** each page's app, as it was opened: a page keeps its holder past the model's close, and goes with its window (`gone`) */
+	/** each page's app, as it was opened (`${work}\n${page}`): a page keeps its holder past the model's close, goes with its window
+	 *  (`gone`), and gives the strip its words */
 	const apps = new Map<string, string>();
+	let stripped = { work: "", page: "" };
+	const appsOf = (work: string): Record<string, string> => Object.fromEntries([...apps].filter(([k]) => k.startsWith(`${work}\n`)).map(([k, b]) => [k.slice(work.length + 1), b]));
 	const last = new Map<string, Told>();
 	/** Stop on a bar: the page stops the conversation's run when this grows (stream/WorkView.tsx) */
 	const stops = new Map<string, number>();
@@ -43,7 +54,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		const bundles = [...new Set(event.named.map((n) => n.bundle).filter((b): b is string => b !== undefined && BUNDLE.test(b)))];
 		for (const b of bundles) if (!icons.has(b)) icons.set(b, iconOf(b));
 		const pairs = await Promise.all(bundles.map(async (b) => [b, await icons.get(b)] as const));
-		send({ ...event, icons: Object.fromEntries(pairs.filter((p): p is readonly [string, string] => p[1] !== undefined)), held: held.get(event.work) ?? {}, stops: stops.get(event.work) ?? 0 });
+		send({ ...event, icons: Object.fromEntries(pairs.filter((p): p is readonly [string, string] => p[1] !== undefined)), held: held.get(event.work) ?? {}, stops: stops.get(event.work) ?? 0, apps: appsOf(event.work) });
 	}
 	/** the pages the helper dropped with no event (revoke, sleep, a permission gone): their holders go, and the cards are told */
 	const drop = (which: (work: string, page: string) => boolean): void => {
@@ -78,7 +89,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 				if (a.ok && request["call"] === "open") held.set(work, { ...held.get(work), [`a${String(a["page"])}`]: "agent" }), apps.set(`${work}\na${String(a["page"])}`, String(request["bundle_id"]));
 				return a;
 			};
-			void link.closed.then(() => ((helper = undefined), held.clear(), apps.clear()));
+			void link.closed.then(() => ((helper = undefined), held.clear(), apps.clear(), (stripped = { work: "", page: "" })));
 			return link;
 		},
 		tell: (event) => void (queue = queue.then(() => tell(event))),
@@ -92,5 +103,15 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		taken: (bundle) => [...held].some(([work, of]) => Object.entries(of).some(([page, h]) => h === "human" && apps.get(`${work}\n${page}`) === bundle)),
 		// the person asked for it: the app's window comes to the front
 		show: async (work, page) => void (await helper?.call({ call: "overlay", conversation: work, page: Number(page.slice(1)), show: true })),
+		holding: () => [...held.values()].some((p) => Object.keys(p).length > 0),
+		press: async (work, page, press) => void (await helper?.call({ call: "overlay", conversation: work, page: Number(page.slice(1)), press })),
+		async strip(work, page) {
+			const to = held.get(work)?.[page] !== undefined ? { work, page } : { work: "", page: "" }, was = stripped;
+			if (to.work === was.work && to.page === was.page) return;
+			stripped = to;
+			const say = (s: typeof to, n: number | null): Promise<unknown> | undefined => (s.page === "" ? undefined : helper?.call({ call: "overlay", conversation: s.work, page: Number(s.page.slice(1)), strip: n }));
+			await say(was, null);
+			await say(to, kiso() ?? null);
+		},
 	};
 }

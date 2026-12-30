@@ -35,8 +35,9 @@ export function AppAsk({ ask, app, apps, work, items = [], onAnswer }: { readonl
 	const box = (f: readonly number[]): CSSProperties | null => (w > 0 && h > 0 ? { left: `${(f[0]! / w) * 100}%`, top: `${(f[1]! / h) * 100}%`, width: `${(f[2]! / w) * 100}%`, height: `${(f[3]! / h) * 100}%` } : null);
 	const dot = (p: readonly number[]): CSSProperties | null => (pw > 0 && ph > 0 ? { left: `${(p[0]! / pw) * 100}%`, top: `${(p[1]! / ph) * 100}%` } : null);
 	const rings = [...(app.ends ?? []), ...(app.frame !== undefined ? [{ frame: app.frame }] : []), ...(app.at !== undefined ? [{ at: app.at }] : [])].map((e) => ((style) => style && { dot: !("frame" in e), style })("frame" in e ? box(e.frame) : dot(e.at)));
+	// until main names the call, the app may be look-only: a yes to use it waits, so nobody presses one that then means less
 	const key = (label: string, allow: boolean, level: "look" | "use" | undefined, act: string, pri = false): ReactNode => (
-		<button className={`btn${pri ? " pri" : ""}`} disabled={sent || onAnswer === null} onClick={() => void answer(allow, level)} data-act={act}>
+		<button className={`btn${pri ? " pri" : ""}`} disabled={sent || onAnswer === null || (level === "use" && app.unnamed === true)} onClick={() => void answer(allow, level)} data-act={act}>
 			{label}
 		</button>
 	);

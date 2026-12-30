@@ -92,7 +92,7 @@ func press(_ title: String) {
 func placed() -> Bool {
 	guard let e = edge, let b = bar else { return false }
 	let order = mine().map { $0.0 }, i = order.firstIndex(of: app.windowNumber) ?? -1
-	return e.frame == app.frame.insetBy(dx: -4, dy: -4) && i >= 2 && order[i - 1] == e.windowNumber && order[i - 2] == b.windowNumber
+	return e.frame == app.frame.insetBy(dx: -10, dy: -10) && i >= 2 && order[i - 1] == e.windowNumber && order[i - 2] == b.windowNumber
 }
 
 wait(0.5)

@@ -167,7 +167,8 @@ async function main(): Promise<void> {
 	await app.whenReady();
 	await followTheme();
 	guardSession(session.defaultSession, () => origin);
-	const { window, view, show, zoom } = (shown = createWindow(() => quit === "done"));
+	// beside the app (beside.ts): the page draws its strip; back, every bar under an app is back at once
+	const { window, view, show, zoom, side } = (shown = createWindow(() => quit === "done", (on, why) => (tell(shown!.view.webContents)({ type: "beside", on, ...(why !== undefined ? { why } : {}) }), on || void held.strip("", ""))));
 	const page = view.webContents;
 	setMenus({
 		about: showAbout,
@@ -183,20 +184,21 @@ async function main(): Promise<void> {
 		},
 		reload: () => void openPage(),
 		zoom,
+		beside: () => (side.on || held.holding()) && side.toggle(),
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
 	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
 	const icon = join(helperHome(), "Contents/Resources/icon.icns");
-	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1");
+	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1", () => Number(window.getMediaSourceId().split(":")[1]) || undefined);
 	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, taken: held.taken, languages: () => app.getPreferredSystemLanguages(), present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);
-	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup() }, { settings: () => held.settings(() => computer?.grants()), turn: async (on) => (choose(on), held.settings(() => computer?.grants())) });
+	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup(), press: held.press, strip: held.strip, beside: () => side.toggle() }, { settings: () => held.settings(() => computer?.grants()), turn: async (on) => (choose(on), held.settings(() => computer?.grants())) });
 	// a page loaded again no longer knows its tabs
 	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && (tabs.closeAll(["person", "output"], "the page loaded again"), terms?.detach()));
-	page.on("did-finish-load", () => terms?.loaded());
+	page.on("did-finish-load", () => (terms?.loaded(), void held.strip("", ""), side.on && tell(page)({ type: "beside", on: true })));
 	page.on("render-process-gone", (_event, { reason }) => {
 		tabs.closeAll(["person", "output"], "the page closed");
 		terms?.detach();
