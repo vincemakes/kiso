@@ -784,3 +784,31 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(out.trim().split("\n").length, 7, out);
 	assert.match(readFileSync(join(helper, "Behind.swift"), "utf8"), /"_AXUIElementGetWindow"/, "looked up at run time with the other private calls");
 });
+
+// the picture's size (C, 2026-12-30): a picture in a tool's answer over the model's limits is refused, not shrunk, on the standard
+// tier (at most 1,568 px on its long edge and 1,568 cells of 28 px), and 1,600 px wide was over it; one budget by default, main's if
+// it sends one, and the points and the comparison of a point's surroundings read the picture's own scale
+test("the engine's picture budget: the largest size within 1,568 px and 1,568 cells, its shape kept, one scale for points and the check", () => {
+	const { out, status } = compiled(`${expectations}
+let b = Picture.Budget()
+func cells(_ s: (Int, Int)) -> Int { Int((Double(s.0) / 28).rounded(.up) * (Double(s.1) / 28).rounded(.up)) }
+expect(b.edge == 1568 && b.cells == 1568 && b.cell == 28, "the default budget")
+expect(b.fit(2880, 1800) == (1390, 868) && cells((1390, 868)) <= 1568 && cells((1391, 869)) > 1568, "a 1440x900 window on a Retina screen: 1390x868, the largest within the cells")
+expect(b.fit(800, 600) == (800, 600), "a small window is never made larger")
+expect(b.fit(1200, 2800) == (672, 1568), "a tall one: the long edge decides")
+expect(Picture.Budget(["edge": 1000, "cells": 800]).edge == 1000 && Picture.Budget(["edge": 1000, "cells": 800]).cells == 800, "main's budget when it sends one")
+expect(Picture.Budget(["edge": 0, "cells": -3, "cell": 0]).edge == 1568 && Picture.Budget(["cells": "x"]).cells == 1568, "a budget that makes no sense is the default")
+// a window of odd size: the scale is the picture's width over the window's, as the look keeps it
+let (wp, hp) = b.fit(2002, 1334), scale = Double(wp) / 1001
+let corner = Point.points(["x": wp, "y": hp], scale: scale)!
+expect(abs(corner.x - 1001) < 0.01 && abs(corner.y - 667) <= 1, "a 1001x667 window: the picture's far corner is the window's (\\(wp)x\\(hp))")
+expect(Int((1001 * scale).rounded()) == wp && abs(Int((667 * scale).rounded()) - hp) <= 1, "the check of a point's surroundings takes the window at the same scale")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 8, out);
+	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
+	assert.match(calls, /Picture\.Budget\(req\["budget"\]\)/, "the look takes main's budget");
+	assert.match(calls, /Picture\.of\(window: number, cover: cover, budget: budget\)/, "and its picture is made within it");
+});
