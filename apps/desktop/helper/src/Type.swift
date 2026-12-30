@@ -41,7 +41,8 @@ enum Type {
 		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate) { return web }
 		let e = held.element
 		guard gate.claim() else { return Act.notSent }
-		guard let focus = focus(e) else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"]) }
+		let focus = focus(e)
+		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"]) }
 		// a field focused for this types at its end, whatever focusing selected (an AppKit field selects all of it)
 		if focus.took, let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) {
 			var end = CFRange(location: n, length: 0)
@@ -89,15 +90,15 @@ enum Type {
 	/// takes a value write into its view and not the app's own value, a false done; focused, set and type hold (Kiso Proof N, slot 5).
 	/// Only while the app is behind: in front, the focus is the person's and is never moved. nil: not taken; else whether it was moved,
 	/// and what puts it back: "restored", "moved" (the earlier element did not take it back), or nil (nothing was focused, or not moved).
-	static func focus(_ e: AXUIElement) -> (took: Bool, back: () -> String?)? {
+	static func focus(_ e: AXUIElement) -> (taken: Bool, took: Bool, back: () -> String?) {
 		var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
 		return focus(e, focused: { AX.get($0, kAXFocusedAttribute).0 as? Bool == true }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
 			current: AX.element(AX.get(AX.app(pid), kAXFocusedUIElementAttribute).0), take: { AXUIElementSetAttributeValue($0, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success })
 	}
-	static func focus<E>(_ e: E, focused: @escaping (E) -> Bool, front: Bool, current: E?, take: @escaping (E) -> Bool) -> (took: Bool, back: () -> String?)? {
-		if focused(e) { return (false, { nil }) }
-		guard !front, take(e), AX.reads(0.5, { focused(e) }) else { return nil }
-		return (true, { current.map { b in _ = take(b); return AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
+	static func focus<E>(_ e: E, focused: @escaping (E) -> Bool, front: Bool, current: E?, take: @escaping (E) -> Bool) -> (taken: Bool, took: Bool, back: () -> String?) {
+		if focused(e) { return (true, false, { nil }) }
+		guard !front, take(e), AX.reads(0.5, { focused(e) }) else { return (false, false, { nil }) }   // red: a take not read focused is not put back
+		return (true, true, { current.map { b in _ = take(b); return AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
 	}
 	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }

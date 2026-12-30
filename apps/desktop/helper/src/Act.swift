@@ -66,10 +66,10 @@ enum Act {
 		guard gate.claim() else { return notSent }
 		let focus = Type.focus(held.element)   // not taken: written as before, and never done (an unfocused SwiftUI field's own value may not change)
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)
-		let back = focus?.back()   // put back before the read: a field may commit or revert as it loses the focus
+		let back = focus.back()   // put back before the read: a field may commit or revert as it loses the focus
 		if r != .success { return sentAnswer(r, back.map { ["focus": $0] } ?? [:]) }
 		let (now, _) = AX.get(held.element, kAXValueAttribute)
-		var out = focus != nil && (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": focus == nil ? "focus_not_taken" : "value_reads_otherwise"])
+		var out = focus.taken && (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": !focus.taken ? "focus_not_taken" : "value_reads_otherwise"])
 		if let b = back { out["focus"] = b }
 		return out
 	}

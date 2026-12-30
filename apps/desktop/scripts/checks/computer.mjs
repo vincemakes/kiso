@@ -671,34 +671,37 @@ exit(failed == 0 ? 0 : 1)
 // is behind; the focus put back after, said "moved" when the earlier element does not take it; nothing claimed where none was focused
 test("the engine's focus first: a native field not focused is focused for the write and the focus put back; never in front", () => {
 	const { out, status } = compiled(`${expectations}
-final class App { var focus: String?; var refuses: Set<String> = []; var takes = 0 }
-func run(_ a: App, _ field: String, front: Bool = false) -> (took: Bool, back: () -> String?)? {
+final class App { var focus: String?; var refuses: Set<String> = [], slow: Set<String> = []; var takes = 0 }
+func run(_ a: App, _ field: String, front: Bool = false) -> (taken: Bool, took: Bool, back: () -> String?) {
 	let before = a.focus
-	return Type.focus(field, focused: { a.focus == $0 }, front: front, current: before, take: { a.takes += 1; if a.refuses.contains($0) { return false }; a.focus = $0; return true })
+	return Type.focus(field, focused: { a.focus == $0 }, front: front, current: before, take: { a.takes += 1; if a.refuses.contains($0) { return false }; if !a.slow.contains($0) { a.focus = $0 }; return true })
 }
 var a = App(); a.focus = "Swift"
 var r = run(a, "Swift")
-expect(r?.took == false && r?.back() == nil && a.takes == 0, "already focused: nothing moved, nothing to put back")
-a = App(); a.focus = "Name"
-expect(run(a, "Swift", front: true) == nil && a.takes == 0 && a.focus == "Name", "the app in front: the person's focus is never moved")
+expect(r.taken && !r.took && r.back() == nil && a.takes == 0, "already focused: nothing moved, nothing to put back")
+a = App(); a.focus = "Name"; r = run(a, "Swift", front: true)
+expect(!r.taken && r.back() == nil && a.takes == 0 && a.focus == "Name", "the app in front: the person's focus is never moved")
 a = App(); a.focus = "Name"; r = run(a, "Swift")
-expect(r?.took == true && a.focus == "Swift", "behind: the field takes the focus")
-expect(r?.back() == "restored" && a.focus == "Name", "and it goes back to the earlier field")
-a = App(); a.focus = "Name"; a.refuses = ["Swift"]
-expect(run(a, "Swift") == nil && a.focus == "Name", "a field that does not take the focus: not taken")
+expect(r.taken && r.took && a.focus == "Swift", "behind: the field takes the focus")
+expect(r.back() == "restored" && a.focus == "Name", "and it goes back to the earlier field")
+a = App(); a.focus = "Name"; a.refuses = ["Swift"]; r = run(a, "Swift")
+expect(!r.taken && r.back() == nil && a.focus == "Name", "a field that does not take the focus: not taken")
 a = App(); a.focus = "Name"; r = run(a, "Swift"); a.refuses = ["Name"]
-expect(r?.back() == "moved" && a.focus == "Swift", "the earlier field does not take it back: moved, said")
+expect(r.back() == "moved" && a.focus == "Swift", "the earlier field does not take it back: moved, said")
 a = App(); r = run(a, "Swift")
-expect(r?.took == true && r?.back() == nil && a.focus == "Swift", "nothing focused before: left, and nothing said")
+expect(r.taken && r.back() == nil && a.focus == "Swift", "nothing focused before: left, and nothing said")
+a = App(); a.focus = "Name"; a.slow = ["Swift"]; r = run(a, "Swift"); a.focus = "Swift"; a.refuses = ["Name"]
+expect(!r.taken && r.took && r.back() == "moved" && a.takes == 2, "taken but not read focused, then moved late: not taken, the earlier field asked back, moved said")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 7, out);
+	assert.equal(out.trim().split("\n").length, 8, out);
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), type = readFileSync(join(helper, "Type.swift"), "utf8");
 	assert.match(act, /guard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: the gate first (the person's hand), then the focus");
-	assert.match(act, /let back = focus\?\.back\(\)[\s\S]*focus != nil && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
-	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tguard let focus = focus\(e\) else/, "type: the gate first, then the focus; not taken, nothing typed");
+	assert.match(act, /let back = focus\?\.back\(\)[\s\S]*focus\.taken && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
+	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)\n\t\tguard focus\.taken else/, "type: the gate first, then the focus; not taken, nothing typed");
+	assert.match(type, /value_changed_on_leaving/, "type: read again after the focus went back, as a field may commit or correct on leaving (N Commit, slot 6)");
 	assert.match(type, /if focus\.took/, "type: a field focused for it types at its end, whatever focusing selected");
 });
 
