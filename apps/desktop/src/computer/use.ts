@@ -320,7 +320,7 @@ export class ComputerUse {
 			await open(["-g", "-b", app.bundle_id, copy]);
 		}
 		let a: Answer = { ok: false };
-		for (let i = 0; i < 12 && !a.ok; i++) {
+		for (let i = 0; i < (copy !== undefined ? 3 : 12) && !a.ok; i++) { // with a copy, each try waits up to 2 s in the helper
 			a = await this.#call({ call: "open", conversation: work, bundle_id: app.bundle_id, ...(copy !== undefined ? { document: copy } : {}) });
 			if (a.error !== "NO_WINDOW") break;
 			await sleep(250);

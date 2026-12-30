@@ -498,7 +498,7 @@ test("`open` with a file works in the window that shows Kiso's copy, never the p
 		// no window shows the copy, and none counts as new (the app ran before Kiso's first open of it): said in the same words
 		const none = wired({ answers: { open: () => ({ ok: false, error: "NO_WINDOW", why: "document" }) }, at: w.at });
 		assert.equal((await none.step({ action: "open", app: "Numbers", file })).result.content, theirs.result.content, "never the bare code");
-		assert.equal(none.helper.calls.filter((c) => c.call === "open").length, 12, "tried for 3 s: a window that comes up meanwhile is found");
+		assert.equal(none.helper.calls.filter((c) => c.call === "open").length, 3, "three tries: each waits up to 2 s in the helper for the copy's window");
 		assert.equal(w.helper.calls.length, sent);
 		assert.equal(readFileSync(file, "utf8"), "mine");
 	} finally {
