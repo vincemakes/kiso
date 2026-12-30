@@ -103,13 +103,26 @@ Seam.held(23, 1, 201, "w"); o.set(23, .human); Seam.dropped(23); Seam.held(24, 1
 expect(at(24) == "acts marked", "a revoke takes the page and the hold with it")
 // the person's hand (D, 2026-12-30): before every send of a write, and between the chunks of a long one, their input in the held
 // window, the one in front, refuses it and makes the window theirs, bar and all; at work in another window or app, it goes
-expect(Hand.took(active: true, front: 7, top: 41, pid: 7, windowId: 41) && !Hand.took(active: true, front: 8, top: 41, pid: 7, windowId: 41) && !Hand.took(active: true, front: 7, top: 42, pid: 7, windowId: 41) && !Hand.took(active: false, front: 7, top: 41, pid: 7, windowId: 41), "the held window in front and the person's input recent: nothing else")
-Hand.now = { _, w in w == 300 }
+// what counts (the lead, 2026-12-30): a key, or a button pressed with the pointer inside the held window, newer than the app's coming
+// to the front and than this page's last check (2 s for its first); movement, scrolling and modifiers alone never do
+func took(front: pid_t? = 7, top: Int? = 41, fronted: Double? = 10, checked: Double? = nil, key: Double? = nil, click: Double? = nil, inside: Bool = true) -> Bool {
+	Hand.took(front: front, top: top, pid: 7, windowId: 41, fronted: fronted, checked: checked, now: 13, key: key, click: click, inside: inside)
+}
+expect(!took(), "watching with the mouse moving, or holding a modifier: no key, no press, not taken")
+expect(!took(fronted: 10.05, key: 10), "\u{2318}Tab to the app: the key came before it was in front, not taken")
+expect(!took(fronted: 10.05, click: 10, inside: true), "the click that brought it to the front: not taken")
+expect(took(click: 12.5, inside: true), "a click in the window, after it came to the front: taken")
+expect(took(key: 12.5), "a key in it: taken")
+expect(!took(top: 42, click: 12.5, inside: false) && !took(click: 12.5, inside: false), "a click in another window of the same app: not taken")
+expect(!took(fronted: nil, key: 12.5), "when it came to the front is not known: not taken")
+expect(took(fronted: 2, checked: 9, key: 10) && !took(fronted: 2, checked: 11, key: 10) && !took(fronted: 2, key: 10.5), "a slow typist: a key since the page's last check counts; one judged already does not; with no check, the last 2 s")
+expect(!took(front: 8, key: 12.5) && !took(top: 42, key: 12.5), "another app in front, or another window of it: not taken")
+Hand.now = { _, _, w in w == 300 }
 Seam.held(30, 1, 300, "w"); Seam.held(31, 1, 301, "w")
 let mine = h.arrive(["call": "type", "page": 30, "conversation": "w"])!, theirs = h.arrive(["call": "set", "page": 31, "conversation": "w"])!
 expect(!mine.claim() && at(30) == "TAKEN_OVER marked" && bar.contains("30 take"), "their input in the held window: the write is refused and the window is theirs, bar and all")
 expect(theirs.claim() && at(31) == "acts marked", "at work in another window: the write goes")
-Hand.now = { _, _ in false }
+Hand.now = { _, _, _ in false }
 expect(Overlay.face([3: true, 2: false, 5: true]) == 3 && Overlay.face([2: false]) == nil, "one edge and one bar per window: the lowest page that is marked draws them")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
 expect(Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "SecurityAgent"]) && !Overlay.asks([kCGWindowOwnerPID as String: getpid(), kCGWindowOwnerName as String: "Numbers"]), "macOS asking for a password is told apart")
@@ -121,7 +134,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 35, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 43, run.stdout);
 		// one check for every write, in the gate every send claims; an AX write waits for no one working elsewhere
 		assert.match(readFileSync(join(helper, "Workers.swift"), "utf8"), /func claim\(\) -> Bool \{[^\n]*Seam\.hand\(page\)/, "the gate asks the person's hand before each send");
 		assert.doesNotMatch(readFileSync(join(helper, "Web.swift"), "utf8"), /Point\.pause\(\)/, "a web field's write waits for no one");

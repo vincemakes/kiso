@@ -1,7 +1,7 @@
 // A point into an app that is not in front (plan section 17), and a window's own number (AX.number): the only private calls of this
-// helper, all here, looked up at run time, never linked, and they may break with a macOS release. A window server event record makes the target window key in its own
-// app's eyes without raising it or taking the front, and gives key back afterwards (a view that refuses the first mouse, AppKit's
-// default, takes a click only in a key window). SkyLight's window point puts a click's place in its window beside its place on the
+// helper, all here, looked up at run time, never linked, and they may break with a macOS release. A window server event record
+// makes the target window key in its own app's eyes without raising it or taking the front, and gives key back afterwards (a view
+// that refuses the first mouse, AppKit's default, takes a click only in a key window). SkyLight's window point puts a click's place in its window beside its place on the
 // screen: setting the screen place clears it, and AppKit reads the one, SwiftUI and Chromium the other (the lab 2026-12-29). When
 // a symbol is missing a point is refused plainly; nothing falls back.
 import ApplicationServices
