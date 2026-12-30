@@ -85,9 +85,10 @@ export interface WebAgentOptions {
 	readonly browser?: KisoExtension;
 }
 
-/** The credential store is never served to a model: file tools and shell checks share this list. */
+/** The credential store, and the sign-ins with the phones' notice keys and relay secrets, are never served to a model: file tools and
+ *  shell checks share this list. */
 export function protectedFiles(): readonly string[] {
-	return [join(kisoHome(), "auth.json")];
+	return [join(kisoHome(), "auth.json"), join(kisoHome(), "web.json")];
 }
 
 /** The agent subclass the service opens per session: it binds the session's

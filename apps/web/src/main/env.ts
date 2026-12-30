@@ -30,6 +30,8 @@ import type { Notice } from "./approvals.js";
  *   KISO_WEB_ASK         off: Works carry no ask_user (ADR-0062 § 10c)
  *   KISO_WEB_SESSIONS    off: the Works this host opens have no sessions tools (default: on; ADR-0062 Amendment 2; a Work follows the host that opens it)
  *   KISO_WEB_TASK_WAKE   off: a task's end does not wake an idle Work (the proofs; the config's taskWake: false too)
+ *   KISO_WEB_PHONE_DEV   1: the phone doors (ADR-0074) at this computer's address too, for the Simulator
+ *   KISO_PUSH_RELAY      the notice relay phones are reached through (https; http on 127.0.0.1 for a test); none: no notices
  *   KISO_WEB_PORT        the port (default 4317; 0: the system picks), and KISO_WEB_TOKEN the scripts' bearer
  *                            token (default: a fresh one per launch, never printed; removed from the environment
  *                            once read, so nothing the host starts inherits it) — the crash script restarts

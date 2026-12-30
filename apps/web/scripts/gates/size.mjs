@@ -47,7 +47,10 @@ import { readFileSync, statSync } from "node:fs";
 // Workbench's gaps before 0.63, the browser's acts and the page comments, together); they were 13,400, 5,500 and 10,900. src/shared stays 450.
 // src/renderer 14,800 and scripts/proofs 11,800 from 2026-12-24 (owner-approved 2026-12-24, relayed by the leader: the right side's
 // second pass, its "+" menu, Files tree and Background tasks tab, with headroom); they were 14,000 and 11,400. src/main stays 5,700, src/shared 450.
-const BUDGETS = { "src/main": 5700, "src/shared": 450, "src/renderer": 14800, "scripts/gates": 800, "scripts/proofs": 11800 };
+// src/main 6,000 and src/shared 500 from 2026-12-30 (owner approval 2026-12-30, relayed by the leader: Kiso for iPhone's doors, seal and
+// sender, ADR-0074); they were 5,700 and 450. src/renderer stays 14,800 here; 15,300 is approved and set by whichever of this and the
+// computer-beside-window change lands first.
+const BUDGETS = { "src/main": 6000, "src/shared": 500, "src/renderer": 14800, "scripts/gates": 800, "scripts/proofs": 11800 };
 const FILE_CAP = 400;
 const TOP = new Set([".gitignore", "DEPS.md", "LICENSE", "README.md", "package.json", "resources", "scripts", "src", "tsconfig.build.json", "tsconfig.json", "vite.config.ts"]);
 const CODE = /\.(ts|cts|tsx|css|html|mjs)$/;

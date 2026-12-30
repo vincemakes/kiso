@@ -11,10 +11,14 @@ export interface Device {
 	readonly current: boolean;
 	/** the remote address it signed in at; absent: a browser on the host's computer */
 	readonly at?: string;
+	/** a paired phone (ADR-0074), signed out with its row */
+	readonly phone?: true;
 }
 
 export interface DevicesReply {
 	readonly devices: readonly Device[];
 	/** this page may make a link that signs a device in (`{ pair: true }` answers `{ link }`) */
 	readonly pairs?: boolean;
+	/** this page may pair a phone (`{ phone: true }` answers `{ pair }`, the text its QR code carries) */
+	readonly phones?: boolean;
 }
