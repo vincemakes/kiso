@@ -34,7 +34,10 @@ await app.send("Fill in March");
 await waitUntil(() => app.eval(`window.__kiso.state.snapshot?.sessionId !== undefined && document.querySelector("[data-kind=group]") !== null`), 30_000);
 const sid = await app.eval("window.__kiso.state.snapshot.sessionId");
 const state = () => app.main(`(() => { const w = ${W}; return { b: w.getBounds(), top: w.isAlwaysOnTop(), spaces: w.isVisibleOnAllWorkspaces(), focused: w.isFocused() }; })()`);
-const was = await state();
+// the place before, read once it holds still: on a display smaller than the first window, macOS is still fitting it for a moment
+// after it shows (the Desktop job: 674 points read, then 677 before the key; 2026-12-30)
+const still = async () => { let a = await state(); for (let i = 0; i < 20; i++) { await sleep(250); const b = await state(); if (JSON.stringify(b.b) === JSON.stringify(a.b)) return b; a = b; } return a; };
+const was = await still();
 const area = await app.main(`electron.screen.getDisplayMatching(${W}.getBounds()).workArea`);
 await app.menu("Watch Beside the App");
 await sleep(600);
