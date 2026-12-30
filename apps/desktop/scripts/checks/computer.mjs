@@ -549,6 +549,10 @@ expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: fr
 // one rule for editable text, whichever way it is named (the lead, 2026-12-30): a web text field or an editable group (its selected
 // text can be set) is a control at a point; by index it is focused through Accessibility only, and double, right and drag refused
 expect(Point.hit([Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 6, text: true)]) == .use(6) && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 2, text: true), f("AXGroup", [], false, 1)]) == .use(2), "editable text at a point is a control, whatever its role says (a web field, an editable group)")
+// E's pad at a point, as the mini read it (2026-12-30): the pad, its web area, a scroll area, then the window's outer groups, which
+// claim selected text; past the web area that claim is the window's, not the point's, so the pad is no text and the point goes on
+let padChain = [Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 11), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 8), Point.Facts(role: "AXScrollArea", subrole: "", actions: [], settable: false, index: 7), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: true, index: 6, text: true), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: true, index: 5, text: true)]
+expect(Point.hit(padChain) == .nothing && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 3), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 2, text: true), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 1)]) == .use(2), "past a web area the window's own groups are no text; an editable group inside the page still is")
 // a text area whose selected text cannot be set (read only, CMP AppKit's Rows on the mini, 2026-12-30) is editable text at a point
 // as it is by index: the same rule both ways, so a click there was refused at a point only once the role was read too
 expect(Point.hit([f("AXTextArea", [], false, 5), f("AXScrollArea", [], false, 4)]) == .use(5) && Point.hit([f("AXComboBox", [], false, 7)]) == .use(7) && Point.hit([f("AXStaticText", [], false, 2), f("AXGroup", [], false, 1)]) == .nothing, "at a point a text role is editable text whatever its selected text says, as it is by index")
@@ -585,7 +589,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 86, out);
+	assert.equal(out.trim().split("\n").length, 87, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

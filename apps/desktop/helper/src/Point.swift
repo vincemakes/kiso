@@ -60,11 +60,15 @@ enum Point {
 		Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
 	}
 	/// The element at the point and at most four parents, stopping at the window: a label or a picture inside a button is the button.
+	/// Past a web area or a scroll area the parents are the window's own frame: their selected text says nothing of the point (an
+	/// Electron window's outer groups claim it, the mini, 2026-12-30, and every point on E's pad read as text).
 	static func hit(_ chain: [Facts]) -> Hit {
+		var past = false
 		for f in chain.prefix(5) {
 			if f.role == (kAXWindowRole as String) { break }
-			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index, text: f.text)
+			let h = hit(role: f.role, subrole: f.subrole, actions: f.actions, settable: f.settable, index: f.index, text: f.text && !past)
 			if h != .nothing { return h }
+			if ["AXWebArea", "AXScrollArea"].contains(f.role) { past = true }
 		}
 		return .nothing
 	}
@@ -242,6 +246,9 @@ enum Point {
 			guard let parent = AX.element(got[kAXParentAttribute]) else { break }
 			e = parent
 		}
+		#if KISO_LAB
+		Lab.chain = chain.map { ["role": $0.role, "text": $0.text, "settable": $0.settable, "index": $0.index as Any, "actions": $0.actions] }
+		#endif
 		return hit(chain)
 	}
 

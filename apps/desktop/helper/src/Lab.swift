@@ -11,6 +11,7 @@ enum Lab {
 	nonisolated(unsafe) static var focusWait = 0.03
 	nonisolated(unsafe) static var warm = false
 	nonisolated(unsafe) static var warmed: [String: Any] = [:]
+	nonisolated(unsafe) static var chain: [[String: Any]] = []
 	/// After the focus record: until the app's focused window reads as focused, or 150 ms; how long, and whether it came, kept
 	/// for the lab's next ask (the "warmed" call)
 	static func waitFocused(_ pid: pid_t) {
@@ -28,6 +29,7 @@ enum Lab {
 		noCheck = proof.contains("nocheck")
 		if let t = proof.first(where: { $0.hasPrefix("typist") }) { return LabTypist.start(Int(t.dropFirst(6)) ?? 200) }   // typist<N>: N letters
 		if proof.contains("warmed") { return ["ok": true, "warmed": warmed] }   // what the last warm-up saw; nothing sent
+		if proof.contains("chained") { return ["ok": true, "chain": chain] }   // what the last point found, element and parents; nothing sent
 		if proof.contains("statewatch") { watch(page) }   // and the call goes on as it would
 		// how long the focus record is given before a point's events: wait<ms> in the proof, else as shipped
 		warm = proof.contains("warm")
