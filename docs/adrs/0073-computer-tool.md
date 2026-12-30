@@ -135,8 +135,14 @@ outside the window, no picture, the app come to the front) are said in words. A 
 
 `open` copies the document after the grant, and opens the copy with `/usr/bin/open -g -b <bundle id>`, after the grant: so no refused app is handed a file. The answer names
 the copy and says the person's own file is not touched, and that the model puts the copy back with a command, which has its own
-approvals. The helper's `open` takes the app's focused, else main, else first window, which need not be the copy's; so a page counts as
-the copy only by its `AXDocument` (section 4).
+approvals. With `document` (the copy's path), the helper's `open` takes only the window whose `AXDocument` resolves to it, the
+frontmost of them, waiting within its deadline; where the app gives no window a document, a window that was not there at Kiso's last
+`open` of the app, or any if it started in the last 20 s, said as `found_by: "new_window"`; else `NO_WINDOW`, why `document`, and
+never the focused window (2026-12-30). A page still counts as the copy only by its `AXDocument` (section 4).
+
+**Known limit.** The helper keeps what it has seen of an app's windows only while it runs: an app that gives no documents and was
+already running before Kiso's first `open` of it, or before the helper started again, answers `NO_WINDOW` for a file until it is
+started anew.
 
 **From the helper:** read-only facts, agreed by the leader on 2026-12-29 and asked of the helper's PR: `document` (the window's
 `AXDocument`) on `open` and `look`, and `default_button` (the `element_index` of the window's default button) on `look`. Until they
