@@ -183,8 +183,8 @@ export class ComputerUse {
 			const app: (App & { adhoc?: string }) | null | undefined = running ?? (await this.#judge({ name }));
 			if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
 			// the person took a window of it over: it is theirs until they give it back (the helper keeps the holder past a close)
-		if (app != null && this.#o.taken?.(app.bundle_id) === true) return { refused: said({ ok: false, error: "TAKEN_OVER" }).text };
-		if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
+			if (app != null && this.#o.taken?.(app.bundle_id) === true) return { refused: said({ ok: false, error: "TAKEN_OVER" }).text };
+			if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
 			// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
 			if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
 			const bad = doc === undefined ? undefined : notDocument(doc.full);
@@ -196,7 +196,8 @@ export class ComputerUse {
 			// a new grant of an app signed ad hoc: asked with a line of its own, for this build only (its cdhash, in the seal too)
 			const adhoc = granted || app == null ? undefined : (running !== undefined ? await this.#judge({ bundle_id: app.bundle_id }) : app)?.adhoc;
 			const seal = JSON.stringify(["open", name.toLowerCase(), app?.bundle_id, doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
-			const judged = app != null ? { bundle: app.bundle_id } : {}, card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
+			const judged = app != null ? { bundle: app.bundle_id } : {};
+			const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
 			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, ...judged, named: card };
 			const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
 			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...judged, ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
