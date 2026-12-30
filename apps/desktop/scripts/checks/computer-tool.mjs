@@ -110,7 +110,7 @@ function helperDouble(answers = {}, state = {}) {
 		status: () => ({ ok: true, accessibility: true, screenRecording: true }),
 		list: () => ({ ok: true, apps }),
 		grant: (r) => ((level = r.bundle_id === "com.apple.mail" ? "look" : r.level), { ok: true, level }),
-		open: () => ({ ok: true, page: 7 }),
+		open: () => ({ ok: true, page: 7, window_id: 41 }),
 		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: state.document ?? null, default_button: state.button ?? null }),
 		click: () => ({ ok: true, effect: "pressed" }),
 		set: () => ({ ok: true, effect: "set" }),
@@ -632,6 +632,19 @@ test("a window the person took over stays theirs: a fresh `open` of its app is r
 	assert.equal(w.helper.calls.some((c) => c.call === "close"), false);
 	holders.a7 = "agent"; // Return control
 	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7 of Numbers/, "given back, it opens again");
+});
+
+test("a page the helper could not number has no bar, so no Stop or Take over: it is looked at, and no step is sent there", async () => {
+	const w = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: null, document: null }) } });
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7 of Numbers, snapshot s-1/, "it opens and looks");
+	const words = "Nothing was done: Kiso cannot mark this window of Numbers as in use, so the person could not see or stop a step there. Kiso only looks at it; say so to the person.";
+	const steps = [{ target: "e3" }, { action: "set", target: "e2", text: "14" }, { action: "type", target: "e2", text: "x" }, { action: "press", target: "e2", key: "tab" }, { action: "scroll", target: "e2", direction: "down" }, { action: "menu", path: ["Edit", "Copy"] }, { x: 10, y: 10 }, { action: "drag", from: "e2", to: "e3" }];
+	for (const s of steps) {
+		const r = await w.step({ action: "click", page: "a7", snapshot: "s-1", ...s });
+		assert.equal(r.result?.content ?? r.verdict, words, JSON.stringify(s));
+	}
+	assert.deepEqual(w.helper.calls.filter((c) => !["status", "list", "judge", "grant", "open", "look"].includes(c.call)), [], "nothing was sent, not even an `at`");
+	assert.match((await w.step({ action: "look", page: "a7" })).result.content, /^Page a7 of Numbers/, "looking still works");
 });
 
 test("taking an app back ends its grant and pages at once, in the helper", async () => {

@@ -8,7 +8,7 @@ import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf, notDocument } from "./documents.js";
 import { keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
-import { adhocNo, away, line, marked, REFUSED, rebuilt } from "./lines.js";
+import { adhocNo, away, line, marked, REFUSED, rebuilt, unmarked } from "./lines.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -50,8 +50,8 @@ export interface ComputerNamed {
 }
 type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; refused: string | null };
 /** `copy`: the path of Kiso's copy it was opened for; `ours`: its window shows that document (AXDocument), never guessed; `button`: the
- *  window's default button in the last look */
-interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
+ *  window's default button in the last look; `marked`: the helper numbered its window, so its bar (Stop, Take over) is on it */
+interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; readonly marked: boolean; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
 /** `adhoc`: the cdhash of the build the person is asked about, which alone the grant covers */
 /** `hit`: the outline row a click at a point lands on (the helper's `at`), judged and sent as a click on that row */
 interface Need { readonly hit?: number; readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
@@ -206,6 +206,8 @@ export class ComputerUse {
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
 		// one question per app: after Look only (or for an app that can only be looked at) a step is refused, and nothing is asked
 		if (this.#grants.get(work)?.get(page.bundle) !== "use") return { refused: `Nothing was done: ${page.app} ${page.lookOnly ? "can only be looked at" : "was allowed to be looked at only"}. Say so to the person rather than asking again.` };
+		// a window with no bar on it is only looked at: the person could neither see a step there nor stop it
+		if (!page.marked) return { refused: unmarked(page.app) };
 		// a click at a point is judged by what it hits, read from the snapshot (the helper's `at`): a row is judged as a click on it, and
 		// the act is sent by its index; nothing the outline knows, or no answer, is asked as a point with no name
 		const hit = action === "click" && typeof input["x"] === "number" && input["button"] === undefined ? await this.#hit(work, page, input) : undefined;
@@ -330,7 +332,7 @@ export class ComputerUse {
 		}
 		if (!a.ok) return said(a);
 		const id = `a${String(a["page"])}`;
-		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
+		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
 		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call);
 		return copy === undefined || doc === undefined || "refused" in doc ? looked : { ...looked, text: `A copy of ${doc.full} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
 	}

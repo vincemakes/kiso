@@ -9,6 +9,8 @@ export const ADHOC_LINE = "This app has no developer signature, so macOS can't t
 export const adhocNo = (app: string): string => `The person did not allow ${app}, which has no developer signature. Do not ask for it again in this conversation: go on without it, or say so in your answer.`;
 export const rebuilt = (app: string): string => `Nothing was done: ${app} is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.`;
 export const away = (app: string): string => `Nothing was done: ${app} is not allowed yet, and only a person at this Mac can allow it. Nobody is at it now, or the run is followed from elsewhere: do it another way, or ask the person to allow ${app} at the Mac.`;
+/** a page whose window the helper could not number: no bar on it, so no Stop or Take over there (pending the owner's words) */
+export const unmarked = (app: string): string => `Nothing was done: Kiso cannot mark this window of ${app} as in use, so the person could not see or stop a step there. Kiso only looks at it; say so to the person.`;
 /** What an app shows, between marks it cannot know beforehand; a mark in its own text is broken up. */
 export function marked(app: string, lines: readonly string[]): string {
 	const id = randomBytes(3).toString("hex");
