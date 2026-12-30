@@ -1,158 +1,118 @@
 <div align="center">
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/lockup-dark.png"><img src="assets/readme/lockup-light.png" height="52" alt="kiso"></picture>
+**English** · [简体中文](README.zh.md)
 
-### A durable agent harness that picks up where it left off.
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/lockup-dark.png"><img src="assets/readme/lockup-light.png" height="44" alt="kiso"></picture>
 
-**In your terminal or your browser. Any model you have. A `kill -9` costs you nothing.**<br>
-A TypeScript kernel capped at 2,200 lines, and a coding agent built on it.
+### Hand over the work. Kiso sees it through.
 
-<b>v0.63.0</b> · Node ≥ 22 · macOS and Linux
+An open-source agent that works on your own computer, with the model you choose.<br>
+In the terminal and the browser, and from your phone.
 
-[![npm](https://img.shields.io/npm/v/@vincemakes/kiso-code?label=npm&color=111111)](https://www.npmjs.com/package/@vincemakes/kiso-code) [![CI](https://img.shields.io/github/actions/workflow/status/vincemakes/kiso/ci.yml?branch=main&label=CI&color=111111)](https://github.com/vincemakes/kiso/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white) ![Linux](https://img.shields.io/badge/Linux-000000?logo=linux&logoColor=white)
+<sub><b>v0.63.0</b> · Node ≥ 22 · macOS and Linux</sub>
 
-**[Install](#quick-start)** &nbsp;·&nbsp; **[kiso web](#kiso-web)** &nbsp;·&nbsp; **[Docs](#documentation)** &nbsp;·&nbsp; **[kiso.work](https://kiso.work)** &nbsp;·&nbsp; **English** · [简体中文](README.zh.md)
+[![npm](https://img.shields.io/npm/v/@vincemakes/kiso-code?label=npm&style=flat-square&color=4b5160)](https://www.npmjs.com/package/@vincemakes/kiso-code) [![CI](https://img.shields.io/github/actions/workflow/status/vincemakes/kiso/ci.yml?branch=main&label=CI&style=flat-square&color=4b5160)](https://github.com/vincemakes/kiso/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-MIT-4b5160?style=flat-square)](LICENSE)
 
-<br>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.webp"><img src="assets/readme/hero-light.webp" width="100%" alt="Kiso in a browser window, in a terminal and on a phone: one project, its conversation, the steps it ran and its answer"></picture>
 
-<img src="assets/readme/web.png" width="900" alt="kiso web: a Work in the weather-cli folder. The person asked for a retry with backoff; kiso read the client, edited it, wrote tests, ran them and started the dev server, then answered with a table of the new behaviour. The rail shows the dev server as a running background task and the two changed files.">
+**[Install](#install)** &nbsp;·&nbsp; **[Docs](#documentation)** &nbsp;·&nbsp; **[kiso.work](https://kiso.work)**
 
 </div>
 
-<br>
+## Install
 
-## Is kiso for you?
-
-- **You switch models.** DeepSeek, Claude, GPT, a ChatGPT subscription, or any OpenAI-compatible endpoint or gateway, with the effort level each one accepts.
-- **Your tasks are long, and things die.** A crash, a `kill -9`, a closed laptop: `kiso resume` continues from what was committed. A command whose outcome is unknown goes to you, never silently repeated.
-- **You want to see where it goes.** Every turn ends with its input, output, cache hits and speed; every session is a JSONL log you can read.
-- **You build agents yourself.** The harness is a library: a durable session store, an agent factory and a typed event stream.
-
-If you want a cloud agent that works while your machine is off, or Windows today, kiso is not that yet.
-
-## Terminal or browser: one agent
-
-<table>
-<tr>
-<td width="50%"><img src="assets/readme/screenshot.png" alt="kiso in a dark terminal window: a green diff of new tests, then the test suite started as a background task, with 1 task running in the status row"></td>
-<td width="50%"><img src="assets/readme/web-diff.png" alt="kiso web: a run opened at its work, an edit of src/client.mjs and a new test file, each shown as its diff"></td>
-</tr>
-<tr>
-<td><b>kiso</b> in the terminal: diffs inline, background tasks in the status row, <code>?</code> for the keys.</td>
-<td><b>kiso web</b> on this machine: every Work by folder, each run's changes and files beside it.</td>
-</tr>
-</table>
-
-## Quick start
-
-**1 · Install.**
+**Terminal.** macOS and Linux, Node 22 or later.
 
 ```bash
 npm install -g @vincemakes/kiso-code
 ```
 
-<sub>Or run it without installing: `npx @vincemakes/kiso-code`. The first run needs no key: kiso plays a scripted demo turn, so you see the shape before anything is spent.</sub>
-
-**2 · Connect a model.**
-
-```bash
-kiso login deepseek      # or anthropic / openai / zai
-kiso login chatgpt       # a ChatGPT subscription: a browser sign-in, no key
-kiso login --endpoint https://gateway.example/v1   # a gateway: its key, sent to it alone
-```
-
-<sub>Keys never go in the config file. Profiles, effort levels, context windows and every other option: [docs/configuration.md](docs/configuration.md).</sub>
-
-**3 · Start.** `kiso` in a project folder, or `kiso web` for the browser (below).
-
-## kiso web
-
-The same agent in the browser, on this machine: a local web app with a stream of each run, its changes and files beside it, and the history of every folder's work. It is its own package, beside the terminal's:
+**Browser.** The app in these pictures, on this computer only. More in [docs/web.md](docs/web.md).
 
 ```bash
 npm install -g @vincemakes/kiso-web
 kiso web
 ```
 
-`kiso web` starts the host and opens the page at `http://127.0.0.1:4317` (`--port <n>` for another, `--no-open` to print the address instead). **The host must be running for the page to work:** it runs while the command runs, and with the command stopped the page cannot load. The model, the effort and the sign-in are the terminal's own (`~/.kiso/config.json`, `kiso login`). Without the package installed, `kiso web` prints the install command.
+**Mac app** · *soon.* The same app in its own window, for Apple silicon. Until it is signed, [build it from source](apps/desktop/README.md).
 
-To keep it on the desktop, open the page once and add it as an app: Safari (macOS Sonoma or later), File > Add to Dock; Chrome or Edge (macOS or Linux), Install page as app. The port is fixed, so the app keeps its address; start `kiso web` before opening it. kiso web runs on macOS and Linux; Windows is not supported yet.
+**Phone.** The browser app, laid out for touch. Reach it from your phone with `kiso web --remote` behind `tailscale serve`: [how](docs/web-remote.md).
 
-Sign-in is local: the command opens the page on a one-time code, which the page trades for a session cookie. **A signed-in session is a key to this machine's shell**: whoever holds it can run commands as you. The host listens on 127.0.0.1 only. Settings lists the signed-in browsers and signs out one; `kiso web --revoke-sessions` signs every page out. Either ends that page's streams and refuses its requests; a run it already started continues, and is stopped from another signed-in page. A page signed out signs in again from the command. Deleting `~/.kiso/web.json` also signs every page out, should the command say that file is locked.
+Then connect a model and start in a project folder:
 
-From your phone or another computer: `kiso web --remote https://<name> --remote-user <login>`, behind `tailscale serve` on this machine. Off by default; each device is signed in with a link that works once, appears in Settings, and can be signed out from the computer, which ends what it has open. On a phone the page is laid out for touch: follow a run, answer an approval, send or stop, choose the model and the approval mode. See [web-remote.md](docs/web-remote.md).
+```bash
+kiso login deepseek      # or anthropic / openai / zai
+kiso login chatgpt       # a ChatGPT subscription: a browser sign-in, no key
+kiso login --endpoint https://gateway.example/v1   # a gateway: its key, sent to it alone
+kiso
+```
 
-### Continue a session from anywhere
+<sub>Or try it without installing: `npx @vincemakes/kiso-code`. The first run needs no key: it plays a short scripted demo, so you see the shape before anything is spent. Keys never go in the config file; profiles, effort levels and every other option are in [docs/configuration.md](docs/configuration.md).</sub>
 
-A session is not tied to the window it started in. Start it in the terminal, go on from the phone or the browser, come back to the terminal: leave them all open, and there is no command to hand it over.
+<sub>Not yet: Windows, or a cloud agent that works while your computer is off.</sub>
 
-- **Between turns.** It changes hands when the side that has it is idle: never during a run, an open question or approval, or while a background command runs. Until then the other side says which process has it, and refuses to send.
-- **You see what happened first.** Turns made on the other side are shown before anything new is sent. A line you typed before seeing them comes back to the box.
-- **Both sides need this version.** An older kiso keeps a session until it exits.
+<br>
 
-### Sessions and messages
+<div align="center">
 
-On by default in kiso web (`KISO_WEB_SESSIONS=off` turns it off). Works can reach each other:
+### Every change, in plain sight.
 
-- **`list_sessions` and `message`:** a Work finds the others and writes to one; the message wakes it, and its reply comes back to the sender's address.
-- **`start_session`:** a Work starts another, fresh or as a fork of itself. What you asked for starts at once; anything else is a card you start, do here, or dismiss. The new Work sits under its parent, and the parent hears when it finishes.
+Files, diffs and commits sit beside the conversation.<br>Every step says what it ran and how it ended.
 
-Also in kiso web, on by default: `ask_user`, a question with options in the stream (`KISO_WEB_ASK=off` turns it off). kiso web also asks the npm registry once a day whether a newer release exists, and says so with one small chip above the box on the new-conversation screen (`KISO_NO_UPDATE_CHECK=1`, or the switch in Settings, turns the check off; it never installs anything). Deleting a Work with Works under it asks whether to delete only it, so they move up, or the whole tree.
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/changes-dark.webp"><img src="assets/readme/changes-light.webp" width="100%" alt="Kiso in the browser: the conversation on the left, and beside it the diff of one changed file, src/report.js"></picture>
 
-A Work follows the host that opens it: a session started in the terminal has the sessions tools when it is opened in the web, and loses them when it is opened in the terminal again (the cache is rebuilt once per switch). More in [docs/web-sessions.md](docs/web-sessions.md).
+<br>
 
-<table>
-<tr>
-<td width="50%"><img src="assets/readme/web-messages.png" alt="kiso web: the api-server Work receives a message from the docs-site Work, answers it with the message tool, and states the port its server listens on"></td>
-<td width="50%"><img src="assets/readme/web-card.png" alt="kiso web: a New Work card titled Add a --help flag, with Do it here and Start; in the sidebar, a Work started earlier sits under its parent"></td>
-</tr>
-</table>
+### Kill it. It carries on.
 
-## What it does
+A crash, a closed laptop, a `kill -9`: `kiso resume` continues from the committed prefix on disk.<br>A reply still streaming when it died is regenerated; a command whose outcome is unknown goes to a human, never silently repeated.
 
-### It picks up where it left off
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/resume-dark.webp"><img src="assets/readme/resume-light.webp" width="100%" alt="Kiso after a restart: a card says it stopped while npm run migrate was running, so it may or may not have finished, with Run it again and Skip it"></picture>
 
-After a crash, a `kill -9` or a closed terminal, `kiso resume` continues from the durable committed prefix: generation still streaming when it died is regenerated, and a side effect whose outcome is unknown goes to a human rather than being repeated. In kiso web, the page offers the same choice the moment the host is back.
+<br>
 
-### Long tasks don't overflow
+### Any model you have.
 
-Past half the window (at most 400K), kiso compacts before the next request, and each new summary replaces the last instead of piling up. `/context` shows what fills the window, and `/autocompact` moves the point.
+DeepSeek, Claude, GPT, Z.ai, a ChatGPT subscription or your own gateway.<br>Pick one per conversation, and how hard it thinks.
 
-### It remembers what you told it about a project
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/models-dark.webp"><img src="assets/readme/models-light.webp" width="100%" alt="The model menu in Kiso, listing a DeepSeek, a Claude and a GLM model"></picture>
 
-Say something that outlives the task ("findings are all in /srv/doc", "from now on run the tests before a push", "remember this") and kiso saves a short note for that repository. The next session there, in any worktree of it, starts with the list and reads a note when it matters. Saving does not ask; kiso says so in one line.
+<br>
 
-Notes are plain Markdown files outside the repository, at most 40 of 600 characters each. `kiso memory` lists them and `kiso memory forget <name>` removes one; kiso web shows them under Memory, where you can edit or delete one. kiso saves only what you said, never what it inferred.
+### Answer it from your phone.
 
-### Background tasks
+Follow a run, approve, send or stop.<br>A conversation moves between terminal, browser and phone between turns.
 
-A command still running after its wait is never killed: it becomes a background task, the model is told when it ends, and you can watch or stop it from the status row or the rail.
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-dark.webp"><img src="assets/readme/phone-light.webp" width="100%" alt="Two phones: one shows a conversation in Kiso, the other the list of projects and their conversations"></picture>
 
-### Approval modes
+</div>
 
-`/mode` or `shift+tab` switches; the status row always names the mode.
+<br>
 
-| mode | does |
-|---|---|
-| `default` | reads and read-only shell run; writes, edits and other shell ask |
-| `accept-edits` | `default`, and edits run too (except into `.git/` or `.kiso/`) |
-| `plan` | reads only; everything else is refused |
-| `full-access` | everything runs without asking — a user deny and the floor still hold |
+## And the rest
 
-A mode is one voice in a `deny > allow > ask` chain, so a saved "don't ask again" rule still allows under any mode: switching modes is not a revocation. The rules live in `~/.kiso/extensions/dont-ask-again.mjs`; delete one to be asked again. In every mode, full access included, a destructive command aimed at what cannot be recovered — `/`, your home directory, the workspace root, its `.git`, `~/.ssh` and the like — is refused. The full rules: [docs/cli.md](docs/cli.md).
+- **You see where it goes.** Every turn ends with its input, output, cache hits and speed; every session is a JSONL log you can read. [Usage](docs/usage.md)
+- **Long tasks don't overflow.** Past half the window (at most 400K) it compacts before the next request. [Context](docs/context.md)
+- **Tell it once.** "From now on…" becomes a short note for that project, kept outside the repository. [Memory](docs/features.md#it-remembers-what-you-told-it-about-a-project)
+- **Long commands keep running** as background tasks, never killed; the model is told when they end. [Tasks](docs/features.md#background-tasks)
+- **Asks first.** Four approval modes; a destructive command aimed at your home, the workspace root or its `.git` is refused in every mode. [Modes](docs/features.md#approval-modes)
+- **Plain-file extensions.** An `.mjs` file, no build step; MCP, skills and subagents are built in. [Extensions](docs/extensions.md)
+- **Works talk to each other** in kiso web: one finds another, writes to it, or starts a new one. [Sessions](docs/web-sessions.md)
+- **Small and readable.** A kernel capped at 2,200 lines (2,128 of 2,200 today), a JSONL log per session, and 57 ADRs, each with why. [Design](docs/architecture.md)
+- **Measured.** Each minor release (0.x.0) is benched against the one before it, paired, on the same route. [Bench](bench/README.md)
 
-### Extensions
+`?` shows the keys in a session and `/help` lists the commands. `ctrl+v` attaches the clipboard image on macOS; elsewhere, put the image's path in your message. All of it: [docs/cli.md](docs/cli.md).
 
-An extension is a plain `.mjs` file — no build step. Five ship built in: MCP, skills, subagents, ask and task. Writing your own: [docs/extensions.md](docs/extensions.md).
+<details>
+<summary><b>Approvals and credentials, exactly</b></summary>
+
+<br>
+
+A mode is one voice in a `deny > allow > ask` chain, so a saved "don't ask again" rule still allows under any mode: switching modes is not a revocation. The rules live in `~/.kiso/extensions/dont-ask-again.mjs`; delete one to be asked again. The four modes and the floor: [docs/features.md](docs/features.md#approval-modes).
 
 **Which children are stripped.** The two a model can cause to run — the shell tool and an MCP server started over stdio — lose provider credentials: the known key variables, anything ending `_API_KEY` or `_AUTH_TOKEN`, and every variable a profile names in `apiKeyEnv`. NOT stripped: a subagent's child (it is kiso itself and must reach the model) and the programs you start yourself (`$EDITOR`, the sign-in browser, `kiso update`), which inherit your environment.
 
-## Under the hood
-
-- **Small and inspectable.** The kernel is capped at 2,200 lines (2,128 of 2,200 today); a session is a JSONL log you can read; every design decision is one of 57 ADRs, with why, and when to overturn it.
-- **Measured.** Every release is benched against the one before it, paired, on the same route; the numbers are in [bench/README.md](bench/README.md).
-
-Keys, commands and the status row: [docs/cli.md](docs/cli.md). `?` shows the keys in a session and `/help` lists the commands. `ctrl+v` attaches the clipboard image on macOS; elsewhere, put the image's path in your message.
+</details>
 
 ## Using it
 
@@ -194,6 +154,7 @@ Getting started with the SDK: [docs/getting-started.md](docs/getting-started.md)
 | | |
 |---|---|
 | Start | [cli-quickstart.md](docs/cli-quickstart.md) · [getting-started.md](docs/getting-started.md) |
+| Use | [features.md](docs/features.md) · [web.md](docs/web.md) · [web-remote.md](docs/web-remote.md) · [web-sessions.md](docs/web-sessions.md) |
 | Reference | [cli.md](docs/cli.md) · [configuration.md](docs/configuration.md) · [extensions.md](docs/extensions.md) · [sdk.md](docs/sdk.md) |
 | Design | [durability.md](docs/durability.md) · [context.md](docs/context.md) · [architecture.md](docs/architecture.md) · [kernel-rule.md](docs/kernel-rule.md) · [ADRs](docs/adrs/README.md) |
 | Status | [status.md](docs/status.md) · [bench/README.md](bench/README.md) |
