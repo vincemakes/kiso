@@ -2,10 +2,10 @@
  * What the host asks of main for the model's `browser` tool, and what main answers: a part of messages.ts, which says who may send them.
  */
 
-/** How a page is looked at: its width (when not given, the one it has), how far down, and whether a picture is wanted. */
+/** How a page is looked at: its width and how far down (when not given, the width it has and where it stands), and whether a picture is wanted. */
 export interface View {
 	readonly width?: number;
-	readonly scroll: number;
+	readonly scroll?: number;
 	readonly picture: boolean;
 }
 
@@ -53,6 +53,8 @@ export interface BrowserReply {
 	/** with `ask` on an outside page: what the person's yes is bound to, handed back with the act (stakes.ts) */
 	readonly seal?: string;
 	readonly picture?: Uint8Array;
+	/** with a refusal, the page's own words it names, one to a line: main puts them between an outside page's marks (pages.ts) */
+	readonly quoted?: readonly string[];
 }
 
 /** A process of a command: `started`, when it is known already, is what the system said of it (owner.ts). */

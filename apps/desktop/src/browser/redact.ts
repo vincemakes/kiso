@@ -147,6 +147,9 @@ export function cutTo(text: string, max: number): string {
 	return bytes.length <= max ? text : `${bytes.subarray(0, max).toString().replace(/�+$/, "")}… (cut: ${bytes.length} bytes in all)`;
 }
 
+/** A page's own words on one line of at most `max` bytes, to be quoted. */
+export const oneLine = (text: string, max: number): string => cutTo(text.replace(/\s+/g, " ").trim(), max);
+
 /** The lines, and, when something was taken out of them, that it was. */
 export const withNote = (lines: readonly string[], picture = false): string => {
 	const text = lines.join("\n");

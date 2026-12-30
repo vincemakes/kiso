@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * What a model's tab may load (plan-desktop-browser-2026-12-20, section 4.3). Pure: no Electron here, so every rule is tested without it
  * (scripts/checks/policy.mjs). tabs.ts asks `decideRequest` for every request of a model's partition, each redirect hop included,
@@ -103,3 +105,7 @@ export function decidePersonRequest(request: RequestFacts, kisoPorts: ReadonlySe
 export function checkEntry(url: string, context: PolicyContext): Decision {
 	return decideRequest({ url, resourceType: "mainFrame" }, context);
 }
+
+/** A partition's name from a kiso session id: the id itself when it is short and plain, else a hash of all of it, after a mark that no
+ *  plain id has. So two ids never share a store. */
+export const safeKey = (key: string): string => (/^[A-Za-z0-9_-]{1,64}$/.test(key) ? key : `~${createHash("sha256").update(key).digest("hex")}`);

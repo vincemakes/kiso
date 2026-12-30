@@ -125,6 +125,15 @@ test("a look that names no width asks for none: the page keeps its own", async (
 	assert.deepEqual(t.told.at(-1).call, { op: "look", page: "t1", allowed: false, scroll: 5, picture: true });
 });
 
+test("a look that names no scroll asks for none: the page stays where it stands; an open starts at the top", async () => {
+	const t = made();
+	await t.run({ action: "look", page: "t1" });
+	assert.deepEqual(t.told.at(-1).call, { op: "look", page: "t1", allowed: false, picture: true });
+	await t.run({ action: "open", target: PORT });
+	assert.equal(t.told.at(-1).call.scroll, 0);
+	assert.match(PARAMETERS.properties.scroll.description, /where the page stands for `look`/);
+});
+
 test("a file is opened at its server's address; one that is not to be is refused in words", async () => {
 	const t = made();
 	await t.run({ action: "open", target: "a.html", width: 390 });
