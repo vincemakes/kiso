@@ -31,6 +31,8 @@ extension Look {
 		return ranges.last
 	}
 
+	static func hidden(minimised: Bool, target: [String: Any]?, above: [[String: Any]], me: pid_t) -> Bool { false }   // red: to be written
+
 	static func facts(_ elements: [Int: Held], default button: AXUIElement?, size: CGSize?) -> [String: Any] {
 		let index = button.flatMap { b in elements.keys.sorted().first { CFEqual(elements[$0]!.element, b) } }
 		return ["default_button": index ?? NSNull(), "window_size": size.map { [Double($0.width), Double($0.height)] } ?? NSNull()]

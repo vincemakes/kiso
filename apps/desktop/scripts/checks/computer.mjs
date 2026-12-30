@@ -821,6 +821,38 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(readFileSync(join(helper, "Behind.swift"), "utf8"), /"_AXUIElementGetWindow"/, "looked up at run time with the other private calls");
 });
 
+// a hidden window (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for a window that is minimised,
+// on another Space or fully covered (lab-occl: an outline with no fields, an old picture); a look says so. Fully covered is one
+// window above that holds the whole frame, opaque by its alpha, on the windows' layer, not Kiso Computer's own; a transparent one,
+// one that covers part, or two that cover it between them are no cover (Chromium's own check takes one window too)
+test("the engine's hidden window: minimised, on another Space, or held whole by one opaque window above; never where it cannot be told", () => {
+	const { out, status } = compiled(`${expectations}
+func w(pid: Int32 = 8, layer: Int = 0, alpha: Double = 1, x: CGFloat = 0, y: CGFloat = 0, width: CGFloat = 800, height: CGFloat = 600, on: Bool = true) -> [String: Any] {
+	[kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha, kCGWindowIsOnscreen as String: on,
+	 kCGWindowBounds as String: ["X": x, "Y": y, "Width": width, "Height": height] as [String: CGFloat]]
+}
+let t = w(pid: 7, x: 100, y: 100), me: pid_t = 99
+expect(Look.hidden(minimised: true, target: t, above: [], me: me), "minimised")
+expect(Look.hidden(minimised: false, target: w(pid: 7, on: false), above: [], me: me), "not on screen: another Space")
+expect(!Look.hidden(minimised: false, target: t, above: [], me: me), "nothing above: shown")
+expect(!Look.hidden(minimised: false, target: nil, above: [w(x: 0, y: 0, width: 2000, height: 2000)], me: me), "the window unread: not said")
+expect(!Look.hidden(minimised: false, target: [kCGWindowIsOnscreen as String: true], above: [w(x: 0, y: 0, width: 2000, height: 2000)], me: me), "its frame unread: not said")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100)], me: me), "one window on the same frame")
+expect(Look.hidden(minimised: false, target: t, above: [w(x: 80, y: 60, width: 900, height: 700)], me: me), "one larger window round it")
+expect(Look.hidden(minimised: false, target: t, above: [w(pid: 7, x: 100, y: 100)], me: me), "a window of the same app (a browser's twins)")
+expect(!Look.hidden(minimised: false, target: t, above: [w(alpha: 0.6, x: 100, y: 100)], me: me), "a transparent window: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, height: 599)], me: me), "one point row short: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400), w(x: 500, y: 100, width: 400)], me: me), "two side by side: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(pid: 99, x: 0, y: 0, width: 2000, height: 2000)], me: me), "Kiso Computer's own window: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(layer: 25, x: 0, y: 0, width: 2000, height: 2000)], me: me), "a window off the windows' layer: no cover")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 13, out);
+	assert.match(readFileSync(join(helper, "Window.swift"), "utf8"), /out\["hidden"\] = hidden\(window\)/, "every look says it");
+});
+
 // the picture's size (C, 2026-12-30): a picture in a tool's answer over the model's limits is refused, not shrunk, on the standard
 // tier (at most 1,568 px on its long edge and 1,568 cells of 28 px), and 1,600 px wide was over it; one budget by default, main's if
 // it sends one, and the points and the comparison of a point's surroundings read the picture's own scale
