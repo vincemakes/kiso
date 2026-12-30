@@ -26,7 +26,7 @@ enum Lab {
 	/// A lab call riding on a point's proof: the typist, or the self-test; nil for a point itself.
 	static func act(_ proof: Set<String>, page: Page) -> [String: Any]? {
 		noCheck = proof.contains("nocheck")
-		if proof.contains("typist") { return LabTypist.start() }
+		if let t = proof.first(where: { $0.hasPrefix("typist") }) { return LabTypist.start(Int(t.dropFirst(6)) ?? 200) }   // typist<N>: N letters
 		if proof.contains("warmed") { return ["ok": true, "warmed": warmed] }   // what the last warm-up saw; nothing sent
 		if proof.contains("statewatch") { watch(page) }   // and the call goes on as it would
 		// how long the focus record is given before a point's events: wait<ms> in the proof, else as shipped
@@ -73,10 +73,10 @@ extension Lab {
 /// receiver (or its second build) is the front app; anything else in front stops it at once. Never named by the model's tool.
 enum LabTypist {
 	static let keys: [(Character, CGKeyCode)] = [("a", 0), ("s", 1), ("d", 2), ("f", 3), ("h", 4), ("g", 5), ("z", 6), ("x", 7), ("c", 8), ("v", 9), ("b", 11), ("q", 12), ("w", 13), ("e", 14), ("r", 15), ("y", 16), ("t", 17), ("o", 31), ("u", 32), ("i", 34), ("p", 35), ("l", 37), ("j", 38), ("k", 40), ("n", 45), ("m", 46)]
-	static func start() -> [String: Any] {
+	static func start(_ count: Int) -> [String: Any] {
 		let sent = keys.map { String($0.0) }
 		Thread.detachNewThread {
-			for i in 0..<200 {
+			for i in 0..<min(max(count, 0), 200) {
 				guard ["test.kiso-lab.receiver", "test.kiso-lab.receiver2"].contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") else { NSLog("typist stopped at %d", i); return }
 				let k = keys[i % keys.count].1
 				for down in [true, false] { if let e = CGEvent(keyboardEventSource: nil, virtualKey: k, keyDown: down) { e.flags = []; e.post(tap: .cghidEventTap) } }
