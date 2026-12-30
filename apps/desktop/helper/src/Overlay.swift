@@ -26,6 +26,7 @@ final class Overlay {
 		Seam.blocked = { o.refusal(page: $0) }
 		Seam.looked = { o.looked(page: $0, stopped: $1) }
 		Seam.hand = { o.hand(page: $0) }
+		Hand.watch()
 	}
 
 	enum Holder: String { case agent, human }
@@ -119,7 +120,7 @@ final class Overlay {
 	/// the person's hand on the page's window (Hand.swift): taken, as if Take over were pressed; true then
 	func hand(page: Int) -> Bool {
 		lock.lock(); let s = states[page]; lock.unlock()
-		guard let s, s.holder == .agent, Hand.now(s.pid, s.windowId) else { return false }
+		guard let s, s.holder == .agent, Hand.now(page, s.pid, s.windowId) else { return false }
 		pressed(page, "take")
 		return true
 	}
