@@ -190,7 +190,7 @@ async function main(): Promise<void> {
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
 	const icon = join(helperHome(), "Contents/Resources/icon.icns");
 	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1");
-	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
+	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, held: held.holders, present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);
 	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup() }, { settings: () => held.settings(() => computer?.grants()), turn: async (on) => (choose(on), held.settings(() => computer?.grants())) });

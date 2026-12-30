@@ -122,10 +122,10 @@ function helperDouble(answers = {}, state = {}) {
 }
 
 /** The host's half and main's, joined as the app joins them; `asked` is the person's answer to a card. */
-function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders() } = {}) {
+function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders(), held } = {}) {
 	const helper = helperDouble(answers, state);
 	const opened = [], told = [];
-	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), open: async (args) => void opened.push(args) });
+	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), ...(held !== undefined ? { held } : {}), open: async (args) => void opened.push(args) });
 	const tools = new ComputerTools((m) => m.type === "computer" && void use.answer(m.work, m.call).then((r) => tools.answer(m.id, r)));
 	const ext = tools.for(work(tier, at));
 	const step = async (input, id = `c${helper.calls.length}`) => {
@@ -618,6 +618,20 @@ test("nobody at the Mac, or a run followed from elsewhere: a new app is refused 
 	assert.notEqual(r.verdict, "ask");
 	assert.match(r.result.content, /only a person at this Mac can allow it/);
 	assert.ok(!w.helper.calls.some((c) => c.call === "grant" || c.call === "open"));
+});
+
+test("a window the person took over stays theirs: a fresh `open` of its app is refused as a taken page is, and so is closing it", async () => {
+	const holders = {}, w = wired({ held: (work) => (work === "w" ? holders : {}) });
+	await w.step({ action: "open", app: "Numbers" });
+	holders.a7 = "human"; // Take over on the bar (hold.ts hears it)
+	const taken = "Nothing was done: the person has taken this window over; wait until they give it back, or ask them in your reply.";
+	assert.equal((await w.step({ action: "open", app: "numbers" })).result.content, taken, "the words a taken page already gets");
+	assert.equal((await w.step({ action: "open", app: "com.apple.iWork.Numbers" })).result.content, taken, "by its bundle id too");
+	assert.equal(w.helper.calls.filter((c) => c.call === "open").length, 1, "no new page on the person's window");
+	assert.equal((await w.step({ action: "close", page: "a7" })).result.content, taken, "nor is their page closed under them");
+	assert.equal(w.helper.calls.some((c) => c.call === "close"), false);
+	holders.a7 = "agent"; // Return control
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7 of Numbers/, "given back, it opens again");
 });
 
 test("taking an app back ends its grant and pages at once, in the helper", async () => {

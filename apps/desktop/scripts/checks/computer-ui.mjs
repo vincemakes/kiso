@@ -157,6 +157,7 @@ test("main adds each app's icon and who holds each page; the bar's Stop stops th
 	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
 	await w.settle();
 	assert.deepEqual(w.sent.at(-1).held, { a3: "human" }, "Take over on the bar is told to the page");
+	assert.deepEqual(w.h.holders("w"), { a3: "human" }, "and main's use.ts reads it");
 	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "stop" });
 	await w.settle();
 	assert.deepEqual(w.stops, ["w"]);

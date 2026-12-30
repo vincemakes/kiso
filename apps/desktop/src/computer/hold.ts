@@ -13,6 +13,8 @@ export interface Holds {
 	/** what goes to kiso's page: the tool's event with the icons and holders added */
 	tell(event: TabEvent): void;
 	show(work: string, page: string): Promise<void>;
+	/** who holds each page of a conversation: use.ts refuses to open a new page on an app the person took over */
+	holders(work: string): Readonly<Record<string, "agent" | "human">>;
 	/** Settings' rows: on now, on at the next start, the permissions (when the helper runs), and the apps allowed now */
 	settings(grants: () => readonly { work: string; app: string; bundle: string; level: "look" | "use" }[] | undefined): Promise<object>;
 }
@@ -69,6 +71,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 			const allowed = await Promise.all((grants() ?? []).map(async (g) => ({ ...g, ...((i) => (i === undefined ? {} : { icon: i }))(await icons.get(g.bundle)) })));
 			return { on, next: next(), ...(s !== undefined ? { permitted: s["accessibility"] === true && s["screenRecording"] === true } : {}), ...(on ? { allowed } : {}) };
 		},
+		holders: (work) => held.get(work) ?? {},
 		// the person asked for it: the app's window comes to the front
 		show: async (work, page) => void (await helper?.call({ call: "overlay", conversation: work, page: Number(page.slice(1)), show: true })),
 	};
