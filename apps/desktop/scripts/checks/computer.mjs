@@ -111,6 +111,19 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	const s = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false };
 	for (const x of [s, { ...s, windows: 2 }, { ...s, password: true }, { ok: true, window: null, windows: 0 }]) assert.deepEqual(lit(false, x, "override"), { now: null, done: 0 }, JSON.stringify(x));
 	assert.deepEqual(lit(true, s, "override"), { now: null, done: 5 }, "allowed: every step ticked");
+	// each permission's page by its real name on that system; the person is "away" only on a page that really is another one: on 27.3
+	// Accessibility is a page of its own, and not the one asked for
+	const { pageOf } = await import("../../dist/computer/place.js");
+	assert.equal(stepsFor("screenRecording", "override").page, "Screen & System Audio Recording");
+	assert.deepEqual(["override", "control", "list"].map((e) => pageOf("Screen & System Audio Recording", {}, e)), ["screenRecording", "screenRecording", "screenRecording"], "this title is the Screen Recording page");
+	assert.deepEqual(["System & App Protection Override", "Accessibility", "Device Control and Data Access"].map((t) => pageOf(t, {}, "override")), ["accessibility", "other", "other"], "27.3");
+	assert.deepEqual(["Device Control and Data Access", "Accessibility"].map((t) => pageOf(t, {}, "control")), ["accessibility", "other"], "27.0 to 27.2");
+	assert.deepEqual(["Accessibility", "System & App Protection Override"].map((t) => pageOf(t, {}, "list")), ["accessibility", "other"], "26 and before");
+	// the two ticks say what each permission gives, the same on every system: a page's name would send people to the wrong page
+	const html = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
+	assert.ok(html.includes('<span id="p-accessibility">Click and type</span><span id="p-screenRecording">See windows</span>'));
+	assert.match(html, /ol li\{[^}]*text-wrap:pretty/, "no word alone on a step's last line");
+	assert.match(html, /\.end ol,\.end #hint\{display:none\}/, "at the end, the message alone: no done steps under it");
 	// the app is named by its one constant wherever the person reads it (the rename to Kiso Computer Use changes it once, everywhere)
 	assert.equal(NAME, "Kiso Computer");
 	const words = JSON.stringify([...["list", "control", "override"].flatMap((e) => ["accessibility", "screenRecording"].map((p) => stepsFor(p, e)))]);

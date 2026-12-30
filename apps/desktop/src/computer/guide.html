@@ -8,7 +8,7 @@
 body{font:13px/1.45 -apple-system,"SF Pro Text",sans-serif;color:#1b1c20;--card:#fff;--soft:#f0f1f4;--mute:#62656f;--next:linear-gradient(#3b3d45,#1b1c20);--on-next:#fff;--dot:#d3d5dc;--now:#1b1c20;--glass:rgba(255,255,255,.86)}
 @media (prefers-color-scheme:dark){body{color:#f2f2f5;--card:#232428;--soft:#34353a;--mute:#a3a5ad;--next:linear-gradient(#fafafc,#dcdde2);--on-next:#1b1c20;--dot:#4a4c53;--now:#f2f2f5;--glass:rgba(40,41,46,.86)}}
 section{display:none;position:absolute;inset:0}body.card #card,body.bar #bar,body.ghost #ghost,body.steps #steps{display:block}
-#card .c{position:absolute;left:30px;top:30px;width:400px;min-height:330px;border-radius:24px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.1),0 18px 40px rgba(22,26,38,.18);text-align:center;padding:30px 34px}
+#card .c{position:absolute;left:30px;top:30px;width:400px;min-height:330px;border-radius:24px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.12),0 8px 20px rgba(22,26,38,.16);text-align:center;padding:30px 34px}
 #card img{width:92px;height:92px}#card h2{font-size:19px;font-weight:600;margin:10px 0 8px}#card p{color:var(--mute);font-size:13.5px;line-height:1.55;white-space:pre-line}
 .btns{display:flex;gap:10px;justify-content:center;margin-top:24px}button{font:inherit;font-size:13.5px;border:0;padding:9px 20px;border-radius:12px;color:inherit;background:var(--soft);cursor:default}
 button.next{color:var(--on-next);background:var(--next)}button:focus-visible{outline:2px solid #2f6bff;outline-offset:2px}
@@ -23,17 +23,17 @@ button.next{color:var(--on-next);background:var(--next)}button:focus-visible{out
 #ok{position:absolute;left:58px;top:54px;width:22px;height:22px;border-radius:50%;background:#22a45d;display:grid;place-items:center;box-shadow:0 0 0 2.5px var(--card);transform:scale(0);transition:transform .5s cubic-bezier(.3,1.6,.5,1)}
 .finished #ok{transform:scale(1)}.finished .dots{opacity:0}
 #way{position:absolute;left:0;top:0;width:64px;height:64px;opacity:0;filter:drop-shadow(0 8px 14px rgba(22,26,38,.18))}
-#steps .s{position:absolute;left:10px;right:10px;top:10px;border-radius:20px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.12),0 16px 36px rgba(22,26,38,.2);padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px}
+#steps .s{position:absolute;left:16px;right:16px;top:12px;border-radius:20px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.14),0 5px 14px rgba(22,26,38,.16);padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px}
 .top{display:flex;align-items:center;gap:9px}.top img{width:26px;height:26px}.top b{flex:1;font-size:13px;font-weight:600}.top span{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
 #page{font-size:15.5px;font-weight:600;line-height:1.3}.perms{display:flex;gap:6px;flex-wrap:wrap}.perms span{font-size:11.5px;padding:3px 9px 3px 7px;border-radius:20px;background:var(--soft);color:var(--mute);display:inline-flex;gap:5px;align-items:center}
 .perms span::before{content:"";width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--dot)}.perms span.ok{color:inherit}.perms span.ok::before{box-shadow:none;background:#22a45d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2 5.1 8.3 9 3.9' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
-ol{list-style:none;padding:0;display:flex;flex-direction:column;gap:2px}ol li{display:flex;gap:10px;padding:7px 8px;border-radius:11px;font-size:13px;line-height:1.4;transition:background .3s}
+ol{list-style:none;padding:0;display:flex;flex-direction:column;gap:2px}ol li{display:flex;gap:10px;padding:7px 8px;border-radius:11px;font-size:13px;line-height:1.4;text-wrap:pretty;transition:background .3s}
 ol li i{flex:none;width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--dot);display:grid;place-items:center;font:600 11px/1 -apple-system,sans-serif;font-style:normal;color:var(--mute)}
 ol li.now{background:var(--soft);font-weight:600}ol li.now i{box-shadow:none;background:var(--now);color:var(--card)}
 ol li.ok{color:var(--mute)}ol li.ok i{box-shadow:none;background:#22a45d;color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2 5.1 8.3 9 3.9' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:13px;background-position:center;background-repeat:no-repeat}
 #hint{font-size:11.5px;color:var(--mute);line-height:1.4;padding:0 8px}#hint:empty,#aside[hidden]{display:none}
 #aside{border-radius:12px;padding:9px 11px;background:var(--soft);font-size:12.5px;line-height:1.4}#aside b{display:block;font-size:13px}#aside small{color:var(--mute)}
-.done ol,.done #hint{opacity:.55}
+.done ol,.done #hint{opacity:.55}.end ol,.end #hint{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <body>
@@ -54,7 +54,7 @@ ol li.ok{color:var(--mute)}ol li.ok i{box-shadow:none;background:#22a45d;color:t
 <section id="steps" role="status" aria-live="polite"><div class="s">
 	<div class="top"><img data-logo alt=""><b id="name"></b><span id="count"></span></div>
 	<div id="page"></div>
-	<div class="perms"><span id="p-accessibility">Accessibility</span><span id="p-screenRecording">Screen Recording</span></div>
+	<div class="perms"><span id="p-accessibility">Click and type</span><span id="p-screenRecording">See windows</span></div>
 	<div id="aside" hidden><b></b><small></small></div>
 	<ol id="list"></ol>
 	<div id="hint"></div>
@@ -106,6 +106,8 @@ window.kiso = {
 		$("aside").querySelector("b").textContent = aside?.[0] ?? "";
 		$("aside").querySelector("small").textContent = aside?.[1] ?? "";
 		$("steps").classList.toggle("done", done >= steps.length);
+		// the end (both allowed, or the last Allow): the message alone, no done steps under it
+		$("steps").classList.toggle("end", done >= steps.length && aside !== null);
 		$("steps").setAttribute("aria-label", `${page}: ${now === null ? "" : steps[now]}`);
 	},
 	way(p) { path = p; started = performance.now(); },

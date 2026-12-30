@@ -55,8 +55,10 @@ export function barWords(step: Step | "finish", n: number): [string, string] {
 /** Kiso Computer's part (its `guide` call, Drag.swift): its drag from the bar, how one ended, Settings' window title, the first picture. */
 export type GuideState = { ok?: boolean; drag?: string; ended?: string; page?: string | null; picture?: string | null };
 /** Settings' page by its title, in the Mac's language (one seen just after the guide opened a page is that page's); null before Accessibility. */
-export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}): Step | "other" | null =>
-	typeof title !== "string" || title === "" ? null : ((Object.keys(known) as Step[]).find((k) => known[k] === title) ?? (/accessibility/i.test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other"));
+export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}, era: Era = "list"): Step | "other" | null =>
+	typeof title !== "string" || title === "" ? null : ((Object.keys(known) as Step[]).find((k) => known[k] === title) ?? (ACCESS[era].test(title) ? "accessibility" : /recording/i.test(title) ? "screenRecording" : "other"));
+/** The first permission's page on each system (on 27.3 Accessibility is another page, not the one asked for). */
+const ACCESS: Record<Era, RegExp> = { list: /accessibility/i, control: /device control/i, override: /protection override/i };
 const PAGE = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
 /** What the bar says besides its step: the sheet macOS shows after the add, the person on another page, the first picture's question. */
 export type Aside = "sheet" | "away" | "picture" | "plus" | "finder";
@@ -86,7 +88,7 @@ const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
 export type Steps = { page: string; steps: readonly string[]; note?: string };
 /** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */
 export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
-	if (p === "screenRecording") return { page: "Screen Recording", steps: SWITCH };
+	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: SWITCH };
 	if (era !== "override") return { page: era === "list" ? "Accessibility" : "Device Control and Data Access", steps: SWITCH };
 	return {
 		page: "System & App Protection Override",
