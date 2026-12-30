@@ -2,8 +2,9 @@
 // (BrowserAccessibility::AccessibilityPerformAction has no case for kReplaceSelectedText) and still answers success, so the text
 // goes by the value: the whole value with the text spliced in at the selection, written once, done only once it holds. Only a real
 // <input> or <textarea> is written: a contenteditable can show the same roles, and its value write is setInnerText, which would
-// replace a document with no input event. Chromium answers a range's bounds only in such a field or in text (frameForRange), so
-// that answer is the proof; anything not proven is refused with nothing sent. Known cost: the write is no undo step of the field's.
+// replace a document with no input event. The proof is the platform tree: Chromium hides a real field's children (AXNode::IsLeaf)
+// and never a contenteditable's, so only a field with no children is written; anything not proven is refused with nothing sent.
+// A range's bounds prove nothing: on F every element answered them. Known cost: the write is no undo step of the field's.
 import AppKit
 import ApplicationServices
 import Foundation
@@ -55,15 +56,13 @@ enum Web {
 	/// The present set's own guard: a Chromium element that is editable and not proven an atomic field is never written by value.
 	static func presentSetRefused(chromium: Bool, editable: Bool, atomic: Bool) -> Bool { chromium && editable && !atomic }
 
-	/// A real input or textarea: a range's bounds, which Chromium gives only in one (or in text).
+	/// A real input or textarea: a leaf, its children read and none. An empty contenteditable is a leaf too, and nothing tells it from
+	/// an empty field: an empty leaf is refused (the lead to choose).
 	static func atomic(_ e: AXUIElement) -> Bool {
-		var r = CFRange(location: 0, length: 0), rect = CGRect.null
-		var out: CFTypeRef?
-		guard let range = AXValueCreate(.cfRange, &r),
-			AXUIElementCopyParameterizedAttributeValue(e, kAXBoundsForRangeParameterizedAttribute as CFString, range, &out) == .success,
-			let out, CFGetTypeID(out) == AXValueGetTypeID(), AXValueGetValue(out as! AXValue, .cgRect, &rect) else { return false }
-		return !rect.isNull
+		let (kids, r) = AX.get(e, kAXChildrenAttribute)
+		return atomic(children: r == .success ? (kids as? [AXUIElement])?.count : nil, role: AX.get(e, kAXRoleAttribute).0 as? String ?? "", empty: (AX.get(e, kAXValueAttribute).0 as? String ?? "").isEmpty)
 	}
+	static func atomic(children: Int?, role: String, empty: Bool) -> Bool { children == 0 && !empty }
 
 	/// The value to write, or why nothing may be. `whole`: the text replaces the value (set); else it goes in at the selection, whose
 	/// edges must fall between characters (UTF-16, as Accessibility counts), and the value must be read whole.

@@ -58,7 +58,7 @@ extension Lab {
 			if ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor"].contains(role) || n.contains("AXEditableAncestor") {
 				let v = AX.get(e, kAXValueAttribute).0
 				out.append(["role": role, "label": AX.get(e, kAXDescriptionAttribute).0 as? String ?? AX.get(e, kAXTitleAttribute).0 as? String ?? "",
-					"chromium": n.contains("ChromeAXNodeId"), "editable": n.contains("AXEditableAncestor"), "place": "\(Web.place(e))", "place_ms": { let t = Date(); _ = Web.place(e); return Int(Date().timeIntervalSince(t) * 1000) }(), "atomic": Web.atomic(e),
+					"chromium": n.contains("ChromeAXNodeId"), "editable": n.contains("AXEditableAncestor"), "place": "\(Web.place(e))", "place_ms": { let t = Date(); _ = Web.place(e); return Int(Date().timeIntervalSince(t) * 1000) }(), "atomic": Web.atomic(e), "children": { let (k, r) = AX.get(e, kAXChildrenAttribute); return r == .success ? "\((k as? [AXUIElement])?.count ?? -1)" : "error \(r.rawValue)" }(),
 					"settable": AX.settable(e, kAXValueAttribute), "count": (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue ?? -1,
 					"value_type": v.map { String(describing: type(of: $0)) } ?? "none", "value_len": ((v as? String) as NSString?)?.length ?? -1])
 			}
