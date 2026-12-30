@@ -340,9 +340,13 @@ export class ComputerUse {
 		void this.#link?.then((l) => void ("call" in l && l.call({ call: "stop", conversation: work })));
 	}
 
-	/** The permission guide, from the page's Turn on: true once both permissions are on. */
-	setup(): Promise<boolean> {
-		return this.#o.permit(async () => ((l) => ("call" in l ? { call: l.call, closed: l.closed, close: () => undefined } : l))(await this.#connect()));
+	/** The permission guide, from the page's Turn on: true once both permissions are on. A helper started before Screen Recording was
+	 *  turned on may go on without it (the person chose Later in macOS's Quit & Reopen): it is closed, and the next call starts afresh. */
+	async setup(): Promise<boolean> {
+		const before = (await this.#call({ call: "status" }))["screenRecording"] === true, link = this.#link;
+		const done = await this.#o.permit(async () => ((l) => ("call" in l ? { call: l.call, closed: l.closed, close: () => undefined } : l))(await this.#connect()));
+		if (done && !before && link !== undefined && this.#link === link) void link.then((l) => "call" in l && l.close());
+		return done;
 	}
 
 	/** What the person chose on the card of an `open` being asked about, before its yes: Allow in this conversation (`use`) or Look

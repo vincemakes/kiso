@@ -669,6 +669,23 @@ test("without the two permissions the guide is shown, and nothing is sent until 
 	assert.ok(!w.helper.calls.some((c) => c.call === "grant" || c.call === "open"));
 });
 
+test("Screen Recording turned on in the guide: the helper started before it is closed once, so the next call starts a fresh one", async () => {
+	const run = async (recording, done, { ends = false } = {}) => {
+		let end;
+		const w = wired({ answers: { status: () => ({ ok: true, accessibility: true, screenRecording: recording }) }, permit: async (connect) => (await connect(), ends && (end(), await new Promise((r) => setTimeout(r, 0))), done) });
+		let closes = 0;
+		w.helper.link.close = () => void closes++;
+		w.helper.link.closed = new Promise((r) => (end = r));
+		assert.equal(await w.use.setup(), done);
+		await new Promise((r) => setTimeout(r, 0));
+		return closes;
+	};
+	assert.equal(await run(false, true), 1, "off, then on in the guide: closed once");
+	assert.equal(await run(true, true), 0, "on from the start: never closed");
+	assert.equal(await run(false, false), 0, "the guide not finished: never closed");
+	assert.equal(await run(false, true, { ends: true }), 0, "macOS ended it already (Quit & Reopen): nothing more");
+});
+
 test("a yes covers one step, once, for two minutes: a stale snapshot spends it, and a later yes is asked again", async () => {
 	let stale = true;
 	const w = wired({ answers: { click: (r) => (r.target === 1 && stale ? { ok: false, error: "STALE_SNAPSHOT", why: "changed" } : { ok: true, effect: "pressed" }) } });
