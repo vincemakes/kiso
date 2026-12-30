@@ -42,21 +42,26 @@ test("Kiso Computer asks macOS for a permission in one place only: the guide's a
 	assert.match(guideJs, /asked\.has\(step\)/, "once a permission, a guide");
 });
 
-test("after macOS's question the guide waits for it, then follows the page macOS opened; after a Deny it opens the page, where the row is", async () => {
-	const { afterQuestion } = await import("../../dist/computer/place.js");
-	const run = (answers) => { let w = 0, said; for (const a of answers) [said, w] = afterQuestion(w, a); return said; };
-	const up = { question: true, window: false }, gone = { question: false, window: false }, page = { question: false, window: true };
-	assert.equal(run(Array(600).fill(up)), "wait", "a question read for a minute is still waited for: never 'closed'");
-	assert.equal(run([up, page]), "here", "Open System Settings: macOS opens the page; the guide does not open it again");
-	assert.equal(run([up, ...Array(14).fill(gone)]), "wait", "answered, the page may take a moment");
-	assert.equal(run([up, ...Array(15).fill(gone)]), "open", "Deny: no page after 1.5 s, so the guide opens it, and the row is there");
-	// the step that holds then is the list's ("Turn on Kiso Computer in the list"), with the question's step ticked: no new words
-	const { stepsFor, NAME, questionDone } = await import("../../dist/computer/place.js");
+test("after macOS's question the guide waits for it to come and go, then opens the page itself; a question never shown starts at the list", async () => {
+	const { afterQuestion, stepsFor, NAME, questionDone } = await import("../../dist/computer/place.js");
+	// one answer a 100 ms: whether macOS's question is on screen. No window is read: System Settings may be open from the step before
+	const run = (answers) => { let w = { seen: false, ticks: 0 }, said; for (const q of answers) [said, w] = afterQuestion(w, q); return said; };
+	assert.equal(run([...Array(6).fill(false)]), "wait", "the question 600 ms late (Settings open from Accessibility): still waited for, nothing ticked");
+	assert.equal(run([...Array(6).fill(false), ...Array(600).fill(true)]), "wait", "a question read for a minute is still waited for");
+	assert.equal(run([...Array(6).fill(false), true, true, false]), "asked", "answered (Open System Settings or Deny, alike): the guide opens the page");
+	assert.equal(run(Array(29).fill(false)), "wait");
+	assert.equal(run(Array(30).fill(false)), "none", "no question in 3 s (macOS shows it once an app): the page all the same");
+	// asked: the question's step ticked, the list's holds; none: the question's step is not true, so the card starts at the list
 	for (const [p, e] of [["screenRecording", "override"], ["accessibility", "list"]]) {
 		assert.equal(stepsFor(p, e).steps[questionDone], `Turn on ${NAME} in the list`, `${p}, ${e}`);
 		assert.match(stepsFor(p, e).steps[0], /^In macOS's question, click Open System Settings, not Deny$/);
 	}
 	assert.equal(questionDone, 1);
+	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
+	assert.match(guideJs, /said === "none" \? questionDone : 0/, "no question: the steps from the list's");
+	const wait = guideJs.slice(guideJs.indexOf('if (kind === "question")'), guideJs.indexOf('said === "none" ? questionDone'));
+	assert.ok(wait.includes("afterQuestion(w, q != null)") && !wait.includes('call: "settings"'), "the question's wait reads no System Settings window");
+	assert.ok(guideJs.indexOf('said === "none" ? questionDone') < guideJs.indexOf("await open();"), "then the page is opened, whatever was answered");
 });
 
 test("the guide's helper ended half way (macOS's Quit & Reopen) is connected again, and the guide ends done with the grant seen", async () => {

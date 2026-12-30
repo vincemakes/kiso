@@ -94,14 +94,17 @@ export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
 /** What the guide's one ask of a permission does on this system (ADR-0071 §3a): macOS's own question (Screen Recording everywhere;
  *  Accessibility up to 26), none on 27.3 (it lists the app under +), and none sent in 27.0 to 27.2, where its effect is not known. */
 export const asks = (step: Exclude<Step, "done">, era: Era): "question" | "quiet" | null => (step === "screenRecording" || era === "list" ? "question" : era === "override" ? "quiet" : null);
-/** While macOS's question is up, the guide waits, however long it is read; answered, macOS opens the page on Open System Settings.
- *  No page 1.5 s after the answer is a Deny: the guide opens the page itself, where the row now is, switch off. One answer a 100 ms. */
-export function afterQuestion(gone: number, s: { question: boolean; window: boolean }): ["wait" | "here" | "open", number] {
-	if (s.question) return ["wait", 0];
-	if (s.window) return ["here", 0];
-	return gone + 1 >= 15 ? ["open", gone + 1] : ["wait", gone + 1];
+/** macOS's question, one answer a 100 ms: waited for to come (3 s at most: macOS shows it once an app, so a second guide may get
+ *  none), then for as long as it is read. Answered either way, or never shown, the guide opens the page itself (if macOS opened it
+ *  too, it is the same page). No window is read: System Settings may be open from the step before. */
+export type Asked = { seen: boolean; ticks: number };
+export function afterQuestion(w: Asked, question: boolean): ["wait" | "asked" | "none", Asked] {
+	if (question) return ["wait", { seen: true, ticks: 0 }];
+	if (w.seen) return ["asked", w];
+	return w.ticks + 1 >= 30 ? ["none", { seen: false, ticks: w.ticks + 1 }] : ["wait", { seen: false, ticks: w.ticks + 1 }];
 }
-/** After the question, answered either way, its step is ticked and the list's step holds: no new words for a Deny. */
+/** After the question, answered either way, its step is ticked and the list's step holds: no new words for a Deny. With no question
+ *  its step is not true, so the card starts at the list's. */
 export const questionDone = 1;
 export const paneOf = (p: Exclude<Step, "done">): string => (p === "accessibility" ? "Privacy_Accessibility" : "Privacy_ScreenCapture");
 

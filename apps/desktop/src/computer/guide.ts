@@ -98,9 +98,9 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 
 	// the card: the permission's page by its name on this system, its steps, the two ticks, and one aside when there is one
 	// (Screen Recording's tick waits for the answer to macOS's one more question, at the first picture)
-	const draw = async (step: Exclude<Step, "done">, aside: [string, string] | null, done = 0, asking = false): Promise<void> => {
+	const draw = async (step: Exclude<Step, "done">, aside: [string, string] | null, done = 0, asking = false, from = 0): Promise<void> => {
 		const s = stepsFor(step, era), at = Math.min(n, n - left(perms) + 1);
-		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} / ${n}`, page: s.page, steps: s.steps, note: s.note ?? "", now: null, done, perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !asking }, aside })})`);
+		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} / ${n}`, page: s.page, steps: s.steps.slice(from), note: s.note ?? "", now: null, done, perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !asking }, aside })})`);
 	};
 	const fit = async (win: Settings["window"] | undefined): Promise<void> => {
 		if (win == null) return;
@@ -116,24 +116,26 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 		// the one ask of this permission, before the page opens, as the page may read its list only then (ADR-0071 §3a)
 		const kind = asked.has(step) ? null : asks(step, era);
 		if (kind !== null) (asked.add(step), await guided({ ask: step }));
-		let done = 0;
+		let done = 0, from = 0;
 		if (kind === "question") {
-			// macOS's own question, beside which the card stands: waited for however long it is read. Open System Settings opens the
-			// page; after a Deny the guide opens it, where the row now is: either way the list's step holds, the question's ticked
+			// macOS's own question, beside which the card stands, waited for to come and go however long it is read; then the page
+			// is opened here, whatever was answered: after a Deny the row is there all the same, and the list's step holds
 			await draw(step, null);
-			for (let gone = 0, said = "wait"; said === "wait"; await sleep(100)) {
-				const q = (await guided()).question, s = (await call({ call: "settings" })) as Settings;
-				[said, gone] = afterQuestion(gone, { question: q != null, window: s.window != null });
+			let said: "wait" | "asked" | "none" = "wait";
+			for (let w = { seen: false, ticks: 0 }; said === "wait"; ) {
+				const q = (await guided()).question;
+				[said, w] = afterQuestion(w, q != null);
 				if (q != null) {
 					await fit({ x: q[0], y: q[1], width: q[2], height: q[3] });
 					if (!windows.steps.isVisible()) (windows.steps.showInactive(), await shown(`question-${step}`));
 				}
-				if (said === "open") await open();
+				if (said === "wait") await sleep(100);
 			}
-			opened = Date.now();
-			done = questionDone;
-			await draw(step, null, done);
-		} else await open();
+			from = said === "none" ? questionDone : 0;
+			done = said === "asked" ? questionDone : 0;
+		}
+		await open();
+		await draw(step, null, done, false, from);
 		let tick = 0, watch = fresh(), said: string, saying = "";
 		for (; stepOf(perms) === step; tick++) {
 			const s = (await call({ call: "settings" })) as Settings;
@@ -155,7 +157,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			if (settled && typeof g.page === "string" && g.page !== "" && known[step] === undefined) known[step] = g.page;
 			const where = settled ? pageOf(g.page, known) : null, aside = where !== null && where !== step ? asideWords("away", stepsFor(step, era).page, String(g.page ?? "")) : null;
 			const key = JSON.stringify(aside);
-			if (key !== saying) (await draw(step, aside, done), (saying = key), await fit(s.window), aside !== null && (await shown(`away-${step}`)));
+			if (key !== saying) (await draw(step, aside, done, false, from), (saying = key), await fit(s.window), aside !== null && (await shown(`away-${step}`)));
 			if (JSON.stringify(s.window) !== JSON.stringify(last)) (await fit(s.window), (last = s.window));
 			if (!windows.steps.isVisible()) (windows.steps.showInactive(), await shown(`steps-${step}`));
 			if (tick % 10 === 0) perms = (await call({ call: "status" })) as Permissions;

@@ -129,9 +129,11 @@ on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Record
 - **The asks (the one exception to never asking, 2026-12-30).** When the person presses Continue, main sends the helper
   `{call: "guide", ask: <permission>}` once per permission and guide, only while that permission is off, and before it opens
   System Settings, as the page may read its list only when it opens (a page already open showed no Recently Requested). If the ask
-  raises macOS's own question, the step card stands beside it and waits however long it is read. macOS opens the page on Open
-  System Settings. After a Deny the row is in the list all the same, switch off, so the guide opens the page and the list's step
-  holds, with the question's step ticked.
+  raises macOS's own question, the step card stands beside it: the guide waits up to 3 s for it to come, then however long it is
+  read, and then opens the page itself, whatever was answered (no System Settings window is read for this, as one may be open from
+  the step before). After a Deny the row is in the list all the same, switch off, so the list's step holds, with the question's step
+  ticked. A question that never comes (macOS shows it once an app, so a later guide may get none) makes the card start at the list's
+  step.
 
   | System | Permission | What the ask does | Source | Tried by us |
   |---|---|---|---|---|
