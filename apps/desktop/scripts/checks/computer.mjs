@@ -714,6 +714,9 @@ expect(Web.place { i in walked = i; return i < 150 ? "AXGroup" : "AXWebArea" } =
 expect(Web.take(role: "AXTextArea", names: nil, settable: false, place: { .web }) == .refuse("names_unread") && Web.take(role: "AXGroup", names: nil, settable: true, place: { .web }) == .refuse("names_unread"), "names unread: a text role or a settable value refused, nothing sent")
 expect(Web.take(role: "AXButton", names: nil, settable: false, place: { .web }) == .present, "names unread on a button, nothing settable: the present route, which writes nothing there")
 // the present set's own guard: Chromium, editable, no atomic proof: never written
+// the native Chromium views outside a page keep the present route, under the leaf rule: an empty or filled leaf is written, one
+// with children or children unread is not
+expect(!Web.presentSetRefused(chromium: true, editable: true, atomic: Web.atomic(children: 0)) && Web.presentSetRefused(chromium: true, editable: true, atomic: Web.atomic(children: 2)) && Web.presentSetRefused(chromium: true, editable: true, atomic: Web.atomic(children: nil)), "outside a page: a real field (a leaf, even empty) is written, a rich view or one unread is refused")
 expect(Web.presentSetRefused(chromium: true, editable: true, atomic: false) && !Web.presentSetRefused(chromium: true, editable: true, atomic: true) && !Web.presentSetRefused(chromium: true, editable: false, atomic: false) && !Web.presentSetRefused(chromium: false, editable: true, atomic: false), "the present set never writes a Chromium element that is editable and not proven atomic")
 expect(Web.put(Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "", name: "", value: "", enabled: true), frame: .zero), names: [], text: "x", whole: false, gate: Gate()) == nil, "an element that is not Chromium's: not this route")
 // 4. done only when the new value holds: two equal reads at least 150 ms apart
@@ -758,7 +761,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 56, out);
+	assert.equal(out.trim().split("\n").length, 57, out);
 	const web = readFileSync(join(helper, "Web.swift"), "utf8");
 	assert.doesNotMatch(web, /BoundsForRange/, "a range's bounds prove nothing and are not read");
 	assert.match(web, /== "held" else \{[\s\S]*?\n\t\t\}\n\t\tif grown\(wasEmpty: old\.isEmpty/, "the second read comes right after the value holds");
