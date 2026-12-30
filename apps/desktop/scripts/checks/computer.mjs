@@ -549,6 +549,9 @@ expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: fr
 // one rule for editable text, whichever way it is named (the lead, 2026-12-30): a web text field or an editable group (its selected
 // text can be set) is a control at a point; by index it is focused through Accessibility only, and double, right and drag refused
 expect(Point.hit([Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 6, text: true)]) == .use(6) && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 2, text: true), f("AXGroup", [], false, 1)]) == .use(2), "editable text at a point is a control, whatever its role says (a web field, an editable group)")
+// a text area whose selected text cannot be set (read only, CMP AppKit's Rows on the mini, 2026-12-30) is editable text at a point
+// as it is by index: the same rule both ways, so a click there was refused at a point only once the role was read too
+expect(Point.hit([f("AXTextArea", [], false, 5), f("AXScrollArea", [], false, 4)]) == .use(5) && Point.hit([f("AXComboBox", [], false, 7)]) == .use(7) && Point.hit([f("AXStaticText", [], false, 2), f("AXGroup", [], false, 1)]) == .nothing, "at a point a text role is editable text whatever its selected text says, as it is by index")
 expect(Point.editable(role: "AXTextField", text: false) && Point.editable(role: "AXTextArea", text: false) && Point.editable(role: "AXComboBox", text: false) && Point.editable(role: "AXGroup", text: true) && !Point.editable(role: "AXStaticText", text: false) && !Point.editable(role: "AXButton", text: false) && !Point.editable(role: "AXCell", text: false), "editable text: the text roles, and anything whose selected text can be set (a cell in edit, a web field)")
 expect(why(Point.textByIndex(4)) == "events_not_proven" && (Point.textByIndex(4)["element_index"] as? Int) == 4 && why(Point.useElement(4)) == "use_element", "by index on editable text: refused as what Kiso does not send; at a point it is still use the entry")
 expect(["focus_refused", "behind_unavailable", "use_element"].allSatisfy { w in let o = Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": w, "message": "use the app's controls by their index instead"]), ["target": 3]); return why(o) == "events_not_proven" && o["cause"] as? String == w && !((o["message"] as? String ?? "").contains("index")) } && why(Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": "focus_refused"]), ["x": 3, "y": 4])) == "focus_refused", "by index, a refusal that would say use the index says what Kiso does not send; at a point it is unchanged")
@@ -582,7 +585,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 85, out);
+	assert.equal(out.trim().split("\n").length, 86, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {

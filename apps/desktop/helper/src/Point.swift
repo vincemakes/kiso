@@ -39,7 +39,7 @@ enum Point {
 		"AXSlider", "AXIncrementor", "AXTab", "AXMenuItem", "AXMenuBarItem", "AXRow", "AXDisclosureTriangle", "AXColorWell", "AXDateField", "AXSegmentedControl"]
 	static func hit(role: String, subrole: String, actions: [String], settable: Bool, index: Int?, text: Bool = false) -> Hit {
 		if subrole == (kAXSecureTextFieldSubrole as String) { return .password }
-		if text { return .use(index) }   // editable text, whatever its role says (a web field, an editable group)
+		if editable(role: role, text: text) { return .use(index) }   // editable text by the one rule: its role, or a web field or an editable group by its text
 		guard controls.contains(role) else { return .nothing }
 		if settable || actions.contains(where: usable.contains) { return .use(index) }
 		return .nothing
