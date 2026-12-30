@@ -92,6 +92,30 @@ test("the permission guide: the bar's place on any screen, the next step, and wh
 	assert.equal(logoShown({ ok: true, window: null, windows: 0, password: false }, false), false, "nor when Settings is closed");
 });
 
+test("the permission guide's steps follow the macOS version, and a step is lit only when it is known", async () => {
+	const { eraOf, stepsFor, paneOf, cardPlace, lit } = await import("../../dist/computer/place.js");
+	assert.deepEqual(["15.6", "26.4.1", "27.0", "27.2.1", "27.3", "27.3.1", "28.0"].map(eraOf), ["list", "list", "control", "control", "override", "override", "override"], "26 and before; 27.0 to 27.2; 27.3 and later");
+	const now = stepsFor("accessibility", "override");
+	assert.deepEqual(now.steps, ["Click + below the list", "Choose Kiso Computer Use under Recently Requested", "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"]);
+	assert.equal(now.page, "System & App Protection Override");
+	assert.equal(now.note, "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.");
+	for (const era of ["list", "control"]) assert.deepEqual(stepsFor("accessibility", era).steps, ["Turn on Kiso Computer Use in the list", "Use Touch ID or your password"], era);
+	assert.deepEqual([stepsFor("accessibility", "list").page, stepsFor("accessibility", "control").page], ["Accessibility", "Device Control and Data Access"]);
+	assert.equal(paneOf("screenRecording"), "Privacy_ScreenCapture");
+	const area = { x: 0, y: 25, width: 1920, height: 1055 }, card = { width: 300, height: 460 };
+	assert.deepEqual(cardPlace({ x: 600, y: 100, width: 720, height: 600 }, area, card), { x: 286, y: 100, width: 300, height: 460 }, "to the left of System Settings, level with its top");
+	const tight = cardPlace({ x: 120, y: 60, width: 740, height: 700 }, area, card);
+	assert.ok(tight.x >= 8 && tight.x + tight.width <= 120 + 740 * 0.3, `no room on the left: over the window's left edge, never over its list (${JSON.stringify(tight)})`);
+	assert.ok(cardPlace({ x: 600, y: 900, width: 720, height: 600 }, area, card).y + card.height <= area.y + area.height, "on its display");
+	// nothing is known of where the person is until the measures say so: every step shown, none lit; a permission on ticks them all
+	const s = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false };
+	for (const x of [s, { ...s, windows: 2 }, { ...s, password: true }, { ok: true, window: null, windows: 0 }]) assert.deepEqual(lit(false, x, "override"), { now: null, done: 0 }, JSON.stringify(x));
+	assert.deepEqual(lit(true, s, "override"), { now: null, done: 5 }, "allowed: every step ticked");
+	// the app's name is Kiso Computer Use wherever the person reads it
+	const words = JSON.stringify([...["list", "control", "override"].flatMap((e) => ["accessibility", "screenRecording"].map((p) => stepsFor(p, e)))]);
+	assert.ok(!/Kiso Computer(?! Use)/.test(words));
+});
+
 test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the drags left", async () => {
 	const { follow, fresh, drags, cardWords, barWords } = await import("../../dist/computer/place.js");
 	const here = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false }, none = { ok: true, window: null, windows: 0, password: false };

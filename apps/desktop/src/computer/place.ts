@@ -70,3 +70,38 @@ export function asideWords(a: Aside, step: Exclude<Step, "done">, title = ""): [
 }
 /** The bar's one key: back to the page from another, or the page opened again while it cannot be read; none else. */
 export const keyOf = (a: Aside | null, step: Exclude<Step, "done">, page: Step | "other" | null): string | null => (a === "away" ? "Go back" : a === null && page === null && step === "accessibility" ? "Open it again" : null);
+
+/** What System Settings asks on this Mac (ADR-0071): its list with a switch up to 26, "Device Control and Data Access" in 27.0 to 27.2,
+ *  "System & App Protection Override" from 27.3. Only 27.3 was tried on a Mac of ours; the others are as macOS describes them. */
+export type Era = "list" | "control" | "override";
+export const eraOf = (version: string): Era => {
+	const [major = 0, minor = 0] = version.split(".").map(Number);
+	return major < 27 ? "list" : major === 27 && minor < 3 ? "control" : "override";
+};
+const ME = "Kiso Computer Use";
+const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
+export type Steps = { page: string; steps: readonly string[]; note?: string };
+/** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */
+export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
+	if (p === "screenRecording") return { page: "Screen Recording", steps: SWITCH };
+	if (era !== "override") return { page: era === "list" ? "Accessibility" : "Device Control and Data Access", steps: SWITCH };
+	return {
+		page: "System & App Protection Override",
+		steps: ["Click + below the list", `Choose ${ME} under Recently Requested`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
+		note: "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.",
+	};
+}
+export const paneOf = (p: Exclude<Step, "done">): string => (p === "accessibility" ? "Privacy_Accessibility" : "Privacy_ScreenCapture");
+
+/** The step card: to the left of System Settings, level with its top; with no room there, over the window's left edge but short of its
+ *  list (the right pane, from about 30% of its width); with none there either, to its right, else at the display's left edge. */
+export function cardPlace(win: Rect, area: Rect, card: { width: number; height: number }): Rect {
+	const y = Math.round(Math.min(Math.max(win.y, area.y + 8), area.y + area.height - card.height - 8)), left = area.x + 8;
+	const list = win.x + win.width * 0.3, right = win.x + win.width + 14;
+	const x = win.x - card.width - 14 >= left ? win.x - card.width - 14 : Math.max(left, list - card.width) + card.width <= list ? Math.max(left, list - card.width) : right + card.width <= area.x + area.width - 8 ? right : left;
+	return { x: Math.round(x), y, ...card };
+}
+
+/** Which step is lit and how many are ticked. Until a step can be told apart for sure from what the helper sees with no permission
+ *  (the window list), none is lit: a wrong one is worse than none. A permission on ticks every step. */
+export const lit = (allowed: boolean, _s: Settings, era: Era): { now: number | null; done: number } => ({ now: null, done: allowed ? stepsFor("accessibility", era).steps.length : 0 });
