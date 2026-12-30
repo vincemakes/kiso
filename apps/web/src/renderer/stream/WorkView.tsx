@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { KeyContext, OursContext, WorkContext } from "./links.js";
 import { useHandOver } from "../state/kisopages.js";
 import { useAppStop } from "../state/computer.js";
+import { Strip } from "./Strip.js";
 import { useOpenTab } from "../panels/context.js";
 import { oursOf } from "../rail/derive.js";
 import { PinnedContext } from "./Artifacts.js";
@@ -364,6 +365,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{session.loaded() ? home?.where : null}
 				</Composer>
 			)}
+			<Strip running={running} asking={asking || open.length > 0} />
 		</PinnedContext.Provider>
 	);
 }

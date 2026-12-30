@@ -11,7 +11,7 @@ import { Chevron, I } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
 import { useNamed } from "../state/kisopages.js";
-import { appNamed, useApps } from "../state/computer.js";
+import { appNamed, useApps, useBeside } from "../state/computer.js";
 import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, PlacedContext, Thumbs } from "./Artifacts.js";
@@ -79,7 +79,9 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const store = `kiso-fold:${useContext(WorkContext)}:${useContext(RunContext)}:${id}`;
 	const [saved] = useState(() => recall(store));
 	// the person's choice (folded or not) wins over the fold at the run's end, both ways; the quiet form (`every` off) folds while live too
-	const every = useSteps();
+	// beside an app, the steps show one by one, each with its picture: the window is there to watch them
+	const beside = useBeside().on;
+	const every = useSteps() || beside;
 	const [choice, setChoice] = useState<boolean | undefined>(saved?.c);
 	const isFolded = folded(turn, choice, every) && !interrupted;
 	const [all, setAll] = useState(false);

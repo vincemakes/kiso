@@ -59,3 +59,22 @@
 .ask .cu-pic .cu-img { display: block; width: 100%; height: auto; }
 .ask .cu-ring { position: absolute; border-radius: 6px; box-shadow: 0 0 0 3px var(--amber); }
 .ask .cu-ring.cu-at { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; }
+/* beside an app (stream/Strip.tsx): the top row's key, and the strip at the window's foot with the bar's words and keys; the composer
+   stands above the strip, and goes back to the foot when there is none */
+.cu-side { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border-radius: 999px; background: var(--button); box-shadow: var(--card); font-size: 12.5px; color: var(--ink); white-space: nowrap; flex: none; }
+.cu-side .ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cu-side kbd { font: inherit; color: var(--faint); margin-left: 2px; }
+.cu-side.on { box-shadow: var(--card), var(--cu-side-on); }
+.chat:has(> .cu-strip) { --foot: 60px; }
+.cu-strip { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 44px; box-sizing: border-box; border-radius: 14px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; font-size: 13px; color: var(--ink); background: var(--cu-strip); box-shadow: var(--card); z-index: 3; }
+.cu-strip.human { background: var(--cu-strip-human); }
+.cu-strip b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cu-strip .mark { flex: none; }
+.cu-strip .sp { flex: 1; }
+.cu-strip .wait { color: var(--mute); white-space: nowrap; }
+.cu-strip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; }
+.cu-strip button { padding: 4px 12px; border-radius: 999px; background: var(--button); box-shadow: var(--card); color: var(--ink); font: inherit; white-space: nowrap; }
+.cu-strip button.kp-main { background: var(--main); color: var(--on-main); box-shadow: var(--main-ring); }
+@media (prefers-reduced-motion: no-preference) { .cu-strip { animation: strip-in 0.2s ease-out; } }
+@keyframes strip-in { from { opacity: 0; transform: translateY(6px); } }
+.chat:has(> .cu-strip) .scroll { padding-bottom: calc(var(--comp-h, 90px) + 84px); }

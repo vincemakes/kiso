@@ -38,6 +38,8 @@ export interface AppWork {
 	readonly gone?: "accessibility" | "screenRecording";
 	/** how many times the person pressed Stop on an app's bar in this conversation */
 	readonly stops?: number;
+	/** by page: its app's bundle */
+	readonly apps?: Readonly<Record<string, string>>;
 }
 
 let all: ReadonlyMap<string, AppWork> = new Map();
@@ -45,13 +47,24 @@ const told = new Set<() => void>();
 const subscribe = (f: () => void): (() => void) => (told.add(f), () => void told.delete(f));
 const ICON = /^data:image\/png;base64,[\w+/=]+$/;
 
-/** What main said: `{type: "computer", work, named, icons?, held?, gone?}`; anything else is not of this tool. */
+/** Kiso's window beside an app (apps/desktop/src/beside.ts); `small`: the display had no room, said for a moment */
+let side: { readonly on: boolean; readonly why?: "small" } = { on: false };
+const sideTold = (s: typeof side): void => ((side = s), (document.documentElement.dataset["beside"] = s.on ? "1" : "0"), told.forEach((f) => f()));
+export const useBeside = (): typeof side => useSyncExternalStore(subscribe, () => side);
+
+/** What main said: `{type: "computer", work, named, icons?, held?, gone?}`, or `{type: "beside", on, why?}`; anything else is not of this tool. */
 export function heardApps(e: { readonly type: string }): void {
+	if (e.type === "beside") {
+		const b = e as unknown as typeof side;
+		sideTold({ on: b.on === true, ...(b.why === "small" ? { why: b.why } : {}) });
+		if (b.why === "small") setTimeout(() => side.why !== undefined && sideTold({ on: side.on }), 6_000);
+		return;
+	}
 	if (e.type !== "computer") return;
-	const { work, named, icons, held, gone, stops } = e as unknown as AppWork & { work: string };
+	const { work, named, icons, held, gone, stops, apps } = e as unknown as AppWork & { work: string };
 	const was = all.get(work);
 	const fine = Object.fromEntries(Object.entries(icons ?? {}).filter(([, v]) => ICON.test(v)));
-	all = new Map(all).set(work, { named, icons: { ...was?.icons, ...fine }, held: held ?? was?.held ?? {}, ...(gone !== undefined ? { gone } : {}), ...(typeof stops === "number" ? { stops } : {}) });
+	all = new Map(all).set(work, { named, icons: { ...was?.icons, ...fine }, held: held ?? was?.held ?? {}, apps: apps ?? was?.apps ?? {}, ...(gone !== undefined ? { gone } : {}), ...(typeof stops === "number" ? { stops } : {}) });
 	for (const f of told) f();
 }
 

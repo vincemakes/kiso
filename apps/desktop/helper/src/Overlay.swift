@@ -1,5 +1,6 @@
-// What Kiso Computer draws over a window it holds (plan-computer-use, sections 7 and 16): a blue edge round the window, Kiso's own cursor
-// where it acts, and under the window a bar that says who has it, with Stop and Take over, or Return control. Two panels per page,
+// What Kiso Computer draws over a window it holds (plan-computer-use, sections 7 and 16): an edge round the window in the logo's colours,
+// Kiso's own cursor where it acts, and under the window a bar that says who has it, with Stop and Take over, or Return control. While
+// Kiso's window is beside the app and on screen here, its strip has those keys (main's `strip`), and the bar stands aside. Two panels per page,
 // ordered just above that window and nowhere else, so the person's own windows still cover them. They never become key, never raise the
 // app, take no click but on the bar, and are left out of every picture: a picture is of the app's window alone (Picture.swift), and
 // both panels are also `sharingType = .none`. They follow the window and go when it goes, and stand aside while macOS asks for a
@@ -29,7 +30,7 @@ final class Overlay {
 	enum Holder: String { case agent, human }
 	/// One page, the helper's only word on who has it. `marked`: its edge, cursor and bar are up (the model acts only on a page
 	/// marked); `idle`: no run of its conversation is going.
-	private struct State { let pid: pid_t, windowId: Int, conversation: String; var holder = Holder.agent, mustLook = false, marked = true, idle = false }
+	private struct State { let pid: pid_t, windowId: Int, conversation: String; var holder = Holder.agent, mustLook = false, marked = true, idle = false, strip: Int? = nil }
 	private var states: [Int: State] = [:]   // any thread, under its own lock: never the helper's
 	private let lock = NSLock()
 	private var held: [Int: Mark] = [:]      // the main thread only
@@ -70,13 +71,21 @@ final class Overlay {
 		}
 	}
 
-	/// main's `{call: "overlay", conversation, page, show}`: Show, from Kiso's page
+	/// main's `{call: "overlay", conversation, page}` with `show: true` (Show, from Kiso's page), `press` (a key of the strip, which goes
+	/// the bar's way), or `strip`: the number of Kiso's window that shows the strip for the page, or null
 	func call(_ req: [String: Any], conversation: String) -> [String: Any] {
-		guard let page = req["page"] as? Int, req["show"] as? Bool == true else { return ["ok": false, "error": "BAD_REQUEST"] }
+		let press = req["press"] as? String
+		guard let page = req["page"] as? Int, req["show"] as? Bool == true || req.keys.contains("strip") || ["stop", "take", "give"].contains(press) else { return ["ok": false, "error": "BAD_REQUEST"] }
 		lock.lock(); let s = states[page]; lock.unlock()
 		guard let s, s.conversation == conversation else { return ["ok": false, "error": "NOT_ALLOWED"] }
-		DispatchQueue.main.async { NSRunningApplication(processIdentifier: s.pid)?.activate() }
+		if let press { pressed(page, press) } else if req.keys.contains("strip") { with(page) { $0.strip = req["strip"] as? Int } } else { DispatchQueue.main.async { NSRunningApplication(processIdentifier: s.pid)?.activate() } }
 		return ["ok": true]
+	}
+
+	/// the bar shows unless Kiso's window with the page's strip is on screen here (`list`: the windows on screen now)
+	func barShown(page: Int, in list: [[String: Any]]) -> Bool {
+		lock.lock(); let strip = states[page]?.strip; lock.unlock()
+		return strip == nil || !list.contains { $0[kCGWindowNumber as String] as? Int == strip }
 	}
 
 	/// who has the page, from its bar: taken, its next action is refused and what is in flight cancelled, before main hears of it;
@@ -133,7 +142,7 @@ final class Overlay {
 				Seam.push(["event": "gone", "page": k, "conversation": conversation])
 				continue
 			}
-			held[k]?.place(frame, shown: info[kCGWindowIsOnscreen as String] as? Bool ?? false, covered: { r in asking.contains { $0.intersects(r) } })
+			held[k]?.place(frame, shown: info[kCGWindowIsOnscreen as String] as? Bool ?? false, bar: barShown(page: k, in: list), covered: { r in asking.contains { $0.intersects(r) } })
 		}
 		stopIfEmpty()
 	}
@@ -174,7 +183,10 @@ private final class Panel: NSPanel {
 private final class Mark {
 	let page: Int, conversation: String, windowId: Int
 	private let edge = Panel(clicks: false), bar = Panel(clicks: true)
-	private let cursor = CALayer(), ring = CAShapeLayer(), frameLayer = CALayer()
+	/// the edge: a line in the logo's colours and a soft glow of them, never moving (so nothing pulses, reduced motion or not)
+	private let cursor = CALayer(), ring = CAShapeLayer(), frameLayer = Mark.logo(), line = CAShapeLayer(), glow = Mark.logo(), halo = CAShapeLayer()
+	/// room round the window for the glow
+	static let pad: CGFloat = 10
 	private let view: BarView
 	private(set) var window: CGRect = .zero
 	private var at: CGPoint?
@@ -186,11 +198,11 @@ private final class Mark {
 		view = BarView(app: app, press: press)
 		bar.contentView = view
 		let root = edge.contentView!.layer!
-		frameLayer.borderWidth = 1.5; frameLayer.cornerRadius = 11
-		frameLayer.borderColor = NSColor(srgbRed: 0.18, green: 0.42, blue: 1, alpha: 0.7).cgColor
-		frameLayer.shadowColor = NSColor(srgbRed: 0.18, green: 0.42, blue: 1, alpha: 1).cgColor
-		frameLayer.shadowOpacity = 0.25; frameLayer.shadowRadius = 3; frameLayer.shadowOffset = .zero
-		root.addSublayer(frameLayer)
+		edge.contentView!.layerUsesCoreImageFilters = true
+		for (l, mask, width) in [(glow, halo, 6.0), (frameLayer, line, 2.0)] {
+			mask.fillColor = nil; mask.strokeColor = NSColor.black.cgColor; mask.lineWidth = width; l.mask = mask; root.addSublayer(l)
+		}
+		glow.opacity = 0.55; glow.filters = CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 4]).map { [$0] }
 		ring.fillColor = nil; ring.strokeColor = NSColor(srgbRed: 0.63, green: 0.55, blue: 0.88, alpha: 1).cgColor; ring.lineWidth = 2; ring.opacity = 0
 		ring.path = CGPath(ellipseIn: CGRect(x: -15, y: -15, width: 30, height: 30), transform: nil)
 		root.addSublayer(ring)
@@ -202,25 +214,29 @@ private final class Mark {
 		root.addSublayer(cursor)
 	}
 
-	func place(_ frame: CGRect, shown: Bool, covered: (CGRect) -> Bool) {
+	func place(_ frame: CGRect, shown: Bool, bar: Bool, covered: (CGRect) -> Bool) {
 		let barFrame = Mark.barFrame(under: frame, width: view.fitting.width)
-		if !shown || covered(frame.insetBy(dx: -4, dy: -4)) || covered(barFrame) { edge.orderOut(nil); bar.orderOut(nil); return }
+		let p = Mark.pad
+		if !shown || covered(frame.insetBy(dx: -p, dy: -p)) || bar && covered(barFrame) { edge.orderOut(nil); self.bar.orderOut(nil); return }
+		if !bar { self.bar.orderOut(nil) }
 		if frame != window {
 			window = frame
-			edge.setFrame(frame.insetBy(dx: -4, dy: -4), display: false)
+			edge.setFrame(frame.insetBy(dx: -p, dy: -p), display: false)
 			CATransaction.begin(); CATransaction.setDisableActions(true)
-			frameLayer.frame = CGRect(x: 4, y: 4, width: frame.width, height: frame.height)
+			for l in [frameLayer, glow] { l.frame = CGRect(origin: .zero, size: edge.frame.size) }
+			let path = CGPath(roundedRect: CGRect(x: p - 1, y: p - 1, width: frame.width + 2, height: frame.height + 2), cornerWidth: 12, cornerHeight: 12, transform: nil)
+			line.path = path; halo.path = path
 			CATransaction.commit()
 			if let at { point(at, animated: false) }
 		}
-		bar.setFrame(barFrame, display: true)
+		if bar { self.bar.setFrame(barFrame, display: true) }
 		// just above the app's window, and the bar just above the edge; again only when something came between them
 		let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(windowId)) as? [[String: Any]] ?? []
 		let next = above.last?[kCGWindowNumber as String] as? Int
 		let second = above.dropLast().last?[kCGWindowNumber as String] as? Int
-		if !edge.isVisible || next != edge.windowNumber || second != bar.windowNumber {
+		if !edge.isVisible || next != edge.windowNumber || bar && (second != self.bar.windowNumber || !self.bar.isVisible) {
 			edge.order(.above, relativeTo: windowId)
-			bar.order(.above, relativeTo: edge.windowNumber)
+			if bar { self.bar.order(.above, relativeTo: edge.windowNumber) }
 		}
 	}
 
@@ -235,7 +251,7 @@ private final class Mark {
 	/// The cursor to `p` (window points from the top left), gliding from where it was, with a small press and a ring.
 	func point(_ p: CGPoint?, animated: Bool = true) {
 		guard let p else { return }
-		let to = CGPoint(x: 4 + p.x, y: 4 + window.height - p.y)
+		let to = CGPoint(x: Mark.pad + p.x, y: Mark.pad + window.height - p.y)
 		CATransaction.begin()
 		CATransaction.setAnimationDuration(animated && at != nil ? 0.35 : 0)
 		CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
@@ -257,11 +273,21 @@ private final class Mark {
 
 	func close() { edge.orderOut(nil); bar.orderOut(nil); edge.close(); bar.close() }
 
+	/// a layer in the logo's colours, corner to corner (the cursor's)
+	static func logo() -> CAGradientLayer {
+		let g = CAGradientLayer(); g.startPoint = CGPoint(x: 0, y: 1); g.endPoint = CGPoint(x: 1, y: 0)
+		g.colors = [(0.357, 0.561, 0.961), (0.627, 0.545, 0.878), (0.969, 0.576, 0.373)].map { NSColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 1).cgColor }
+		return g
+	}
+	/// Kiso's mark in the logo's colours, for the bar (the page's Logo, stream/Icons.tsx)
+	static let mark: NSImage? = NSImage(data: Data(##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="30" height="30"><linearGradient id="k" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="92" y2="92"><stop stop-color="#5b8ff5"/><stop offset=".5" stop-color="#a08be0"/><stop offset="1" stop-color="#f7935f"/></linearGradient><path fill="url(#k)" fill-rule="evenodd" d="M50 13C57.5 13 65.5 2 79.5 2C90.5 2 98 9.5 98 20.5C98 34.5 87 42.5 87 50C87 57.5 98 65.5 98 79.5C98 90.5 90.5 98 79.5 98C65.5 98 57.5 87 50 87C42.5 87 34.5 98 20.5 98C9.5 98 2 90.5 2 79.5C2 65.5 13 57.5 13 50C13 42.5 2 34.5 2 20.5C2 9.5 9.5 2 20.5 2C34.5 2 42.5 13 50 13ZM50 19C51.2 38.5 61.5 48.8 81 50C61.5 51.2 51.2 61.5 50 81C48.8 61.5 38.5 51.2 19 50C38.5 48.8 48.8 38.5 50 19Z"/></svg>"##.utf8))
+
 	/// Kiso's cursor, as drawn on 2026-12-25: the arrow in the colours of Kiso's icon, with a white edge, 26 points, its tip at (3.2, 3.2) of 28.
 	static let arrow: NSImage? = NSImage(data: Data(##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="52" height="52"><defs><linearGradient id="k" gradientUnits="userSpaceOnUse" x1="4" y1="4" x2="17.5" y2="17.5"><stop stop-color="#5b8ff5"/><stop offset=".5" stop-color="#a08be0"/><stop offset="1" stop-color="#f7935f"/></linearGradient></defs><path d="M5.2 3.2 23.6 10.6a1.4 1.4 0 0 1-.1 2.6l-7.2 2.4a1.4 1.4 0 0 0-.9.9l-2.4 7.2a1.4 1.4 0 0 1-2.6.1L3.2 5.2a1.5 1.5 0 0 1 2-2Z" fill="url(#k)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>"##.utf8))
 }
 
-/// The bar, as kiso's page draws its own (.kp-bar): a white pill, a dot, who has the window, and its keys. Dark when the Mac is dark.
+/// The bar, as kiso's page draws its own (.kp-bar): a white pill, Kiso's mark (an amber dot when the person has it), who has the window,
+/// and its keys. Dark when the Mac is dark.
 private final class BarView: NSView {
 	private let dot = CALayer()
 	private let who = NSTextField(labelWithString: ""), note = NSTextField(labelWithString: "Kiso is waiting")
@@ -299,7 +325,8 @@ private final class BarView: NSView {
 		layer!.borderWidth = 0.5
 		layer!.borderColor = dark ? NSColor(white: 1, alpha: 0.14).cgColor : NSColor(srgbRed: 0.09, green: 0.1, blue: 0.15, alpha: 0.15).cgColor
 		let human = holder == .human
-		dot.backgroundColor = human ? NSColor(srgbRed: 0.85, green: 0.54, blue: 0.1, alpha: 1).cgColor : NSColor(srgbRed: 0.18, green: 0.42, blue: 1, alpha: 1).cgColor
+		dot.backgroundColor = human ? NSColor(srgbRed: 0.85, green: 0.54, blue: 0.1, alpha: 1).cgColor : nil
+		dot.contents = human ? nil : Mark.mark; dot.cornerRadius = human ? 3.5 : 0
 		who.stringValue = human ? "You have control" : "Kiso is using \(app)"
 		who.textColor = dark ? NSColor(srgbRed: 0.925, green: 0.925, blue: 0.94, alpha: 1) : NSColor(srgbRed: 0.106, green: 0.11, blue: 0.125, alpha: 1)
 		note.textColor = dark ? NSColor(srgbRed: 0.635, green: 0.647, blue: 0.69, alpha: 1) : NSColor(srgbRed: 0.384, green: 0.396, blue: 0.435, alpha: 1)
@@ -307,7 +334,7 @@ private final class BarView: NSView {
 		main.title = human ? "Return control" : "Take over"
 		stop.dark = dark; main.dark = dark
 		var x: CGFloat = 14
-		dot.frame = CGRect(x: x, y: 15.5, width: 7, height: 7); x += 17
+		dot.frame = human ? CGRect(x: x, y: 15.5, width: 7, height: 7) : CGRect(x: x - 2, y: 11.5, width: 15, height: 15); x += 17
 		// with no run going, Stop stops nothing: a taken bar leaves it out
 		stop.isHidden = human && idle
 		for v in ([who] + (human && !idle ? [note] : []) + (human && idle ? [] : [stop]) + [main]) as [NSView] {

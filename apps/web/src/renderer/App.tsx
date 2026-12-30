@@ -253,7 +253,7 @@ export function App(): ReactNode {
 	const onRename = (name: string): Promise<void> => renameRow(target.key, target.sessionId, name);
 	const header =
 		railOn && session !== null ? (
-			<Header title={title} onRename={onRename} sub={phone ? [env?.folder, git?.branch ?? env?.branch].filter(Boolean).join(" · ") : undefined}>
+			<Header work={target.sessionId} title={title} onRename={onRename} sub={phone ? [env?.folder, git?.branch ?? env?.branch].filter(Boolean).join(" · ") : undefined}>
 				<button className={`railtoggle${railOpen ? " on" : ""}`} onClick={() => (narrow && setOpen(false), setSide(railKey))} aria-label={t.overview} aria-pressed={railOpen} data-act="rail">
 					<Overview />
 				</button>

@@ -19,6 +19,9 @@ const STEPS = {
 	c3: { input: { action: "look", page: "a3" }, text: looked(), picture: true },
 	c4: { input: { action: "look", page: "a3" }, text: looked(), picture: true },
 	k1: { input: { action: "open", app: "Mail" }, text: "Not answered in this proof." },
+	// beside the app: a look that takes its time, so the run is live and asks nothing, then a question left open
+	w1: { input: { action: "look", page: "a3" }, text: looked(), picture: true, wait: 9_000 },
+	k2: { input: { action: "open", app: "Mail" }, text: "Not answered in this proof." },
 };
 const step = (callId) => ({ events: [{ type: "tool_call_end", callId, name: "computer", input: STEPS[callId].input }, { type: "stop", reason: "tool_use" }] });
 
@@ -53,8 +56,8 @@ import { startFromEnv } from ${JSON.stringify(new URL("../../dist/main/env.js", 
 const steps = ${JSON.stringify(STEPS)}, picture = readFileSync(${JSON.stringify(join(data, "..", "apps-picture.png"))});
 const computer = () => ({
 	name: "computer",
-	approvals: [{ decide: async ({ name }, ctx) => (name !== "computer" ? { action: "abstain" } : ctx.callId === "k1" ? { action: "ask" } : { action: "allow" }) }],
-	tools: [{ name: "computer", description: "Use an app on this Mac.", parameters: { type: "object", properties: {}, additionalProperties: true }, execute: async (_, ctx) => ({ content: steps[ctx.callId]?.text ?? "Done.", isError: false, ...(steps[ctx.callId]?.picture ? { pictures: [{ bytes: picture }] } : {}) }) }],
+	approvals: [{ decide: async ({ name }, ctx) => (name !== "computer" ? { action: "abstain" } : ctx.callId === "k1" || ctx.callId === "k2" ? { action: "ask" } : { action: "allow" }) }],
+	tools: [{ name: "computer", description: "Use an app on this Mac.", parameters: { type: "object", properties: {}, additionalProperties: true }, execute: async (_, ctx) => (await new Promise((r) => setTimeout(r, steps[ctx.callId]?.wait ?? 0)), { content: steps[ctx.callId]?.text ?? "Done.", isError: false, ...(steps[ctx.callId]?.picture ? { pictures: [{ bytes: picture }] } : {}) }) }],
 });
 const host = await startFromEnv({ port: 0, browser: computer });
 process.stdout.write("READY " + JSON.stringify({ origin: host.origin, port: host.port, pid: process.pid, openRuns: [], connect: host.origin + "/#c=" + host.connectCode() }) + "\\n");
@@ -69,7 +72,7 @@ const STUB = `(() => {
 	let next = true;
 	window.kisoBrowser = { listen: (f) => void heard.push(f), call: async (c) => (window.__calls.push(c), c.op === "computer-settings" ? settings(next) : c.op === "computer-switch" ? settings((next = c.on)) : {}) };
 })();`;
-const app = await launchApp({ data, workspace, env: { KISO_WEB_MODE: "default" }, pkg: { dir: wrapper }, fauxScript: [step("c1"), step("c2"), step("c3"), { events: [{ type: "text_delta", text: "The copy is ready." }, { type: "stop", reason: "end_turn" }] }, step("c4"), step("k1")] });
+const app = await launchApp({ data, workspace, env: { KISO_WEB_MODE: "default" }, pkg: { dir: wrapper }, fauxScript: [step("c1"), step("c2"), step("c3"), { events: [{ type: "text_delta", text: "The copy is ready." }, { type: "stop", reason: "end_turn" }] }, step("c4"), step("k1"), { events: [{ type: "text_delta", text: "Not sent." }, { type: "stop", reason: "end_turn" }] }, step("w1"), step("k2")] });
 const s = clientFor(app.host()).session("apps");
 await s.run("Fill in March");
 await waitUntil(async () => !(await s.state()).running, 15_000);
@@ -182,5 +185,55 @@ await q(`(document.querySelector("[data-kind=ask] [data-act=deny]").click(), tru
 // what the model reads of the denied call is on the host's own log
 const logged = () => readdirSync(data, { recursive: true }).some((f) => { try { return readFileSync(join(data, String(f)), "utf8").includes("The person did not allow Doodle Pad, which has no developer signature."); } catch { return false; } });
 check(await waitUntil(async () => logged(), 8_000), "Don't allow sends main's sentence with the no, as the browser's steps send theirs");
+
+// Kiso's window beside the app (apps/desktop/src/beside.ts, the owner's design of 2026-12-30), a third conversation whose run works and
+// then asks: the top row's key only while Kiso holds an app; the strip at the foot with the bar's words and keys, which go the bar's way
+// and change nothing here until main says so; amber only for the person's; the steps one by one; outside beside, nothing changes
+await waitUntil(async () => !(await s.state()).running, 15_000);
+const watch = clientFor(app.host()).session("watch");
+void watch.run("Watch Numbers").catch(() => undefined);
+await waitUntil(async () => (await watch.state()).running, 10_000);
+await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+// Show each step while Kiso works is off, as it is by default (a part above turned it on)
+await q(`(document.cookie = "kiso-steps=off; path=/; samesite=strict", true)`);
+await app.cdp("Page.navigate", { url: "about:blank" });
+await app.cdp("Page.navigate", { url: pageUrl(app.host(), { session: "watch" }) });
+await waitUntil(() => q(`window.__kiso !== undefined && document.querySelector("[data-kind=group]") !== null`), 20_000);
+const sideKey = () => q(`document.querySelector("[data-act=beside]")?.innerText.replace(/\\s+/g, "") ?? ""`);
+const strip = () => q(`(() => { const s = document.querySelector("[data-kind=strip]"); return s === null ? null : { state: s.dataset.state, text: s.innerText.replace(/\\s+/g, " ").trim(), amber: getComputedStyle(s).backgroundImage === "none" }; })()`);
+const groups = () => q(`[...document.querySelectorAll("[data-kind=group]")].map((g) => (g.classList.contains("quiet") ? "quiet" : "each")).join()`);
+const hold = (holder) => q(`(window.__emit(${JSON.stringify({ type: "computer", work: "x/watch", named: [{ call: "w1", ...NUMBERS, act: "look" }], icons: { [NUMBERS.bundle]: ICON }, held: { a3: holder }, apps: { a3: NUMBERS.bundle } })}), true)`);
+check((await sideKey()) === "" && (await strip()) === null, "no app held: no key to go beside, and no strip");
+const quietBefore = await groups();
+await hold("agent");
+check(await waitUntil(async () => (await sideKey()) === "Watchbeside⌥⌘B", 5_000), `Kiso holds an app: the key in the top row (${await sideKey()})`);
+check((await strip()) === null && (await groups()) === quietBefore, `full window: no strip, and the steps as they were (${quietBefore})`);
+await q(`(document.querySelector("[data-act=beside]").click(), true)`);
+check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "beside")`), 3_000), "the key asks main for the window beside the app");
+await app.cdp("Emulation.setDeviceMetricsOverride", { width: 380, height: 860, deviceScaleFactor: 2, mobile: false });
+await q(`(window.__emit({ type: "beside", on: true }), true)`);
+let st = await waitUntil(async () => (await strip())?.state === "use", 5_000) && (await strip());
+check(st.text === "Kiso is using Numbers Stop Take over" && !st.amber && (await sideKey()) === "Fullwindow", `beside, while Kiso works: its words and both keys, in Kiso's colours, and Full window up top (${JSON.stringify(st)})`);
+check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-strip" && x.work === "x/watch" && x.page === "a3")`), 3_000), "main hears which page the strip shows, so that its bar stands aside");
+check((await groups()).split(",").at(-1) === "each", `beside, the steps show one by one (${await groups()})`);
+check(await q(`(() => { const c = document.querySelector("[data-kind=composer]").getBoundingClientRect(), s = document.querySelector("[data-kind=strip]").getBoundingClientRect(); return c.bottom <= s.top; })()`), "the composer stands above the strip");
+await app.shotBoth("app-cards-7-beside-working");
+await q(`(document.querySelector("[data-act=strip-take]").click(), true)`);
+check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-press" && x.press === "take" && x.page === "a3" && x.work === "x/watch")`), 3_000) && (await strip()).state === "use", "Take over goes the bar's way, and nothing changes here until main says who holds it");
+await hold("human");
+st = await waitUntil(async () => (await strip())?.state === "human", 5_000) && (await strip());
+check(st.text === "You have control · Kiso waits Return control" && st.amber, `the person has it: amber, and one key (${JSON.stringify(st)})`);
+await app.shotBoth("app-cards-8-beside-you-have-control");
+await q(`(document.querySelector("[data-act=strip-give]").click(), true)`);
+check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-press" && x.press === "give")`), 3_000), "Return control goes the bar's way");
+await hold("agent");
+st = await waitUntil(async () => (await strip())?.state === "ask", 15_000) && (await strip());
+check(st.text === "Kiso is waiting for you Stop" && !st.amber, `a question waits: its words and Stop (${JSON.stringify(st)})`);
+await app.shotBoth("app-cards-9-beside-question");
+await q(`(document.querySelector("[data-act=strip-stop]").click(), true)`);
+check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-press" && x.press === "stop")`), 3_000), "Stop goes the bar's way");
+await q(`(window.__emit({ type: "beside", on: false }), true)`);
+check(await waitUntil(async () => (await strip()) === null && (await sideKey()) === "Watchbeside⌥⌘B", 5_000) && (await groups()).split(",").at(-1) === "quiet", `back to the full window: no strip, and the steps folded to their line again (${await groups()})`);
+check(await waitUntil(() => q(`window.__calls.at(-1)?.op === "computer-strip" && window.__calls.at(-1).page === ""`), 3_000), "and every bar under the app is back");
 await app.close();
 verdict();

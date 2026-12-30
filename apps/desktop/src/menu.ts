@@ -14,6 +14,8 @@ export interface MenuActions {
 	readonly reload: () => void;
 	/** steps from the usual size; 0: back to it */
 	readonly zoom: (step: number) => void;
+	/** the window beside the app Kiso uses, or back to its full size */
+	readonly beside: () => void;
 }
 
 /** The menu bar and the Dock's menu: the usual items with the usual keys, and the page's own actions under names the page uses. */
@@ -30,7 +32,7 @@ export function setMenus(act: MenuActions): void {
 			{ label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, line, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "pasteAndMatchStyle" }, { role: "delete" }, { role: "selectAll" }] },
 			{
 				label: "View",
-				submenu: [item("Show or Hide the Sidebar", "Ctrl+Cmd+S", act.sidebar), line, item("Actual Size", "Cmd+0", () => act.zoom(0)), item("Zoom In", "Cmd+Plus", () => act.zoom(1)), { ...item("Zoom In", "Cmd+=", () => act.zoom(1)), visible: false, acceleratorWorksWhenHidden: true }, item("Zoom Out", "Cmd+-", () => act.zoom(-1)), line, item("Reload", "Cmd+R", act.reload), { role: "togglefullscreen" }],
+				submenu: [item("Show or Hide the Sidebar", "Ctrl+Cmd+S", act.sidebar), item("Watch Beside the App", "Alt+Cmd+B", act.beside), line, item("Actual Size", "Cmd+0", () => act.zoom(0)), item("Zoom In", "Cmd+Plus", () => act.zoom(1)), { ...item("Zoom In", "Cmd+=", () => act.zoom(1)), visible: false, acceleratorWorksWhenHidden: true }, item("Zoom Out", "Cmd+-", () => act.zoom(-1)), line, item("Reload", "Cmd+R", act.reload), { role: "togglefullscreen" }],
 			},
 			{ role: "window", submenu: [{ role: "minimize" }, { role: "zoom" }, line, { role: "front" }] },
 			{ role: "help", submenu: [{ label: "Kiso Help", click: () => openOutside(HELP) }] },

@@ -76,6 +76,10 @@
 	--logo-1: light-dark(#4f82ea, #8db4ff);
 	--logo-2: light-dark(#8f7fd0, #c3b3ea);
 	--logo-3: light-dark(#ef8656, #ffb08a);
+	/* the strip beside an app (stream/Strip.tsx): the logo's colours, faint, over a raised card; the person's own, amber */
+	--cu-strip: linear-gradient(90deg, color-mix(in srgb, var(--logo-1) 16%, transparent), color-mix(in srgb, var(--logo-2) 16%, transparent) 50%, color-mix(in srgb, var(--logo-3) 16%, transparent)), var(--raise);
+	--cu-strip-human: color-mix(in srgb, var(--amber) 14%, var(--raise));
+	--cu-side-on: 0 0 0 3px color-mix(in srgb, var(--logo-2) 30%, transparent);
 	/* home's wash, so that the glass has something to show */
 	--wash: radial-gradient(1100px 760px at 12% 18%, light-dark(rgba(146, 176, 232, 0.3), rgba(84, 116, 178, 0.26)), transparent 78%), radial-gradient(1100px 760px at 92% 88%, light-dark(rgba(238, 190, 164, 0.3), rgba(168, 108, 80, 0.22)), transparent 78%), light-dark(#fbfbfd, #1e1f23);
 	/* a phone's list: the same wash, nearer (a phone is narrow), with cards a little clear on it; the keys and title that float over a phone's page */
