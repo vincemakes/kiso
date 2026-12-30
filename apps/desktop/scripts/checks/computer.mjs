@@ -821,6 +821,28 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(calls, /Picture\.of\(window: number, cover: cover, budget: budget\)/, "and its picture is made within it");
 });
 
+// work chat and meeting apps (S2, 2026-12-30): they say they are business apps and claim no chat scheme, so mail and chat being look
+// only (the owner's ruling) holds for them only by bundle id: each id as the vendor declares it (App Store, the app, its own help)
+test("the engine's look-only chat and meeting apps: each by its bundle id, whatever category it says", () => {
+	const { out, status } = compiled(`${expectations}
+let nowhere = URL(fileURLWithPath: "/nonexistent/App.app")
+func look(_ id: String) -> Bool { let c = Apps.ceiling(id: id, url: nowhere, kiso: "/no-kiso"); return c.0 == .look && c.1 == nil }
+expect(look("com.tinyspeck.slackmacgap"), "Slack (com.tinyspeck.slackmacgap) is look only")
+expect(look("com.microsoft.teams2"), "new Teams (com.microsoft.teams2) is look only")
+expect(look("com.tencent.WeWorkMac"), "WeCom (com.tencent.WeWorkMac) is look only")
+expect(look("5ZSL2CJU2T.com.dingtalk.mac"), "DingTalk (5ZSL2CJU2T.com.dingtalk.mac) is look only")
+expect(look("com.bytedance.macos.feishu"), "Feishu (com.bytedance.macos.feishu) is look only")
+expect(look("com.larksuite.macos.lark"), "Lark (com.larksuite.macos.lark) is look only")
+expect(look("com.tencent.meeting"), "Tencent Meeting (com.tencent.meeting) is look only")
+expect(look("com.tencent.tencentmeeting"), "VooV Meeting (com.tencent.tencentmeeting) is look only")
+expect(!look("com.example.notes") && Apps.ceiling(id: "com.example.notes", url: nowhere, kiso: "/no-kiso").0 == .use, "an app on no list is still Use")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 9, out);
+});
+
 // the app's language (the lead, 2026-12-30): the localization macOS picks for it, so main can ask before a named click in an app that
 // shows neither English nor Chinese; in BCP 47, whatever the bundle's own spelling; none where it cannot be told
 test("the engine's language of an app: the localization picked under its languages, canonical, and none when it has none", () => {
