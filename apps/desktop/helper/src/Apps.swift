@@ -99,7 +99,7 @@ enum Apps {
 			return (nil, .developerTools)
 		}
 		if !schemes.isDisjoint(with: ["http", "https"]) || has(id, apple.browsers) { return (nil, .browser) }
-		if has(id, apple.lookOnly) || category == "public.app-category.social-networking" || !schemes.isDisjoint(with: ["mailto", "webcal", "facetime", "imessage", "sms"])
+		if has(id, apple.lookOnly) || has(id, chat) || category == "public.app-category.social-networking" || !schemes.isDisjoint(with: ["mailto", "webcal", "facetime", "imessage", "sms"])
 			|| types.contains(where: { $0.conforms(to: .vCard) || $0.conforms(to: .emailMessage) || $0.conforms(to: .calendarEvent) }) {
 			return (.look, nil)
 		}
@@ -121,6 +121,10 @@ enum Apps {
 	/// Well-known password managers and wallets, by bundle id: no signal finds them reliably. What this misses is listed in ADR-0071.
 	static let secretKeepers = ["com.1password.", "com.agilebits.", "com.bitwarden.", "com.lastpass.", "org.keepassxc.", "com.dashlane.", "in.sinew.Enpass",
 		"com.keepersecurity.", "me.proton.pass", "com.nordpass.", "com.ledger.live", "io.trezor.", "org.electrum.", "com.exodus."]
+	/// Work chat and meeting apps, look only like mail and chat (the owner's ruling): they say business and claim no chat scheme. Each
+	/// id as its vendor declares it (Apple's App Store lookup, the app itself, or the vendor's help); Zoom and classic Teams are not here.
+	static let chat = ["com.tinyspeck.slackmacgap", "com.microsoft.teams2", "com.tencent.WeWorkMac", "5ZSL2CJU2T.com.dingtalk.mac",
+		"com.bytedance.macos.feishu", "com.larksuite.macos.lark", "com.tencent.meeting", "com.tencent.tencentmeeting"]
 }
 
 // Helper's own small rules, kept apart so that Calls.swift holds the calls
