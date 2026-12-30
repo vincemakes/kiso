@@ -13,6 +13,13 @@ enum Scroll {
 		return min(1, max(0, value + ((way == .down || way == .right) ? step : -step)))
 	}
 
+	/// Why the bar is not set, if it is not: at the limit of this way (a claim the wheel proves), or no step known, since content no
+	/// taller than the view says nothing of how far one view is (CMP SwiftUI's lazy outline is the view's own size, and one step took
+	/// the whole list, the mini, 2026-12-30); the wheel goes one view instead.
+	static func barFirst(_ value: Double, to: Double, visible: Double, total: Double) -> String? {
+		to == value ? "bar_at_limit" : total <= visible ? "bar_step_unknown" : nil
+	}
+
 	/// The held element's scroll area: itself, or the nearest one around it.
 	static func area(_ e: AXUIElement) -> AXUIElement? {
 		var here: AXUIElement? = e
@@ -36,10 +43,11 @@ enum Scroll {
 		if fellFrom == nil, let bar = AX.element(got[vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute]), AX.settable(bar, kAXValueAttribute),
 			let value = (AX.get(bar, kAXValueAttribute).0 as? NSNumber)?.doubleValue {
 			let content = AX.elements(got[kAXChildrenAttribute]).first.flatMap { AX.size(AX.get($0, kAXSizeAttribute).0) } ?? size
-			let to = next(value, way: way, visible: Double(vertical ? size.height : size.width), total: Double(vertical ? content.height : content.width))
+			let visible = Double(vertical ? size.height : size.width), total = Double(vertical ? content.height : content.width)
+			let to = next(value, way: way, visible: visible, total: total)
 			// the bar at the limit of this way is a claim to be proven: a wheel step that way must move nothing (CMP SwiftUI's bar read
 			// its top while the list stood at its bottom, computer-compare 2026-12-29)
-			if to == value { fellFrom = "bar_at_limit" }
+			fellFrom = barFirst(value, to: to, visible: visible, total: total)
 			if fellFrom == nil {
 				let marks = Marks(area, view: frame)
 				guard gate.claim() else { return Act.notSent }
@@ -105,9 +113,26 @@ enum Scroll {
 				let role = got[kAXRoleAttribute] as? String ?? ""
 				if let p = AX.point(got[kAXPositionAttribute]), let z = AX.size(got[kAXSizeAttribute]), CGRect(origin: p, size: z).intersects(view),
 					role != kAXScrollBarRole { out.append((e, p)) }   // a long text is one tall element that moves whole (TextEdit)
-				if role != kAXScrollBarRole { queue.append(contentsOf: AX.elements(got[kAXChildrenAttribute]).prefix(60)) }
+				if role != kAXScrollBarRole { queue.append(contentsOf: Marks.shown(AX.elements(got[kAXChildrenAttribute]), view: view)) }
 			}
 			held = out
+		}
+		/// At most 60 children, from the first that reaches the view: a long list's rows are in order, so the first is found by halves.
+		/// The first 60 alone held no row in view once a list was scrolled past them (CMP SwiftUI's 261 rows, the mini, 2026-12-30).
+		static func shown(_ kids: [AXUIElement], view: CGRect) -> ArraySlice<AXUIElement> {
+			guard kids.count > 60 else { return kids[...] }
+			let start = first(kids.count) { i in
+				let (got, _) = AX.batch(kids[i], [kAXPositionAttribute, kAXSizeAttribute])
+				guard let p = AX.point(got[kAXPositionAttribute]), let z = AX.size(got[kAXSizeAttribute]) else { return false }
+				return p.y + z.height > view.minY && p.x + z.width > view.minX
+			}
+			return kids[min(start, kids.count - 60)..<min(kids.count, min(start, kids.count - 60) + 60)]
+		}
+		/// The first index of 0..<count where `reached` holds, by halves, `reached` turning true once and staying true; count if never.
+		static func first(_ count: Int, _ reached: (Int) -> Bool) -> Int {
+			var lo = 0, hi = count
+			while lo < hi { let mid = (lo + hi) / 2; if reached(mid) { hi = mid } else { lo = mid + 1 } }
+			return lo
 		}
 		/// How far most of them moved, read until they move or for 0.4 s; nil when none moved.
 		func moved(within: Double = 0.4) -> [Int]? {

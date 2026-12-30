@@ -638,10 +638,12 @@ expect(Scroll.settled(CGPoint(x: 0, y: 100)) { CGPoint(x: 0, y: 100) } == CGPoin
 expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: -380), "scroll_to_visible")["ok"] as? Bool == true, "the page read back where it moved")
 // one step of a scroll bar is one view
 expect(abs(Scroll.next(0, way: .down, visible: 100, total: 500) - 0.25) < 1e-9, "100 of 500 shown: a quarter of the bar a step")
+expect(Scroll.Marks.first(261) { $0 >= 70 } == 70 && Scroll.Marks.first(261) { _ in true } == 0 && Scroll.Marks.first(261) { _ in false } == 261 && Scroll.Marks.first(0) { _ in true } == 0, "a long list's first row in view, found by halves")
+expect(Scroll.barFirst(0, to: 0.25, visible: 100, total: 500) == nil && Scroll.barFirst(1, to: 1, visible: 100, total: 500) == "bar_at_limit" && Scroll.barFirst(0, to: 1, visible: 300, total: 300) == "bar_step_unknown" && Scroll.barFirst(0, to: 0, visible: 300, total: 300) == "bar_at_limit", "a bar is set only with a step known: content as tall as the view goes to the wheel, a bar at its limit stays a claim")
 expect(Scroll.next(0.9, way: .down, visible: 100, total: 500) == 1 && Scroll.next(0.1, way: .up, visible: 100, total: 500) == 0, "never past either end")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 23, out);
+	assert.equal(out.trim().split("\n").length, 25, out);
 });
