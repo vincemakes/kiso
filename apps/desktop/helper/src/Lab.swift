@@ -59,7 +59,7 @@ extension Lab {
 				let v = AX.get(e, kAXValueAttribute).0
 				out.append(["role": role, "label": AX.get(e, kAXDescriptionAttribute).0 as? String ?? AX.get(e, kAXTitleAttribute).0 as? String ?? "",
 					"chromium": n.contains("ChromeAXNodeId"), "editable": n.contains("AXEditableAncestor"), "place": "\(Web.place(e))", "place_ms": { let t = Date(); _ = Web.place(e); return Int(Date().timeIntervalSince(t) * 1000) }(), "atomic": Web.atomic(e), "children": { let (k, r) = AX.get(e, kAXChildrenAttribute); return r == .success ? "\((k as? [AXUIElement])?.count ?? -1)" : "error \(r.rawValue)" }(),
-					"settable": AX.settable(e, kAXValueAttribute), "count": (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue ?? -1,
+					"range": Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0).map { "\($0.location),\($0.length)" } ?? "none", "focused": AX.get(e, kAXFocusedAttribute).0 as? Bool ?? false, "scalars": (v as? String).map { $0.unicodeScalars.prefix(12).map { String($0.value) }.joined(separator: " ") } ?? "none", "settable": AX.settable(e, kAXValueAttribute), "count": (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue ?? -1,
 					"value_type": v.map { String(describing: type(of: $0)) } ?? "none", "value_len": ((v as? String) as NSString?)?.length ?? -1])
 			}
 			if d < Look.deepest, let kids = AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] { todo += kids.map { ($0, d + 1) } }
