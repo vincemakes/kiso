@@ -28,7 +28,7 @@ final class PairViewController: UIViewController {
 		                      size: 17, color: Look.ink2)
 		let steps = CardView(CardView.rows([
 			step(1, "Put **Tailscale** on this phone and your computer, signed in to the same account."),
-			step(2, "On your computer, open Kiso: **Settings › Phones › Pair a phone**."),
+			step(2, "On your computer, open Kiso: **Settings › Devices › Pair a phone**."),
 			step(3, "Scan the code it shows."),
 		]))
 		status.textAlignment = .center
@@ -129,7 +129,7 @@ final class PairViewController: UIViewController {
 			let local = false
 		#endif
 		guard let code = PairCode(text, allowLocal: local) else {
-			return say("That is not a Kiso pairing code. On your computer, open Settings › Phones › Pair a phone.")
+			return say("That is not a Kiso pairing code. On your computer, open Settings › Devices › Pair a phone.")
 		}
 		busy = true
 		say("Pairing…")

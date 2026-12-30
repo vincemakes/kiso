@@ -32,7 +32,7 @@ enum Look {
 		return label
 	}
 
-	/// Words with some parts in semibold: `**Settings › Phones**`.
+	/// Words with some parts in semibold: `**Settings › Devices**`.
 	static func rich(_ text: String, size: CGFloat, color: UIColor = ink) -> UILabel {
 		let label = Look.label("", size: size, color: color)
 		let out = NSMutableAttributedString()

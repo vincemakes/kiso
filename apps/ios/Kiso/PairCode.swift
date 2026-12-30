@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the computer's Settings › Phones draws as a QR code: `KISO-PAIR-1 <base64url of {"u": origin, "c": code}>`.
+/// What the computer's Settings › Devices draws as a QR code: `KISO-PAIR-1 <base64url of {"u": origin, "c": code}>`.
 /// It is not a link and Kiso registers no URL scheme (ADR-0073 § 2.2): another app cannot claim it, and the system Camera shows
 /// it only as text. It is read inside Kiso, by its camera or a paste.
 struct PairCode: Equatable {

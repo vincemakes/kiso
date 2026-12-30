@@ -5,7 +5,7 @@
 
 - **Status:** Proposed, 2026-12-30. The owner approved the plan on 2026-12-30, with the change that Allow on a notice is
   never blind; the design was reviewed by the leader the same day (rev 2). Merging the PR that adds this file accepts it.
-- **Layer:** `apps/web` (host doors, the notice sender, Settings › Phones), `apps/ios` (new), `services/push-relay` (new). No change
+- **Layer:** `apps/web` (host doors, the notice sender, Settings › Devices), `apps/ios` (new), `services/push-relay` (new). No change
   in `core`, `runtime`, `protocol`, `server`, `client` or the terminal. Nothing the model sees changes.
 - **Companions:** ADR-0066 (one remote address), ADR-0058 (kiso web's doors), the kiso-secrets spec (`findSecret`).
 - **Reverses, by the owner's decision of 2026-12-30:**
@@ -34,7 +34,7 @@
 
 ## 2. Pairing
 
-1. A signed-in page **on this computer** (Settings › Phones › Pair a phone) asks the host for a code. It is the code ADR-0066 §3
+1. A signed-in page **on this computer** (Settings › Devices › Pair a phone) asks the host for a code. It is the code ADR-0066 §3
    already makes: 256 bits, once, two minutes, kept hashed, bound to the remote address. A page at the remote address cannot make
    one (unchanged).
 2. The page draws, as a QR code (byte mode, level M), the text `KISO-PAIR-1 <base64url of {"u": <remote origin>, "c": <code>}>`.
@@ -63,7 +63,7 @@
 check 4) within two minutes, once. A phone is on the tailnet as a whole, so another app *on the same phone* qualifies. Such an app
 gets the code only if the person scans the QR code with it instead of with Kiso, or reads the clipboard after the person copied
 the code (iOS shows a "pasted from" banner; Kiso's own paste uses `UIPasteControl`, so Kiso needs no paste prompt). If it pairs
-first, the person's own scan fails with "This code was already used" and the stranger shows in Settings › Phones by the name it
+first, the person's own scan fails with "This code was already used" and the stranger shows in Settings › Devices by the name it
 gave. Not closed: a hostile app the person runs on their own phone, while Tailscale is on.
 
 **The local door.** At 127.0.0.1 the same doors exist only when the host is started with `KISO_WEB_PHONE_DEV=1`, for the
@@ -213,6 +213,7 @@ speaks HTTP/2 to Apple (Node built-ins), with the same payload and headers.
 5. The app posts a local notice of the outcome: nothing on success (the replacement arrives), "Already answered on mac-studio" on
    409, "Couldn't reach mac-studio — open to answer" when the computer cannot be reached (the decision keeps waiting).
 6. While Allow on the notice is switched off, the app refuses an Allow itself, even one that reaches it; Deny still goes.
+   The host refuses one too (`409 {failed: "allow_off"}`) until § 8 items 1, 2 and 4 pass: both switches move together.
 
 ## 6a. Which notices a phone gets
 
@@ -222,7 +223,7 @@ it was sent (that needs an entitlement Apple grants rarely), so the phone tells 
 
 ## 7. Signing out
 
-- On the computer: Settings › Phones › Sign out, or `kiso web --revoke-sessions`: the row goes, its sessions end at once, and the
+- On the computer: Settings › Devices › Sign out, or `kiso web --revoke-sessions`: the row goes, its sessions end at once, and the
   computer tells the relay `DELETE` with the send secret (best effort). The notice key goes with the row.
 - On the phone: the app's Settings › Sign this phone out: `POST /auth/device-revoke` with its secret, relay `DELETE` with the
   phone secret, Keychain items deleted.
