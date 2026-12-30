@@ -4,6 +4,7 @@
 // be: if the person or the app changed it (or corrected or formatted it), the run stops and says what is confirmed, and that the
 // last piece may be in too. Every chunk claims the call's gate, so stop and the deadline take effect within one chunk. One call
 // types at most 10,000 characters.
+import AppKit
 import ApplicationServices
 import Foundation
 
@@ -39,11 +40,24 @@ enum Type {
 		if let f = Act.fresh(held, window) { return f }
 		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate) { return web }
 		let e = held.element
+		guard gate.claim() else { return Act.notSent }
+		guard let focus = focus(e) else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"]) }
+		// a field focused for this types at its end, whatever focusing selected (an AppKit field selects all of it)
+		if focus.took, let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) {
+			var end = CFRange(location: n, length: 0)
+			if let v = AXValueCreate(.cfRange, &end) { _ = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
+		}
+		var out = typed(e, text, gate, atEnd: focus.took)
+		if let b = focus.back() { out["focus"] = b }
+		return out
+	}
+
+	static func typed(_ e: AXUIElement, _ text: String, _ gate: Gate, atEnd: Bool) -> [String: Any] {
 		// nothing is sent yet: a read that says no may be the field not yet answering (AppKit, the first long type, 1 in 10,
 		// computer-compare 2026-12-30); it is asked once more after 80 ms, and never again after anything was sent
 		guard AX.settable(e, kAXSelectedTextAttribute) || { Thread.sleep(forTimeInterval: 0.08); return AX.settable(e, kAXSelectedTextAttribute) }() else { return Act.fail("NO_ROUTE", ["why": "selected_text_not_settable", "message": "This field takes no typed text through Accessibility."]) }
 		let (v0, _) = AX.get(e, kAXValueAttribute), (r0, _) = AX.get(e, kAXSelectedTextRangeAttribute)
-		guard let start = v0 as? String, let range = cfRange(r0), replaced(start, range, with: "") != nil else { return Act.fail("NO_ROUTE", ["why": "no_selection"]) }
+		guard let start = v0 as? String, let range = cfRange(r0), replaced(start, range, with: "") != nil, !atEnd || (range.location == (start as NSString).length && range.length == 0) else { return Act.fail("NO_ROUTE", ["why": "no_selection"]) }
 		let parts = pieces(text)
 		var went = ""
 		for (i, part) in parts.enumerated() {
@@ -71,6 +85,19 @@ enum Type {
 		return Act.fail(why == "stopped" ? "STOPPED" : "PARTIAL", o)
 	}
 
-	static func focus<E>(_ e: E, focused: (E) -> Bool, front: Bool, current: E?, take: (E) -> Bool) -> (took: Bool, back: () -> String?)? { nil }   // red: to be written
+	/// A native field not focused gets the focus first, as a person's click gives it (the lead, 2026-12-31): an unfocused SwiftUI field
+	/// takes a value write into its view and not the app's own value, a false done; focused, set and type hold (Kiso Proof N, slot 5).
+	/// Only while the app is behind: in front, the focus is the person's and is never moved. nil: not taken; else whether it was moved,
+	/// and what puts it back: "restored", "moved" (the earlier element did not take it back), or nil (nothing was focused, or not moved).
+	static func focus(_ e: AXUIElement) -> (took: Bool, back: () -> String?)? {
+		var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
+		return focus(e, focused: { AX.get($0, kAXFocusedAttribute).0 as? Bool == true }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+			current: AX.element(AX.get(AX.app(pid), kAXFocusedUIElementAttribute).0), take: { AXUIElementSetAttributeValue($0, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success })
+	}
+	static func focus<E>(_ e: E, focused: @escaping (E) -> Bool, front: Bool, current: E?, take: @escaping (E) -> Bool) -> (took: Bool, back: () -> String?)? {
+		if focused(e) { return (false, { nil }) }
+		guard !front, take(e), AX.reads(0.5, { focused(e) }) else { return nil }
+		return (true, { current.map { b in _ = take(b); return AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
+	}
 	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }

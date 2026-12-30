@@ -64,10 +64,14 @@ enum Act {
 		if Web.presentSetRefused(chromium: names?.contains("ChromeAXNodeId") ?? true, editable: names?.contains("AXEditableAncestor") ?? true, atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
 		guard gate.claim() else { return notSent }
+		let focus = Type.focus(held.element)   // not taken: written as before, and never done (an unfocused SwiftUI field's own value may not change)
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)
-		if r != .success { return sentAnswer(r, [:]) }
+		let back = focus?.back()   // put back before the read: a field may commit or revert as it loses the focus
+		if r != .success { return sentAnswer(r, back.map { ["focus": $0] } ?? [:]) }
 		let (now, _) = AX.get(held.element, kAXValueAttribute)
-		return (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise"])
+		var out = focus != nil && (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": focus == nil ? "focus_not_taken" : "value_reads_otherwise"])
+		if let b = back { out["focus"] = b }
+		return out
 	}
 
 	/// Menus no path may reach, by position and structure, in any language: the Apple menu (the menu bar's first item: Restart, Shut

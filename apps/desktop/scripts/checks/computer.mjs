@@ -697,7 +697,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(out.trim().split("\n").length, 7, out);
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), type = readFileSync(join(helper, "Type.swift"), "utf8");
 	assert.match(act, /guard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: the gate first (the person's hand), then the focus");
-	assert.match(act, /focus\?\.took == true \|\| focus\?\.back/, "set: done only with the focus taken or already there, read after the focus went back");
+	assert.match(act, /let back = focus\?\.back\(\)[\s\S]*focus != nil && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
 	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tguard let focus = focus\(e\) else/, "type: the gate first, then the focus; not taken, nothing typed");
 	assert.match(type, /if focus\.took/, "type: a field focused for it types at its end, whatever focusing selected");
 });
