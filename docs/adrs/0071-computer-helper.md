@@ -116,32 +116,21 @@ answer, `PEER_REFUSED` with why:
 ## 3a. The permission guide (owner-approved 2026-12-29)
 
 On the model's first real use of an app, or when macOS asks again after an update, Kiso shows a card (Not now / Continue).
-Continue opens System Settings at Accessibility, and a small Kiso bar stands under its window. A see-through logo shows the way
-into the list, and the person drags the real app in from the bar: the copy above, the very file the grant is for. Kiso sees the
-grant by itself, turns to Screen Recording for one more drag, then shows a tick, and the task goes on.
+On Continue the helper asks once (below), and then System Settings opens at the permission's page. A step card stands beside its
+window, with that system's numbered steps, the page by its name there, and a tick for each permission. Kiso sees each grant by
+itself, turns to Screen Recording, then shows both ticks, and the task goes on. There is no drag and no logo over System Settings:
+on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Recording's ask added its row with a switch.
 
 - **Where the window is:** the helper's `settings` call reads System Settings' windows from the window list, which needs no
-  permission. It gives their places, a second window (a sheet), and whether macOS's password window is up. The bar follows the
-  window, stands on its display, and goes over the window's own bottom edge when there is no room under it.
-- **Nothing in System Settings but the passing logo.** Its window takes no clicks and is never key, at floating level, so it is
-  always below macOS's password window. It shows only while Settings has its one window and macOS asks for no password, and never
-  during a drag.
-- **The one ask (exception, 2026-12-30).** On macOS 27.3 and later, when the person presses Continue for Accessibility, main sends
-  the helper `{call: "guide", ask: true}` once per guide, before it opens System Settings, and the helper calls
-  `AXIsProcessTrustedWithOptions` with the prompt option. On the mini (27.3, 26C62) that showed no dialog, and within 3 s put the
-  app's bundle id into macOS's record of recently requested apps (`com.apple.universalaccess`,
-  `axAuthWarnRecentlyDeniedApplications`); the record still held it 25 minutes later. System Settings shows that record under +,
-  "Recently Requested". This is measured on 27.3 only, and Apple documents neither the record nor how long it lasts. A page that was
-  already open when the app asked showed no Recently Requested, so the ask comes before the page opens.
-  Before 27.3 the same call shows macOS's own dialog, so it is not sent there. Screen Recording is never asked for by the helper.
-  The step on 27.3 holds either way: "Choose Kiso Computer, or find it in Applications in the window that opens".
-- **Untried systems.** macOS 26 and 27.0 to 27.2 have not been tried on a Mac of ours. Their steps follow macOS's own descriptions.
+  permission. It gives their places, a second window (a sheet), and whether macOS's password window is up. The step card follows
+  the window and stands on its display.
+- **Nothing in System Settings.** The step card stands to the left of the window, else over its left edge short of the list; it
+  takes no clicks, is never key, and floats below macOS's password window.
 - **Grants are seen by `status`,** which reads both afresh in a new process and never asks macOS to prompt. If macOS ends the
   helper ("Quit & Reopen" after Screen Recording), the guide starts it again.
-- **The page has no preload.** It tells main what the person chose only through its address (`#continue`, `#not-now`, `#drag`);
-  main then starts the drag of the file itself.
-- **Unproven until the sitting:** that both pages take the drop on macOS 27.3. No macOS 26 machine has been tried. If a page
-  refuses the drop, the fallback is the + button with the copy shown in Finder, and nothing else is built until then.
+- **The page has no preload.** It tells main what the person chose only through its address (`#continue`, `#not-now`).
+- **A link in Applications** to the copy stands while the guide runs (made only where nothing lies, removed only when it is ours),
+  as the chooser behind + opens there. It, and step 2's "or find it in Applications", stay until the real grant is seen.
 
 ## 4. What stays open
 
@@ -160,7 +149,7 @@ grant by itself, turns to Screen Recording for one more drag, then shows a tick,
 
 ## 5. Proofs
 
-- **`scripts/checks/computer.mjs`:** the source never calls what could prompt, but for the one ask of §3a (in `Drag.swift`, behind
+- **`scripts/checks/computer.mjs`:** the source never calls what could prompt, but for the one ask of §3a (in `Guide.swift`, behind
   `ask`, sent once on 27.3 before the page opens); main's client in a Kiso without the helper.
 - **`scripts/proofs/computer.mjs`** (Desktop job, no permission):
   - **the bundle:** its signatures, no entitlement, what it holds, the system's libraries only, its pins and size;

@@ -5,7 +5,7 @@
 // Nothing here asks macOS for a permission or opens a window: the helper's files are compiled with a test program of their own.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,10 +20,10 @@ test("Kiso Computer asks macOS for a permission in one place only: the guide's o
 	for (const f of files) {
 		const source = readFileSync(join(helper, f), "utf8");
 		assert.doesNotMatch(source, /CGRequestScreenCaptureAccess/, f);
-		if (f !== "Drag.swift") assert.doesNotMatch(source, /AXIsProcessTrustedWithOptions|kAXTrustedCheckOptionPrompt/, f);
+		if (f !== "Guide.swift") assert.doesNotMatch(source, /AXIsProcessTrustedWithOptions|kAXTrustedCheckOptionPrompt/, f);
 	}
-	// in Drag.swift: once, and only behind the guide's own `ask`
-	const drag = readFileSync(join(helper, "Drag.swift"), "utf8");
+	// in Guide.swift: once, and only behind the guide's own `ask`
+	const drag = readFileSync(join(helper, "Guide.swift"), "utf8");
 	assert.equal(drag.match(/AXIsProcessTrustedWithOptions/g)?.length, 1);
 	assert.match(drag, /if req\["ask"\] as\? Bool == true \{ out\["asked"\] = ask\(\) \}/);
 	assert.match(drag, /private static func ask\(\) -> Bool \{\n[^}]*AXIsProcessTrustedWithOptions\(\[kAXTrustedCheckOptionPrompt/);
@@ -105,24 +105,21 @@ test("main refuses a Kiso Computer that is not its own version", async () => {
 	assert.match(helperRefusal({ ok: true }, "0.2.0") ?? "", /is not this Kiso's/, "one that names no version is refused");
 });
 
-test("the permission guide: the bar's place on any screen, the next step, and when the see-through logo may show", async () => {
-	const { barPlace, listPoint, stepOf, logoShown } = await import("../../dist/computer/place.js");
-	const area = { x: 0, y: 25, width: 1920, height: 1055 };
-	assert.deepEqual(barPlace({ x: 600, y: 100, width: 720, height: 600 }, area), { x: 750, y: 714, width: 420, height: 84 }, "under the window, centred, when there is room");
-	assert.deepEqual(barPlace({ x: 973, y: 30, width: 740, height: 960 }, area), { x: 1133, y: 888, width: 420, height: 84 }, "the mini's window, 60 points above the Dock: over its own bottom edge");
-	assert.equal(barPlace({ x: 1700, y: 100, width: 400, height: 600 }, area).x, 1492, "kept on the display at its right edge");
-	assert.deepEqual(barPlace({ x: 2000, y: 0, width: 700, height: 500 }, { x: 1920, y: 0, width: 1280, height: 800 }), { x: 2140, y: 514, width: 420, height: 84 }, "on a second display, by its own area");
-	assert.deepEqual(listPoint({ x: 973, y: 30, width: 740, height: 960 }), { x: 1417, y: 290 }, "the logo points into the list, in the window's right pane");
+test("the permission guide: the next step, and no drag, no logo, no bar: the ask, then the page, then the step card", async () => {
+	const { stepOf } = await import("../../dist/computer/place.js");
 	assert.equal(stepOf({ accessibility: false, screenRecording: false }), "accessibility");
 	assert.equal(stepOf({ accessibility: true, screenRecording: false }), "screenRecording", "one already on: the guide starts at the other");
 	assert.equal(stepOf({ accessibility: false, screenRecording: true }), "accessibility");
 	assert.equal(stepOf({ accessibility: true, screenRecording: true }), "done");
-	const open = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false };
-	assert.equal(logoShown(open, false), true, "Settings open with its one window, no drag: the logo shows the way");
-	assert.equal(logoShown(open, true), false, "never during a drag");
-	assert.equal(logoShown({ ...open, windows: 2 }, false), false, "never while Settings has a sheet (it may be asking for the password)");
-	assert.equal(logoShown({ ...open, password: true }, false), false, "never while macOS's password window is on screen");
-	assert.equal(logoShown({ ok: true, window: null, windows: 0, password: false }, false), false, "nor when Settings is closed");
+	// measured on 27.3 (2026-12-30): the ask lists the app under Recently Requested, and Screen Recording's ask adds its row; no drag
+	assert.equal(existsSync(join(helper, "Drag.swift")), false, "the drag panel is gone");
+	const swift = readdirSync(helper).filter((f) => f.endsWith(".swift")).map((f) => readFileSync(join(helper, f), "utf8")).join("\n");
+	assert.doesNotMatch(swift, /NSDraggingSource|beginDraggingSession/, "nothing in the helper starts a drag");
+	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8"), html = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
+	assert.doesNotMatch(guideJs + html, /ghost|startDrag|dragstart|id="bar"|id="way"/, "no bar, no see-through logo, no drag in the guide");
+	assert.ok(guideJs.includes('view("steps"') && guideJs.includes("cardPlace("), "the step card, placed beside System Settings");
+	// the + link stays until the real grant is seen: made where nothing lies, removed only when it is a link to this copy
+	assert.ok(guideJs.includes("readlinkSync(LINK) === o.app") && /symlinkSync\(o\.app, LINK\)/.test(guideJs) && guideJs.includes("/Applications/${NAME}.app"));
 });
 
 test("the permission guide's steps follow the macOS version, and a step is lit only when it is known", async () => {
@@ -166,28 +163,20 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	assert.equal(words.match(/Kiso Computer/g).length, words.match(new RegExp(NAME, "g")).length);
 });
 
-test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the drags left", async () => {
-	const { follow, fresh, drags, cardWords, barWords } = await import("../../dist/computer/place.js");
+test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the permissions left", async () => {
+	const { follow, fresh, left, cardWords } = await import("../../dist/computer/place.js");
 	const here = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false }, none = { ok: true, window: null, windows: 0, password: false };
 	const run = (answers) => { let w = fresh(), said; for (const a of answers) [said, w] = follow(w, a); return said; };
 	// the sitting: the bar said Accessibility while Settings stood on Screen Recording. The page is read from its window's title once
-	// Accessibility allows it; before, it is not known, and the bar offers to open it again; it never turns the page by itself
-	const { pageOf, keyOf, asideWords } = await import("../../dist/computer/place.js");
+	// Accessibility allows it; it is never turned by the guide itself
+	const { pageOf, asideWords } = await import("../../dist/computer/place.js");
 	const en = { accessibility: "Accessibility", screenRecording: "Screen & System Audio Recording" };
 	assert.deepEqual([pageOf("Accessibility", en), pageOf("Screen & System Audio Recording", en), pageOf("Bluetooth", en), pageOf(null, en), pageOf("", en)], ["accessibility", "screenRecording", "other", null, null]);
-	assert.equal(keyOf(null, "accessibility", null), "Open it again", "Accessibility's page cannot be read before it is on: the key opens it again");
-	assert.equal(keyOf(null, "screenRecording", "screenRecording"), null, "on the right page: no key");
-	assert.equal(keyOf("away", "screenRecording", "other"), "Go back", "on another page: the bar says so, and the key goes back");
-	assert.equal(keyOf("sheet", "accessibility", null), null, "macOS's sheet after the add: words, no key");
-	assert.deepEqual(asideWords("away", "screenRecording", "Bluetooth"), ["This is Bluetooth", "Next: Screen Recording"]);
-	assert.ok(asideWords("away", "accessibility", "x".repeat(200))[0].length <= 36, "a page's title is cut short");
-	assert.equal(asideWords("away", "accessibility", "Screen & System Audio Recording")[0], "This is Screen & System Audio…", "and cut between words, with an ellipsis");
-	assert.deepEqual([pageOf("Bedienungshilfen", { accessibility: "Bedienungshilfen" }), pageOf("Bildschirmaufnahme", { accessibility: "Bedienungshilfen" })], ["accessibility", "other"], "a title in the Mac's language: known once seen just after the guide opened that page");
-	assert.ok(!/Override|Choose apps/.test(asideWords("sheet", "accessibility")[1]), "macOS's sheet: one text in every language, no button names, which macOS gives in the Mac's language");
-	// the drag is Kiso Computer's own: Electron's offers copy alone outside the app, and the list refused it
-	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8"), page = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
-	assert.ok(guideJs.includes("readlinkSync(LINK) === o.app") && /symlinkSync\(o\.app, LINK\)/.test(guideJs), "the + link: made where nothing lies (a symlink never replaces), removed only when it is a link to this copy");
-	assert.ok(!guideJs.includes("startDrag") && !page.includes("dragstart") && guideJs.includes('call: "guide"'), "no Electron drag: the helper's panel over the icon");
+	assert.deepEqual(asideWords("away", "Screen & System Audio Recording", "Bluetooth"), ["This is Bluetooth", "Next: Screen & System Audio Recording"], "on another page: the card says so, and names the page by its name on this system");
+	assert.ok(asideWords("away", "x", "x".repeat(200))[0].length <= 36, "a page's title is cut short");
+	assert.equal(asideWords("away", "x", "Screen & System Audio Recording")[0], "This is Screen & System Audio…", "and cut between words, with an ellipsis");
+	assert.deepEqual([pageOf("Bedienungshilfen", { accessibility: "Bedienungshilfen" }), pageOf("Bildschirmaufnahme", { accessibility: "Bedienungshilfen" })], ["accessibility", "other"], "a title in the Mac's language: known once seen just after the guide opened its page");
+	assert.deepEqual([asideWords("picture"), asideWords("finish")], [["macOS asks once more: Allow", "So Kiso can see the windows it uses"], ["Kiso can use your apps", "Back to your task"]]);
 	assert.equal(run(Array(100).fill(none)), "wait", "a cold start of System Settings: 10 s with no window yet is still waiting, not closed");
 	assert.equal(run(Array(150).fill(none)), "closed", "15 s and no window ever: closed");
 	assert.equal(run([here, ...Array(14).fill(none)]), "wait", "seen, then gone for 1.4 s: waiting");
@@ -196,18 +185,14 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	assert.equal(run([here, ...Array(4).fill(failing)]), "wait", "a helper that cannot answer is not a closed window");
 	assert.equal(run([here, ...Array(5).fill(failing)]), "failed", "and after five tries the guide ends, failed");
 	assert.equal(run([here, ...Array(4).fill(failing), here, ...Array(4).fill(failing)]), "wait", "an answer in between starts the count again");
-	assert.equal(drags({ accessibility: false, screenRecording: false }), 2);
-	assert.equal(drags({ accessibility: true, screenRecording: false }), 1);
-	assert.equal(drags({ accessibility: true, screenRecording: true }), 0);
+	assert.equal(left({ accessibility: false, screenRecording: false }), 2);
+	assert.equal(left({ accessibility: true, screenRecording: false }), 1);
+	assert.equal(left({ accessibility: true, screenRecording: true }), 0);
 	// the steps are clicks in System Settings now, no drag: the card counts permissions
 	assert.deepEqual(cardWords("first", 2), ["Let Kiso use your apps", "macOS asks you to allow two permissions\nin System Settings. Kiso shows you each step."]);
 	assert.deepEqual(cardWords("first", 1), ["Let Kiso use your apps", "macOS asks you to allow one permission\nin System Settings. Kiso shows you each step."]);
 	assert.deepEqual(cardWords("updated", 1), ["Kiso was updated", "macOS asks you to allow it again: one permission\nin System Settings. Kiso shows you each step."]);
 	assert.equal(cardWords("closed", 2)[0], "System Settings was closed");
-	assert.deepEqual(barWords("accessibility", 2), ["Drag Kiso Computer up into the list", "Accessibility, so it can use your apps"]);
-	assert.deepEqual(barWords("screenRecording", 2), ["And once more", "Screen Recording, so it can see their windows"]);
-	assert.deepEqual(barWords("screenRecording", 1), ["Drag Kiso Computer up into the list", "Screen Recording, so it can see their windows"], "the only drag is not 'once more'");
-	assert.deepEqual(barWords("finish", 2), ["Kiso can use your apps", "Back to your task"]);
 });
 
 test("the lab's switches are compiled only into the lab's engine: every lab word in the helper's sources stands inside #if KISO_LAB", () => {

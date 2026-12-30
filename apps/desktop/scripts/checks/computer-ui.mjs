@@ -71,10 +71,9 @@ expect(early != nil && at(6) == "LOOK_FIRST unmarked", "a look in flight when th
 let late = h.arrive(["call": "look", "conversation": "w", "page": 6])
 Seam.looked(6) { late?.isCancelled == true }
 expect(at(6) == "acts marked", "a look that arrived after the stop puts them back")
-// the guide's call: no conversation needed, no panel when hidden; its drag offers Finder's every operation and says how it ended
-let g = h.handle(["call": "guide", "icon": NSNull()])
-expect(g["ok"] as? Bool == true && g["drag"] as? String == "idle" && g["ended"] == nil && (g["picture"] is NSNull), "the guide's call answers with no conversation, nothing dragged, no picture asked")
-expect(Drag.ops(Drag.mask) == "copy|link" && Drag.ops([]) == "none", "the drag offers copy and link alone, never a move or a delete of the bundle, and a refused drop reads none")
+// the guide's call: no conversation needed; no panel and no drag any more, nothing asked unless asked for, no picture asked
+let g = h.handle(["call": "guide"])
+expect(g["ok"] as? Bool == true && g["drag"] == nil && g["asked"] == nil && (g["picture"] is NSNull), "the guide's call answers with no conversation, asks nothing, takes no picture")
 Seam.held(5, 1, nil, "w")
 expect(at(5) == "acts unmarked", "a page with no window to mark is not the overlay's")
 expect(Overlay.plain("Mail\u{202E}\u{0007}\n" + String(repeating: "x", count: 60)).count == 40 && !Overlay.plain("a\u{202E}b").contains("\u{202E}"), "an app's name is plain and short")
@@ -92,7 +91,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 24, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 23, run.stdout);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
