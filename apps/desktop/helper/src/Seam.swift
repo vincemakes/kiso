@@ -16,6 +16,8 @@ enum Seam {
 	nonisolated(unsafe) static var droppedAll: (_ conversation: String?) -> Void = { _ in }
 	/// Before an action, right after its page is checked: a refusal (TAKEN_OVER, LOOK_FIRST) or nil.
 	nonisolated(unsafe) static var blocked: (_ page: Int) -> String? = { _ in nil }
+	/// At a write's gate, on a worker thread: the person's hand on the page's window (Hand.swift); true when it took the window.
+	nonisolated(unsafe) static var hand: (_ page: Int) -> Bool = { _ in false }
 	/// A look of the page ended with its snapshot kept.
 	nonisolated(unsafe) static var looked: (_ page: Int, _ stopped: () -> Bool) -> Void = { _, _ in }
 	/// Set by the helper: cancels what is in flight for a page at once, and closes a menu a right click left open (a take over).

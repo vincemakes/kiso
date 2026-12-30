@@ -83,11 +83,10 @@ enum Web {
 		return at >= 0 && at <= ns.length && (at == ns.length || ns.rangeOfComposedCharacterSequence(at: at).location == at)
 	}
 
-	/// What stops the write just before it: the value changed since it was read, the person at the keyboard or mouse, or this app in
-	/// front with this field focused, where the person may be typing into it (refused, never raced).
-	static func before(front: Bool, focused: Bool, active: Bool, same: Bool) -> String? {
+	/// What stops the write just before it: the value changed since it was read, or this app in front with this field focused, where
+	/// the person may be typing into it (refused, never raced). The person's hand on the window is the gate's (Hand.swift).
+	static func before(front: Bool, focused: Bool, same: Bool) -> String? {
 		if !same { return "value_changed" }
-		if active { return "person_active" }
 		return front && focused ? "front_focused" : nil
 	}
 
@@ -134,10 +133,9 @@ enum Web {
 		}
 		var pid: pid_t = 0
 		AXUIElementGetPid(e, &pid)
-		if !Point.pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
 		let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
-		if let why = before(front: front, focused: front && AX.get(e, kAXFocusedAttribute).0 as? Bool == true, active: Point.personActive(), same: AX.get(e, kAXValueAttribute).0 as? String == old) {
-			return why == "value_changed" ? Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]) : why == "person_active" ? Act.fail("REFUSED", ["why": why, "result": "not_sent"]) : refused(why)
+		if let why = before(front: front, focused: front && AX.get(e, kAXFocusedAttribute).0 as? Bool == true, same: AX.get(e, kAXValueAttribute).0 as? String == old) {
+			return why == "value_changed" ? Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]) : refused(why)
 		}
 		guard gate.claim() else { return Act.notSent }
 		let w = AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, new as CFString)

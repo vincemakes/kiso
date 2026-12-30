@@ -25,6 +25,7 @@ final class Overlay {
 		Seam.overlay = { o.call($0, conversation: $0["conversation"] as? String ?? "") }
 		Seam.blocked = { o.refusal(page: $0) }
 		Seam.looked = { o.looked(page: $0, stopped: $1) }
+		Seam.hand = { o.hand(page: $0) }
 	}
 
 	enum Holder: String { case agent, human }
@@ -113,6 +114,14 @@ final class Overlay {
 	func close(page: Int) {
 		lock.lock(); let keep = states[page]?.holder == .human && window(of: page) == [page]; if keep { states[page]?.kept = true }; lock.unlock()
 		if keep { sync(page) } else { drop { p, _ in p == page } }
+	}
+
+	/// the person's hand on the page's window (Hand.swift): taken, as if Take over were pressed; true then
+	func hand(page: Int) -> Bool {
+		lock.lock(); let s = states[page]; lock.unlock()
+		guard let s, s.holder == .agent, Hand.now(s.pid, s.windowId) else { return false }
+		pressed(page, "take")
+		return true
 	}
 
 	/// a press on the window's bar, told to main for each of its pages
