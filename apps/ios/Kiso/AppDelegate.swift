@@ -7,7 +7,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 		let center = UNUserNotificationCenter.current()
 		center.delegate = self
 		center.setNotificationCategories(Self.categories)
-		if Phone.shared.computer != nil { application.registerForRemoteNotifications() }
+		if !Phone.shared.computers.isEmpty { application.registerForRemoteNotifications() }
 		return true
 	}
 
@@ -58,9 +58,24 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 			center.removeDeliveredNotifications(withIdentifiers: [response.notification.request.identifier])
 			UIApplication.shared.endBackgroundTask(task)
 		default:
-			// Open, or a tap on the notice: the conversation it is about
-			NotificationCenter.default.post(name: .kisoOpenSession, object: nil, userInfo: ["session": info["session"] as? String ?? ""])
+			// Open, or a tap on the notice: the conversation it is about, on the computer it came from
+			if Self.opened(info), let scene = UIApplication.shared.connectedScenes.first?.delegate as? SceneDelegate {
+				scene.showRoot()
+			} else {
+				NotificationCenter.default.post(name: .kisoOpenSession, object: nil, userInfo: ["session": info["session"] as? String ?? ""])
+			}
 		}
+	}
+
+	/// Remembers which conversation a notice opens and turns to its computer. True when that is another computer than the one in
+	/// use, so the web view must start again there.
+	@discardableResult
+	static func opened(_ info: [AnyHashable: Any]) -> Bool {
+		guard let keyId = info["keyId"] as? String, let computer = Phone.shared.computer(keyId: keyId) else { return false }
+		ShellViewController.pendingSession = info["session"] as? String
+		guard computer.deviceId != Phone.shared.computer?.deviceId else { return false }
+		Phone.shared.use(computer.deviceId)
+		return true
 	}
 }
 

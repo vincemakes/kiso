@@ -27,7 +27,7 @@ struct Shown: Equatable {
 	let body: String
 	let category: String
 	let thread: String
-	/// never the command: `key`, `session`, `decision`, `digest`, `issued`, `computer`
+	/// never the command: `keyId` (which computer), `key`, `session`, `decision`, `digest`, `issued`, `computer`
 	let info: [String: String]
 }
 
@@ -36,8 +36,8 @@ enum NoticeView {
 	static let freshFor: TimeInterval = 10 * 60
 
 	/// nil: leave the push as it came ("Kiso is waiting for you", no Allow).
-	static func make(_ notice: Notice, allowOnNotice: Bool, now: Date) -> Shown? {
-		var info = ["key": notice.key, "session": notice.session, "computer": notice.computer, "issued": String(Int64(notice.issued))]
+	static func make(_ notice: Notice, keyId: String, allowOnNotice: Bool, now: Date) -> Shown? {
+		var info = ["keyId": keyId, "key": notice.key, "session": notice.session, "computer": notice.computer, "issued": String(Int64(notice.issued))]
 		switch notice.kind {
 		case "done":
 			return Shown(title: "\(notice.folder) is done", body: "on \(notice.computer)", category: Category.done, thread: notice.computer, info: info)
@@ -70,6 +70,6 @@ enum NoticeView {
 	                   now: Date = Date()) -> Shown? {
 		guard let sealed = Sealed(userInfo: userInfo), let noticeKey = key(sealed.d),
 		      let notice = try? Seal.open(sealed, key: noticeKey) else { return nil }
-		return make(notice, allowOnNotice: allowOnNotice, now: now)
+		return make(notice, keyId: sealed.d, allowOnNotice: allowOnNotice, now: now)
 	}
 }

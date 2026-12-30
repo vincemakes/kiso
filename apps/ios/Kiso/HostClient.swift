@@ -1,8 +1,12 @@
 import Foundation
 
 enum HostError: Error, Equatable {
-	/// the computer refused this phone's secret: it was signed out there, or its row aged out
+	/// the computer said, in so many words, that it does not know this phone (`401 {"error":"unknown_device"}`): signed out there,
+	/// or its row aged out. The only answer that makes the phone forget a computer.
 	case signedOut
+	/// the computer's address turned this request away before looking at the phone (ADR-0066's checks: another Tailscale login,
+	/// a missing proxy header, a host started without --remote). The pairing is kept.
+	case turnedAway(Int)
 	/// nothing answered: the computer sleeps, Tailscale is off, or the address is wrong
 	case unreachable
 	/// the code was wrong, used or expired
@@ -18,6 +22,8 @@ struct Paired: Equatable {
 	let deviceId: String
 	let deviceSecret: String
 	let computer: String
+	/// kiso's version on that computer, when it says
+	let version: String?
 }
 
 /// The doors of kiso web a phone uses (ADR-0073 §§ 2, 3, 6). Each request is its own: no cookie jar, no cache, nothing on disk.
@@ -52,7 +58,7 @@ final class HostClient {
 			guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
 			      let deviceId = object["deviceId"] as? String, let secret = object["deviceSecret"] as? String,
 			      let computer = object["computer"] as? String else { throw HostError.badAnswer }
-			return Paired(deviceId: deviceId, deviceSecret: secret, computer: computer)
+			return Paired(deviceId: deviceId, deviceSecret: secret, computer: computer, version: object["version"] as? String)
 		case 401, 403, 404, 429: throw HostError.codeRefused
 		default: throw HostError.http(response.statusCode)
 		}
@@ -60,12 +66,9 @@ final class HostClient {
 
 	/// The same cookie a signed-in browser holds, for this launch only.
 	func signIn(origin: URL, deviceId: String, deviceSecret: String) async throws -> HTTPCookie {
-		let (_, response) = try await post(origin, "auth/device-session", ["deviceId": deviceId, "deviceSecret": deviceSecret])
-		switch response.statusCode {
-		case 200: return try cookie(response, origin)
-		case 401, 403: throw HostError.signedOut
-		default: throw HostError.http(response.statusCode)
-		}
+		let (data, response) = try await post(origin, "auth/device-session", ["deviceId": deviceId, "deviceSecret": deviceSecret])
+		if response.statusCode == 200 { return try cookie(response, origin) }
+		throw Self.refusal(response.statusCode, data)
 	}
 
 	/// Development only: the browser's own one-time connect code (`/auth/connect`), before the phone doors exist on a host.
@@ -85,12 +88,26 @@ final class HostClient {
 		let (data, response) = try await post(origin, "desk/device-answer", answer, cookie: cookie)
 		switch response.statusCode {
 		case 200, 204: return
-		case 401, 403: throw HostError.signedOut
 		case 409:
 			let failed = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["failed"] as? String
 			throw HostError.answerRefused(failed ?? "refused")
-		default: throw HostError.http(response.statusCode)
+		default: throw Self.refusal(response.statusCode, data)
 		}
+	}
+
+	/// Which notices this computer sends this phone (Settings › Notifications). A push cannot be dropped on the phone without an
+	/// entitlement Apple grants rarely, so the computer leaves out what the person turned off.
+	func notices(origin: URL, cookie: HTTPCookie, approval: Bool, done: Bool) async throws {
+		let (data, response) = try await post(origin, "desk/device-notices", ["approval": approval, "done": done], cookie: cookie)
+		guard (200 ..< 300).contains(response.statusCode) else { throw Self.refusal(response.statusCode, data) }
+	}
+
+	/// 401 with `unknown_device` is the host forgetting this phone; any other 401 or 403 is the address turning it away.
+	static func refusal(_ status: Int, _ data: Data) -> HostError {
+		let error = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+		if status == 401, error == "unknown_device" { return .signedOut }
+		if status == 401 || status == 403 { return .turnedAway(status) }
+		return .http(status)
 	}
 
 	/// Best effort: the phone forgets the computer whatever the answer.

@@ -82,7 +82,7 @@ final class HostClientTests: XCTestCase {
 		Stub.answer = (200, [:], Data(#"{"deviceId":"dev1","deviceSecret":"sec1","computer":"mac-studio"}"#.utf8))
 		let paired = try await host.pair(origin: origin, code: "c0de", name: "iPhone", keyId: "k1", noticeKey: Data([1, 2, 3]),
 		                                 relay: .init(id: "r1", sendSecret: "send1"))
-		XCTAssertEqual(paired, Paired(deviceId: "dev1", deviceSecret: "sec1", computer: "mac-studio"))
+		XCTAssertEqual(paired, Paired(deviceId: "dev1", deviceSecret: "sec1", computer: "mac-studio", version: nil))
 		let sent = Stub.sent[0]
 		XCTAssertEqual(sent.url?.path, "/auth/device")
 		XCTAssertEqual(sent.value(forHTTPHeaderField: "origin"), "https://mac-studio.tail1234.ts.net")
@@ -105,8 +105,10 @@ final class HostClientTests: XCTestCase {
 		XCTAssertEqual(cookie.name, "__Host-kiso_web")
 		XCTAssertEqual(cookie.value, "abc")
 		XCTAssertTrue(cookie.isHTTPOnly)
-		Stub.answer = (401, [:], Data())
+		Stub.answer = (401, [:], Data(#"{"error":"unknown_device"}"#.utf8))
 		await XCTAssertThrowsAsync(try await host.signIn(origin: origin, deviceId: "d", deviceSecret: "s"), HostError.signedOut)
+		Stub.answer = (401, [:], Data())
+		await XCTAssertThrowsAsync(try await host.signIn(origin: origin, deviceId: "d", deviceSecret: "s"), HostError.turnedAway(401))
 	}
 
 	func testAnAnswerNamesTheDecisionAndTheDigestAndAStaleOneIsRefused() async throws {
@@ -142,17 +144,27 @@ final class RelayClientTests: XCTestCase {
 }
 
 final class KeychainTests: XCTestCase {
-	func testKeepsReadsAndForgets() throws {
+	func testKeepsReadsAndForgetsEachItem() throws {
 		let keychain = Keychain(service: "dev.kiso.phone.tests.\(UUID().uuidString)", group: nil)
-		try keychain.set(Data("one".utf8), for: .deviceSecret)
-		try keychain.set(Data("two".utf8), for: .deviceSecret)
+		XCTAssertEqual(keychain.read(.deviceSecret(deviceId: "a")), .notFound)
+		try keychain.set(Data("one".utf8), for: .deviceSecret(deviceId: "a"))
+		try keychain.set(Data("two".utf8), for: .deviceSecret(deviceId: "a"))
+		try keychain.set(Data("other".utf8), for: .deviceSecret(deviceId: "b"))
 		try keychain.set(Data(repeating: 7, count: 32), for: .noticeKey(keyId: "k1"))
-		XCTAssertEqual(keychain.get(.deviceSecret), Data("two".utf8))
+		XCTAssertEqual(keychain.read(.deviceSecret(deviceId: "a")), .found(Data("two".utf8)))
 		XCTAssertNotNil(keychain.noticeKey("k1"))
 		XCTAssertNil(keychain.noticeKey("k2"))
-		keychain.removeAll()
-		XCTAssertNil(keychain.get(.deviceSecret))
-		XCTAssertNil(keychain.noticeKey("k1"))
+		keychain.remove(.deviceSecret(deviceId: "a"))
+		XCTAssertEqual(keychain.read(.deviceSecret(deviceId: "a")), .notFound)
+		XCTAssertEqual(keychain.read(.deviceSecret(deviceId: "b")), .found(Data("other".utf8)))
+	}
+
+	/// 6: the extension shares only the notice key; the secrets that sign in and change the relay row stay in the app's own group.
+	func testOnlyTheNoticeKeyIsShared() {
+		let keychain = Keychain(service: "s", appGroup: "TEAM.dev.kiso.phone", sharedGroup: "TEAM.dev.kiso.phone.shared")
+		XCTAssertEqual(keychain.group(for: .noticeKey(keyId: "k")), "TEAM.dev.kiso.phone.shared")
+		XCTAssertEqual(keychain.group(for: .deviceSecret(deviceId: "d")), "TEAM.dev.kiso.phone")
+		XCTAssertEqual(keychain.group(for: .phoneSecret(deviceId: "d")), "TEAM.dev.kiso.phone")
 	}
 }
 

@@ -48,12 +48,16 @@
    computer (`KISO_PUSH_RELAY`), never to one a phone supplies. The host applies ADR-0066 §2 checks 1–6 (proxy marks, `Host`,
    https, the configured `Tailscale-User-Login`, no `Authorization`), then the code. A wrong code counts towards the existing
    ten-in-two-minutes limit for codes.
-5. Answer: `{deviceId, deviceSecret}` (16 and 32 random bytes, base64url) and the computer's name. The host keeps a **phone row**
+5. Answer: `{deviceId, deviceSecret}` (16 and 32 random bytes, base64url), the computer's name and kiso's version. The host keeps a **phone row**
    in `web.json` (mode 0600, under its lock, as sessions are now): `deviceId`, SHA-256 of `deviceSecret`, name, address, created,
    last used, `keyId`, the notice key (the host must have it to seal), the relay id and send secret.
-6. The phone keeps `deviceSecret` in the Keychain as `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, and the notice key, key id and
-   phone secret as `AfterFirstUnlockThisDeviceOnly` in an access group its notification extension shares. None syncs or restores
-   onto another phone.
+6. The phone keeps, per paired computer: `deviceSecret` as `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and the phone secret as
+   `AfterFirstUnlockThisDeviceOnly`, both in the app's own access group (its App ID); and the notice key as
+   `AfterFirstUnlockThisDeviceOnly` in the one group its notification extension shares, which holds nothing else. None syncs or
+   restores onto another phone.
+7. A phone may be paired with several computers, one in use at a time (Settings › Computers). Each pairing has its own device id,
+   secrets, key id and relay row; pairing the same computer again replaces the old pairing. A notice's key id names the computer
+   it came from, so its Open and its answer go there, whichever is in use.
 
 **What remains.** The code is worth something only to a device on the person's tailnet with the person's login (ADR-0066 §2,
 check 4) within two minutes, once. A phone is on the tailnet as a whole, so another app *on the same phone* qualifies. Such an app
@@ -71,8 +75,14 @@ Simulator. Otherwise `/auth/device` answers 404 there.
   `kiso_web_<port>` local in development), `HttpOnly`, `SameSite=Strict`, `Max-Age` 24 h, belonging to the phone row.
 - The app puts it into a non-persistent `WKWebsiteDataStore` with `WKHTTPCookieStore.setCookie`, then loads the page. Proven in
   the Simulator (§ 8): the page is signed in and its script cannot read the cookie. The cookie is never on disk.
-- On a 401 the app trades again once; a refused secret means the phone was signed out: the app forgets that computer, deletes its
-  Keychain items and unregisters from the relay with its phone secret.
+- **Only one answer forgets a pairing:** `401 {"error": "unknown_device"}`, which the host gives when no phone row has that
+  device id or the secret does not match it. Then the app forgets that computer, deletes its Keychain items and unregisters from
+  the relay with its phone secret. Any other 401 or 403 is ADR-0066's checks turning the request away before the phone is looked
+  at (another Tailscale login, a missing proxy header, a host started without `--remote`): the app keeps the pairing and says
+  "mac-studio turned this phone away", with what to check. The same holds for `/desk/device-answer`.
+- A secret the Keychain cannot give now (`errSecInteractionNotAllowed`: the phone is locked) is not a missing one. Only
+  `errSecItemNotFound` counts as gone; every other status keeps the pairing and waits for the phone to be unlocked.
+- The session lasts 24 h; the app trades again quietly when it comes back after 12 h, and once on a 401 page load.
 - Wrong device secrets have a counter of their own (ten in two minutes, then device sessions are refused for two
   minutes), apart from pairing codes, so a signed-out phone that keeps retrying cannot block pairing.
 - A phone row ends when signed out, or 90 days after its last use (counted by the host).
@@ -202,6 +212,13 @@ speaks HTTP/2 to Apple (Node built-ins), with the same payload and headers.
    permission mode. A proof shows it: after an Allow from the phone, the same command asks again, and no rule is written.
 5. The app posts a local notice of the outcome: nothing on success (the replacement arrives), "Already answered on mac-studio" on
    409, "Couldn't reach mac-studio — open to answer" when the computer cannot be reached (the decision keeps waiting).
+6. While Allow on the notice is switched off, the app refuses an Allow itself, even one that reaches it; Deny still goes.
+
+## 6a. Which notices a phone gets
+
+Settings › Notifications has "When Kiso waits for you" and "When a conversation finishes", per computer. A phone cannot drop a push
+it was sent (that needs an entitlement Apple grants rarely), so the phone tells the computer:
+`POST /desk/device-notices {approval, done}` with its session, and the computer's sender leaves out what is off. Both start on.
 
 ## 7. Signing out
 

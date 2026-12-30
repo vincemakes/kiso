@@ -37,7 +37,7 @@ with the browser's own one-time connect code:
 xcrun simctl launch booted dev.kiso.phone -KisoDevConnect http://127.0.0.1:<port> <code>
 ```
 
-Add `-KisoDevScreen settings` or `-KisoDevScreen down` to see the two native screens the page cannot open yet. Neither argument
+See "Screens the Simulator can show" below. None of these arguments
 exists in a Release build.
 
 ## What the owner sets before TestFlight
@@ -48,6 +48,19 @@ once the relay is deployed. In the Apple Developer account: the App ID with Push
 
 ## Not yet
 
-- Allow on a notice is built and off (`Flags.allowOnNotice`) until a real iPhone has shown that the extension's category decides the
-  actions, what a locked phone shows, and that an answer reaches the computer from the background (ADR-0073 § 8).
-- The computer's side (pairing page, phone doors, the sender) is a separate PR in `apps/web`; the relay is `services/push-relay`.
+- Allow on a notice is built and off (`Flags.allowOnNotice`, and the app refuses an Allow itself) until a real iPhone has shown
+  that the extension's category decides the actions, what a locked phone shows, and that an answer reaches the computer from the
+  background (ADR-0073 § 8).
+- The computer's side is a separate PR in `apps/web`: the pairing page with its QR code, the phone doors (`/auth/device`,
+  `/auth/device-session` with its `unknown_device` answer, `/auth/device-revoke`, `/desk/device-answer`, `/desk/device-notices`),
+  the sender, `GET /desk/app` (the app's "Update kiso on mac-studio" check, which comes with that door), the page's
+  "This phone" row that opens the app's settings, and the status-bar band. The relay is `services/push-relay`.
+- An app icon. Until then the example notice on the paired screen shows a placeholder.
+- "How it works" is a short alert, not a page of its own.
+- Checked only on a real iPhone: taking a photo or video in the page's file picker (the Simulator has no camera; the microphone
+  text is there), the keyboard in the web view, and downloads from the computer (built: `WKDownload`, then the share sheet).
+
+## Screens the Simulator can show
+
+Debug builds take `-KisoDevScreen settings|down|paired|scan`, and `-KisoDevName <name>` after `-KisoDevConnect` to name the
+computer as in the pictures.

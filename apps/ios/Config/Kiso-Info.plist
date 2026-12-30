@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>KisoKeychainAppGroup</key>
+	<string>$(AppIdentifierPrefix)$(KISO_BUNDLE_ID)</string>
 	<key>KisoKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(KISO_BUNDLE_ID).shared</string>
 	<key>KisoRelayURL</key>
@@ -35,6 +37,10 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Kiso reads the pairing code your computer shows.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kiso can record a video with sound to attach to a conversation.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Kiso can save a file it downloaded to your photos, when you choose to.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Kiso can ask for Face ID before it opens.</string>
 	<key>UIApplicationSceneManifest</key>

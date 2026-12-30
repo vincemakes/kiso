@@ -77,11 +77,11 @@ final class NoticeViewTests: XCTestCase {
 
 	func testAllowIsOffInCodeUntilARealIPhoneHasAnswered() {
 		XCTAssertFalse(Flags.allowOnNotice)
-		XCTAssertEqual(NoticeView.make(approval(), allowOnNotice: Flags.allowOnNotice, now: now)?.category, Category.approvalOpen)
+		XCTAssertEqual(NoticeView.make(approval(), keyId: "k1", allowOnNotice: Flags.allowOnNotice, now: now)?.category, Category.approvalOpen)
 	}
 
 	func testAllowOnlyForAFreshDrawableShellCommandWithItsDigest() {
-		let shown = NoticeView.make(approval(), allowOnNotice: true, now: now)
+		let shown = NoticeView.make(approval(), keyId: "k1", allowOnNotice: true, now: now)
 		XCTAssertEqual(shown?.category, Category.approval)
 		XCTAssertEqual(shown?.title, "garden-planner is waiting for you")
 		XCTAssertEqual(shown?.body, "Allow running npm test?")
@@ -96,7 +96,7 @@ final class NoticeViewTests: XCTestCase {
 			("stale", approval(issuedAgo: 601)), ("from the future", approval(issuedAgo: -120)),
 		]
 		for (name, notice) in cases {
-			let shown = NoticeView.make(notice, allowOnNotice: true, now: now)
+			let shown = NoticeView.make(notice, keyId: "k1", allowOnNotice: true, now: now)
 			XCTAssertEqual(shown?.category, Category.approvalOpen, name)
 			XCTAssertNil(shown?.info["digest"], name)
 			XCTAssertFalse(shown?.body.contains("rm -rf") ?? true, name)
@@ -105,7 +105,7 @@ final class NoticeViewTests: XCTestCase {
 
 	func testTheCommandNeverGoesToTheApp() {
 		for allow in [true, false] {
-			let info = NoticeView.make(approval(shows: "echo secret-ish"), allowOnNotice: allow, now: now)!.info
+			let info = NoticeView.make(approval(shows: "echo secret-ish"), keyId: "k1", allowOnNotice: allow, now: now)!.info
 			XCTAssertFalse(info.values.contains { $0.contains("echo") })
 		}
 	}
@@ -113,7 +113,7 @@ final class NoticeViewTests: XCTestCase {
 	func testDone() {
 		let done = Notice(v: 1, kind: "done", computer: "mac-studio", folder: "garden-planner", key: "w1", session: "s1", decision: nil,
 		                  issued: now.timeIntervalSince1970 * 1000, tool: nil, shows: nil, digest: nil)
-		let shown = NoticeView.make(done, allowOnNotice: true, now: now)
+		let shown = NoticeView.make(done, keyId: "k1", allowOnNotice: true, now: now)
 		XCTAssertEqual(shown?.category, Category.done)
 		XCTAssertEqual(shown?.title, "garden-planner is done")
 		XCTAssertEqual(shown?.thread, "mac-studio")
@@ -123,7 +123,7 @@ final class NoticeViewTests: XCTestCase {
 		let key = SymmetricKey(size: .bits256)
 		let sealed = try Seal.seal(approval(), keyId: "k1", key: key)
 		let info: [AnyHashable: Any] = ["k": ["v": 1, "d": sealed.d, "n": sealed.n, "c": sealed.c]]
-		XCTAssertNotNil(NoticeView.unseal(userInfo: info, key: { $0 == "k1" ? key : nil }, allowOnNotice: true, now: now))
+		XCTAssertEqual(NoticeView.unseal(userInfo: info, key: { $0 == "k1" ? key : nil }, allowOnNotice: true, now: now)?.info["keyId"], "k1")
 		XCTAssertNil(NoticeView.unseal(userInfo: info, key: { _ in nil }, now: now))
 		XCTAssertNil(NoticeView.unseal(userInfo: info, key: { _ in SymmetricKey(size: .bits256) }, now: now))
 		XCTAssertNil(NoticeView.unseal(userInfo: [:], key: { _ in key }, now: now))
