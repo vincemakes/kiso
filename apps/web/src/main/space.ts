@@ -2,6 +2,7 @@ import { spoken } from "./attached.js";
 import { realpathSync } from "node:fs";
 import { isEnvironmentNote, SessionStore, type Agent } from "@vincemakes/kiso-runtime";
 import { named, titleIfUnnamed, untitle } from "./names.js";
+import { firstText, vetoed } from "./first-request.js";
 import { createSessionService, InFlightError, toWireEvent, type SessionService } from "@vincemakes/kiso-server";
 import { createHttpHandler, type HttpHandlerOptions } from "@vincemakes/kiso-server/http";
 import type { Event, KisoExtension, UserInputVia } from "@vincemakes/kiso-core";
@@ -120,18 +121,9 @@ export function createSpace(options: SpaceOptions): Space {
 	// asks at most twice for a Work: the first time, and once more after a failure (a provider timeout, a refusal), so a Work whose only
 	// ask failed is not left with its first request as its name for good.
 	const tries = new Map<string, number>();
-	// a line the person took back (rewind: user_input_replaced with no content) names nothing
-	const vetoed = (events: readonly Event[]): Set<number> => new Set(events.flatMap((e) => (e.type === "user_input_replaced" && e.content === null ? [e.replaces] : [])));
 	const autoTitles = new Map<string, string>(); // the titles this host made, so a rewind can tell them from the person's names
-	const firstText = (sessionId: string): string => {
-		const events = store.load(sessionId).map((r) => r.event);
-		const first = ((v) => events.find((e) => e.type === "user_input" && !v.has(e.seq)))(vetoed(events));
-		if (first === undefined || first.type !== "user_input") return "";
-		const parts = typeof first.content === "string" ? [first.content] : spoken(first.content).map((b) => (b.type === "text" ? b.text : ""));
-		return parts.filter((p) => !isEnvironmentNote(p) && !p.startsWith("This session was forked from the session ")).join(" ").trim(); // the one note filter is the runtime's
-	};
 	const ensureTitle = (sessionId: string): void => {
-		const text = options.titles === true && (tries.get(sessionId) ?? 0) < 2 && !named(options.dir, sessionId) && !service.isRunning(sessionId) ? firstText(sessionId) : "";
+		const text = options.titles === true && (tries.get(sessionId) ?? 0) < 2 && !named(options.dir, sessionId) && !service.isRunning(sessionId) ? firstText(store, sessionId) : "";
 		if (text !== "") ask(sessionId, text);
 	};
 	// ADR-0067 (9.2): a title asked and not answered yet, or about to be asked: the Work is not let go under it
@@ -378,7 +370,7 @@ export function createSpace(options: SpaceOptions): Space {
 		answerStall: (sessionId, choice) => sessions.get(sessionId)?.answerStall(choice) ?? false,
 		stallHeld: (sessionId) => (waits.get(sessionId)?.data as { phase?: string } | undefined)?.phase === "held",
 		// the first line taken back takes its title with it: the next line names the Work (owner's dogfood, F15)
-		rewind: async (sessionId) => ((back) => (back !== null && firstText(sessionId) === "" && untitle(options.dir, sessionId, autoTitles.get(sessionId)) && (titled.delete(sessionId), tries.delete(sessionId)), back))(await service.rewind(sessionId)),
+		rewind: async (sessionId) => ((back) => (back !== null && firstText(store, sessionId) === "" && untitle(options.dir, sessionId, autoTitles.get(sessionId)) && (titled.delete(sessionId), tries.delete(sessionId)), back))(await service.rewind(sessionId)),
 		// ADR-0067, the owner's decision on question 4: a Work nobody holds is claimed here to run the wake
 		poke: async (sessionId) => {
 			if (service.heldElsewhere(sessionId) !== null) return "waiting"; // its own process reads its inbox
