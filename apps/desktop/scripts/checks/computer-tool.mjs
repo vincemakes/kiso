@@ -490,6 +490,11 @@ test("`open` with a file works in the window that shows Kiso's copy, never the p
 		const theirs = await old.step({ action: "open", app: "Numbers", file });
 		assert.equal(theirs.result.content, "Nothing was done: Numbers did not show Kiso's copy in a window Kiso can tell, and the window it shows may be the person's own document. Try `open` again shortly.", "a helper that took the person's window");
 		assert.deepEqual(old.helper.calls.at(-1), { call: "close", conversation: "w", page: 9 }, "that page is let go at once, never looked at");
+		// an app that gives no window a document (many Electron editors): the helper takes a new window, which proves nothing
+		const fresh = wired({ answers: { open: () => ({ ok: true, page: 8, window_id: 42, document: null, found_by: "new_window" }) }, at: w.at, state: { document: null } });
+		assert.match((await fresh.step({ action: "open", app: "Numbers", file })).result.content, /^A copy of .* is open/, "the page is kept, to look at and press in");
+		assert.equal((await fresh.step({ action: "type", page: "a8", snapshot: "s-1", target: "e2", text: "x" })).result.content, here, "but typing waits until it shows the copy");
+		assert.equal((await fresh.step({ action: "click", page: "a8", snapshot: "s-1", target: "e3" })).result.content, "Done (pressed). Look to see what changed.");
 		assert.equal(w.helper.calls.length, sent);
 		assert.equal(readFileSync(file, "utf8"), "mine");
 	} finally {

@@ -331,8 +331,9 @@ export class ComputerUse {
 			return no(rebuilt(app.name));
 		}
 		if (!a.ok) return said(a);
-		// with a file, the window that shows the copy (the helper's choice): any other may be the person's own document, let go at once
-		if (copy !== undefined && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
+		// with a file, the window that shows the copy (the helper's choice): any other may be the person's own document, let go at once.
+		// A window new since the last open, from an app that names no document, is kept: it proves nothing, so typing there is refused
+		if (copy !== undefined && a["found_by"] !== "new_window" && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
 		const id = `a${String(a["page"])}`;
 		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
 		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call);
