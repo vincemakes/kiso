@@ -43,8 +43,10 @@ exists in a Release build.
 ## What the owner sets before TestFlight
 
 In `Config/Kiso.xcconfig`: `DEVELOPMENT_TEAM`, `KISO_BUNDLE_ID` if `dev.kiso.phone` is not the App ID chosen, and `KISO_RELAY_URL`
-once the relay is deployed. In the Apple Developer account: the App ID with Push Notifications and a Keychain group
-`<team>.<bundle id>.shared` for both the app and `<bundle id>.notices`; an APNs key for the relay. An app icon is still to come.
+once the relay is deployed. With Xcode signed in to the team, automatic signing makes the two App IDs (`<bundle id>` and
+`<bundle id>.notices`) and turns on Push Notifications from the entitlements. The Keychain groups (`<team>.<bundle id>` and
+`<team>.<bundle id>.shared`, in `Config/*.entitlements`) start with the team's prefix, so nothing is registered for them in the
+Apple Developer account. In that account: only an APNs key, for the relay. An app icon is still to come.
 
 ## Not yet
 
