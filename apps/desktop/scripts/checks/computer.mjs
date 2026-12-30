@@ -647,3 +647,54 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(status, 0, out);
 	assert.equal(out.trim().split("\n").length, 25, out);
 });
+test("the engine's Chromium fields: only a real input or textarea is written, the text spliced in, done only once it holds", () => {
+	const { out, status } = compiled(`${expectations}
+// 1. a contenteditable shows the roles of a field: only Chromium's bounds for a range prove a real <input> or <textarea>
+expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a contenteditable shown as a text area is never written")
+expect(Web.plan(role: "AXTextField", atomic: false, value: "", count: 0, range: CFRange(location: 0, length: 0), whole: false, text: "x").value == nil, "an empty contenteditable shown as a text field is not written either")
+expect(Web.plan(role: "AXGroup", atomic: true, value: "a", count: 1, range: CFRange(location: 1, length: 0), whole: false, text: "x").cause == "not_a_text_field", "only a text field or a text area")
+// 2. set writes the value too: the same guard
+expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: nil, whole: true, text: "gone").cause == "not_atomic", "set never replaces a contenteditable")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "old", count: 3, range: nil, whole: true, text: "new").value == "new", "set on a real field: the whole value")
+// 3. only Chromium's content takes this route: anything else keeps the present one
+expect(Web.put(Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "", name: "", value: "", enabled: true), frame: .zero), text: "x", whole: false, gate: Gate()) == nil, "an element that is not Chromium's: not this route")
+// 4. done only when the new value holds: two equal reads at least 150 ms apart
+let heldFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { "ab" } == "held" && Date().timeIntervalSince(heldFrom) >= 0.15, "a value that holds: held, after at least 150 ms")
+let revertFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { Date().timeIntervalSince(revertFrom) < 0.1 ? "ab" : "a" } == "old", "a controlled field that reverts it: never held")
+let otherFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { Date().timeIntervalSince(otherFrom) < 0.1 ? "ab" : "AB" } == "other", "a field that changes it after: never held")
+let lateFrom = Date()
+expect(Web.settle(want: "ab", old: "a") { Date().timeIntervalSince(lateFrom) < 0.3 ? "a" : "ab" } == "held", "an update that comes 300 ms later: held")
+expect(Web.settle(want: "ab", old: "a", within: 0.2) { "a" } == "old", "a write that never reads back: the old value")
+// 5. nothing is sent unless the value is whole, the range inside it and on a character's edge (UTF-16, as Accessibility counts)
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 5, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "value_cut", "a value shorter than its count: not whole")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: nil, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "value_cut", "no count: not proven whole")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: nil, whole: false, text: "x").cause == "no_selection", "no range")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: CFRange(location: 2, length: 4), whole: false, text: "x").cause == "no_selection", "a range past the text")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "a\\u{1F600}", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "x").value == "a\\u{1F600}x", "after an emoji: three UTF-16 units")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "ce\\u{0301}", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "x").value == "ce\\u{0301}x", "after a combining accent")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "a\\u{1F600}b", count: 4, range: CFRange(location: 2, length: 0), whole: false, text: "x").cause == "no_selection", "a caret inside an emoji: nothing sent")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "ce\\u{0301}", count: 3, range: CFRange(location: 2, length: 0), whole: false, text: "x").cause == "no_selection", "a caret between a letter and its accent: nothing sent")
+expect(Web.plan(role: "AXTextArea", atomic: true, value: "one\\ntwo", count: 7, range: CFRange(location: 3, length: 0), whole: false, text: "\\nmid").value == "one\\nmid\\ntwo", "a line break goes in as text; a one-line field is judged by what reads back")
+// 5 and 6. just before the write: the value unchanged, the person not at the keys, and never this app's focused field in front
+expect(Web.before(front: false, focused: false, active: false, same: true) == nil, "behind, unchanged, nobody typing: written")
+expect(Web.before(front: false, focused: false, active: false, same: false) == "value_changed", "changed since it was read: nothing sent")
+expect(Web.before(front: false, focused: true, active: true, same: true) == "person_active", "the person at the keys: nothing sent")
+expect(Web.before(front: true, focused: true, active: false, same: true) == "front_focused", "this app in front with this field focused: refused, not raced")
+expect(Web.before(front: true, focused: false, active: false, same: true) == nil, "in front, another field focused: written")
+// the focus a click gives is read back for up to 0.5 s: Chromium answers after its renderer's next update
+let focusFrom = Date()
+expect(AX.reads(0.5) { Date().timeIntervalSince(focusFrom) > 0.2 }, "a focus that reads back 200 ms later: proven")
+let neverFrom = Date()
+expect(!AX.reads(0.5) { false } && Date().timeIntervalSince(neverFrom) < 0.7, "a focus that never reads back: not proven, within about 0.5 s")
+let r = Web.refused("not_atomic")
+expect(r["why"] as? String == "events_not_proven" && r["cause"] as? String == "not_atomic" && r["result"] as? String == "not_sent", "a refusal in approved words, its cause kept, nothing sent")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 28, out);
+	for (const f of ["Type.swift", "Act.swift"]) assert.match(readFileSync(join(helper, f), "utf8"), /Web\.put\(/, `${f} sends a Chromium field by its value`);
+});
