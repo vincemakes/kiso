@@ -208,8 +208,8 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 				return (
 					<Fragment key={seg.id}>
 						<Group id={seg.id} items={seg.items} turn={turn} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} live={live && last} />
-						{/* beside an app, its rows carry its pictures */}
-						{beside ? null : <PageCard items={seg.items} all={turn.items} live={live && last} />}
+						{/* beside an app, while it works, its rows carry its pictures */}
+						{beside && live ? null : <PageCard items={seg.items} all={turn.items} live={live && last} />}
 						{apps === undefined ? null : <AppNotes apps={apps} calls={seg.items.flatMap((i) => (i.kind === "step" && i.name === "computer" ? [i.callId] : []))} last={last} />}
 						{cards}
 					</Fragment>

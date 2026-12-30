@@ -248,6 +248,7 @@ await q(`(document.querySelector("[data-act=strip-stop]").click(), true)`);
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-press" && x.press === "stop")`), 3_000), "Stop goes the bar's way");
 await q(`(document.querySelector("[data-kind=ask] [data-act=deny]").click(), true)`);
 check(await waitUntil(async () => !(await watch.state()).running, 15_000) && (await waitUntil(async () => (await strip()) === null, 5_000)) && (await sideKey()) === "Fullwindow", "the run ended: no strip, and the window stays beside until the person says");
+check(await waitUntil(() => q(`document.querySelector("[data-kind=page-card]") !== null`), 5_000), "and the picture card is back, as drawn");
 await app.shotBoth("app-cards-b5-beside-ended");
 await q(`(window.__emit({ type: "beside", on: false }), true)`);
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });

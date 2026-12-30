@@ -88,7 +88,7 @@ export function PageCard({ items, all, live }: { readonly items: readonly Item[]
 				<span className="pg-text">
 					<span className="pg-name">
 						{live ? <i className={`dot${page !== undefined && apps?.held[page] === "human" ? " human" : ""}`} /> : null}
-						{page === undefined ? <b>{look.title || address}</b> : <b className="cu-appname">{app === undefined ? null : <AppIcon apps={apps} app={app} />}{address || look.title}</b>}
+						{page === undefined ? <b>{look.title || address}</b> : <b className="cu-appname">{app === undefined ? null : <AppIcon apps={apps} app={app} />}<span>{address || look.title}</span></b>}
 						{bad === "" ? null : <span className="pg-bad" data-field="bad"><I.warn /><span>{bad}</span></span>}
 					</span>
 					<span className="pg-at">
