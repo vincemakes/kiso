@@ -239,11 +239,11 @@ final class Helper {
 			// an Electron app builds its tree for Accessibility only when asked to: see ADR-0072 §2
 			let a = AX.app(pid), key = "AXManualAccessibility" as CFString
 			let turned = electron && Helper.switchOn(read: { AX.get(a, key as String).0 as? Bool }, set: { AXUIElementSetAttributeValue(a, key, kCFBooleanTrue) })
-			return (turned, AX.window(pid))
+			return (turned, Doc.window(pid, req["document"] as? String, within: 2.0))
 		}) { (turned, found) in
 			switch found {
 			case .failure(let f): return err(AX.code(f.code) == "NOT_RESPONDING" ? "APP_NOT_RESPONDING" : AX.code(f.code))
-			case .success(nil): return err("NO_WINDOW")
+			case .success(nil): return err("NO_WINDOW", req["document"] == nil ? [:] : ["why": "document"])
 			case .success(let w?):
 				let id = locked { () -> Int in
 					if turned { manual.insert(pid) }
@@ -255,7 +255,7 @@ final class Helper {
 				Seam.held(id, pid, w.1, conversation)
 				// held first, then asked: a stop that came meanwhile cancelled the gate before it settled the conversation's pages
 				if gate?.isCancelled == true { locked { pages[id] = nil }; Seam.dropped(id); return Act.notSent }
-				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)]
+				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)].merging(Doc.by(w.0, req["document"], pid)) { $1 }
 			}
 		}
 	}
