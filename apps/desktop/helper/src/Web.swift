@@ -57,13 +57,19 @@ enum Web {
 	static func presentSetRefused(chromium: Bool, editable: Bool, atomic: Bool) -> Bool { chromium && editable && !atomic }
 
 	/// A real input or textarea: a leaf, its children read and none (a failed read is never none). An empty contenteditable is a leaf
-	/// too, and nothing tells it from an empty field before the write: after it, `grown` does.
-	static func atomic(_ e: AXUIElement) -> Bool { atomic(children: children(e)) }
-	static func atomic(children: Int?) -> Bool { children == 0 }
+	/// too, and nothing tells it from an empty field before the write: after it, `grown` does. A leaf of only blanks with a line break
+	/// is a rich editor's empty state (<br>, <p><br></p>), never an <input>'s: refused, a textarea of blank lines with it.
+	static func atomic(_ e: AXUIElement) -> Bool { atomic(children: children(e), value: AX.get(e, kAXValueAttribute).0 as? String) }
+	static func atomic(children: Int?, value: String? = nil) -> Bool { children == 0 && !(blank(value ?? "x") && value!.unicodeScalars.contains { CharacterSet.newlines.contains($0) }) }
+	/// Nothing but spaces, line breaks and zero-width characters (or nothing at all).
+	static func blank(_ v: String) -> Bool { v.unicodeScalars.allSatisfy { CharacterSet.whitespacesAndNewlines.contains($0) || [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF].contains($0.value) } }
 	static func children(_ e: AXUIElement) -> Int? { let (k, r) = AX.get(e, kAXChildrenAttribute); return r == .success ? (k as? [AXUIElement])?.count : nil }
-	/// After writing an empty leaf: a child within `within` (setInnerText gives a contenteditable one), or children unread: no done.
+	/// After writing a leaf that was blank: a child within `within` (setInnerText gives a contenteditable one), or children unread: no done.
 	static let grow = 1.0
-	static func grown(wasEmpty: Bool, within: Double = grow, _ children: () -> Int?) -> Bool { wasEmpty && AX.reads(within) { children() != 0 } }
+	static func grown(was: String, within: Double = grow, _ children: () -> Int?) -> Bool { blank(was) && AX.reads(within) { children() != 0 } }
+	/// Where typed text goes: the selection only while the field itself reads focused; else the end (an unfocused field of Chromium's
+	/// reads 0,0, which put the text before the old).
+	static func at(_ r: CFRange?, focused: Bool, value: String?) -> CFRange? { focused ? r : value.map { CFRange(location: ($0 as NSString).length, length: 0) } }
 
 	/// The value to write, or why nothing may be. `whole`: the text replaces the value (set); else it goes in at the selection, whose
 	/// edges must fall between characters (UTF-16, as Accessibility counts), and the value must be read whole.
@@ -121,7 +127,7 @@ enum Web {
 		case .refuse(let cause): return refused(cause)
 		case .web: break
 		}
-		let v = AX.get(e, kAXValueAttribute).0 as? String, r = Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0)
+		let v = AX.get(e, kAXValueAttribute).0 as? String, r = at(Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0), focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true, value: v)
 		let p = plan(role: held.fields.role, atomic: atomic(e), settable: AX.settable(e, kAXValueAttribute), value: v, count: (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue, range: r, whole: whole, text: text)
 		guard let new = p.value, let old = v else {
 			switch p.cause {
@@ -142,7 +148,7 @@ enum Web {
 		guard settle(want: new, old: old, { AX.get(e, kAXValueAttribute).0 as? String }) == "held" else {
 			return whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise")
 		}
-		if grown(wasEmpty: old.isEmpty, { children(e) }) {   // grew_ms: from the write to the child's first read, for the wait to be set from
+		if grown(was: old, { children(e) }) {   // grew_ms: from the write to the child's first read, for the wait to be set from
 			let ms = Int(Date().timeIntervalSince(sent) * 1000)
 			return (whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "cause": "not_a_leaf_after_write", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise", cause: "not_a_leaf_after_write")).merging(["grew_ms": ms]) { $1 }
 		}
