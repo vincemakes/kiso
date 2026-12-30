@@ -4,7 +4,7 @@
 // the engine's workers, what decides that an element is still the one looked at, and what the model is shown of a password field.
 // Nothing here asks macOS for a permission or opens a window: the helper's files are compiled with a test program of their own.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -376,6 +376,47 @@ test("main's client reads a line split anywhere, Chinese included, and a 5 MB li
 	assert.equal(got.length, 1);
 	assert.equal(got[0].length, 5 * 1024 * 1024);
 	assert.ok(took < 500, `a 5 MB line in 1 KB pieces took ${Math.round(took)} ms`);
+});
+
+test("a refusal the helper writes at accept reaches main whole, whenever main asks or reads", async () => {
+	const { connect } = await import("../../dist/computer/helper.js");
+	// the helper refuses at accept, unasked, as PEER_REFUSED or ONE_CONNECTION, and keeps reading until main lets go (half closed):
+	// a helper of its own process, so that main can be held before it reads (the CI run where the hello was answered HELPER_GONE)
+	for (const error of ["PEER_REFUSED", "ONE_CONNECTION"]) for (const order of ["at once", "helper ends first", "read before asked"]) {
+		const dir = mkdtempSync(join(tmpdir(), "kiso-refuse-")), path = join(dir, "h.sock");
+		const line = JSON.stringify({ ok: false, error, ...(error === "PEER_REFUSED" ? { why: "pins" } : {}) });
+		const helper = spawn(process.execPath, ["-e", `require("net").createServer((s) => { s.on("data", () => {}); s.end(${JSON.stringify(line)} + "\\n"); }).listen(${JSON.stringify(path)})`], { stdio: "ignore" });
+		try {
+			for (let i = 0; i < 200 && !existsSync(path); i++) await new Promise((r) => setTimeout(r, 20));
+			const link = await connect(path, dir);
+			if (order === "helper ends first") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // main held, not reading
+			if (order === "read before asked") await new Promise((r) => setTimeout(r, 200));
+			const answer = await link.call({ call: "hello" });
+			link.close();
+			assert.deepEqual(answer, JSON.parse(line), `${error}, ${order}`);
+			assert.deepEqual(await link.call({ call: "hello" }), JSON.parse(line), `${error}, ${order}: asked again, the same refusal`);
+		} finally {
+			helper.kill();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+});
+
+test("an error with no id after a call was answered reaches the call waiting only, and the next call works", async () => {
+	const { connect } = await import("../../dist/computer/helper.js");
+	const dir = mkdtempSync(join(tmpdir(), "kiso-later-")), path = join(dir, "h.sock");
+	let n = 0;
+	const server = createServer((s) => s.on("data", (d) => { for (const r of d.toString().trim().split("\n").map((l) => JSON.parse(l))) s.write(`${JSON.stringify(++n === 2 ? { ok: false, error: "BAD_REQUEST" } : { ok: true, id: r.id })}\n`); }));
+	await new Promise((r) => server.listen(path, r));
+	const link = await connect(path, dir);
+	try {
+		assert.equal((await link.call({ call: "hello" })).ok, true);
+		assert.deepEqual(await link.call({ call: "list" }), { ok: false, error: "BAD_REQUEST" }, "the id-less error goes to the call waiting");
+		assert.equal((await link.call({ call: "list" })).ok, true, "and the next call works");
+	} finally {
+		link.close();
+		await new Promise((r) => server.close(r));
+	}
 });
 
 test("the engine: deadlines, the send gate, what is answered after a send, menus refused, cut values, long lists, covered pictures", () => {

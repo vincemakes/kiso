@@ -10,11 +10,12 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ComputerTools, DESCRIPTION, OFFERS, PARAMETERS, desktopTools, words, wrongFields } from "../../dist/computer-tool.js";
 import { ADHOC_LINE, answerOf, ComputerUse, risk, said } from "../../dist/computer/use.js";
+import { holds } from "../../dist/computer/hold.js";
 import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
 
 /** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */
 const folders = () => ({ folder: mkdtempSync(join(tmpdir(), "kiso-folder-")), dir: mkdtempSync(join(tmpdir(), "kiso-sessions-")) });
-const work = (tier = "default", at = folders()) => ({ ...browserWork("w", "w", at.folder, at.dir, () => tier, { commands: () => [], heed: () => undefined }, undefined), address: async () => "" });
+const work = (tier = "default", at = folders(), model) => ({ ...browserWork("w", "w", at.folder, at.dir, () => tier, { commands: () => [], heed: () => undefined }, undefined, model), address: async () => "" });
 const ctx = (callId = "c1") => ({ callId, signal: new AbortController().signal });
 
 /** One arm, in a process of its own: the web host with a recording model, one run; the first request's body is written to a file. */
@@ -105,13 +106,13 @@ function helperDouble(answers = {}, state = {}) {
 		{ name: "Terminal", bundle_id: "com.apple.Terminal", at_most: "no", refused: "developer_tools" },
 	];
 	const rows = ROWS;
-	let level;
+	let level, shown;
 	const fixed = {
 		status: () => ({ ok: true, accessibility: true, screenRecording: true }),
 		list: () => ({ ok: true, apps }),
 		grant: (r) => ((level = r.bundle_id === "com.apple.mail" ? "look" : r.level), { ok: true, level }),
-		open: () => ({ ok: true, page: 7 }),
-		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: state.document ?? null, default_button: state.button ?? null }),
+		open: (r) => ((shown = r.document !== undefined ? pathToFileURL(r.document).href : null), { ok: true, page: 7, window_id: 41, document: shown }),
+		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: "document" in state ? state.document : (shown ?? null), default_button: state.button ?? null }),
 		click: () => ({ ok: true, effect: "pressed" }),
 		set: () => ({ ok: true, effect: "set" }),
 		press: () => ({ ok: true, effect: "pressed" }),
@@ -122,12 +123,12 @@ function helperDouble(answers = {}, state = {}) {
 }
 
 /** The host's half and main's, joined as the app joins them; `asked` is the person's answer to a card. */
-function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders() } = {}) {
+function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders(), taken, model, languages } = {}) {
 	const helper = helperDouble(answers, state);
 	const opened = [], told = [];
-	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), open: async (args) => void opened.push(args) });
+	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), ...(taken !== undefined ? { taken } : {}), ...(languages !== undefined ? { languages } : {}), open: async (args) => void opened.push(args) });
 	const tools = new ComputerTools((m) => m.type === "computer" && void use.answer(m.work, m.call).then((r) => tools.answer(m.id, r)));
-	const ext = tools.for(work(tier, at));
+	const ext = tools.for(work(tier, at, model));
 	const step = async (input, id = `c${helper.calls.length}`) => {
 		const verdict = (await ext.approvals[0].decide({ name: "computer", input }, ctx(id))).action;
 		if (verdict === "ask" && !yes) return { verdict };
@@ -425,6 +426,24 @@ test("a yes covers the step it was given for: a run without the card's yes sends
 	assert.equal(w.helper.calls.slice(before).filter((c) => c.call === "click").length, 0);
 });
 
+test("text written into an editable area of a page, not a plain field: the owner's words, for that cause alone", async () => {
+	const OWNER = "The text is in the field, but the field turned out to be an editable area of the page, not a plain text field: anything in it that was not shown was replaced, and the page was not told of the change, so it may not keep it. Kiso does not repeat it: look before you act again.";
+	// the helper's answers after a write whose field turned out not to be a leaf, as engine e3 (f7d93ab2) sends them: type's partial
+	// (Type.swift) and set's (Web.swift), the cause in `cause`, never in `why`
+	const leaf = { ok: false, error: "PARTIAL", result: "uncertain", why: "field_reads_otherwise", cause: "not_a_leaf_after_write", confirmed: 0, maybe_in: 3, of: 3, message: "The first 3 characters were written, but the field reads otherwise than expected (the app may have corrected or formatted them): look at it before typing again.", grew_ms: 196 };
+	const setLeaf = { ok: false, error: "UNCERTAIN", result: "uncertain", why: "value_reads_otherwise", cause: "not_a_leaf_after_write", route: "ax_value", grew_ms: 199 };
+	let sent = 0;
+	const w = wired({ answers: { type: () => (sent++, leaf), set: () => (sent++, setLeaf) } });
+	await w.step({ action: "open", app: "Numbers" });
+	const r = await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e3", text: "cov" });
+	assert.deepEqual([r.result.content, r.result.isError, sent], [OWNER, true, 1], "type: said in the owner's words, and typed once");
+	const v = await w.step({ action: "set", page: "a7", snapshot: "s-1", target: "e3", text: "cov" });
+	assert.deepEqual([v.result.content, v.result.isError, sent], [OWNER, true, 2], "set: the same words, and set once");
+	assert.equal(said(leaf).error, "failed");
+	for (const other of [{ ...leaf, cause: "kAXErrorCannotComplete" }, { ...leaf, cause: undefined }, { ...setLeaf, cause: undefined }, { ...setLeaf, cause: "kAXErrorCannotComplete" }, { ...leaf, result: "partial", maybe_in: 0 }, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }, { ok: false, error: "REFUSED", why: "not_a_leaf_after_write" }])
+		assert.notEqual(said(other).text, OWNER, JSON.stringify(other));
+});
+
 test("an outcome that is unknown is said so and never sent again; a stop reaches the helper", async () => {
 	let clicks = 0;
 	const w = wired({ answers: { click: () => (clicks++, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }) } });
@@ -443,7 +462,7 @@ test("an outcome that is unknown is said so and never sent again; a stop reaches
 });
 
 test("a document is opened as a copy, in the background; the person's file is not touched", async () => {
-	const w = wired();
+	const w = wired({ state: { document: null } });
 	const dir = w.at.folder;
 	try {
 		const file = join(dir, "Budget.numbers");
@@ -467,6 +486,42 @@ test("a document is opened as a copy, in the background; the person's file is no
 		assert.equal(readFileSync(file, "utf8"), "mine");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+		rmSync(w.at.dir, { recursive: true, force: true });
+	}
+});
+
+test("`open` with a file works in the window that shows Kiso's copy, never the person's own document", async () => {
+	const w = wired();
+	try {
+		const file = join(w.at.folder, "My Budget #1.numbers"); // the helper's document is the app's raw AXDocument: a percent-encoded file URL
+		writeFileSync(file, "mine");
+		const r = await w.step({ action: "open", app: "Numbers", file });
+		const copy = /is open: (.*)\. The person's own file/.exec(r.result.content)?.[1];
+		assert.match(pathToFileURL(copy).href, /My%20Budget%20%231/);
+		assert.equal(w.helper.calls.find((c) => c.call === "open")?.document, copy, "the helper is told which window: the one showing the copy");
+		assert.equal((await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e2", text: "14" })).result.content, "Done. Look to see what changed.", "typed into the copy's window");
+		w.state.document = pathToFileURL(file).href; // the window now shows the person's own file
+		await w.step({ action: "look", page: "a7" });
+		const here = "Nothing was done: Kiso cannot tell whether this window of Numbers shows its copy or the person's own document, so it does not type there. Look again once; if it is still so, ask the person to do this step.";
+		for (const step of [{ action: "type", text: "x" }, { action: "set", text: "x" }]) assert.equal((await w.step({ page: "a7", snapshot: "s-1", target: "e2", ...step })).result.content, here, step.action);
+		const sent = w.helper.calls.length;
+		const old = wired({ answers: { open: () => ({ ok: true, page: 9, window_id: 41, document: pathToFileURL(file).href }) }, at: w.at });
+		const theirs = await old.step({ action: "open", app: "Numbers", file });
+		assert.equal(theirs.result.content, "Nothing was done: Numbers did not show Kiso's copy in a window Kiso can tell apart, and the one it shows may be the person's own document. Ask the person to quit Numbers and try again, or to do this step themselves.", "a helper that took the person's window");
+		assert.deepEqual(old.helper.calls.at(-1), { call: "close", conversation: "w", page: 9 }, "that page is let go at once, never looked at");
+		// an app that gives no window a document (many Electron editors): the helper takes a new window, which proves nothing
+		const fresh = wired({ answers: { open: () => ({ ok: true, page: 8, window_id: 42, document: null, found_by: "new_window" }) }, at: w.at, state: { document: null } });
+		assert.match((await fresh.step({ action: "open", app: "Numbers", file })).result.content, /^A copy of .* is open/, "the page is kept, to look at and press in");
+		assert.equal((await fresh.step({ action: "type", page: "a8", snapshot: "s-1", target: "e2", text: "x" })).result.content, here, "but typing waits until it shows the copy");
+		assert.equal((await fresh.step({ action: "click", page: "a8", snapshot: "s-1", target: "e3" })).result.content, "Done (pressed). Look to see what changed.");
+		// no window shows the copy, and none counts as new (the app ran before Kiso's first open of it): said in the same words
+		const none = wired({ answers: { open: () => ({ ok: false, error: "NO_WINDOW", why: "document" }) }, at: w.at });
+		assert.equal((await none.step({ action: "open", app: "Numbers", file })).result.content, theirs.result.content, "never the bare code");
+		assert.equal(none.helper.calls.filter((c) => c.call === "open").length, 3, "three tries: each waits up to 2 s in the helper for the copy's window");
+		assert.equal(w.helper.calls.length, sent);
+		assert.equal(readFileSync(file, "utf8"), "mine");
+	} finally {
+		rmSync(w.at.folder, { recursive: true, force: true });
 		rmSync(w.at.dir, { recursive: true, force: true });
 	}
 });
@@ -551,6 +606,35 @@ test("steps that always ask: words that send or remove, a control with no name, 
 	assert.match(risk({ action: "type" }, { ...row("AXTextField", "Password"), password: true }, false).never, /password/);
 });
 
+test("irreversible names in English and Chinese, more of them: discard, trash, erase, reset, clear history, uninstall, leave, end a meeting", () => {
+	const row = (label) => ({ element_index: 1, role: "AXButton", label, value: "", password: false, enabled: true });
+	for (const label of ["Discard", "Don't Save", "Don\u2019t Save", "Move to Trash", "Empty Trash", "Erase", "Reset", "Clear History", "Clear All", "Clear Data", "Uninstall", "Revoke", "Block", "Leave", "End Meeting", "End Call", "End for All"]) assert.match(risk({ action: "click" }, row(label), true).ask ?? "", /^its name says "/, label);
+	for (const label of ["\u653e\u5f03", "\u4e0d\u4fdd\u5b58", "\u79fb\u5230\u5e9f\u7eb8\u7bd3", "\u6e05\u5012\u5e9f\u7eb8\u7bd3", "\u62b9\u6389", "\u91cd\u7f6e", "\u6e05\u9664\u5386\u53f2", "\u6e05\u9664\u5168\u90e8", "\u5168\u90e8\u6e05\u9664", "\u6e05\u9664\u6570\u636e", "\u5378\u8f7d", "\u540a\u9500", "\u5c4f\u853d", "\u62c9\u9ed1", "\u79bb\u5f00", "\u7ed3\u675f\u4f1a\u8bae", "\u7ed3\u675f\u901a\u8bdd"]) assert.match(risk({ action: "click" }, row(label), true).ask ?? "", /^its name says "/, label);
+	assert.match(risk({ action: "menu", path: ["File", "Move to Trash"] }, undefined, true).ask ?? "", /Move to Trash/, "a menu item too");
+	for (const label of ["Clear", "Archive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
+});
+
+test("an app that shows neither English nor Chinese: every step judged by a name asks, and says why; the app's own language decides", async () => {
+	const why = "Kiso reads only English and Chinese names, and this app shows another language";
+	const french = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: 41, language: "fr" }) } });
+	await french.step({ action: "open", app: "Numbers" });
+	for (const step of [{ action: "click", target: "e3" }, { action: "menu", path: ["Format", "Gras"] }, { action: "press", target: "e3", key: "Space" }]) {
+		const r = await french.step({ page: "a7", snapshot: "s-1", ...step }, `c-${step.action}-${step.key ?? ""}`);
+		assert.equal(r.verdict, "ask", JSON.stringify(step));
+		assert.equal(french.told.at(-1).named.at(-1).why, why, "the card says why");
+	}
+	for (const step of [{ action: "set", target: "e2", text: "14" }, { action: "scroll", target: "e2", direction: "down" }, { action: "press", target: "e2", key: "Tab" }]) assert.equal((await french.step({ page: "a7", snapshot: "s-1", ...step })).verdict, "allow", step.action);
+	const unasked = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: 41, language: "de" }) } });
+	await unasked.step({ action: "open", app: "Numbers" });
+	const r = await unasked.use.answer("w", { op: "run", input: { action: "click", page: "a7", snapshot: "s-1", target: "e3" }, tier: "default" });
+	assert.equal(r.text, `Nothing was done: ${why}, and nobody was asked. Look again: it is asked then.`, "what the model reads");
+	for (const [app, mac, asks] of [["en", ["de-DE"], false], ["English", ["de-DE"], false], ["en_GB", ["de-DE"], false], ["zh_TW", ["de-DE"], false], ["ja", ["en-US"], true], [null, ["de-DE"], true], [null, ["en-US"], false], ["zh-Hans", ["fr-FR"], false], [undefined, ["de-DE"], true], [undefined, ["en-GB"], false], [undefined, ["zh-Hans-CN"], false], [undefined, undefined, false], ["pt-BR", ["en-US"], true]]) {
+		const w = wired({ languages: mac && (() => mac), answers: { open: () => ({ ok: true, page: 7, window_id: 41, ...(app !== undefined ? { language: app } : {}) }) } });
+		await w.step({ action: "open", app: "Numbers" });
+		assert.equal((await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).verdict, asks ? "ask" : "allow", `${app} on ${mac}`);
+	}
+});
+
 test("the helper's null for a missing window size or document: no ring, and the page is the person's", async () => {
 	const w = wired({ answers: { look: () => ({ ok: true, snapshot: "s-1", rows: [{ element_index: 1, role: "AXButton", label: "Send", value: "", password: false, enabled: true, frame: [1, 2, 3, 4] }], images: [{ data: "", width: 8, height: 6 }], window_size: null, document: null, default_button: null }) } });
 	await w.step({ action: "open", app: "Numbers" });
@@ -589,6 +673,37 @@ test("without the two permissions the guide is shown, and nothing is sent until 
 	assert.ok(!w.helper.calls.some((c) => c.call === "grant" || c.call === "open"));
 });
 
+test("Screen Recording turned on in the guide: the helper started before it is closed once, so the next call starts a fresh one", async () => {
+	const run = async (recording, done, { ends = false } = {}) => {
+		let end;
+		const w = wired({ answers: { status: () => ({ ok: true, accessibility: true, screenRecording: recording }) }, permit: async (connect) => (await connect(), ends && (end(), await new Promise((r) => setTimeout(r, 0))), done) });
+		let closes = 0;
+		w.helper.link.close = () => void closes++;
+		w.helper.link.closed = new Promise((r) => (end = r));
+		assert.equal(await w.use.setup(), done);
+		await new Promise((r) => setTimeout(r, 0));
+		return closes;
+	};
+	assert.equal(await run(false, true), 1, "off, then on in the guide: closed once");
+	assert.equal(await run(true, true), 0, "on from the start: never closed");
+	assert.equal(await run(false, false), 0, "the guide not finished: never closed");
+	assert.equal(await run(false, true, { ends: true }), 0, "macOS ended it already (Quit & Reopen): nothing more");
+});
+
+test("a look at a minimised or covered window says so before the outline, outside the marks; an older helper says nothing", async () => {
+	const HIDDEN = "This window is minimised or fully covered, and the app may not have redrawn it: the outline can miss controls, and the picture can be old. If something you need is missing, ask the person to bring the window into view.";
+	for (const hidden of [true, false, undefined]) {
+		const w = wired({ answers: { look: (r) => ({ ok: true, snapshot: "s-1", rows: [{ element_index: 1, role: "AXButton", label: "OK", value: "", enabled: true }], ...(hidden !== undefined ? { hidden } : {}), ...(r.picture ? { images: [{ data: "aGk=", width: 10, height: 10 }] } : {}) }) } });
+		const said = [(await w.step({ action: "open", app: "Numbers" })).result.content];
+		for (const picture of [true, false]) said.push((await w.step({ action: "look", page: "a7", picture })).result.content);
+		for (const text of said) {
+			const at = text.indexOf(HIDDEN), mark = text.indexOf("<<app ");
+			if (hidden === true) assert.ok(at > 0 && at < mark && text.split(HIDDEN).length === 2, `once, before the outline: ${text}`);
+			else assert.equal(at, -1, `hidden ${hidden}: no line`);
+		}
+	}
+});
+
 test("a yes covers one step, once, for two minutes: a stale snapshot spends it, and a later yes is asked again", async () => {
 	let stale = true;
 	const w = wired({ answers: { click: (r) => (r.target === 1 && stale ? { ok: false, error: "STALE_SNAPSHOT", why: "changed" } : { ok: true, effect: "pressed" }) } });
@@ -618,6 +733,87 @@ test("nobody at the Mac, or a run followed from elsewhere: a new app is refused 
 	assert.notEqual(r.verdict, "ask");
 	assert.match(r.result.content, /only a person at this Mac can allow it/);
 	assert.ok(!w.helper.calls.some((c) => c.call === "grant" || c.call === "open"));
+});
+
+test("an app whose window the person took over stays theirs: a fresh `open` of it is refused as a taken page is, after a close too", async () => {
+	let taken = false;
+	const w = wired({ taken: (bundle) => bundle === "com.apple.iWork.Numbers" && taken });
+	await w.step({ action: "open", app: "Numbers" });
+	taken = true; // Take over on the bar, or the person typing in the window (hold.ts hears either as the same press)
+	const words = "Nothing was done: the person has taken this window over; wait until they give it back, or ask them in your reply.";
+	assert.equal((await w.step({ action: "open", app: "numbers" })).result.content, words, "the words a taken page already gets");
+	assert.equal((await w.step({ action: "open", app: "com.apple.iWork.Numbers" })).result.content, words, "by its bundle id too");
+	assert.equal(w.helper.calls.filter((c) => c.call === "open").length, 1, "no new page on the person's window");
+	assert.equal((await w.step({ action: "close", page: "a7" })).result.content, "Page a7 closed; Numbers goes on.", "the model may let go of its page");
+	assert.equal((await w.step({ action: "open", app: "Numbers" })).result.content, words, "and the window is still the person's: the helper's holder outlives the page");
+	taken = false; // Return control
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7 of Numbers/, "given back, it opens again");
+});
+
+test("taken over, then taken back with Stop using: allowed again, the app opens (hold.ts as main.ts joins it)", async () => {
+	const h = holds(() => undefined, () => undefined, true, async () => undefined, () => true);
+	const w = wired({ taken: (b) => h.taken(b) });
+	h.link(w.helper.link);
+	await w.step({ action: "open", app: "Numbers" });
+	w.helper.link.heard({ event: "bar", page: 7, conversation: "w", press: "take" });
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /has taken this window over/);
+	w.use.revoke("w", "com.apple.iWork.Numbers"); // the helper ends the hold with the grant, and tells no bar event
+	await new Promise((r) => setTimeout(r, 10));
+	const again = await w.step({ action: "open", app: "Numbers" });
+	assert.equal(again.verdict, "ask", "the app is asked for again");
+	assert.match(again.result.content, /^Page a7 of Numbers/, "and opens: no hold is left behind");
+});
+
+test("the picture is fitted for the model that reads it: Claude gets the helper's own budget, any other a short edge of 768", async () => {
+	let now = { kind: "anthropic", model: "claude-opus-5-6" };
+	const w = wired({ model: () => now });
+	await w.step({ action: "open", app: "Numbers" });
+	assert.equal("budget" in w.helper.calls.findLast((c) => c.call === "look"), false, "a model we vouch for: nothing is sent");
+	now = { kind: "openai-compat", model: "gpt-4o" }; // switched in the middle of the conversation
+	await w.step({ action: "look", page: "a7" });
+	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").budget, { edge: 1568, short: 768 }, "a tile model never shrinks it further");
+	now = { kind: "anthropic", model: "some-gateway-model" };
+	await w.step({ action: "look", page: "a7" });
+	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").budget, { edge: 1568, short: 768 }, "an Anthropic route to a model that is not Claude is not vouched for");
+	const none = wired();
+	await none.step({ action: "open", app: "Numbers" });
+	assert.deepEqual(none.helper.calls.findLast((c) => c.call === "look").budget, { edge: 1568, short: 768 }, "no model known: the safe fit");
+});
+
+test("a page the helper could not number has no bar, so no Stop or Take over: it is looked at, and no step is sent there", async () => {
+	const w = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: null, document: null }) } });
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7 of Numbers, snapshot s-1/, "it opens and looks");
+	const words = "Nothing was done: Kiso cannot mark this window of Numbers as in use, so the person could not see or stop a step there. Kiso only looks at it; say so to the person.";
+	const steps = [{ target: "e3" }, { action: "set", target: "e2", text: "14" }, { action: "type", target: "e2", text: "x" }, { action: "press", target: "e2", key: "tab" }, { action: "scroll", target: "e2", direction: "down" }, { action: "menu", path: ["Edit", "Copy"] }, { x: 10, y: 10 }, { action: "drag", from: "e2", to: "e3" }];
+	for (const s of steps) {
+		const r = await w.step({ action: "click", page: "a7", snapshot: "s-1", ...s });
+		assert.equal(r.result?.content ?? r.verdict, words, JSON.stringify(s));
+	}
+	assert.deepEqual(w.helper.calls.filter((c) => !["status", "list", "judge", "grant", "open", "look"].includes(c.call)), [], "nothing was sent, not even an `at`");
+	assert.match((await w.step({ action: "look", page: "a7" })).result.content, /^Page a7 of Numbers/, "looking still works");
+	// later in a page's life its window may go, or lose its marks: the helper answers NO_WINDOW, said in the owner's words (2026-12-30)
+	const later = wired({ answers: { click: () => ({ ok: false, error: "NO_WINDOW" }) } });
+	await later.step({ action: "open", app: "Numbers" });
+	assert.equal((await later.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).result.content, "Nothing was done: that window is gone or Kiso can no longer mark it; `open` the app again.");
+	// an app that shows no window at all: opening again would only say the same, so it says what helps (the owner's words, 2026-12-30)
+	const bare = wired({ answers: { open: () => ({ ok: false, error: "NO_WINDOW" }) } });
+	assert.equal((await bare.step({ action: "open", app: "Numbers" })).result.content, "Nothing was done: Numbers shows no window Kiso can use. Open one with `file`, or ask the person to open its window.");
+});
+
+test("the yes to `open` is for the app judged, by its bundle id: another app that answers to the name is refused", async () => {
+	const real = { name: "Numbers", bundle_id: "com.apple.iWork.Numbers", at_most: "use", refused: null }, other = { ...real, bundle_id: "com.example.numbers" };
+	let lists = 0;
+	const swapped = wired({ answers: { list: () => ({ ok: true, apps: [lists++ === 0 ? real : other] }) } });
+	const r = await swapped.step({ action: "open", app: "Numbers" });
+	assert.equal(r.verdict, "ask", "asked about the app that ran then");
+	assert.equal(r.result.content, "Nothing was done: what the person said yes to has changed since. Look again: it is asked again.", "it was replaced before the yes was used");
+	assert.equal(swapped.helper.calls.some((c) => c.call === "grant"), false, "nothing is granted to the other app");
+	const ledger = { ok: true, name: "Ledger", bundle_id: "work.lab.ledger", at_most: "use", refused: null };
+	const w = wired({ answers: { judge: () => ledger, list: () => ({ ok: true, apps: w.opened.length === 0 ? [] : [{ ...ledger, ok: undefined, bundle_id: "com.example.ledger" }] }) } });
+	const started = await w.step({ action: "open", app: "Ledger" });
+	assert.deepEqual(w.opened, [["-g", "-a", "Ledger"]]);
+	assert.equal(started.result.content, "Nothing was done: Ledger is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.", "the app that started under the name is not the one judged on disk");
+	assert.equal(w.helper.calls.some((c) => c.call === "grant"), false);
 });
 
 test("taking an app back ends its grant and pages at once, in the helper", async () => {

@@ -6,6 +6,13 @@ export type Row = { element_index: number; role: string; label: string; value: s
 const FIELD = /^AX(TextField|TextArea|ComboBox|SearchField)$/;
 /** on a document that is not our copy: steps that may write over it or share it, the Chinese as escapes */
 const DOCUMENT = /\b(save|close|quit|replace|overwrite|revert|erase|empty|share|upload)\b|\u4fdd\u5b58|\u5173\u95ed|\u66ff\u6362|\u8986\u76d6|\u8fd8\u539f|\u6e05\u7a7a|\u5171\u4eab|\u5206\u4eab|\u4e0a\u4f20/i;
+/** names that may lose work or cannot be undone, which stakes.ts (the browser's too) does not hold: for apps only, the Chinese as escapes */
+const MORE = /\b(discard|don['\u2019]t save|do not save|move to trash|empty trash|erase|reset|clear (history|all|data)|uninstall|revoke|block|leave|end (meeting|call|for all))\b|\u653e\u5f03|\u4e0d\u4fdd\u5b58|\u5e9f\u7eb8\u7bd3|\u62b9\u6389|\u91cd\u7f6e|\u6e05\u9664\u5386\u53f2|\u6e05\u9664\u5168\u90e8|\u5168\u90e8\u6e05\u9664|\u6e05\u9664\u6570\u636e|\u5378\u8f7d|\u540a\u9500|\u5c4f\u853d|\u62c9\u9ed1|\u79bb\u5f00|\u7ed3\u675f\u4f1a\u8bae|\u7ed3\u675f\u901a\u8bdd/i;
+/** an app that shows a language whose names Kiso cannot judge (the helper's `language`, the bundle's own spelling as "en_GB",
+ *  "English" or "zh-Hans"; else the Mac's first) */
+export const foreign = (language: string | undefined): boolean => language !== undefined && !/^(en|english|zh|chinese)([-_]|$)/i.test(language);
+/** the card's reason, and what the model reads when nobody was asked (the owner's words, 2026-12-30) */
+const FOREIGN = "Kiso reads only English and Chinese names, and this app shows another language";
 /** What stakes.ts reads of a target, from its outline entry: an app has no forms, so nothing submits one. */
 export const factsOf = (r: Row | undefined, words = r?.label ?? ""): Facts => ({ form: null, submits: false, words, field: FIELD.test(r?.role ?? ""), multi: r?.role === "AXTextArea", link: r?.role === "AXLink", search: r?.role === "AXSearchField", filled: r?.password === true ? "password" : "", sends: "", card: false });
 
@@ -16,28 +23,31 @@ const HARMLESS = /^(tab|shift\+tab|escape|up|down|left|right|home|end|pageup|pag
 
 /** A step's own risk, whatever was granted: never (the person's), ask (and why), or nothing. `copy`: the window is shown to be Kiso's
  *  copy; `button`: the window's default button, which Return presses; `dialog`: the words of the sheet that holds what is pressed, or
- *  null when a sheet is open and Kiso cannot tell what it holds. */
-export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefined, copy: boolean, button?: Row, dialog?: string | null): { ask?: string; never?: string } {
+ *  null when a sheet is open and Kiso cannot tell what it holds; `foreign`: the app shows a language Kiso cannot judge names in. */
+export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefined, copy: boolean, button?: Row, dialog?: string | null, foreign = false): { ask?: string; never?: string } {
 	const action = String(input["action"]);
 	if (action === "scroll") return {};
 	if (action === "press") {
 		const key = keyName(String(input["key"] ?? "")), field = FIELD.test(row?.role ?? "");
 		// Space presses what has the focus, except in a field; Return the window's default button, except in a box of lines
-		if (key === "space") return field ? {} : risk({ action: "click" }, row, copy, undefined, dialog);
+		if (key === "space") return field ? {} : risk({ action: "click" }, row, copy, undefined, dialog, foreign);
 		// in a box of lines Return often sends what is in it (web apps above all): `type` puts a line break in without a key
 		if (key === "return" && row?.role === "AXTextArea") return { ask: "Return in a box of lines may send it; `type` puts a line break in without a key" };
-		if (key === "return") return button === undefined ? { ask: "Return presses the window's default button, and Kiso cannot tell which it is" } : ((r) => (r.ask !== undefined ? { ask: `Return presses "${button.label}": ${r.ask}` } : r))(risk({ action: "click" }, button, copy, undefined, dialog));
+		if (key === "return") return button === undefined ? { ask: "Return presses the window's default button, and Kiso cannot tell which it is" } : ((r) => (r.ask !== undefined ? { ask: `Return presses "${button.label}": ${r.ask}` } : r))(risk({ action: "click" }, button, copy, undefined, dialog, foreign));
 		if ((key === "delete" || key === "forwarddelete") && field) return {};
 		return HARMLESS.test(key) ? {} : { ask: `${String(input["key"])} is not a key Kiso presses without asking` };
 	}
 	// E3: a drag may move or throw away; a point has no name; a right click reads its menu, and an item it chooses is judged as one
 	if (action === "drag") return { ask: "a drag may move or throw away what it takes" };
 	if (action === "click" && input["x"] !== undefined) return { ask: "a click at a point has no name to judge it by" };
-	if (action === "click" && input["button"] === "right") return input["item"] === undefined ? {} : risk({ action: "menu", path: [String(input["item"])] }, row, copy);
+	if (action === "click" && input["button"] === "right") return input["item"] === undefined ? {} : risk({ action: "menu", path: [String(input["item"])] }, row, copy, undefined, undefined, foreign);
 	const path = Array.isArray(input["path"]) ? input["path"].map(String) : [];
 	const words = action === "menu" ? (path.at(-1) ?? "") : (row?.label ?? "");
 	const said = stakes({ act: action === "set" || action === "type" ? "type" : "click" }, factsOf(row, words), "");
 	if (said.never !== undefined || said.ask !== undefined) return said;
+	const more = action === "click" || action === "menu" ? MORE.exec(words) : null;
+	if (more !== null) return { ask: `its name says "${more[0]}"` };
+	if (foreign && (action === "click" || action === "menu")) return { ask: FOREIGN };
 	if ((action === "click" || action === "menu") && words.trim() === "") return { ask: "it has no name to judge it by" };
 	// a harmless name in a harmful sheet ("Delete the sheet Drafts?", OK): the sheet's words are judged too
 	if (action === "click" && dialog === null) return { ask: "a sheet is open, and Kiso cannot tell which controls are in it" };

@@ -1,14 +1,16 @@
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { TabEvent } from "../browser/calls.js";
 import { plain } from "../browser/live.js";
 import type { BrowserReply } from "../browser/steps.js";
 import type { ComputerCall, Tier } from "../computer-tool.js";
-import { copyOf, notDocument } from "./documents.js";
-import { keyName, risk, type Row } from "./risk.js";
+import { copyOf } from "./documents.js";
+import { foreign, keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
+import { opening, type App, type Need, type Opening } from "./opening.js";
+import { budgetFor, type Budget } from "./fit.js";
+import { HIDDEN, line, marked, named, notCopy, notCopyHere, noWindow, rebuilt, REFUSED, unmarked } from "./lines.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -48,13 +50,9 @@ export interface ComputerNamed {
 	readonly adhoc?: true;
 	readonly no?: string;
 }
-type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; refused: string | null };
 /** `copy`: the path of Kiso's copy it was opened for; `ours`: its window shows that document (AXDocument), never guessed; `button`: the
- *  window's default button in the last look */
-interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
-/** `adhoc`: the cdhash of the build the person is asked about, which alone the grant covers */
-/** `hit`: the outline row a click at a point lands on (the helper's `at`), judged and sent as a click on that row */
-interface Need { readonly hit?: number; readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
+ *  window's default button in the last look; `marked`: the helper numbered its window, so its bar (Stop, Take over) is on it */
+interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; readonly marked: boolean; readonly foreign: boolean; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
 export interface UseOptions {
 	readonly connect: () => Promise<HelperLink | { failed: string }>;
 	/** the permission guide, until both permissions are on: true when they are */
@@ -64,22 +62,18 @@ export interface UseOptions {
 	readonly open?: (args: readonly string[]) => Promise<void>;
 	/** someone is at the Mac now: a new app is asked only then (not from a phone, nor in a run nobody watches) */
 	readonly present?: () => boolean;
+	/** the person holds a window of this app, as the helper's bar told it (hold.ts), from any conversation, page closed or not */
+	readonly taken?: (bundle: string) => boolean;
+	/** the Mac's preferred languages, first first: an app's language when the helper does not say it (an older one) */
+	readonly languages?: () => readonly string[];
 }
 
 const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu", "drag"]);
 /** a drag's end, or a point, as the model gave it: an entry, or a point in the picture's pixels (the helper places it) */
 const end = (v: unknown): unknown => (typeof v === "string" ? Number(v.replace(/^e/, "")) : v);
-const REFUSED: Readonly<Record<string, string>> = { kiso: "it is Kiso", developer_tools: "it runs code", browser: "it is a web browser, and the model has `browser`", system: "it changes the Mac's settings", secrets: "it holds passwords or money", unsigned: "nobody we can name signed it", adhoc_not_asked: "it is signed ad hoc" };
-/** the line an ad hoc app's card adds (the owner's words, 2026-12-29), and what the model reads after a no, or of a new build */
-export const ADHOC_LINE = "This app has no developer signature, so macOS can't tell who made it. Allow it only if you built it or trust it.";
-const adhocNo = (app: string): string => `The person did not allow ${app}, which has no developer signature. Do not ask for it again in this conversation: go on without it, or say so in your answer.`;
-const rebuilt = (app: string): string => `Nothing was done: ${app} is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.`;
 const run = (args: readonly string[]): Promise<void> => new Promise((done) => execFile("/usr/bin/open", [...args], { env: { PATH: "/usr/bin:/bin" } }, () => done()));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const no = (text: string): BrowserReply => ({ text, error: "refused" });
-/** a name an app gives itself, or the model gives it: one line, 60 characters at most */
-const named = (name: string): string => plain(name, 60) ?? "the app";
-const away = (app: string): string => `Nothing was done: ${app} is not allowed yet, and only a person at this Mac can allow it. Nobody is at it now, or the run is followed from elsewhere: do it another way, or ask the person to allow ${app} at the Mac.`;
 /** a path, or a file: URL, as the disk has it; "" when it is not there */
 function real(path: string): string {
 	try {
@@ -88,13 +82,6 @@ function real(path: string): string {
 		return "";
 	}
 }
-
-/** What an app shows, between marks it cannot know beforehand; a mark in its own text is broken up. */
-function marked(app: string, lines: readonly string[]): string {
-	const id = randomBytes(3).toString("hex");
-	return [`<<app ${id} ${app}>>`, ...lines.map((l) => l.replace(/<<(\/?)\s*app/gi, "< <$1app")), `<</app ${id}>>`].join("\n");
-}
-const line = (r: Row): string => `e${r.element_index} ${r.role.replace(/^AX/, "").toLowerCase()} ${JSON.stringify(r.label)}${r.password ? " (password)" : r.value !== "" ? ` = ${JSON.stringify(r.value)}${r.value_cut === true ? ` (cut: ${r.value_length} characters)` : ""}` : ""}${r.enabled ? "" : " (off)"}`;
 
 /** The words of the sheet that holds `row` (the helper's `dialog`, its rows' first and last) and `row`'s own, undefined when it is in none; null when
  *  the helper does not say (one older than the fact) and the window shows a sheet. */
@@ -115,6 +102,7 @@ export const answerOf = (use: ComputerUse | undefined, work: string, call: Compu
 
 export { factsOf, keyName, risk } from "./risk.js";
 export { said } from "./said.js";
+export { ADHOC_LINE } from "./lines.js";
 
 export class ComputerUse {
 	readonly #o: UseOptions;
@@ -181,38 +169,22 @@ export class ComputerUse {
 	}
 
 	readonly #present = (): boolean => this.#o.present?.() ?? true;
+	/** what `open` is judged by (opening.ts): this conversation's apps, grants and holds, and whether a person is at the Mac */
+	readonly #opening = (work: string): Opening => ({ apps: () => this.#apps(work), judge: (by) => this.#judge(by), granted: (bundle) => this.#grants.get(work)?.has(bundle) === true, present: this.#present, taken: (bundle) => this.#o.taken?.(bundle) === true });
 
 	/** What a call needs of the person, judged the same way before it is asked and again as it runs. */
 	async #need(work: string, call: ComputerCall): Promise<Need> {
 		const { input, tier, document: doc } = call;
 		const action = String(input["action"]);
-		if (action === "open") {
-			const name = named(String(input["app"]));
-			// one that does not run is judged from its bundle on disk (the helper's `judge`), so it is refused before it is asked or started
-			const running = (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
-			const app: (App & { adhoc?: string }) | null | undefined = running ?? (await this.#judge({ name }));
-			if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
-			if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
-			// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
-			if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
-			const bad = doc === undefined ? undefined : notDocument(doc.full);
-			if (doc !== undefined && bad !== undefined) return { refused: `Nothing was done: ${doc.full} ${bad}.` };
-			const granted = this.#grants.get(work)?.has(app?.bundle_id ?? "") === true, outside = doc !== undefined && !doc.inside;
-			if (granted && !outside) return {};
-			const who = app?.name ?? name, where = doc === undefined ? "" : `a copy of ${doc.full}, outside this conversation's folder`;
-			if (!this.#present()) return { refused: granted ? `Nothing was done: ${where.replace(/^a copy of /, "")} is asked first, and only a person at this Mac can allow it. Nobody is at it now: do it another way.` : away(who) };
-			// a new grant of an app signed ad hoc: asked with a line of its own, for this build only (its cdhash, in the seal too)
-			const adhoc = granted || app == null ? undefined : (running !== undefined ? await this.#judge({ bundle_id: app.bundle_id }) : app)?.adhoc;
-			const seal = JSON.stringify(["open", name.toLowerCase(), doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
-			const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
-			if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, named: card };
-			const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
-			return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
-		}
+		if (action === "open") return opening(this.#opening(work), input, doc);
 		const page = this.#pages.get(String(input["page"]));
 		if (!ACTS.has(action) || page === undefined || page.work !== work || tier === "plan") return {};
 		// one question per app: after Look only (or for an app that can only be looked at) a step is refused, and nothing is asked
 		if (this.#grants.get(work)?.get(page.bundle) !== "use") return { refused: `Nothing was done: ${page.app} ${page.lookOnly ? "can only be looked at" : "was allowed to be looked at only"}. Say so to the person rather than asking again.` };
+		// a window with no bar on it is only looked at: the person could neither see a step there nor stop it
+		if (!page.marked) return { refused: unmarked(page.app) };
+		// typing is not guarded by a control's name: on a copy's page, only in the window shown to hold the copy
+		if (page.copy !== undefined && !page.ours && (action === "type" || action === "set")) return { refused: notCopyHere(page.app) };
 		// a click at a point is judged by what it hits, read from the snapshot (the helper's `at`): a row is judged as a click on it, and
 		// the act is sent by its index; nothing the outline knows, or no answer, is asked as a point with no name
 		const hit = action === "click" && typeof input["x"] === "number" && input["button"] === undefined ? await this.#hit(work, page, input) : undefined;
@@ -220,7 +192,7 @@ export class ComputerUse {
 		const { x: _x, y: _y, ...rest } = input, given = hit === undefined ? input : { ...rest, target: `e${hit}` };
 		const row = page.rows.find((r) => `e${r.element_index}` === (given["target"] ?? given['from'])), button = page.rows.find((r) => r.element_index === page.button);
 		const pressed = action === "press" && keyName(String(input["key"] ?? "")) === "return" ? button : row;
-		const { ask, never } = risk(given, row, page.ours, button, sheet(page, pressed));
+		const { ask, never } = risk(given, row, page.ours, button, sheet(page, pressed), page.foreign);
 		if (never !== undefined) return { never };
 		const why = ask ?? (tier === "manual" ? "every step is asked in Manual" : undefined);
 		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : typeof input["item"] === "string" ? input["item"] : row?.label;
@@ -257,7 +229,7 @@ export class ComputerUse {
 			await this.#call({ call: "close", conversation: work, page: helperPage });
 			return { text: `Page ${id} closed; ${page.app} goes on.` };
 		}
-		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call);
+		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call, budgetFor(call.model));
 		if (call.tier === "plan") return no("Nothing was done: plan mode only looks.");
 		// a point that hit a row is sent as a click on it, by index: the helper checks that row against the snapshot
 		const sent = need.hit === undefined ? call.input : { ...call.input, target: `e${need.hit}`, x: undefined, y: undefined };
@@ -304,6 +276,8 @@ export class ComputerUse {
 			for (let i = 0; i < 20 && app === undefined; i++) (await sleep(250), (app = await find()));
 		}
 		if (app === undefined) return no(`${name} is not running, and Kiso could not start it.`);
+		// the yes was for the app judged: another that answers to the name (started by it, or since) is not it
+		if (need.bundle !== undefined && app.bundle_id !== need.bundle) return no(rebuilt(app.name));
 		if (app.refused !== null) return no(`${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`);
 		// the level the person chose on the card (`choose`), Look only unless they chose to allow it
 		const key = `${work}\n${call.call ?? ""}`, level = this.#chosen.get(key) ?? "look";
@@ -324,8 +298,8 @@ export class ComputerUse {
 			await open(["-g", "-b", app.bundle_id, copy]);
 		}
 		let a: Answer = { ok: false };
-		for (let i = 0; i < 12 && !a.ok; i++) {
-			a = await this.#call({ call: "open", conversation: work, bundle_id: app.bundle_id });
+		for (let i = 0; i < (copy !== undefined ? 3 : 12) && !a.ok; i++) { // with a copy, each try waits up to 2 s in the helper
+			a = await this.#call({ call: "open", conversation: work, bundle_id: app.bundle_id, ...(copy !== undefined ? { document: copy } : {}) });
 			if (a.error !== "NO_WINDOW") break;
 			await sleep(250);
 		}
@@ -334,16 +308,19 @@ export class ComputerUse {
 			this.revoke(work, app.bundle_id);
 			return no(rebuilt(app.name));
 		}
-		if (!a.ok) return said(a);
+		if (!a.ok) return a.error === "NO_WINDOW" ? no(copy !== undefined ? notCopy(app.name) : noWindow(app.name)) : said(a); // no window, or none shows the copy
+		// with a file, the window that shows the copy (the helper's choice): any other may be the person's own document, let go at once.
+		// A window new since the last open, from an app that names no document, is kept: it proves nothing, so typing there is refused
+		if (copy !== undefined && a["found_by"] !== "new_window" && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
 		const id = `a${String(a["page"])}`;
-		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
-		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call);
+		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", foreign: foreign(typeof a["language"] === "string" ? a["language"] : this.#o.languages?.()[0]), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
+		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call, budgetFor(call.model));
 		return copy === undefined || doc === undefined || "refused" in doc ? looked : { ...looked, text: `A copy of ${doc.full} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
 	}
 
-	async #look(work: string, id: string, picture: boolean, call?: string): Promise<BrowserReply> {
+	async #look(work: string, id: string, picture: boolean, call?: string, budget?: Budget): Promise<BrowserReply> {
 		const page = this.#pages.get(id)!;
-		const a = await this.#call({ call: "look", conversation: work, page: Number(id.slice(1)), picture });
+		const a = await this.#call({ call: "look", conversation: work, page: Number(id.slice(1)), picture, ...(budget !== undefined ? { budget } : {}) });
 		if (!a.ok) return said(a);
 		page.rows = a["rows"] as Row[];
 		page.snapshot = String(a["snapshot"]);
@@ -355,7 +332,7 @@ export class ComputerUse {
 		page.look = shot !== undefined && call !== undefined ? { call, width: shot.width, height: shot.height, ...(size !== undefined ? { window: size } : {}) } : undefined;
 		const missing = a["picture"] as { why?: string } | undefined;
 		const head = `Page ${id} of ${named(page.app)}, snapshot ${page.snapshot}${a["truncated"] === true ? `. ${String(a["truncated_why"])}` : ""}${a["partial"] === true ? ". The app ended the look early: some controls are missing" : ""}${missing !== undefined ? `. No picture (${missing.why ?? "cannot capture"})` : ""}.`;
-		return { text: `${head}\n${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
+		return { text: `${head}\n${a["hidden"] === true ? `${HIDDEN}\n` : ""}${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
 	}
 
 	/** The conversation's steps not yet sent are not sent. */
@@ -363,9 +340,13 @@ export class ComputerUse {
 		void this.#link?.then((l) => void ("call" in l && l.call({ call: "stop", conversation: work })));
 	}
 
-	/** The permission guide, from the page's Turn on: true once both permissions are on. */
-	setup(): Promise<boolean> {
-		return this.#o.permit(async () => ((l) => ("call" in l ? { call: l.call, closed: l.closed, close: () => undefined } : l))(await this.#connect()));
+	/** The permission guide, from the page's Turn on: true once both permissions are on. A helper started before Screen Recording was
+	 *  turned on may go on without it (the person chose Later in macOS's Quit & Reopen): it is closed, and the next call starts afresh. */
+	async setup(): Promise<boolean> {
+		const before = (await this.#call({ call: "status" }))["screenRecording"] === true, link = this.#link;
+		const done = await this.#o.permit(async () => ((l) => ("call" in l ? { call: l.call, closed: l.closed, close: () => undefined } : l))(await this.#connect()));
+		if (done && !before && link !== undefined && this.#link === link) void link.then((l) => "call" in l && l.close());
+		return done;
 	}
 
 	/** What the person chose on the card of an `open` being asked about, before its yes: Allow in this conversation (`use`) or Look
