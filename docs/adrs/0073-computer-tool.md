@@ -63,7 +63,11 @@ outside the window, no picture, the app come to the front) are said in words. A 
   holds the grants (ADR-0071); main keeps a mirror only to judge.
 - **The helper's refusals are answered before any question:** a refused kind (Kiso, developer tools, browsers, System Settings, password
   managers and money, unsigned) is not asked about. A look-only app (mail, chat, calendar, contacts, App Store, Finder, FaceTime) is
-  never asked for Use; its actions are refused.
+  never asked for Use; its actions are refused. Chat is found by its category (social networking) and its schemes, but work chat and
+  meeting apps say "business" and claim no chat scheme, so they are look only by bundle id, each as its vendor declares it (Apple's
+  App Store lookup, the app's own Info.plist, or the vendor's help): Slack, new Teams, WeCom, DingTalk, Feishu, Lark, Tencent Meeting
+  and VooV Meeting. **Known gap:** Zoom, classic Teams and DingTalk's direct download are not on the list, because no vendor source
+  gave their ids (Zoom and Teams are not in the Mac App Store); until read from an installed app, they can be granted Use.
 - **An app that does not run** is judged first from its bundle on disk (the helper's `judge`, an Info.plist read, by name in the
   Applications folders): a refused kind is refused before anything is asked or started, a name that is no app is said so, and the
   card offers the level the bundle allows. After the yes it is started with `/usr/bin/open -g -a` (in the background) and read again
