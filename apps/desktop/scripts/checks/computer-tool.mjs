@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ComputerTools, DESCRIPTION, OFFERS, PARAMETERS, desktopTools, words, wrongFields } from "../../dist/computer-tool.js";
 import { ADHOC_LINE, answerOf, ComputerUse, risk, said } from "../../dist/computer/use.js";
+import { holds } from "../../dist/computer/hold.js";
 import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
 
 /** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */
@@ -669,6 +670,20 @@ test("an app whose window the person took over stays theirs: a fresh `open` of i
 	assert.equal((await w.step({ action: "open", app: "Numbers" })).result.content, words, "and the window is still the person's: the helper's holder outlives the page");
 	taken = false; // Return control
 	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7 of Numbers/, "given back, it opens again");
+});
+
+test("taken over, then taken back with Stop using: allowed again, the app opens (hold.ts as main.ts joins it)", async () => {
+	const h = holds(() => undefined, () => undefined, true, async () => undefined, () => true);
+	const w = wired({ taken: (b) => h.taken(b) });
+	h.link(w.helper.link);
+	await w.step({ action: "open", app: "Numbers" });
+	w.helper.link.heard({ event: "bar", page: 7, conversation: "w", press: "take" });
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /has taken this window over/);
+	w.use.revoke("w", "com.apple.iWork.Numbers"); // the helper ends the hold with the grant, and tells no bar event
+	await new Promise((r) => setTimeout(r, 10));
+	const again = await w.step({ action: "open", app: "Numbers" });
+	assert.equal(again.verdict, "ask", "the app is asked for again");
+	assert.match(again.result.content, /^Page a7 of Numbers/, "and opens: no hold is left behind");
 });
 
 test("a page the helper could not number has no bar, so no Stop or Take over: it is looked at, and no step is sent there", async () => {

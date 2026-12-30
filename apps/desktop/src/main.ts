@@ -217,6 +217,7 @@ async function main(): Promise<void> {
 	app.on("did-become-active", () => loaded && quit === "no" && !window.isVisible() && show());
 	for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => ((unasked = true), app.quit()));
 	powerMonitor.on("shutdown", () => (unasked = true));
+	powerMonitor.on("suspend", () => held.forget());
 
 	await host.start(await shellEnv());
 }
