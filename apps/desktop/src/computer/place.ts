@@ -47,8 +47,8 @@ export function cardWords(mode: "first" | "updated" | "closed", n: number): [str
 	if (mode === "closed") return ["System Settings was closed", "Kiso still needs your permission.\nContinue opens it where you left off."];
 	return mode === "updated" ? ["Kiso was updated", `macOS asks you to allow it again: ${many(n)}`] : ["Let Kiso use your apps", `macOS asks you to allow ${many(n)}`];
 }
-/** Kiso Computer's part (its `guide` call, Guide.swift): Settings' window title, the first picture, the one ask. */
-export type GuideState = { ok?: boolean; page?: string | null; picture?: string | null; asked?: boolean };
+/** Kiso Computer's part (its `guide` call, Guide.swift): Settings' window title, the first picture, an ask, macOS's question on screen. */
+export type GuideState = { ok?: boolean; page?: string | null; picture?: string | null; asked?: boolean; question?: [number, number, number, number] | null };
 /** Settings' page by its title, in the Mac's language: a title seen just after the guide opened a page is that page's, and any
  *  other is another page. No English word is matched: a Chinese Mac shows its titles in Chinese. null with no title. */
 export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}): Step | "other" | null =>
@@ -73,24 +73,36 @@ export const eraOf = (version: string): Era => {
 export const NAME = "Kiso Computer";
 const ME = NAME;
 const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
+const QUESTION = "In macOS's question, click Open System Settings, not Deny";
 export type Steps = { page: string; steps: readonly string[]; note?: string };
 /** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */
 export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
-	// asked, macOS shows its own question first and keeps it until answered (27.3, measured); its button names are Apple's as shown on
-	// 15 and later, not yet seen on a Mac of ours. Whether it then offers Quit & Reopen, and what that does to the helper, is not known
-	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: ["In macOS's question, click Open System Settings, not Deny", ...SWITCH] };
+	// asked, macOS shows its own question first and keeps it until answered (27.3, measured), and the row is in the list even after
+	// a Deny (measured). Its button names are Apple's as shown on 15 and later, not yet seen on a Mac of ours
+	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: [QUESTION, ...SWITCH] };
+	// up to 26 the ask is macOS's own question, which puts the row in the list (reported, not tried by us); 27.0 to 27.2 is not asked
+	if (era === "list") return { page: "Accessibility", steps: [QUESTION, ...SWITCH] };
+	if (era === "control") return { page: "Device Control and Data Access", steps: ["Click + below the list", `Find ${ME} in Applications in the window that opens`, "Use Touch ID or your password"] };
 	// 27.3: + shows a menu with Recently Requested only shortly after the app asked (reported, not documented; on the mini, 12 minutes
 	// after one ask, + went straight to the chooser), so the step holds either way. A drag into the chooser is not promised until seen
-	if (era !== "override") return { page: era === "list" ? "Accessibility" : "Device Control and Data Access", steps: SWITCH };
 	return {
 		page: "System & App Protection Override",
 		steps: ["Click + below the list", `Choose ${ME}, or find it in Applications in the window that opens`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
 		note: "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.",
 	};
 }
-/** The guide asks once for Accessibility, before System Settings opens the page: on 27.3 that lists the app under Recently Requested
- *  with no dialog. Never earlier, where the same call shows macOS's old dialog, and never for Screen Recording. */
-export const asksFirst = (step: Exclude<Step, "done">, era: Era, asked: boolean): boolean => step === "accessibility" && era === "override" && !asked;
+/** What the guide's one ask of a permission does on this system (ADR-0071 §3a): macOS's own question (Screen Recording everywhere;
+ *  Accessibility up to 26), none on 27.3 (it lists the app under +), and none sent in 27.0 to 27.2, where its effect is not known. */
+export const asks = (step: Exclude<Step, "done">, era: Era): "question" | "quiet" | null => (step === "screenRecording" || era === "list" ? "question" : era === "override" ? "quiet" : null);
+/** While macOS's question is up, the guide waits, however long it is read; answered, macOS opens the page on Open System Settings.
+ *  No page 1.5 s after the answer is a Deny: the guide opens the page itself, where the row now is, switch off. One answer a 100 ms. */
+export function afterQuestion(gone: number, s: { question: boolean; window: boolean }): ["wait" | "here" | "open", number] {
+	if (s.question) return ["wait", 0];
+	if (s.window) return ["here", 0];
+	return gone + 1 >= 15 ? ["open", gone + 1] : ["wait", gone + 1];
+}
+/** After the question, answered either way, its step is ticked and the list's step holds: no new words for a Deny. */
+export const questionDone = 1;
 export const paneOf = (p: Exclude<Step, "done">): string => (p === "accessibility" ? "Privacy_Accessibility" : "Privacy_ScreenCapture");
 
 /** The step card: to the left of System Settings, level with its top; with no room there, over the window's left edge but short of its

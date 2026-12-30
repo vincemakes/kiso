@@ -3,7 +3,7 @@ import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { asideWords, asksFirst, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, left, NAME, pageOf, type Permissions, type Settings, type Step, stepOf, stepsFor } from "./place.js";
+import { afterQuestion, asideWords, asks, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, left, NAME, pageOf, type Permissions, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
@@ -102,20 +102,38 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 		const s = stepsFor(step, era), at = Math.min(n, n - left(perms) + 1);
 		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} / ${n}`, page: s.page, steps: s.steps, note: s.note ?? "", now: null, done, perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !asking }, aside })})`);
 	};
-	const fit = async (win: Settings["window"]): Promise<void> => {
+	const fit = async (win: Settings["window"] | undefined): Promise<void> => {
 		if (win == null) return;
 		const tall = Number(await windows.steps.webContents.executeJavaScript(`document.querySelector("#steps .s").getBoundingClientRect().height`).catch(() => 0));
 		const size = { width: STEPS.width, height: Math.max(120, Math.ceil(tall) + 32) };
 		windows.steps.setBounds(cardPlace(win, screen.getDisplayMatching(win).workArea, size));
 	};
-	let asked = false, last: Settings["window"] = null;
+	const asked = new Set<Step>();
+	let last: Settings["window"] = null;
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
 		let opened = 0;
 		const open = (): Promise<unknown> => ((opened = Date.now()), (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`));
-		// on 27.3 the one ask lists Kiso Computer under Recently Requested; before the page opens, as the page may read its list only then
-		if (asksFirst(step, era, asked)) (asked = true), await guided({ ask: true });
-		await open();
-		await draw(step, null);
+		// the one ask of this permission, before the page opens, as the page may read its list only then (ADR-0071 §3a)
+		const kind = asked.has(step) ? null : asks(step, era);
+		if (kind !== null) (asked.add(step), await guided({ ask: step }));
+		let done = 0;
+		if (kind === "question") {
+			// macOS's own question, beside which the card stands: waited for however long it is read. Open System Settings opens the
+			// page; after a Deny the guide opens it, where the row now is: either way the list's step holds, the question's ticked
+			await draw(step, null);
+			for (let gone = 0, said = "wait"; said === "wait"; await sleep(100)) {
+				const q = (await guided()).question, s = (await call({ call: "settings" })) as Settings;
+				[said, gone] = afterQuestion(gone, { question: q != null, window: s.window != null });
+				if (q != null) {
+					await fit({ x: q[0], y: q[1], width: q[2], height: q[3] });
+					if (!windows.steps.isVisible()) (windows.steps.showInactive(), await shown(`question-${step}`));
+				}
+				if (said === "open") await open();
+			}
+			opened = Date.now();
+			done = questionDone;
+			await draw(step, null, done);
+		} else await open();
 		let tick = 0, watch = fresh(), said: string, saying = "";
 		for (; stepOf(perms) === step; tick++) {
 			const s = (await call({ call: "settings" })) as Settings;
@@ -137,7 +155,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			if (settled && typeof g.page === "string" && g.page !== "" && known[step] === undefined) known[step] = g.page;
 			const where = settled ? pageOf(g.page, known) : null, aside = where !== null && where !== step ? asideWords("away", stepsFor(step, era).page, String(g.page ?? "")) : null;
 			const key = JSON.stringify(aside);
-			if (key !== saying) (await draw(step, aside), (saying = key), await fit(s.window), aside !== null && (await shown(`away-${step}`)));
+			if (key !== saying) (await draw(step, aside, done), (saying = key), await fit(s.window), aside !== null && (await shown(`away-${step}`)));
 			if (JSON.stringify(s.window) !== JSON.stringify(last)) (await fit(s.window), (last = s.window));
 			if (!windows.steps.isVisible()) (windows.steps.showInactive(), await shown(`steps-${step}`));
 			if (tick % 10 === 0) perms = (await call({ call: "status" })) as Permissions;

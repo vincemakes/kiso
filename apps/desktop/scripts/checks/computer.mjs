@@ -14,27 +14,49 @@ import { fileURLToPath } from "node:url";
 
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
-test("Kiso Computer asks macOS for a permission in one place only: the guide's one Accessibility ask on 27.3, before the page opens (ADR-0071)", async () => {
+test("Kiso Computer asks macOS for a permission in one place only: the guide's asks, once a permission, while it is off (ADR-0071)", async () => {
 	const files = readdirSync(helper).filter((f) => f.endsWith(".swift"));
 	assert.ok(files.length >= 5);
 	for (const f of files) {
+		if (f === "Guide.swift") continue;
 		const source = readFileSync(join(helper, f), "utf8");
-		assert.doesNotMatch(source, /CGRequestScreenCaptureAccess/, f);
-		if (f !== "Guide.swift") assert.doesNotMatch(source, /AXIsProcessTrustedWithOptions|kAXTrustedCheckOptionPrompt/, f);
+		assert.doesNotMatch(source, /AXIsProcessTrustedWithOptions|kAXTrustedCheckOptionPrompt|CGRequestScreenCaptureAccess/, f);
 	}
-	// in Guide.swift: once, and only behind the guide's own `ask`
-	const drag = readFileSync(join(helper, "Guide.swift"), "utf8");
-	assert.equal(drag.match(/AXIsProcessTrustedWithOptions/g)?.length, 1);
-	assert.match(drag, /if req\["ask"\] as\? Bool == true \{ out\["asked"\] = ask\(\) \}/);
-	assert.match(drag, /private static func ask\(\) -> Bool \{\n[^}]*AXIsProcessTrustedWithOptions\(\[kAXTrustedCheckOptionPrompt/);
-	// main sends it for Accessibility on 27.3 and later, once a guide, before System Settings is opened
-	const { asksFirst } = await import("../../dist/computer/place.js");
-	assert.deepEqual(["override", "control", "list"].map((e) => asksFirst("accessibility", e, false)), [true, false, false], "27.3 only: earlier, the same call shows macOS's old dialog");
-	assert.equal(asksFirst("accessibility", "override", true), false, "once");
-	assert.equal(asksFirst("screenRecording", "override", false), false, "never for Screen Recording");
+	// in Guide.swift: each ask once in the source, and only behind the guide's own `ask`, which names the permission
+	const g = readFileSync(join(helper, "Guide.swift"), "utf8");
+	assert.equal(g.match(/AXIsProcessTrustedWithOptions/g)?.length, 1);
+	assert.equal(g.match(/CGRequestScreenCaptureAccess/g)?.length, 1);
+	assert.match(g, /if let kind = req\["ask"\] as\? String \{ out\["asked"\] = ask\(kind\) \}/);
+	assert.match(g, /private static func ask\(_ kind: String\) -> Bool \{\n[^}]*"accessibility": AXIsProcessTrustedWithOptions\(\[kAXTrustedCheckOptionPrompt[^}]*"screenRecording": CGRequestScreenCaptureAccess\(\)/);
+	// Calls.swift names the guide's call by its own name
+	assert.match(readFileSync(join(helper, "Calls.swift"), "utf8"), /case "guide": return Guide\.call\(req\)/);
+	assert.doesNotMatch(g, /typealias Drag/);
+	// what each system's ask does: macOS's own question up to 26 and for Screen Recording; none on 27.3 (it lists the app under +);
+	// none sent in 27.0 to 27.2, where what it does is not known
+	const { asks } = await import("../../dist/computer/place.js");
+	assert.deepEqual(["list", "control", "override"].map((e) => asks("accessibility", e)), ["question", null, "quiet"]);
+	assert.deepEqual(["list", "control", "override"].map((e) => asks("screenRecording", e)), ["question", "question", "question"]);
 	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
-	const at = guideJs.indexOf("ask: true"), opens = guideJs.indexOf("await open();");
-	assert.ok(at > 0 && at < opens && guideJs.indexOf("ask: true", at + 1) < 0, "one ask, sent before the page is opened");
+	assert.equal(guideJs.match(/ask: step/g)?.length, 1, "one ask in the guide, naming its permission");
+	assert.ok(guideJs.indexOf("ask: step") < guideJs.indexOf("await open();"), "sent before the page is opened");
+	assert.match(guideJs, /asked\.has\(step\)/, "once a permission, a guide");
+});
+
+test("after macOS's question the guide waits for it, then follows the page macOS opened; after a Deny it opens the page, where the row is", async () => {
+	const { afterQuestion } = await import("../../dist/computer/place.js");
+	const run = (answers) => { let w = 0, said; for (const a of answers) [said, w] = afterQuestion(w, a); return said; };
+	const up = { question: true, window: false }, gone = { question: false, window: false }, page = { question: false, window: true };
+	assert.equal(run(Array(600).fill(up)), "wait", "a question read for a minute is still waited for: never 'closed'");
+	assert.equal(run([up, page]), "here", "Open System Settings: macOS opens the page; the guide does not open it again");
+	assert.equal(run([up, ...Array(14).fill(gone)]), "wait", "answered, the page may take a moment");
+	assert.equal(run([up, ...Array(15).fill(gone)]), "open", "Deny: no page after 1.5 s, so the guide opens it, and the row is there");
+	// the step that holds then is the list's ("Turn on Kiso Computer in the list"), with the question's step ticked: no new words
+	const { stepsFor, NAME, questionDone } = await import("../../dist/computer/place.js");
+	for (const [p, e] of [["screenRecording", "override"], ["accessibility", "list"]]) {
+		assert.equal(stepsFor(p, e).steps[questionDone], `Turn on ${NAME} in the list`, `${p}, ${e}`);
+		assert.match(stepsFor(p, e).steps[0], /^In macOS's question, click Open System Settings, not Deny$/);
+	}
+	assert.equal(questionDone, 1);
 });
 
 test("the guide's helper ended half way (macOS's Quit & Reopen) is connected again, and the guide ends done with the grant seen", async () => {
@@ -129,7 +151,9 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	assert.deepEqual(now.steps, ["Click + below the list", `Choose ${NAME}, or find it in Applications in the window that opens`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"]);
 	assert.equal(now.page, "System & App Protection Override");
 	assert.equal(now.note, "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.");
-	for (const era of ["list", "control"]) assert.deepEqual(stepsFor("accessibility", era).steps, [`Turn on ${NAME} in the list`, "Use Touch ID or your password"], era);
+	// up to 26 the ask is macOS's own question, and it puts the row in the list; 27.0 to 27.2: + and Applications (not tried by us)
+	assert.deepEqual(stepsFor("accessibility", "list").steps, ["In macOS's question, click Open System Settings, not Deny", `Turn on ${NAME} in the list`, "Use Touch ID or your password"], "26 and before");
+	assert.deepEqual(stepsFor("accessibility", "control").steps, ["Click + below the list", `Find ${NAME} in Applications in the window that opens`, "Use Touch ID or your password"], "27.0 to 27.2");
 	assert.deepEqual([stepsFor("accessibility", "list").page, stepsFor("accessibility", "control").page], ["Accessibility", "Device Control and Data Access"]);
 	assert.equal(paneOf("screenRecording"), "Privacy_ScreenCapture");
 	const area = { x: 0, y: 25, width: 1920, height: 1055 }, card = { width: 300, height: 460 };

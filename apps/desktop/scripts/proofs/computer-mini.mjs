@@ -1,8 +1,9 @@
 // Kiso Computer's rows that need Accessibility and Screen Recording (ADR-0071), for one sitting at the mini, the person at its screen
 // and this run over ssh. `setup` (before the sitting) builds the copy the person grants and prints its cdhash for the run sheet; `run`
 // goes through three steps, each shown as one sentence on the mini's screen (and "PERSON:" here), and waits, with no time limit, until
-// it sees the step done. The grants are made with the permission guide itself, so the drop is tried by the very drags the person makes
-// anyway. `run 2` or `run 3` resumes at that step. It never asks macOS for a permission and never resets one: the end prints the reset
+// it sees the step done. The grants are made with the permission guide itself, so its card's steps are tried by the very clicks the
+// person makes anyway. `run 2` or `run 3` resumes at that step. Only the guide asks macOS (its one ask of each permission, ADR-0071
+// §3a); this run never asks for a permission, never grants one and never resets one: the end prints the reset
 // for the person's yes. KISO_SITTING_WAIT_MS limits each wait and KISO_SITTING_REHEARSE=1 presses the guide's Continue, to rehearse
 // with no grant.
 // The engine (E1 to E3): look, click (right, double, at a point), set, menu, type, press, scroll and drag. KISO_DESKTOP_APP:
@@ -201,8 +202,9 @@ const lookA = async (picture = false) => {
 
 const LIST = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
 const AT = (f) => `process.getBuiltinModule("module").createRequire("/")(process.resourcesPath + "/app.asar/dist/computer/${f}")`;
-// the guide as Kiso shows it, told to tell what it shows (a drag, its end) to the sitting. Only one Kiso Computer runs for a user (it
-// holds a lock), so the guide speaks through the sitting's own link, started again only when it is gone; the guide's close is its own
+// the guide as Kiso shows it, told to tell what it shows (its card, macOS's question, another page, its end) to the sitting. Only one
+// Kiso Computer runs for a user (it holds a lock), so the guide speaks through the sitting's own link, started again only when it is
+// gone; the guide's close is its own
 const GUIDE = `(globalThis.gl = [], globalThis.go = undefined, (async () => {
 	const m = ${AT("helper.js")};
 	const shared = { call: (r) => globalThis.kc.call(r), close() {}, get closed() { return globalThis.kc.closed; } };
@@ -214,60 +216,55 @@ const GUIDE = `(globalThis.gl = [], globalThis.go = undefined, (async () => {
 	globalThis.go = await ${AT("guide.js")}.guide({ connect, app: m.helperHome(), icon: process.resourcesPath + "/icon.icns", shown: async (state) => void globalThis.gl.push([Date.now(), state]) });
 })().catch((e) => { globalThis.go = "threw: " + e.message; }), 0)`;
 const settingsWindow = async () => (await call({ call: "settings" })).window ?? undefined;
-/** The guide, through to its tick: Continue pressed, the window moved once (move), and each page's drag, recorded as taken or not.
- *  A page that does not take the drop is recorded, and the person goes on by + for this sitting only. */
+// the step card: Kiso's one visible window 332 points wide; what it says, read from its page
+const CARD = `electron.BrowserWindow.getAllWindows().find((w) => w.isVisible() && w.getBounds().width === 332)`;
+const cardSays = () => k.main(`(async () => { const w = ${CARD}; return w ? { bounds: w.getBounds(), page: await w.webContents.executeJavaScript('document.getElementById("page").textContent'), steps: await w.webContents.executeJavaScript('[...document.querySelectorAll("#list li")].map((l) => l.textContent)'), tall: await w.webContents.executeJavaScript('document.querySelector("#steps .s").getBoundingClientRect().height') } : null; })()`).catch(() => null);
+/** The guide, through to its ticks: Continue pressed, the window moved once (move), and each permission's page and steps as the card
+ *  shows them on this system, against place.ts; macOS's question recorded when it came, another page when the card said so. */
 const guided = async (n, move) => {
 	const seen = [];
 	const pull = async () => { const got = (await k.main("globalThis.gl.splice(0)").catch(() => [])) ?? []; seen.push(...got); return got; };
 	const outcome = async () => (await k.main("globalThis.go ?? null").catch(() => null)) ?? null;
+	const era = await k.main(`${AT("place.js")}.eraOf(process.getSystemVersion())`);
 	for (;;) {
 		await k.main(GUIDE);
-		const shownBar = await person(n, "Press Continue on Kiso's card.", async () => {
+		const shownCard = await person(n, "Press Continue on Kiso's card.", async () => {
 			if (REHEARSE) await k.main(`(electron.BrowserWindow.getAllWindows().find((w) => w.isVisible() && w.getBounds().width === 460)?.webContents.executeJavaScript('document.getElementById("go").click()'), 0)`);
 			await pull();
-			return seen.some(([, x]) => x.startsWith("bar-")) || (await outcome()) !== null;
+			return seen.some(([, x]) => x.startsWith("steps-") || x.startsWith("question-")) || (await outcome()) !== null;
 		});
 		const out = await outcome();
 		if (out === "not_now") { console.log(`SEEN ${stamp()}: Not now was pressed; the card again`); continue; }
-		if (out !== null || !shownBar) { console.log(`SEEN ${stamp()}: the guide ended before its bar (${out ?? "no bar seen"})`); break; }
-		if (move) {
-			const first = await settingsWindow();
-			const moved = first !== undefined && (await person(n, "Move the System Settings window a little.", async () => { const w = await settingsWindow(); return w !== undefined && Math.hypot(w.x - first.x, w.y - first.y) > 20; }));
-			if (moved) {
-				await sleep(1_000);
-				const w = await settingsWindow();
-				const r = await k.main(`(() => { const w = ${JSON.stringify(w)}, want = ${AT("place.js")}.barPlace(w, electron.screen.getDisplayMatching(w).workArea); const bar = electron.BrowserWindow.getAllWindows().find((x) => x.isVisible() && x.getBounds().width === 420 && x.getBounds().height === 84); return { want, got: bar?.getBounds() ?? null }; })()`);
-				check(r.got !== null && Math.abs(r.got.x - r.want.x) <= 1 && Math.abs(r.got.y - r.want.y) <= 1, `the bar followed the moved window to its place (${JSON.stringify(r)})`);
-				records.moved = r;
-			} else skip("the bar follows a moved window", "no move seen");
-		}
+		if (out !== null || !shownCard) { console.log(`SEEN ${stamp()}: the guide ended before its step card (${out ?? "no card seen"})`); break; }
 		for (const step of ["accessibility", "screenRecording"]) {
 			const on = async () => (await perms())[step === "accessibility" ? "ax" : "sr"];
 			if (await on()) continue;
-			const page = { drags: 0, asked: false, fallback: false };
-			let dropped = 0;
-			const allowed = await person(n, `Drag Kiso Computer from Kiso's bar into the ${LIST[step]} list.`, async () => {
-				for (const [t, x] of await pull()) { if (x === "drag") page.drags += 1; if (x === "dropped") dropped = t; }
-				if (await on()) return true;
-				// macOS asking for the password, or a sheet, after a drop: the drop was taken
-				const s = await call({ call: "settings" });
-				if (dropped > 0 && (s.password === true || (s.windows ?? 0) > 1)) page.asked = true;
-				if (!page.fallback && !page.asked && dropped > 0 && Date.now() - dropped > 15_000) {
-					page.fallback = true;
-					console.log(`SEEN ${stamp()}: ${LIST[step]} did not take the drop (${page.drags} drag(s), nothing 15 s after); + for this sitting`);
-					await k.main(`(electron.shell.showItemInFolder(${JSON.stringify(COPY)}), 0)`);
-					await say(n, "Not taken: turn Kiso Computer on, or add it with + (Finder shows it).");
-				}
-				return false;
+			const want = await k.main(`${AT("place.js")}.stepsFor(${JSON.stringify(step)}, ${JSON.stringify(era)})`);
+			const page = { question: false, away: false, card: null };
+			const allowed = await person(n, `Follow the steps on Kiso's card for ${LIST[step]}.`, async () => {
+				for (const [, x] of await pull()) { if (x === `question-${step}`) page.question = true; if (x === `away-${step}`) page.away = true; }
+				page.card ??= await cardSays();
+				return on();
 			});
-			page.took = allowed && !page.fallback && page.drags > 0;
 			records[`step ${n}, ${LIST[step]}`] = page;
 			keep();
-			console.log(`MEASURE ${LIST[step]}: ${!allowed ? "not allowed" : page.took ? `took the drop (${page.drags} drag(s)${page.asked ? ", macOS asked for the password" : ""})` : page.fallback ? "did not take the drop; allowed by + or in the list" : "allowed with no drag seen"}`);
-			check(page.took, `${LIST[step]} takes the drop from Kiso's bar`);
+			console.log(`MEASURE ${LIST[step]}: ${allowed ? "allowed" : "not allowed"} by the card's steps${page.question ? ", after macOS's question" : ""}${page.away ? "; the card said another page was open" : ""}`);
+			check(page.card !== null && page.card.page === want.page && JSON.stringify(page.card.steps) === JSON.stringify(want.steps), `${LIST[step]}: the card names the page and the steps of this system (${era}): ${JSON.stringify(page.card)}`);
+			check(allowed, `${LIST[step]} allowed by following the card`);
+			if (move && step === "accessibility") {
+				const first = await settingsWindow();
+				const moved = first !== undefined && (await person(n, "Move the System Settings window a little.", async () => { const w = await settingsWindow(); return w !== undefined && Math.hypot(w.x - first.x, w.y - first.y) > 20; }));
+				if (moved) {
+					await sleep(1_000);
+					const w = await settingsWindow(), c = await cardSays();
+					const r = c && (await k.main(`(() => { const w = ${JSON.stringify(w)}; return ${AT("place.js")}.cardPlace(w, electron.screen.getDisplayMatching(w).workArea, ${JSON.stringify({ width: 332, height: 0 })}); })()`));
+					check(c !== null && r !== null && Math.abs(c.bounds.x - r.x) <= 1, `the card followed the moved window to its place (${JSON.stringify({ card: c?.bounds, want: r })})`);
+					records.moved = { card: c?.bounds, want: r };
+				} else skip("the card follows a moved window", "no move seen");
+			}
 		}
 		const ended = await waitUntil(async () => (await outcome()) !== null, 10_000);
-		check(ended && (await outcome()) === "done", `the guide ends with its tick (${await outcome()})`);
+		check(ended && (await outcome()) === "done", `the guide ends with both ticks (${await outcome()})`);
 		return;
 	}
 };

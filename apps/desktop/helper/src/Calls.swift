@@ -160,7 +160,7 @@ final class Helper {
 			let pid = { (b: String) in NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.processIdentifier }
 			return Helper.settings(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
 				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"), buttons: NSEvent.pressedMouseButtons)
-		case "guide": return Drag.call(req)   // the permission guide's icon, page and first picture (Drag.swift)
+		case "guide": return Guide.call(req)   // the permission guide's page, macOS's question, an ask and the first picture (Guide.swift)
 		case "judge": return Helper.judge(req, kiso: kiso)
 		case "list":
 			let granted = locked { grants[conversation] ?? [:] }

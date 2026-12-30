@@ -37,9 +37,9 @@ to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made
     team and identifier). An older genuine copy would keep a Developer ID grant, so main reads the version in the helper's `hello`
     and uses no helper that is not its own version. The copy still checks its peer as below: it serves only Kiso's main as built.
   - Main names Kiso.app to the copy (`--kiso`); the name is only where to look, since every check of the peer still applies.
-- **It asks in one place only.** It never calls `CGRequestScreenCaptureAccess`, and it calls `AXIsProcessTrustedWithOptions` with
-  the prompt option once: the guide's ask in §3a, on macOS 27.3 and later, before the page opens (a check holds both). Otherwise it
-  only reads the two permissions, in a fresh `--check` process of its own. Granting is the person's, in System Settings.
+- **It asks in one place only.** `AXIsProcessTrustedWithOptions` with the prompt option and `CGRequestScreenCaptureAccess` stand
+  once each in `Guide.swift`, behind the guide's `ask` of §3a, and nowhere else (a check holds it). Otherwise it only reads the two
+  permissions, in a fresh `--check` process of its own. Granting is the person's, in System Settings.
 - **Its arguments** are `--dir <folder> [--kiso <Kiso.app>]`, `--check` and `--pins <Kiso.app>`. Its environment is not read; a library named in
   `DYLD_INSERT_LIBRARIES` is not loaded (the hardened runtime), and the proof shows what it maps to run is its own and the system's.
 
@@ -116,7 +116,7 @@ answer, `PEER_REFUSED` with why:
 ## 3a. The permission guide (owner-approved 2026-12-29)
 
 On the model's first real use of an app, or when macOS asks again after an update, Kiso shows a card (Not now / Continue).
-On Continue the helper asks once (below), and then System Settings opens at the permission's page. A step card stands beside its
+On Continue the helper asks for the permission (below), and System Settings opens at its page. A step card stands beside its
 window, with that system's numbered steps, the page by its name there, and a tick for each permission. Kiso sees each grant by
 itself, turns to Screen Recording, then shows both ticks, and the task goes on. There is no drag and no logo over System Settings:
 on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Recording's ask added its row with a switch.
@@ -126,6 +126,22 @@ on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Record
   the window and stands on its display.
 - **Nothing in System Settings.** The step card stands to the left of the window, else over its left edge short of the list; it
   takes no clicks, is never key, and floats below macOS's password window.
+- **The asks (the one exception to never asking, 2026-12-30).** When the person presses Continue, main sends the helper
+  `{call: "guide", ask: <permission>}` once per permission and guide, only while that permission is off, and before it opens
+  System Settings, as the page may read its list only when it opens (a page already open showed no Recently Requested). If the ask
+  raises macOS's own question, the step card stands beside it and waits however long it is read. macOS opens the page on Open
+  System Settings. After a Deny the row is in the list all the same, switch off, so the guide opens the page and the list's step
+  holds, with the question's step ticked.
+
+  | System | Permission | What the ask does | Source | Tried by us |
+  |---|---|---|---|---|
+  | 27.3 and later | Accessibility | No dialog. The app is under + → Recently Requested once the page is opened after the ask; macOS's record holds it at least 25 minutes | Measured | Yes: the mini, 27.3 (26C62), ad hoc, a home folder, `open -g` |
+  | 27.3 and later | Screen Recording | macOS's question, kept until answered; the row is in the list, switch off, even after a Deny | Measured (the button names: reported) | Yes: the mini; Quit & Reopen after the switch not yet seen |
+  | 27.0 to 27.2 | Accessibility | Not sent: reports conflict (no dialog; tccd "does not allow prompting"). The steps are + and Applications | Reported | No |
+  | 26 and earlier | Accessibility | macOS's question, and the row in the list, switch off. 26.1 and 26.2 had a bug for plain executables, fixed in 26.3 | Reported for 15 and earlier; 26 not described | No |
+  | 26 and earlier, 27.0 to 27.2 | Screen Recording | macOS's question, and the row in the list | Reported | No |
+
+  Apple documents neither the record (`com.apple.universalaccess`, `axAuthWarnRecentlyDeniedApplications`) nor how long it lasts.
 - **Grants are seen by `status`,** which reads both afresh in a new process and never asks macOS to prompt. If macOS ends the
   helper ("Quit & Reopen" after Screen Recording), the guide starts it again.
 - **The page has no preload.** It tells main what the person chose only through its address (`#continue`, `#not-now`).
@@ -149,8 +165,8 @@ on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Record
 
 ## 5. Proofs
 
-- **`scripts/checks/computer.mjs`:** the source never calls what could prompt, but for the one ask of §3a (in `Guide.swift`, behind
-  `ask`, sent once on 27.3 before the page opens); main's client in a Kiso without the helper.
+- **`scripts/checks/computer.mjs`:** the source never calls what could prompt, but for the asks of §3a (in `Guide.swift`, behind
+  `ask`, once a permission, before the page opens); main's client in a Kiso without the helper.
 - **`scripts/proofs/computer.mjs`** (Desktop job, no permission):
   - **the bundle:** its signatures, no entitlement, what it holds, the system's libraries only, its pins and size;
   - **started with a library to insert**, it maps only its bundle's code and the system's;
