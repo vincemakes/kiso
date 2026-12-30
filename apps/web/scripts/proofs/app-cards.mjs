@@ -27,6 +27,9 @@ const STEPS = {
 	t2: { input: { action: "type", page: "a3", snapshot: "s-1", target: "e6", text: "45" }, text: "Done (typed). Look to see what changed.", wait: 20_000 },
 	k2: { input: { action: "click", page: "a3", snapshot: "s-1", target: "e2" }, text: "Not allowed." },
 };
+// and sixteen cells more, quickly, so that the live group is long (20 rows) when the question comes
+const CELLS = Array.from({ length: 16 }, (_, i) => `E${i + 2}`);
+for (const [i, cell] of CELLS.entries()) STEPS[`f${i + 1}`] = { input: { action: "type", page: "a3", snapshot: "s-1", target: `e${i + 10}`, text: String(100 + i) }, text: "Done (typed). Look to see what changed." };
 const step = (callId) => ({ events: [{ type: "tool_call_end", callId, name: "computer", input: STEPS[callId].input }, { type: "stop", reason: "tool_use" }] });
 
 // drawn in Chrome before the host starts: the look's picture, a sheet of made-up figures with a Delete button where the ring goes (frame
@@ -76,7 +79,7 @@ const STUB = `(() => {
 	let next = true;
 	window.kisoBrowser = { listen: (f) => void heard.push(f), call: async (c) => (window.__calls.push(c), c.op === "computer-settings" ? settings(next) : c.op === "computer-switch" ? settings((next = c.on)) : {}) };
 })();`;
-const app = await launchApp({ data, workspace, env: { KISO_WEB_MODE: "default" }, pkg: { dir: wrapper }, fauxScript: [step("c1"), step("c2"), step("c3"), { events: [{ type: "text_delta", text: "The copy is ready." }, { type: "stop", reason: "end_turn" }] }, step("c4"), step("k1"), { events: [{ type: "text_delta", text: "Not sent." }, { type: "stop", reason: "end_turn" }] }, step("o1"), step("t1"), step("l1"), step("t2"), step("k2"), { events: [{ type: "text_delta", text: "I added March to the copy and left the sheet Drafts where it was, as you said no to deleting it." }, { type: "stop", reason: "end_turn" }] }] });
+const app = await launchApp({ data, workspace, env: { KISO_WEB_MODE: "default" }, pkg: { dir: wrapper }, fauxScript: [step("c1"), step("c2"), step("c3"), { events: [{ type: "text_delta", text: "The copy is ready." }, { type: "stop", reason: "end_turn" }] }, step("c4"), step("k1"), { events: [{ type: "text_delta", text: "Not sent." }, { type: "stop", reason: "end_turn" }] }, step("o1"), step("t1"), step("l1"), step("t2"), ...CELLS.map((_, i) => step(`f${i + 1}`)), step("k2"), { events: [{ type: "text_delta", text: "I added March to the copy and left the sheet Drafts where it was, as you said no to deleting it." }, { type: "stop", reason: "end_turn" }] }] });
 const s = clientFor(app.host()).session("apps");
 await s.run("Fill in March");
 await waitUntil(async () => !(await s.state()).running, 15_000);
@@ -212,7 +215,7 @@ await waitUntil(() => q(`window.__kiso !== undefined && document.querySelector("
 const sideKey = () => q(`document.querySelector("[data-act=beside]")?.innerText.replace(/\\s+/g, "") ?? ""`);
 const strip = () => q(`(() => { const s = document.querySelector("[data-kind=strip]"); return s === null ? null : { state: s.dataset.state, text: s.innerText.replace(/\\s+/g, " ").trim(), amber: getComputedStyle(s).backgroundImage === "none" }; })()`);
 const groups = () => q(`[...document.querySelectorAll("[data-kind=group]")].map((g) => (g.classList.contains("quiet") ? "quiet" : "each") + (g.dataset.folded === "true" ? " folded" : " open")).join()`);
-const NAMED = [{ call: "o1", ...NUMBERS, act: "open", copy: "Budget 2027 (copy).numbers" }, { call: "t1", ...NUMBERS, act: "type", name: "D4" }, { call: "l1", ...NUMBERS, act: "look" }, { call: "t2", ...NUMBERS, act: "type", name: "D5" }];
+const NAMED = [{ call: "o1", ...NUMBERS, act: "open", copy: "Budget 2027 (copy).numbers" }, { call: "t1", ...NUMBERS, act: "type", name: "D4" }, { call: "l1", ...NUMBERS, act: "look" }, { call: "t2", ...NUMBERS, act: "type", name: "D5" }, ...CELLS.map((name, i) => ({ call: `f${i + 1}`, ...NUMBERS, act: "type", name }))];
 const hold = (holder, more = []) => q(`(window.__emit(${JSON.stringify({ type: "computer", work: "x/watch", named: [...NAMED, ...more], icons: { [NUMBERS.bundle]: ICON }, held: { a3: holder }, apps: { a3: NUMBERS.bundle } })}), true)`);
 check((await sideKey()) === "" && (await strip()) === null, "no app held: no key to go beside, and no strip");
 await waitUntil(() => q(`document.querySelector("[data-kind=step][data-tool=computer].running") !== null`), 15_000);
@@ -231,6 +234,7 @@ check(await q(`[...document.querySelectorAll(".hdr button")].map((b) => b.datase
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-strip" && x.work === "x/watch" && x.page === "a3")`), 3_000), "main hears which page the strip shows, so that its bar stands aside");
 const stepRows = await q(`[...document.querySelectorAll("[data-kind=group]:last-of-type [data-kind=step]")].map((r) => r.querySelector(".s-row").innerText.replace(/\\s+/g, " ").trim() + (r.querySelector(".tn-img, .thumb img, img") ? " [picture]" : "")).join(" | ")`);
 check((await groups()).endsWith("quiet open") && (stepRows.match(/\[picture\]/g) ?? []).length === 2 && (await q(`document.querySelector("[data-kind=page-card]") === null`)), `beside, the live group stands open, each look's row with its picture, and the picture card stands aside (${stepRows})`);
+check(await q(`(() => { const card = document.querySelector("[data-kind=group]:last-of-type .tn")?.closest("[data-kind=step]").getBoundingClientRect(), tn = document.querySelector("[data-kind=group]:last-of-type .tn").getBoundingClientRect(); return card.right - tn.right < 24; })()`), "beside, a row's picture stands at the card's right edge");
 check(await q(`(() => { const c = document.querySelector("[data-kind=composer]").getBoundingClientRect(), s = document.querySelector("[data-kind=strip]").getBoundingClientRect(); return c.bottom <= s.top; })()`), "the composer stands above the strip");
 await app.shotBoth("app-cards-b2-beside-working");
 await q(`(document.querySelector("[data-act=strip-take]").click(), true)`);
@@ -238,6 +242,9 @@ check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-pre
 await hold("human");
 st = await waitUntil(async () => (await strip())?.state === "human", 5_000) && (await strip());
 check(st.text === "You have control · Kiso waits Return control" && st.amber, `the person has it: amber, and one key (${JSON.stringify(st)})`);
+const waitWords = () => q(`[document.querySelector("[data-kind=group]:last-of-type [data-kind=live]")?.innerText ?? "", [...document.querySelectorAll("[data-kind=group]:last-of-type [data-kind=step].running")].map((r) => r.querySelector(".s-row").innerText.replace(/\\s+/g, " ").trim()).join()]`);
+const ww = await waitUntil(async () => (await waitWords())[1] === "Waiting for you in Numbers", 3_000) && (await waitWords());
+check(ww && ww[0] === "Waiting for you in Numbers", `while the person has it, nothing is said to be typed: the head and the row say Kiso waits for them, with no time going on (${JSON.stringify(await waitWords())})`);
 await app.shotBoth("app-cards-b4-beside-you-have-control");
 await q(`(document.querySelector("[data-act=strip-give]").click(), true)`);
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-press" && x.press === "give")`), 3_000), "Return control goes the bar's way");
@@ -247,6 +254,8 @@ check(st.text === "Kiso is waiting for you Stop" && !st.amber, `a step asked eve
 a = await waitUntil(async () => (await ask())?.kind === "step", 5_000) && (await ask());
 check(a.title === 'Allow Kiso to click "Delete" in Numbers?' && a.keys.join("|") === "Allow once|Deny", `the question in the narrow window, as in the full one (${a.title})`);
 await waitUntil(() => q(`document.querySelector("[data-kind=ask] [data-field=app-picture] img")?.naturalWidth === 640`), 10_000);
+const view = await q(`(() => { const sc = document.querySelector(".scroll"), v = sc.getBoundingClientRect(), foot = document.querySelector("[data-kind=composer]").getBoundingClientRect().top, rows = document.querySelectorAll("[data-kind=group]:last-of-type [data-kind=step]"), a = document.querySelector("[data-kind=ask]").getBoundingClientRect(); return { rows: rows.length, scrolled: sc.scrollTop > 0, ask: a.top >= v.top && a.top < foot, newest: rows[rows.length - 1].getBoundingClientRect().bottom > v.top }; })()`);
+check(view.rows >= 20 && view.scrolled && view.ask && view.newest, `a long live group (20 rows) at 380 points: the window has followed it down, the newest row and the question in view, the person not having scrolled (${JSON.stringify(view)})`);
 await app.shotBoth("app-cards-b3-beside-question");
 await q(`(document.querySelector("[data-act=strip-stop]").click(), true)`);
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-press" && x.press === "stop")`), 3_000), "Stop goes the bar's way");

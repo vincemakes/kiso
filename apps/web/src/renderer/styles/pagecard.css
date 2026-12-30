@@ -86,3 +86,5 @@
 /* an app's question in a narrow window: its keys wrap with room between the rows */
 .ask[data-app] > .btn { margin-top: 8px; }
 .ask[data-app] > .cu-say:has(+ .btn) { margin-bottom: 4px; }
+/* beside, a row with no time gives its place to its picture, which stands at the card's right edge as drawn */
+:root[data-beside="1"] .s-time:empty { display: none; }
