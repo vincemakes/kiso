@@ -58,9 +58,10 @@ enum Act {
 				"This field holds \(held.fields.length) characters and only the first \(Fields.shownMost) were shown: writing it back would cut the rest. Say replace_whole to replace all of it."])
 		}
 		if let f = fresh(held, window) { return f }
-		if let web = Web.put(held, text: value, whole: true, gate: gate) { return web }
+		// the names read once, for both guards: unread, a settable value is refused by the first
 		let names = Web.names(held.element)
-		if Web.presentSetRefused(chromium: names.contains("ChromeAXNodeId"), editable: names.contains("AXEditableAncestor"), atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
+		if let web = Web.put(held, names: names, text: value, whole: true, gate: gate) { return web }
+		if Web.presentSetRefused(chromium: names?.contains("ChromeAXNodeId") ?? true, editable: names?.contains("AXEditableAncestor") ?? true, atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
 		guard gate.claim() else { return notSent }
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)

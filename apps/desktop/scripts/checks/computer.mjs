@@ -671,19 +671,25 @@ expect(Web.plan(role: "AXIncrementor", atomic: true, value: "12", count: 2, rang
 expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: CFRange(location: 0, length: 3), whole: false, text: "abc").cause == "same_value", "the selection replaced by the same text: not typed")
 expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: nil, whole: true, text: "abc").cause == "same_value", "set to the value already there: not set")
 // 3. only Chromium's web content takes this route, and in it only text roles or what is editable; anything else keeps the present one
-expect(Web.take(role: "AXTextField", chromium: true, place: .web, editable: true) == .web && Web.take(role: "AXGroup", chromium: true, place: .web, editable: true) == .web, "a web field, and any editable web element (it may be a contenteditable)")
-expect(Web.take(role: "AXSlider", chromium: true, place: .web, editable: false) == .present && Web.take(role: "AXDateTimeArea", chromium: true, place: .web, editable: false) == .present, "a slider or a date in a page: the present route")
-expect(Web.take(role: "AXTextField", chromium: true, place: .outside, editable: true) == .present, "Chromium's own views, outside a page: the present route")
-expect(Web.take(role: "AXTextField", chromium: false, place: .unknown, editable: true) == .present, "WebKit's fields: the present route until measured")
+let chrome = ["ChromeAXNodeId", "AXEditableAncestor"], plainWeb = ["ChromeAXNodeId"]
+expect(Web.take(role: "AXTextField", names: plainWeb, settable: true, place: { .web }) == .web && Web.take(role: "AXGroup", names: chrome, settable: false, place: { .web }) == .web, "a web field, and any editable web element (it may be a contenteditable)")
+expect(Web.take(role: "AXSlider", names: plainWeb, settable: true, place: { .web }) == .present && Web.take(role: "AXDateTimeArea", names: plainWeb, settable: true, place: { .web }) == .present, "a slider or a date in a page: the present route")
+expect(Web.take(role: "AXTextField", names: chrome, settable: true, place: { .outside }) == .present, "Chromium's own views, outside a page: the present route")
+expect(Web.take(role: "AXTextField", names: ["AXEditableAncestor"], settable: true, place: { .unknown }) == .present, "WebKit's fields: the present route until measured")
 // where it is cannot be told: nothing sent (type and set both come through Web.put), never the present set, which writes the value
 let deep = Web.place { _ in "AXGroup" }
-expect(deep == .unknown && Web.take(role: "AXGroup", chromium: true, place: deep, editable: true) == .refuse, "a contenteditable 45 levels deep: unknown, refused")
+expect(deep == .unknown && Web.take(role: "AXGroup", names: chrome, settable: true, place: { deep }) == .refuse("place_unknown"), "a contenteditable 205 levels deep: unknown, refused")
 let broken = Web.place { $0 < 3 ? "AXGroup" : nil }
-expect(broken == .unknown && Web.take(role: "AXTextArea", chromium: true, place: broken, editable: true) == .refuse, "a parent that cannot be read: unknown, refused")
+expect(broken == .unknown && Web.take(role: "AXTextArea", names: chrome, settable: true, place: { broken }) == .refuse("place_unknown"), "a parent that cannot be read: unknown, refused")
 expect(Web.place { $0 < 5 ? "AXGroup" : "AXWebArea" } == .web && Web.place { $0 < 5 ? "AXGroup" : "AXWindow" } == .outside && Web.place { $0 < 2 ? "AXTextField" : "AXApplication" } == .outside, "a web area above: in a page; the window or the app reached first: outside")
+var walked = 0
+expect(Web.place { i in walked = i; return i < 150 ? "AXGroup" : "AXWebArea" } == .web && walked == 150, "a field 150 levels deep is in its page, the walk stopping at the answer")
+// the names unread: nothing can be told, so a text role or a settable value is refused under type and set alike
+expect(Web.take(role: "AXTextArea", names: nil, settable: false, place: { .web }) == .refuse("names_unread") && Web.take(role: "AXGroup", names: nil, settable: true, place: { .web }) == .refuse("names_unread"), "names unread: a text role or a settable value refused, nothing sent")
+expect(Web.take(role: "AXButton", names: nil, settable: false, place: { .web }) == .present, "names unread on a button, nothing settable: the present route, which writes nothing there")
 // the present set's own guard: Chromium, editable, no atomic proof: never written
 expect(Web.presentSetRefused(chromium: true, editable: true, atomic: false) && !Web.presentSetRefused(chromium: true, editable: true, atomic: true) && !Web.presentSetRefused(chromium: true, editable: false, atomic: false) && !Web.presentSetRefused(chromium: false, editable: true, atomic: false), "the present set never writes a Chromium element that is editable and not proven atomic")
-expect(Web.put(Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "", name: "", value: "", enabled: true), frame: .zero), text: "x", whole: false, gate: Gate()) == nil, "an element that is not Chromium's: not this route")
+expect(Web.put(Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "", name: "", value: "", enabled: true), frame: .zero), names: [], text: "x", whole: false, gate: Gate()) == nil, "an element that is not Chromium's: not this route")
 // 4. done only when the new value holds: two equal reads at least 150 ms apart
 let heldFrom = Date()
 expect(Web.settle(want: "ab", old: "a") { "ab" } == "held" && Date().timeIntervalSince(heldFrom) >= 0.15, "a value that holds: held, after at least 150 ms")
@@ -718,17 +724,26 @@ expect(!AX.reads(0.5) { false } && Date().timeIntervalSince(neverFrom) < 0.7, "a
 // 4. a web password field: type and set refused before this route
 let secret = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: .zero)
 expect(Type.type(secret, text: "pw", window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field" && Act.set(secret, value: "pw", replaceWhole: true, window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field", "a password field: type and set refused, nothing read")
+// the owner's sentence (2026-12-30) for a text box of a web page without the proof; every other cause keeps its own answer
 let r = Web.refused("not_atomic")
-expect(r["why"] as? String == "events_not_proven" && r["cause"] as? String == "not_atomic" && r["result"] as? String == "not_sent", "a refusal in approved words, its cause kept, nothing sent")
+expect(r["why"] as? String == "rich_text" && r["cause"] as? String == "not_atomic" && r["result"] as? String == "not_sent" && r["message"] as? String == "Kiso cannot write into this kind of text box in a web page: put the text in your reply and ask the person to paste it", "a rich editor refused in the owner's words, its cause kept, nothing sent")
+expect(["not_a_text_field", "place_unknown"].allSatisfy { Web.refused($0)["why"] as? String == "rich_text" } && ["front_focused", "value_cut", "no_selection", "names_unread"].allSatisfy { Web.refused($0)["why"] as? String == "events_not_proven" }, "only the missing proof says so; the other causes keep their answers")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 44, out);
+	assert.equal(out.trim().split("\n").length, 48, out);
 	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
 	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
 	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");
 	const set = act.slice(act.indexOf("static func set("), act.indexOf("static func menuRefusal"));
 	assert.ok(set.indexOf("Web.presentSetRefused(") > 0 && set.indexOf("Web.presentSetRefused(") < set.indexOf("AXUIElementSetAttributeValue"), "the present set checks the guard before it writes the value");
 	for (const f of ["Type.swift", "Act.swift"]) assert.match(readFileSync(join(helper, f), "utf8"), /Web\.put\(/, `${f} sends a Chromium field by its value`);
+});
+test("the model reads a refused rich editor in the owner's words, after main's prefix", async () => {
+	const { said } = await import("../../dist/computer/use.js");
+	const text = "Kiso cannot write into this kind of text box in a web page: put the text in your reply and ask the person to paste it";
+	const r = said({ ok: false, error: "REFUSED", why: "rich_text", cause: "not_atomic", result: "not_sent", message: text });
+	assert.equal(r.text, `Nothing was done: ${text}`);
+	assert.equal(r.error, "refused");
 });

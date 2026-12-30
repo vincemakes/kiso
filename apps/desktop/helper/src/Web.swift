@@ -10,13 +10,16 @@ import Foundation
 
 enum Web {
 	/// Chromium's content: an attribute only Chromium has.
-	static func names(_ e: AXUIElement) -> [String] {
+	/// The element's attribute names; nil when they cannot be read, which is an answer of its own: nothing can be told from it.
+	static func names(_ e: AXUIElement) -> [String]? {
 		var names: CFArray?
-		return AXUIElementCopyAttributeNames(e, &names) == .success ? names as? [String] ?? [] : []
+		guard AXUIElementCopyAttributeNames(e, &names) == .success, let n = names as? [String] else { return nil }
+		return n
 	}
 	enum Place: Equatable { case web, outside, unknown }
 	/// Where the element is: in a web page (a web area above it), outside one (the walk reached the window or the application without
-	/// one: Chromium's own views carry ChromeAXNodeId too), or unknown: a parent read failed, or 40 parents gave no answer.
+	/// one: Chromium's own views carry ChromeAXNodeId too), or unknown: a parent read failed, or 200 parents gave no answer (deep pages
+	/// put real inputs below 40). The walk stops at the first answer.
 	static func place(_ e: AXUIElement) -> Place {
 		var at = e
 		return place { _ in
@@ -26,7 +29,7 @@ enum Web {
 		}
 	}
 	/// `role(i)`: the role of the i-th element up (0: the element itself), nil when it cannot be read.
-	static func place(most: Int = 40, _ role: (Int) -> String?) -> Place {
+	static func place(most: Int = 200, _ role: (Int) -> String?) -> Place {
 		for i in 0...most {
 			guard let r = role(i) else { return .unknown }
 			if r == "AXWebArea" { return .web }
@@ -34,14 +37,20 @@ enum Web {
 		}
 		return .unknown
 	}
-	enum Take: Equatable { case web, present, refuse }
+	enum Take: Equatable { case web, present, refuse(String) }
 	/// Whether this route takes the element: Chromium's content (ChromeAXNodeId, only Chromium has it) with a text role or anything
 	/// editable (Chromium lists AXEditableAncestor only for those; a contenteditable may show any role), in a web page. Outside one
-	/// (Chromium's views), and anything else (sliders, dates, WebKit, native apps), the present route; where it cannot be told,
-	/// nothing is sent, since the present set writes the value.
-	static func take(role: String, chromium: Bool, place: Place, editable: Bool) -> Take {
-		guard chromium, ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) || editable else { return .present }
-		return place == .web ? .web : place == .outside ? .present : .refuse
+	/// (Chromium's views), and anything else (sliders, dates, WebKit, native apps), the present route. Where it cannot be told (the
+	/// names unread, for a text role or a settable value; the place unknown) nothing is sent, since the present set writes the value.
+	static func take(role: String, names: [String]?, settable: Bool, place: () -> Place) -> Take {
+		let text = ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor"].contains(role)
+		guard let names else { return text || settable ? .refuse("names_unread") : .present }
+		guard names.contains("ChromeAXNodeId"), text || names.contains("AXEditableAncestor") else { return .present }
+		switch place() {
+		case .web: return .web
+		case .outside: return .present
+		case .unknown: return .refuse("place_unknown")
+		}
 	}
 	/// The present set's own guard: a Chromium element that is editable and not proven an atomic field is never written by value.
 	static func presentSetRefused(chromium: Bool, editable: Bool, atomic: Bool) -> Bool { chromium && editable && !atomic }
@@ -96,16 +105,21 @@ enum Web {
 		return last == old ? "old" : "other"
 	}
 
+	/// The causes that mean a text box of a web page without the proof of a real field: the owner's sentence (2026-12-30), shown
+	/// as is where main's WHY has no entry for it; every other cause keeps its own answer.
+	static let rich: Set<String> = ["not_atomic", "not_a_text_field", "place_unknown"]
+	static let richText = "Kiso cannot write into this kind of text box in a web page: put the text in your reply and ask the person to paste it"
 	static func refused(_ cause: String) -> [String: Any] {
-		Act.fail("REFUSED", ["why": "events_not_proven", "cause": cause, "result": "not_sent", "message": "Kiso Computer does not send that here."])
+		rich.contains(cause) ? Act.fail("REFUSED", ["why": "rich_text", "cause": cause, "result": "not_sent", "message": richText])
+			: Act.fail("REFUSED", ["why": "events_not_proven", "cause": cause, "result": "not_sent", "message": "Kiso Computer does not send that here."])
 	}
 
 	/// Type (`whole` false) or set in a field of Chromium's; nil when the element is not Chromium's, which keeps the present route.
-	static func put(_ held: Held, text: String, whole: Bool, gate: Gate) -> [String: Any]? {
-		let e = held.element, n = names(e)
-		switch take(role: held.fields.role, chromium: n.contains("ChromeAXNodeId"), place: place(e), editable: n.contains("AXEditableAncestor")) {
+	static func put(_ held: Held, names: [String]?, text: String, whole: Bool, gate: Gate) -> [String: Any]? {
+		let e = held.element
+		switch take(role: held.fields.role, names: names, settable: AX.settable(e, kAXValueAttribute), place: { place(e) }) {
 		case .present: return nil
-		case .refuse: return refused("place_unknown")
+		case .refuse(let cause): return refused(cause)
 		case .web: break
 		}
 		let v = AX.get(e, kAXValueAttribute).0 as? String, r = Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0)
