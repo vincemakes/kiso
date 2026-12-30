@@ -59,6 +59,8 @@ enum Act {
 		}
 		if let f = fresh(held, window) { return f }
 		if let web = Web.put(held, text: value, whole: true, gate: gate) { return web }
+		let names = Web.names(held.element)
+		if Web.presentSetRefused(chromium: names.contains("ChromeAXNodeId"), editable: names.contains("AXEditableAncestor"), atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
 		guard gate.claim() else { return notSent }
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)

@@ -14,22 +14,37 @@ enum Web {
 		var names: CFArray?
 		return AXUIElementCopyAttributeNames(e, &names) == .success ? names as? [String] ?? [] : []
 	}
-	/// Inside a web page: Chromium's own views (not web content) carry ChromeAXNodeId too, and keep the present route.
-	static func inWeb(_ e: AXUIElement) -> Bool {
-		var at: AXUIElement? = e
-		for _ in 0..<40 {
-			guard let here = at else { return false }
-			if AX.get(here, kAXRoleAttribute).0 as? String == "AXWebArea" { return true }
-			at = AX.element(AX.get(here, kAXParentAttribute).0)
+	enum Place: Equatable { case web, outside, unknown }
+	/// Where the element is: in a web page (a web area above it), outside one (the walk reached the window or the application without
+	/// one: Chromium's own views carry ChromeAXNodeId too), or unknown: a parent read failed, or 40 parents gave no answer.
+	static func place(_ e: AXUIElement) -> Place {
+		var at = e
+		return place { _ in
+			guard let role = AX.get(at, kAXRoleAttribute).0 as? String else { return nil }
+			if let up = AX.element(AX.get(at, kAXParentAttribute).0) { at = up } else if !["AXWindow", "AXApplication", "AXWebArea"].contains(role) { return nil }
+			return role
 		}
-		return false
 	}
-	/// Whether this route takes the element: Chromium's web content (ChromeAXNodeId, only Chromium has it), and a text role or anything
-	/// editable (Chromium lists AXEditableAncestor only for those), since a contenteditable may show any role. Everything else (a
-	/// slider, a date, a check box, Chromium's own views, WebKit, native apps) keeps the present route.
-	static func takes(role: String, chromium: Bool, inWeb: Bool, editable: Bool) -> Bool {
-		chromium && inWeb && (["AXTextField", "AXTextArea", "AXComboBox"].contains(role) || editable)
+	/// `role(i)`: the role of the i-th element up (0: the element itself), nil when it cannot be read.
+	static func place(most: Int = 40, _ role: (Int) -> String?) -> Place {
+		for i in 0...most {
+			guard let r = role(i) else { return .unknown }
+			if r == "AXWebArea" { return .web }
+			if r == "AXWindow" || r == "AXApplication" { return .outside }
+		}
+		return .unknown
 	}
+	enum Take: Equatable { case web, present, refuse }
+	/// Whether this route takes the element: Chromium's content (ChromeAXNodeId, only Chromium has it) with a text role or anything
+	/// editable (Chromium lists AXEditableAncestor only for those; a contenteditable may show any role), in a web page. Outside one
+	/// (Chromium's views), and anything else (sliders, dates, WebKit, native apps), the present route; where it cannot be told,
+	/// nothing is sent, since the present set writes the value.
+	static func take(role: String, chromium: Bool, place: Place, editable: Bool) -> Take {
+		guard chromium, ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) || editable else { return .present }
+		return place == .web ? .web : place == .outside ? .present : .refuse
+	}
+	/// The present set's own guard: a Chromium element that is editable and not proven an atomic field is never written by value.
+	static func presentSetRefused(chromium: Bool, editable: Bool, atomic: Bool) -> Bool { chromium && editable && !atomic }
 
 	/// A real input or textarea: a range's bounds, which Chromium gives only in one (or in text).
 	static func atomic(_ e: AXUIElement) -> Bool {
@@ -88,7 +103,11 @@ enum Web {
 	/// Type (`whole` false) or set in a field of Chromium's; nil when the element is not Chromium's, which keeps the present route.
 	static func put(_ held: Held, text: String, whole: Bool, gate: Gate) -> [String: Any]? {
 		let e = held.element, n = names(e)
-		guard takes(role: held.fields.role, chromium: n.contains("ChromeAXNodeId"), inWeb: inWeb(e), editable: n.contains("AXEditableAncestor")) else { return nil }
+		switch take(role: held.fields.role, chromium: n.contains("ChromeAXNodeId"), place: place(e), editable: n.contains("AXEditableAncestor")) {
+		case .present: return nil
+		case .refuse: return refused("place_unknown")
+		case .web: break
+		}
 		let v = AX.get(e, kAXValueAttribute).0 as? String, r = Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0)
 		let p = plan(role: held.fields.role, atomic: atomic(e), settable: AX.settable(e, kAXValueAttribute), value: v, count: (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue, range: r, whole: whole, text: text)
 		guard let new = p.value, let old = v else {
