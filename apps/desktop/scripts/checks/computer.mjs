@@ -115,6 +115,8 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	// Accessibility is a page of its own, and not the one asked for
 	const { pageOf } = await import("../../dist/computer/place.js");
 	assert.equal(stepsFor("screenRecording", "override").page, "Screen & System Audio Recording");
+	// macOS's own question comes first and stays until answered (measured on 27.3): its button is named, and the one not to press
+	for (const era of ["list", "control", "override"]) assert.deepEqual(stepsFor("screenRecording", era).steps, ["In macOS's question, click Open System Settings, not Deny", `Turn on ${NAME} in the list`, "Use Touch ID or your password"], era);
 	// no English word decides a page: on a Chinese Mac the titles are its own; a title is a page's once learned as it opened
 	const zh = { accessibility: "\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", screenRecording: "\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3" };
 	assert.deepEqual([pageOf("\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", zh), pageOf("\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3", zh), pageOf("\u8f85\u52a9\u529f\u80fd", zh), pageOf("\u8bbe\u5907\u63a7\u5236\u4e0e\u6570\u636e\u8bbf\u95ee", zh)], ["accessibility", "screenRecording", "other", "other"], "a Chinese Mac");

@@ -87,7 +87,9 @@ const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
 export type Steps = { page: string; steps: readonly string[]; note?: string };
 /** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */
 export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
-	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: SWITCH };
+	// asked, macOS shows its own question first and keeps it until answered (27.3, measured); its button names are Apple's as shown on
+	// 15 and later, not yet seen on a Mac of ours. Whether it then offers Quit & Reopen, and what that does to the helper, is not known
+	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: ["In macOS's question, click Open System Settings, not Deny", ...SWITCH] };
 	if (era !== "override") return { page: era === "list" ? "Accessibility" : "Device Control and Data Access", steps: SWITCH };
 	return {
 		page: "System & App Protection Override",
