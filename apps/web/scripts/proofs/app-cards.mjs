@@ -36,7 +36,7 @@ const step = (callId) => ({ events: [{ type: "tool_call_end", callId, name: "com
 // 100,50,80,30 in its 640x400), and an app icon that is no real app's: a green tile with a white grid
 const chrome = await startChrome();
 const draw = async (w, h, html, clear = false) => {
-	const tab = await chrome.open("about:blank");
+	const tab = await chrome.open("about:blank", { kiso: false });
 	await tab.cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
 	if (clear) await tab.cdp("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
 	await tab.cdp("Page.navigate", { url: `data:text/html,${encodeURIComponent(html)}` });
