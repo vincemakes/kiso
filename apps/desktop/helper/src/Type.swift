@@ -71,5 +71,6 @@ enum Type {
 		return Act.fail(why == "stopped" ? "STOPPED" : "PARTIAL", o)
 	}
 
+	static func focus<E>(_ e: E, focused: (E) -> Bool, front: Bool, current: E?, take: (E) -> Bool) -> (took: Bool, back: () -> String?)? { nil }   // red: to be written
 	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }
