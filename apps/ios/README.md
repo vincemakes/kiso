@@ -46,18 +46,16 @@ In `Config/Kiso.xcconfig`: `DEVELOPMENT_TEAM`, `KISO_BUNDLE_ID` if `dev.kiso.pho
 once the relay is deployed. With Xcode signed in to the team, automatic signing makes the two App IDs (`<bundle id>` and
 `<bundle id>.notices`) and turns on Push Notifications from the entitlements. The Keychain groups (`<team>.<bundle id>` and
 `<team>.<bundle id>.shared`, in `Config/*.entitlements`) start with the team's prefix, so nothing is registered for them in the
-Apple Developer account. In that account: only an APNs key, for the relay. An app icon is still to come.
+Apple Developer account. In that account: only an APNs key, for the relay.
 
 ## Not yet
 
 - Allow on a notice is built and off (`Flags.allowOnNotice`, and the app refuses an Allow itself) until a real iPhone has shown
   that the extension's category decides the actions, what a locked phone shows, and that an answer reaches the computer from the
   background (ADR-0074 § 8).
-- The computer's side is a separate PR in `apps/web`: the pairing page with its QR code, the phone doors (`/auth/device`,
-  `/auth/device-session` with its `unknown_device` answer, `/auth/device-revoke`, `/desk/device-answer`, `/desk/device-notices`),
-  the sender, `GET /desk/app` (the app's "Update kiso on mac-studio" check, which comes with that door), the page's
-  "This phone" row that opens the app's settings, and the status-bar band. The relay is `services/push-relay`.
-- An app icon. The example notice on the paired screen draws Kiso's mark on a plain tile.
+- Three pieces of the computer's side; the rest of it is in `apps/web` since PR 723. They are `GET /desk/app` (the app's
+  "Update kiso on mac-studio" check), the page's "This phone" row that opens the app's settings, and the status-bar band. The relay
+  is `services/push-relay`.
 - "How it works" is a short alert, not a page of its own.
 - Checked only on a real iPhone: taking a photo or video in the page's file picker (the Simulator has no camera; the microphone
   text is there), the keyboard in the web view, and downloads from the computer (built: `WKDownload`, then the share sheet;
