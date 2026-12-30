@@ -172,6 +172,25 @@ with a picture), lets the card ring the control; without it no ring is drawn. Al
   guide (ADR-0071 section 3a) is shown, sharing main's link to the helper; until both are on, nothing is sent. `PERMISSION_GONE` makes
   the next step read them again.
 
+**Known limits of the helper's writes and looks** (proven in the lab on the mini, 2026-12-29 to 2026-12-31; accepted, not fixed):
+- **Hidden content is overwritten.** A field whose whole content the app hides from Accessibility reads as an empty leaf: a write
+  takes it for empty and replaces what it held (accepted by the owner, 2026-12-30). Anything worse than that is asked again.
+- **A textarea of only line breaks is refused.** A leaf of blanks with a line break is a rich editor's empty state, never an
+  input's, so it is not written by value; a real textarea holding only blank lines is refused with it.
+- **An app may stop drawing a window that is out of view.** Chromium marks a minimised or fully covered window's page hidden and
+  updates neither its outline nor its picture: a window covered before any look shows about eleven rows and no fields, and the
+  picture can be old. No public way keeps a hidden page drawing. The look says `hidden` and main's line asks the model to have the
+  person bring the window into view; writes into it all landed in the lab and were all answered `uncertain`.
+- **A see-through cover is read as a cover.** `hidden` counts the opaque windows above, alone or together (two halves side by side
+  agree with macOS). A window with an alpha of 1 whose content is see-through cannot be told from an opaque one in the window list,
+  so a window under it is said `hidden` while it shows: a needless "may be old", never a missed one.
+- **A field that takes the focus late can lose its text to a later type.** A native field not focused is given the focus for a
+  set or type, and the focus is put back after. A field that refuses the focus and takes it later is answered "focus moved", since
+  where the focus ends cannot be known; if it then selects all its text, as an AppKit field does on taking the focus, a later type
+  writes over that selection. Measured on a field made for it (Kiso Proof N's N Slow, which takes the focus 0.7 s after refusing it,
+  slot 7, 2026-12-31).
+- **Another Space is untried.** A window on another Space is not on screen and is said `hidden`; no row has tried it.
+
 ## 7. What the card is drawn from
 
 Main sends kiso's page one event per conversation, through the bridge's channel: `{type: "computer", work, named, gone?}` (the type

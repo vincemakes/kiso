@@ -808,6 +808,47 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(status, 0, out);
 	assert.equal(out.trim().split("\n").length, 25, out);
 });
+// a native field not focused gets the focus first (the lead, 2026-12-31): an unfocused SwiftUI field takes a value write into its view
+// and not the app's own value (Kiso Proof N, slot 5: "set" answered, the app unchanged); focused, set and type hold. Only while the app
+// is behind; the focus put back after, said "moved" when the earlier element does not take it; nothing claimed where none was focused
+test("the engine's focus first: a native field not focused is focused for the write and the focus put back; never in front", () => {
+	const { out, status } = compiled(`${expectations}
+final class App { var focus: String?; var refuses: Set<String> = [], slow: Set<String> = []; var takes = 0 }
+func run(_ a: App, _ field: String, front: Bool = false) -> (taken: Bool, took: Bool, back: () -> String?) {
+	let before = a.focus
+	return Type.focus(field, focused: { a.focus == $0 }, front: front, current: before, take: { a.takes += 1; if a.refuses.contains($0) { return false }; if !a.slow.contains($0) { a.focus = $0 }; return true })
+}
+var a = App(); a.focus = "Swift"
+var r = run(a, "Swift")
+expect(r.taken && !r.took && r.back() == nil && a.takes == 0, "already focused: nothing moved, nothing to put back")
+a = App(); a.focus = "Name"; r = run(a, "Swift", front: true)
+expect(!r.taken && r.back() == nil && a.takes == 0 && a.focus == "Name", "the app in front: the person's focus is never moved")
+a = App(); a.focus = "Name"; r = run(a, "Swift")
+expect(r.taken && r.took && a.focus == "Swift", "behind: the field takes the focus")
+expect(r.back() == "restored" && a.focus == "Name", "and it goes back to the earlier field")
+a = App(); a.focus = "Name"; a.refuses = ["Swift"]; r = run(a, "Swift")
+expect(!r.taken && r.back() == nil && a.focus == "Name", "a field that does not take the focus: not taken")
+a = App(); a.focus = "Name"; r = run(a, "Swift"); a.refuses = ["Name"]
+expect(r.back() == "moved" && a.focus == "Swift", "the earlier field does not take it back: moved, said")
+a = App(); r = run(a, "Swift")
+expect(r.taken && r.back() == nil && a.focus == "Swift", "nothing focused before: left, and nothing said")
+a = App(); a.focus = "Name"; a.slow = ["Swift"]; r = run(a, "Swift"); a.focus = "Swift"; a.refuses = ["Name"]
+expect(!r.taken && r.took && r.back() == "moved" && a.takes == 2, "taken but not read focused, then moved late: not taken, the earlier field asked back, moved said")
+a = App(); a.focus = "Name"; a.slow = ["Swift"]; r = run(a, "Swift")
+expect(!r.taken && r.back() == "moved" && a.takes == 2 && a.focus == "Name", "not read focused: where the focus ends cannot be known (Kiso Proof N's N Slow took it 0.7 s late), so moved, though the earlier field reads it now")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 9, out);
+	const act = readFileSync(join(helper, "Act.swift"), "utf8"), type = readFileSync(join(helper, "Type.swift"), "utf8");
+	assert.match(act, /guard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: the gate first (the person's hand), then the focus");
+	assert.match(act, /let back = focus\.back\(\)[\s\S]*focus\.taken && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
+	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)\n\t\tguard focus\.taken else/, "type: the gate first, then the focus; not taken, nothing typed");
+	assert.match(type, /value_changed_on_leaving/, "type: read again after the focus went back, as a field may commit or correct on leaving (N Commit, slot 6)");
+	assert.match(type, /if focus\.took/, "type: a field focused for it types at its end, whatever focusing selected");
+});
+
 test("the engine's Chromium fields: only a real input or textarea is written, the text spliced in, done only once it holds", () => {
 	const { out, status } = compiled(`${expectations}
 // 1. a contenteditable shows the roles of a field, and a range's bounds prove nothing: on F (Electron 45.7.0, Chromium 156.0.8078.129)
@@ -1091,7 +1132,7 @@ expect(want.hasPrefix("/private/"), "resolved through /private")
 expect(Doc.resolved(URL(fileURLWithPath: file).absoluteString) == want && URL(fileURLWithPath: file).absoluteString.contains("%20%231"), "a percent-encoded file URL is the same file")
 expect(Doc.resolved(d + "/link.numbers") == want && Doc.resolved(file.replacingOccurrences(of: "/private/", with: "/")) == want, "a link to it, and its path without /private, too")
 expect(Doc.resolved("") == nil && Doc.resolved("relative/x") == nil, "nothing that is not a path")
-let other = "/private/tmp/other.numbers"
+let other = d + "/other.numbers"   // in the probe's own folder, not the shown copy
 expect(Doc.pick(want: want, docs: [other, want], numbers: [1, 2], before: [1, 2]) == 1, "the window showing the copy, wherever it stands")
 expect(Doc.pick(want: want, docs: [want, want], numbers: [3, 4], before: []) == 0, "the copy in two windows or two tabs: the frontmost of them")
 expect(Doc.pick(want: want, docs: [other], numbers: [1], before: []) == nil, "only the person's document shows: none, never the focused window")
