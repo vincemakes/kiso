@@ -12,8 +12,29 @@ enum Picture {
 
 	private final class Box { var value: Outcome = .cannot("timeout") }
 
-	/// The window `id`'s picture as PNG in base64, at most `widest` pixels wide, with `cover` (window points) filled in.
-	static func of(window id: Int, cover: [CGRect] = [], widest: Int = 1600, within seconds: Double = 2.0) -> Outcome {
+	/// What a picture may be at most: its long edge, and its cells of `cell` pixels a side, as a model counts a picture. Main's when it
+	/// sends one; else the standard tier of the provider's documentation (2026-12-30), which refuses a larger picture in a tool's answer.
+	struct Budget {
+		var edge = 1568, cells = 1568, cell = 28
+		init(_ v: Any? = nil) {
+			guard let b = v as? [String: Any] else { return }
+			if let e = b["edge"] as? Int, (64...8192).contains(e) { edge = e }
+			if let c = b["cells"] as? Int, (16...65536).contains(c) { cells = c }
+			if let c = b["cell"] as? Int, (1...512).contains(c) { cell = c }
+		}
+		/// the largest size of a w x h picture, its shape kept, within the budget; never larger than it is
+		func fit(_ w: CGFloat, _ h: CGFloat) -> (Int, Int) {
+			guard w >= 1, h >= 1 else { return (max(1, Int(w)), max(1, Int(h))) }
+			let n = { (a: Int) in (a + cell - 1) / cell }, high = { (wide: Int) in max(1, Int((h * CGFloat(wide) / w + 1e-6).rounded(.down))) }
+			let f = min(1, CGFloat(edge) / max(w, h), (CGFloat(cells * cell * cell) / (w * h)).squareRoot())
+			var wide = max(1, Int((w * f + 1e-6).rounded(.down)))
+			while wide > 1 && (n(wide) * n(high(wide)) > cells || high(wide) > edge) { wide -= 1 }
+			return (wide, high(wide))
+		}
+	}
+
+	/// The window `id`'s picture as PNG in base64, within `budget`, with `cover` (window points) filled in.
+	static func of(window id: Int, cover: [CGRect] = [], budget: Budget = Budget(), within seconds: Double = 2.0) -> Outcome {
 		let box = Box(), done = DispatchSemaphore(value: 0)
 		Task.detached {
 			defer { done.signal() }
@@ -23,9 +44,7 @@ enum Picture {
 				let filter = SCContentFilter(desktopIndependentWindow: w)
 				let config = SCStreamConfiguration()
 				let scale = CGFloat(filter.pointPixelScale)
-				let fit = min(1, CGFloat(widest) / max(1, filter.contentRect.width * scale))
-				config.width = max(1, Int(filter.contentRect.width * scale * fit))
-				config.height = max(1, Int(filter.contentRect.height * scale * fit))
+				(config.width, config.height) = budget.fit(filter.contentRect.width * scale, filter.contentRect.height * scale)
 				config.showsCursor = false
 				let taken = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
 				guard let image = covered(taken, cover, scale: CGFloat(taken.width) / max(1, filter.contentRect.width)) else { box.value = .cannot("cover"); return }
