@@ -78,7 +78,9 @@ export const eraOf = (version: string): Era => {
 	const [major = 0, minor = 0] = version.split(".").map(Number);
 	return major < 27 ? "list" : major === 27 && minor < 3 ? "control" : "override";
 };
-const ME = "Kiso Computer Use";
+/** The helper's name as the person sees it, in one place: "Kiso Computer Use" lands with the one rename of the whole tree. */
+export const NAME = "Kiso Computer";
+const ME = NAME;
 const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
 export type Steps = { page: string; steps: readonly string[]; note?: string };
 /** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */

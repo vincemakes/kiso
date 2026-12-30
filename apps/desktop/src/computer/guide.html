@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title>Kiso Computer Use</title>
+<title>Kiso Computer</title>
 <!-- The permission guide's page (guide.ts): the card, the bar under System Settings, or the see-through logo, by its address. No preload. -->
 <style>
 *{box-sizing:border-box;margin:0}html,body{height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
@@ -52,7 +52,7 @@ ol li.ok{color:var(--mute)}ol li.ok i{box-shadow:none;background:#22a45d;color:t
 	<div class="dots" aria-hidden="true"><i id="d-accessibility"></i><i id="d-screenRecording"></i></div>
 </div></section>
 <section id="steps" role="status" aria-live="polite"><div class="s">
-	<div class="top"><img data-logo alt=""><b>Kiso Computer Use</b><span id="count"></span></div>
+	<div class="top"><img data-logo alt=""><b id="name"></b><span id="count"></span></div>
 	<div id="page"></div>
 	<div class="perms"><span id="p-accessibility">Accessibility</span><span id="p-screenRecording">Screen Recording</span></div>
 	<div id="aside" hidden><b></b><small></small></div>
@@ -88,7 +88,8 @@ window.kiso = {
 	key(label) { $("key").hidden = label === null; $("key").textContent = label ?? ""; },
 	finish() { document.body.classList.add("finished"); },
 	// the step card (place.ts): every step numbered, the one lit when it is known, those before it ticked; set as text
-	steps({ count, page, steps, note = "", now = null, done = 0, perms = {}, aside = null }) {
+	steps({ name, count, page, steps, note = "", now = null, done = 0, perms = {}, aside = null }) {
+		$("name").textContent = name;
 		$("count").textContent = count;
 		$("page").textContent = page;
 		$("hint").textContent = note;
