@@ -20,7 +20,7 @@ import { Refusal } from "./files.js";
 import { History } from "./history.js";
 import { pickFolder, type PickFolder } from "./pick-folder.js";
 import { Previews } from "./preview.js";
-import { browserWork, type BrowserFor } from "./browser-work.js";
+import { desktopBrowser, type BrowserFor } from "./browser-work.js";
 import { PrStates, prOfEvents, prsOfWork } from "./prs.js";
 import { createSpace, type Space } from "./space.js";
 import type { TaskHub } from "./tasks.js";
@@ -138,7 +138,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		taskWake: options.taskWake ?? true,
 		titles: options.titles ?? true,
 		...(options.sessions === true ? { sessions: sessionsHost } : {}),
-		...(options.browser !== undefined ? { browser: (id, tasks) => options.browser!(browserWork(`${key}/${id}`, id, workspace, dir, () => options.settings.tierOf(id), tasks, previews, () => ((m) => (m.kind === "profile" ? m.profile : { kind: m.kind, model: m.model }))(options.settings.model({ sessionId: id, sessionsDir: dir })))) } : {}),
+		...(options.browser !== undefined ? { browser: desktopBrowser(options.browser, key, workspace, dir, options.settings, previews) } : {}),
 		// a run settled (however short; the watch's one-second look can miss it): out of sight, its Work is unread; the PR its own
 		// `gh pr create` printed becomes the Work's (an earlier run's never replaces a later link)
 		onSettled: (sessionId, runId, store) => {
