@@ -11,6 +11,10 @@ export const rebuilt = (app: string): string => `Nothing was done: ${app} is not
 export const away = (app: string): string => `Nothing was done: ${app} is not allowed yet, and only a person at this Mac can allow it. Nobody is at it now, or the run is followed from elsewhere: do it another way, or ask the person to allow ${app} at the Mac.`;
 /** a page whose window the helper could not number: no bar on it, so no Stop or Take over there (pending the owner's words) */
 export const unmarked = (app: string): string => `Nothing was done: Kiso cannot mark this window of ${app} as in use, so the person could not see or stop a step there. Kiso only looks at it; say so to the person.`;
+/** `open` with a file whose window does not show Kiso's copy, and a step there (pending the owner's words) */
+export const notCopy = (app: string): string => `Nothing was done: ${app} did not show Kiso's copy in a window Kiso can tell, and the window it shows may be the person's own document. Try \`open\` again shortly.`;
+export const notCopyHere = (app: string): string => `Nothing was done: this window of ${app} does not show Kiso's copy, and may be the person's own document. Look again: Kiso types there once it shows the copy.`;
+
 /** What an app shows, between marks it cannot know beforehand; a mark in its own text is broken up. */
 export function marked(app: string, lines: readonly string[]): string {
 	const id = randomBytes(3).toString("hex");

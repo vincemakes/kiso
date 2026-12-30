@@ -105,13 +105,13 @@ function helperDouble(answers = {}, state = {}) {
 		{ name: "Terminal", bundle_id: "com.apple.Terminal", at_most: "no", refused: "developer_tools" },
 	];
 	const rows = ROWS;
-	let level;
+	let level, shown;
 	const fixed = {
 		status: () => ({ ok: true, accessibility: true, screenRecording: true }),
 		list: () => ({ ok: true, apps }),
 		grant: (r) => ((level = r.bundle_id === "com.apple.mail" ? "look" : r.level), { ok: true, level }),
-		open: () => ({ ok: true, page: 7, window_id: 41 }),
-		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: state.document ?? null, default_button: state.button ?? null }),
+		open: (r) => ((shown = r.document !== undefined ? pathToFileURL(r.document).href : null), { ok: true, page: 7, window_id: 41, document: shown }),
+		look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: "document" in state ? state.document : (shown ?? null), default_button: state.button ?? null }),
 		click: () => ({ ok: true, effect: "pressed" }),
 		set: () => ({ ok: true, effect: "set" }),
 		press: () => ({ ok: true, effect: "pressed" }),
@@ -443,7 +443,7 @@ test("an outcome that is unknown is said so and never sent again; a stop reaches
 });
 
 test("a document is opened as a copy, in the background; the person's file is not touched", async () => {
-	const w = wired();
+	const w = wired({ state: { document: null } });
 	const dir = w.at.folder;
 	try {
 		const file = join(dir, "Budget.numbers");
@@ -467,6 +467,32 @@ test("a document is opened as a copy, in the background; the person's file is no
 		assert.equal(readFileSync(file, "utf8"), "mine");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+		rmSync(w.at.dir, { recursive: true, force: true });
+	}
+});
+
+test("`open` with a file works in the window that shows Kiso's copy, never the person's own document", async () => {
+	const w = wired();
+	try {
+		const file = join(w.at.folder, "Budget.numbers");
+		writeFileSync(file, "mine");
+		const r = await w.step({ action: "open", app: "Numbers", file });
+		const copy = /is open: (.*)\. The person's own file/.exec(r.result.content)?.[1];
+		assert.equal(w.helper.calls.find((c) => c.call === "open")?.document, copy, "the helper is told which window: the one showing the copy");
+		assert.equal((await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e2", text: "14" })).result.content, "Done. Look to see what changed.", "typed into the copy's window");
+		w.state.document = pathToFileURL(file).href; // the window now shows the person's own file
+		await w.step({ action: "look", page: "a7" });
+		const here = "Nothing was done: this window of Numbers does not show Kiso's copy, and may be the person's own document. Look again: Kiso types there once it shows the copy.";
+		for (const step of [{ action: "type", text: "x" }, { action: "set", text: "x" }]) assert.equal((await w.step({ page: "a7", snapshot: "s-1", target: "e2", ...step })).result.content, here, step.action);
+		const sent = w.helper.calls.length;
+		const old = wired({ answers: { open: () => ({ ok: true, page: 9, window_id: 41, document: pathToFileURL(file).href }) }, at: w.at });
+		const theirs = await old.step({ action: "open", app: "Numbers", file });
+		assert.equal(theirs.result.content, "Nothing was done: Numbers did not show Kiso's copy in a window Kiso can tell, and the window it shows may be the person's own document. Try `open` again shortly.", "a helper that took the person's window");
+		assert.deepEqual(old.helper.calls.at(-1), { call: "close", conversation: "w", page: 9 }, "that page is let go at once, never looked at");
+		assert.equal(w.helper.calls.length, sent);
+		assert.equal(readFileSync(file, "utf8"), "mine");
+	} finally {
+		rmSync(w.at.folder, { recursive: true, force: true });
 		rmSync(w.at.dir, { recursive: true, force: true });
 	}
 });

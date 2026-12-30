@@ -8,7 +8,7 @@ import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf, notDocument } from "./documents.js";
 import { keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
-import { adhocNo, away, line, marked, REFUSED, rebuilt, unmarked } from "./lines.js";
+import { adhocNo, away, line, marked, REFUSED, rebuilt, notCopy, notCopyHere, unmarked } from "./lines.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -208,6 +208,8 @@ export class ComputerUse {
 		if (this.#grants.get(work)?.get(page.bundle) !== "use") return { refused: `Nothing was done: ${page.app} ${page.lookOnly ? "can only be looked at" : "was allowed to be looked at only"}. Say so to the person rather than asking again.` };
 		// a window with no bar on it is only looked at: the person could neither see a step there nor stop it
 		if (!page.marked) return { refused: unmarked(page.app) };
+		// typing is not guarded by a control's name: on a copy's page, only in the window shown to hold the copy
+		if (page.copy !== undefined && !page.ours && (action === "type" || action === "set")) return { refused: notCopyHere(page.app) };
 		// a click at a point is judged by what it hits, read from the snapshot (the helper's `at`): a row is judged as a click on it, and
 		// the act is sent by its index; nothing the outline knows, or no answer, is asked as a point with no name
 		const hit = action === "click" && typeof input["x"] === "number" && input["button"] === undefined ? await this.#hit(work, page, input) : undefined;
@@ -243,8 +245,7 @@ export class ComputerUse {
 		const action = String(call.input["action"]);
 		if (action === "list") return this.#list(work);
 		if (action === "open") return this.#open(work, call, need);
-		const id = String(call.input["page"]);
-		const page = this.#pages.get(id);
+		const id = String(call.input["page"]), page = this.#pages.get(id);
 		if (page === undefined || page.work !== work) return no(`There is no page ${id}: \`open\` the app first.`);
 		const helperPage = Number(id.slice(1));
 		if (action === "close") {
@@ -305,8 +306,7 @@ export class ComputerUse {
 		if (app.refused !== null) return no(`${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`);
 		// the level the person chose on the card (`choose`), Look only unless they chose to allow it
 		const key = `${work}\n${call.call ?? ""}`, level = this.#chosen.get(key) ?? "look";
-		this.#asked.delete(key);
-		this.#chosen.delete(key);
+		(this.#asked.delete(key), this.#chosen.delete(key));
 		const granted = need.grant === undefined ? undefined : await this.#grant(work, app.bundle_id, level, need.adhoc);
 		if (granted === "rebuilt") return no(rebuilt(app.name));
 		if (granted === false && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer refused it.`);
@@ -323,7 +323,7 @@ export class ComputerUse {
 		}
 		let a: Answer = { ok: false };
 		for (let i = 0; i < 12 && !a.ok; i++) {
-			a = await this.#call({ call: "open", conversation: work, bundle_id: app.bundle_id });
+			a = await this.#call({ call: "open", conversation: work, bundle_id: app.bundle_id, ...(copy !== undefined ? { document: copy } : {}) });
 			if (a.error !== "NO_WINDOW") break;
 			await sleep(250);
 		}
@@ -333,6 +333,8 @@ export class ComputerUse {
 			return no(rebuilt(app.name));
 		}
 		if (!a.ok) return said(a);
+		// with a file, the window that shows the copy (the helper's choice): any other may be the person's own document, let go at once
+		if (copy !== undefined && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
 		const id = `a${String(a["page"])}`;
 		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
 		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call);
