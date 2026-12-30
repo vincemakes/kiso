@@ -32,7 +32,7 @@ extension Look {
 		return ranges.last
 	}
 
-	/// Minimised, on another Space or hidden, or held whole by one window above on the windows' layer, opaque by its alpha and not
+	/// Minimised, on another Space or hidden, or held whole by the windows above on the windows' layer, opaque by their alpha and not
 	/// Kiso Computer's own (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for such a window, so
 	/// its outline can miss controls and its picture be old (lab-occl). False where it cannot be told: no window number, none read.
 	static func hidden(_ window: AXUIElement) -> Bool {
@@ -44,7 +44,12 @@ extension Look {
 		guard let t = target else { return false }
 		guard t[kCGWindowIsOnscreen as String] as? Bool == true else { return true }   // the key is left out for a window off screen
 		guard let f = bounds(t) else { return false }
-		return above.contains { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowOwnerPID as String] as? pid_t != me && ($0[kCGWindowAlpha as String] as? Double ?? 0) >= 1 && bounds($0)?.contains(f) == true }
+		let cover = above.filter { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowOwnerPID as String] as? pid_t != me && ($0[kCGWindowAlpha as String] as? Double ?? 0) >= 1 }.compactMap(bounds)
+		// held whole between them: the covers' edges cut the frame into cells, each wholly in a cover or wholly out of all, so a cell is
+		// held when its centre is (exact for rectangles: no strip, however narrow, is overlooked)
+		let cuts = { (lo: CGFloat, hi: CGFloat, edges: [CGFloat]) in Array(Set([lo, hi] + edges.filter { $0 > lo && $0 < hi })).sorted() }
+		let xs = cuts(f.minX, f.maxX, cover.flatMap { [$0.minX, $0.maxX] }), ys = cuts(f.minY, f.maxY, cover.flatMap { [$0.minY, $0.maxY] })
+		return zip(xs, xs.dropFirst()).allSatisfy { x in zip(ys, ys.dropFirst()).allSatisfy { y in cover.contains { $0.contains(CGPoint(x: (x.0 + x.1) / 2, y: (y.0 + y.1) / 2)) } } }
 	}
 	static func bounds(_ w: [String: Any]) -> CGRect? { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
 
