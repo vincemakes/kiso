@@ -690,6 +690,20 @@ test("Screen Recording turned on in the guide: the helper started before it is c
 	assert.equal(await run(false, true, { ends: true }), 0, "macOS ended it already (Quit & Reopen): nothing more");
 });
 
+test("a look at a minimised or covered window says so before the outline, outside the marks; an older helper says nothing", async () => {
+	const HIDDEN = "This window is minimised or fully covered, and the app may not have redrawn it: the outline can miss controls, and the picture can be old. If something you need is missing, ask the person to bring the window into view.";
+	for (const hidden of [true, false, undefined]) {
+		const w = wired({ answers: { look: (r) => ({ ok: true, snapshot: "s-1", rows: [{ element_index: 1, role: "AXButton", label: "OK", value: "", enabled: true }], ...(hidden !== undefined ? { hidden } : {}), ...(r.picture ? { images: [{ data: "aGk=", width: 10, height: 10 }] } : {}) }) } });
+		const said = [(await w.step({ action: "open", app: "Numbers" })).result.content];
+		for (const picture of [true, false]) said.push((await w.step({ action: "look", page: "a7", picture })).result.content);
+		for (const text of said) {
+			const at = text.indexOf(HIDDEN), mark = text.indexOf("<<app ");
+			if (hidden === true) assert.ok(at > 0 && at < mark && text.split(HIDDEN).length === 2, `once, before the outline: ${text}`);
+			else assert.equal(at, -1, `hidden ${hidden}: no line`);
+		}
+	}
+});
+
 test("a yes covers one step, once, for two minutes: a stale snapshot spends it, and a later yes is asked again", async () => {
 	let stale = true;
 	const w = wired({ answers: { click: (r) => (r.target === 1 && stale ? { ok: false, error: "STALE_SNAPSHOT", why: "changed" } : { ok: true, effect: "pressed" }) } });

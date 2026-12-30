@@ -18,6 +18,8 @@ export const notCopyHere = (app: string): string => `Nothing was done: Kiso cann
 
 /** `open` of an app that shows no window (the owner's words, 2026-12-30) */
 export const noWindow = (app: string): string => `Nothing was done: ${app} shows no window Kiso can use. Open one with \`file\`, or ask the person to open its window.`;
+/** a look at a window the helper finds minimised or fully covered (its `hidden`; the owner's words, 2026-12-30) */
+export const HIDDEN = "This window is minimised or fully covered, and the app may not have redrawn it: the outline can miss controls, and the picture can be old. If something you need is missing, ask the person to bring the window into view.";
 /** a name an app gives itself, or the model gives it: one line, 60 characters at most */
 export const named = (name: string): string => plain(name, 60) ?? "the app";
 /** What an app shows, between marks it cannot know beforehand; a mark in its own text is broken up. */

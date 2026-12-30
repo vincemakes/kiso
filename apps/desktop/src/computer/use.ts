@@ -10,7 +10,7 @@ import { foreign, keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
 import { opening, type App, type Need, type Opening } from "./opening.js";
 import { budgetFor, type Budget } from "./fit.js";
-import { line, marked, named, notCopy, notCopyHere, noWindow, rebuilt, REFUSED, unmarked } from "./lines.js";
+import { HIDDEN, line, marked, named, notCopy, notCopyHere, noWindow, rebuilt, REFUSED, unmarked } from "./lines.js";
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
@@ -332,7 +332,7 @@ export class ComputerUse {
 		page.look = shot !== undefined && call !== undefined ? { call, width: shot.width, height: shot.height, ...(size !== undefined ? { window: size } : {}) } : undefined;
 		const missing = a["picture"] as { why?: string } | undefined;
 		const head = `Page ${id} of ${named(page.app)}, snapshot ${page.snapshot}${a["truncated"] === true ? `. ${String(a["truncated_why"])}` : ""}${a["partial"] === true ? ". The app ended the look early: some controls are missing" : ""}${missing !== undefined ? `. No picture (${missing.why ?? "cannot capture"})` : ""}.`;
-		return { text: `${head}\n${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
+		return { text: `${head}\n${a["hidden"] === true ? `${HIDDEN}\n` : ""}${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
 	}
 
 	/** The conversation's steps not yet sent are not sent. */
