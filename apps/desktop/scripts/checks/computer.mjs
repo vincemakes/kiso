@@ -671,11 +671,26 @@ expect(!Web.atomic(children: 1) && !Web.atomic(children: 3), "a contenteditable 
 expect(!Web.atomic(children: nil), "children unread: never taken for none, refused")
 // after the write of an EMPTY leaf (the lead's pick, 2026-12-30): setInnerText gives a contenteditable a text child, a real field
 // stays a leaf; a child that shows within the wait, or children unread, means it was no real field: uncertain, never done
-expect(Web.grown(wasEmpty: true, within: 0.1) { 1 } && Web.grown(wasEmpty: true, within: 0.1) { nil }, "an empty leaf that grows a child, or whose children cannot be read: no done")
+expect(Web.grown(was: "", within: 0.1) { 1 } && Web.grown(was: "", within: 0.1) { nil }, "an empty leaf that grows a child, or whose children cannot be read: no done")
 var asked = 0
-expect(!Web.grown(wasEmpty: true, within: 0.2) { asked += 1; return 0 } && asked > 1, "one that stays a leaf through the wait: done, read more than once")
+expect(!Web.grown(was: "", within: 0.2) { asked += 1; return 0 } && asked > 1, "one that stays a leaf through the wait: done, read more than once")
 asked = 0
-expect(!Web.grown(wasEmpty: false, within: 0.2) { asked += 1; return 1 } && asked == 0, "a leaf that held text before: not read again")
+expect(!Web.grown(was: "kept", within: 0.2) { asked += 1; return 1 } && asked == 0, "a leaf that held text before: not read again")
+// a leaf that reads only blanks (the lead, 2026-12-31): with a line break it is a rich editor's empty state (<br>, <p><br></p>,
+// <div><br></div>), refused before any write, as no <input> holds one; a textarea of blank lines is refused the same way (ADR-0073)
+for v in ["\\n", "\\n\\n", " \\n ", "\\u{200B}\\n", "\\u{2028}", "\\r\\n"] { expect(!Web.atomic(children: 0, value: v), "a leaf of only blanks with a line break: refused \\(v.unicodeScalars.map { $0.value })") }
+for v in ["", " ", "\\u{200B}", "\\u{FEFF}", "kept", "one\\ntwo"] { expect(Web.atomic(children: 0, value: v), "a leaf of no line break, or with text: written \\(v.unicodeScalars.map { $0.value })") }
+expect(Web.grown(was: " ", within: 0.1) { 1 } && Web.grown(was: "\\u{200B}", within: 0.1) { nil }, "a leaf of blanks without a line break is read again too: a child or none read is no done")
+asked = 0
+expect(!Web.grown(was: "\\u{200B}", within: 0.2) { asked += 1; return 0 } && asked > 1, "and stays done only once it stayed a leaf")
+// where type goes (the lead, 2026-12-31): at the selection only while the field itself reads focused, else at the end; an
+// unfocused Chromium field reads 0,0, which put typed text before the old (slot 2)
+func at(_ l: Int, _ n: Int, _ f: Bool, _ v: String) -> [Int] { Web.at(CFRange(location: l, length: n), focused: f, value: v).map { [$0.location, $0.length] } ?? [] }
+expect(at(0, 0, false, "start text") == [10, 0] && at(0, 0, false, "one\\ntwo\\nthree") == [13, 0], "unfocused, one line or several: at the end")
+expect(at(3, 0, true, "start text") == [3, 0] && at(2, 3, true, "start text") == [2, 3] && at(0, 0, true, "start text") == [0, 0], "focused: the caret, the selection, a real caret at 0")
+expect(at(4, 0, false, "start text") == [10, 0], "a caret the field lost with its focus: at the end")
+expect(Web.at(nil, focused: true, value: "abc") == nil && Web.at(CFRange(location: 0, length: 0), focused: false, value: nil) == nil, "no range when focused, or no value: none")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "start text", count: 10, range: Web.at(CFRange(location: 0, length: 0), focused: false, value: "start text"), whole: false, text: " appended").value == "start text appended", "unfocused prefilled: the whole value expected is the old, then the text")
 expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a contenteditable shown as a text area is never written")
 expect(Web.plan(role: "AXTextField", atomic: false, value: "", count: 0, range: CFRange(location: 0, length: 0), whole: false, text: "x").value == nil, "an empty contenteditable shown as a text field is not written either")
 expect(Web.plan(role: "AXGroup", atomic: true, value: "a", count: 1, range: CFRange(location: 1, length: 0), whole: false, text: "x").cause == "not_a_text_field", "only a text field or a text area")
@@ -761,10 +776,11 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 57, out);
+	assert.equal(out.trim().split("\n").length, 76, out);
 	const web = readFileSync(join(helper, "Web.swift"), "utf8");
 	assert.doesNotMatch(web, /BoundsForRange/, "a range's bounds prove nothing and are not read");
-	assert.match(web, /== "held" else \{[\s\S]*?\n\t\t\}\n\t\tif grown\(wasEmpty: old\.isEmpty/, "the second read comes right after the value holds");
+	assert.match(web, /== "held" else \{[\s\S]*?\n\t\t\}\n\t\tif grown\(was: old/, "the second read comes right after the value holds");
+	assert.match(web, /r = at\(Type\.cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\), focused: AX\.get\(e, kAXFocusedAttribute\)\.0 as\? Bool == true, value: v\)/, "the range the web plan and the caret use is the one at() picks");
 	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
 	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
 	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");
