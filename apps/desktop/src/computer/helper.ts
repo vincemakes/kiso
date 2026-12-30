@@ -128,8 +128,8 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 	return new Promise((resolve) => {
 		const socket: Socket = createConnection(path);
 		const waiting = new Map<number, (a: Answer) => void>();
-		let next = 0;
-		// what the helper said before it was asked anything (its refusal at accept): every call is answered it, the hello first
+		let next = 0, answered = false;
+		// what the helper said before any call was answered (its refusal at accept): every call is answered it, the hello first
 		let refused: Answer | undefined;
 		const lines = new Lines();
 		let ended = (): void => undefined;
@@ -149,7 +149,8 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 					continue;
 				}
 				// a refusal comes before any request has been answered, and with no id; it may come before the hello is asked
-				if (answer["id"] === undefined && !answer.ok) refused ??= answer;
+				if (answer["id"] === undefined && !answer.ok && !answered) refused ??= answer;
+				answered = true;
 				const id = typeof answer["id"] === "number" ? answer["id"] : [...waiting.keys()][0];
 				if (id === undefined) continue;
 				waiting.get(id)?.(answer);

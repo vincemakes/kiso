@@ -22,28 +22,28 @@ export interface Opening {
 }
 
 export async function opening(o: Opening, input: Readonly<Record<string, unknown>>, doc: ComputerCall["document"]): Promise<Need> {
-		const name = named(String(input["app"]));
-		// one that does not run is judged from its bundle on disk (the helper's `judge`), so it is refused before it is asked or started
-		const running = (await o.apps()).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
-		const app: (App & { adhoc?: string }) | null | undefined = running ?? (await o.judge({ name }));
-		if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
-		// the person took a window of it over: it is theirs until they give it back (the helper keeps the holder past a close)
-		if (app != null && o.taken(app.bundle_id)) return { refused: said({ ok: false, error: "TAKEN_OVER" }).text };
-		if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
-		// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
-		if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
-		const bad = doc === undefined ? undefined : notDocument(doc.full);
-		if (doc !== undefined && bad !== undefined) return { refused: `Nothing was done: ${doc.full} ${bad}.` };
-		const granted = o.granted(app?.bundle_id ?? ""), outside = doc !== undefined && !doc.inside;
-		if (granted && !outside) return {};
-		const who = app?.name ?? name, where = doc === undefined ? "" : `a copy of ${doc.full}, outside this conversation's folder`;
-		if (!o.present()) return { refused: granted ? `Nothing was done: ${where.replace(/^a copy of /, "")} is asked first, and only a person at this Mac can allow it. Nobody is at it now: do it another way.` : away(who) };
-		// a new grant of an app signed ad hoc: asked with a line of its own, for this build only (its cdhash, in the seal too)
-		const adhoc = granted || app == null ? undefined : (running !== undefined ? await o.judge({ bundle_id: app.bundle_id }) : app)?.adhoc;
-		const seal = JSON.stringify(["open", name.toLowerCase(), app?.bundle_id, doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
-		const judged = app != null ? { bundle: app.bundle_id } : {};
-		const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
-		if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, ...judged, named: card };
-		const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
-		return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...judged, ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
+	const name = named(String(input["app"]));
+	// one that does not run is judged from its bundle on disk (the helper's `judge`), so it is refused before it is asked or started
+	const running = (await o.apps()).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
+	const app: (App & { adhoc?: string }) | null | undefined = running ?? (await o.judge({ name }));
+	if (app === null) return { refused: `Nothing was done: there is no app named ${name} in the Applications folders.` };
+	// the person took a window of it over: it is theirs until they give it back (the helper keeps the holder past a close)
+	if (app != null && o.taken(app.bundle_id)) return { refused: said({ ok: false, error: "TAKEN_OVER" }).text };
+	if (app?.refused != null) return { refused: `${app.name} is not one Kiso may use: ${REFUSED[app.refused] ?? app.refused}.`, named: { app: app.name, bundle: app.bundle_id, act: "open", refused: REFUSED[app.refused] ?? app.refused } };
+	// the file as read_file places it: never from the secret places, and outside the folder asked, whatever was granted
+	if (doc !== undefined && "refused" in doc) return { refused: `Nothing was done: ${plain(String(input["file"]), 200) ?? "that file"}: ${doc.refused}.` };
+	const bad = doc === undefined ? undefined : notDocument(doc.full);
+	if (doc !== undefined && bad !== undefined) return { refused: `Nothing was done: ${doc.full} ${bad}.` };
+	const granted = o.granted(app?.bundle_id ?? ""), outside = doc !== undefined && !doc.inside;
+	if (granted && !outside) return {};
+	const who = app?.name ?? name, where = doc === undefined ? "" : `a copy of ${doc.full}, outside this conversation's folder`;
+	if (!o.present()) return { refused: granted ? `Nothing was done: ${where.replace(/^a copy of /, "")} is asked first, and only a person at this Mac can allow it. Nobody is at it now: do it another way.` : away(who) };
+	// a new grant of an app signed ad hoc: asked with a line of its own, for this build only (its cdhash, in the seal too)
+	const adhoc = granted || app == null ? undefined : (running !== undefined ? await o.judge({ bundle_id: app.bundle_id }) : app)?.adhoc;
+	const seal = JSON.stringify(["open", name.toLowerCase(), app?.bundle_id, doc?.full, ...(adhoc !== undefined ? [adhoc] : [])]);
+	const judged = app != null ? { bundle: app.bundle_id } : {};
+	const card = { app: who, ...(app !== undefined ? { bundle: app.bundle_id } : {}), act: "open", ...(doc !== undefined ? { copy: doc.full } : {}), ...(outside ? { outside: true as const } : {}) };
+	if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, ...judged, named: card };
+	const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
+	return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...judged, ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
 }

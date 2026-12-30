@@ -311,6 +311,23 @@ test("a refusal the helper writes at accept reaches main whole, whenever main as
 	}
 });
 
+test("an error with no id after a call was answered reaches the call waiting only, and the next call works", async () => {
+	const { connect } = await import("../../dist/computer/helper.js");
+	const dir = mkdtempSync(join(tmpdir(), "kiso-later-")), path = join(dir, "h.sock");
+	let n = 0;
+	const server = createServer((s) => s.on("data", (d) => { for (const r of d.toString().trim().split("\n").map((l) => JSON.parse(l))) s.write(`${JSON.stringify(++n === 2 ? { ok: false, error: "BAD_REQUEST" } : { ok: true, id: r.id })}\n`); }));
+	await new Promise((r) => server.listen(path, r));
+	const link = await connect(path, dir);
+	try {
+		assert.equal((await link.call({ call: "hello" })).ok, true);
+		assert.deepEqual(await link.call({ call: "list" }), { ok: false, error: "BAD_REQUEST" }, "the id-less error goes to the call waiting");
+		assert.equal((await link.call({ call: "list" })).ok, true, "and the next call works");
+	} finally {
+		link.close();
+		await new Promise((r) => server.close(r));
+	}
+});
+
 test("the engine: deadlines, the send gate, what is answered after a send, menus refused, cut values, long lists, covered pictures", () => {
 	const { out, status } = compiled(`${expectations}
 // a hung app: its call ends late, its next one answers at once, and another app's call goes on
