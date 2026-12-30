@@ -14,19 +14,21 @@ async function call<T = DevicesReply>(ask?: { readonly revoke: string } | { read
 }
 
 /** A code for Kiso for iPhone (ADR-0074 § 2), drawn as a QR code: the text is no link, and works once for two minutes. */
-function PairPhone({ failed, children }: { readonly failed: (message: string) => void; readonly children: ReactNode }): ReactNode {
-	const [made, setMade] = useState<{ readonly text: string; readonly at: number } | null>(null);
+function PairPhone({ failed, phones, read, children }: { readonly failed: (message: string) => void; readonly phones: readonly string[]; readonly read: () => void; readonly children: ReactNode }): ReactNode {
+	const [made, setMade] = useState<{ readonly text: string; readonly at: number; readonly known: readonly string[] } | null>(null);
 	const [now, setNow] = useState(Date.now());
-	useEffect(() => (made === null ? undefined : ((tick) => () => clearInterval(tick))(setInterval(() => setNow(Date.now()), 1_000))), [made]);
-	const make = (): void => void call<{ pair: string }>({ phone: true }).then((r) => (setMade({ text: r.pair, at: Date.now() }), setNow(Date.now())), (e: unknown) => failed(e instanceof Error ? e.message : t.deviceFailed));
+	// while a code is up, the list is read every 2 s: the phone that used it takes its place
+	useEffect(() => (made === null ? undefined : ((tick, look) => () => (clearInterval(tick), clearInterval(look)))(setInterval(() => setNow(Date.now()), 1_000), setInterval(read, 2_000))), [made]);
+	const make = (): void => void call<{ pair: string }>({ phone: true }).then((r) => (setMade({ text: r.pair, at: Date.now(), known: phones }), setNow(Date.now())), (e: unknown) => failed(e instanceof Error ? e.message : t.deviceFailed));
 	const left = made === null ? 0 : Math.max(0, 120 - Math.floor((now - made.at) / 1_000));
+	useEffect(() => void (made !== null && (left === 0 || phones.some((id) => !made.known.includes(id))) && setMade(null)), [phones, made, left]);
 	const m = made === null || left === 0 ? null : qr(made.text);
 	const host = made === null ? "" : new URL((JSON.parse(atob(made.text.split(" ")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { u: string }).u).host;
 	return (
 		<Group title={t.phones} note={t.phonesNote}>
 			{m === null ? null : (
 				<div className="pairqr" data-field="pair-qr">
-					<svg viewBox={`0 0 ${m.length} ${m.length}`} shapeRendering="crispEdges" role="img" aria-label={t.phoneQr}><path d={m.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ""))).join("")} /></svg>
+					<svg viewBox={`-4 -4 ${m.length + 8} ${m.length + 8}`} shapeRendering="crispEdges" role="img" aria-label={t.phoneQr}><path d={m.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ""))).join("")} /></svg>
 					{fmt(t.phoneLeft, { left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}
 				</div>
 			)}
@@ -71,7 +73,7 @@ export function Devices(): ReactNode {
 	return (
 		<>
 			{failed === "" ? null : <div className="setfail" role="alert" data-field="device-failed">{failed}</div>}
-			{phones ? <PairPhone failed={setFailed}>{devices.filter((d) => d.phone === true).map(row)}</PairPhone> : null}
+			{phones ? <PairPhone failed={setFailed} phones={devices.filter((d) => d.phone === true).map((d) => d.id)} read={read}>{devices.filter((d) => d.phone === true).map(row)}</PairPhone> : null}
 			{pairs ? (
 				<Group title={t.deviceAdd}>
 					<Row label={t.devicePair} note={<>{t.devicePairNote}{link === "" ? null : <span className="pairlink" data-field="pair-link">{link}</span>}</>}>

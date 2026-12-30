@@ -5,7 +5,7 @@ import { findSecret } from "@vincemakes/kiso-secrets";
 import type { ApprovalRequest } from "@vincemakes/kiso-runtime";
 import { readWeb, updateWeb, webFile, type Auth } from "./auth.js";
 import { Refusal } from "./files.js";
-import type { Notice } from "./approvals.js";
+import type { Answered, Notice } from "./approvals.js";
 import type { Space } from "./space.js";
 import type { Device } from "../shared/devices.js";
 
@@ -43,8 +43,9 @@ export interface PhoneAnswer {
 }
 
 const ROW_AGE_MS = 90 * 86_400_000;
-const WRONG_MS = 120_000;
-const MAX_WRONG = 10;
+/** the three doors, matched whole */
+const DOORS: ReadonlySet<string> = new Set(["/auth/device", "/auth/device-session", "/auth/device-revoke"]);
+export const phoneDoor = (path: string): boolean => DOORS.has(path);
 const SHELL_KEYS: ReadonlySet<string> = new Set(["command", "description", "foregroundMs"]);
 const unknown: PhoneAnswer = { status: 401, body: { error: "unknown_device", message: "this phone is not paired with this computer" } };
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -55,7 +56,7 @@ export const COMPUTER = hostname().replace(/\.local$/, "");
 /** ADR-0074 § 4.1: drawn as itself, so what the lock screen shows is the whole act. Never altered; failing, it is not shown. */
 export function drawable(text: string): boolean {
 	const n = [...text].length;
-	return n > 0 && n <= 160 && !text.startsWith(" ") && !text.endsWith(" ") && !text.includes("  ") && !/[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Mn}\p{Me}]|(?! )\p{Zs}/u.test(text);
+	return n > 0 && n <= 160 && !text.startsWith(" ") && !text.endsWith(" ") && !text.includes("  ") && !/[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Mn}\p{Me}]|(?! )\p{Zs}|[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u.test(text);
 }
 
 /** Keys sorted (as JavaScript sorts them), no spaces: the same act is the same text. */
@@ -98,7 +99,6 @@ export class Phones {
 	readonly #auth: Auth;
 	readonly #relay: string | undefined;
 	readonly #version: string | null;
-	#wrong: readonly number[] = [];
 
 	constructor(home: string, auth: Auth, version: string | null, relay = process.env["KISO_PUSH_RELAY"]) {
 		this.#file = webFile(home);
@@ -115,10 +115,9 @@ export class Phones {
 	async door(path: string, body: Record<string, unknown>, at: string | undefined): Promise<PhoneAnswer> {
 		try {
 			if (path === "/auth/device") return await this.#pair(body, at);
-			const now = Date.now();
-			if ((this.#wrong = this.#wrong.filter((t) => now - t < WRONG_MS)).length >= MAX_WRONG) return { status: 429, body: { error: "refused", message: "too many wrong device secrets: wait two minutes" } };
-			const row = this.#find(body, at);
-			if (row === undefined) return (this.#wrong = [...this.#wrong, now]), unknown;
+			// no count of wrong secrets: a secret is 256 random bits, and a count would let anyone keep every phone out
+			const now = Date.now(), row = this.#find(body, at);
+			if (row === undefined) return unknown;
 			if (path === "/auth/device-revoke") return await this.drop(row.id), { status: 200, body: { ok: true } };
 			await this.#change(row.id, { lastUsed: now });
 			return { status: 200, body: { ok: true }, cookie: await this.#auth.issue(at, row.name, row.id) };
@@ -187,17 +186,23 @@ export class Phones {
 		await this.send(notice, pending.find((p) => p.decisionId === notice.decisionId), space?.workspace ?? "").catch(() => undefined);
 	}
 
-	/** Seal a notice for each phone that wants it and hand it to the relay. `approval`: the decision it is about, while it waits. */
-	async send(notice: Notice, approval: ApprovalRequest | undefined, cwd: string): Promise<void> {
+	/** A question that no longer waits: the notice that asked it is replaced (same collapse id), quietly. Never throws. */
+	async answered(answered: Answered): Promise<void> {
+		await this.send(answered, undefined, "").catch(() => undefined);
+	}
+
+	/** Seal a notice for each phone that wants it and hand it to the relay, side by side. `approval`: the decision, while it waits. */
+	async send(notice: Notice | Answered, approval: ApprovalRequest | undefined, cwd: string): Promise<void> {
 		if (this.#relay === undefined) return;
 		const shows = approval === undefined ? null : showsOf(approval, cwd);
 		const plain = JSON.stringify({ v: 1, kind: notice.kind, computer: COMPUTER, folder: notice.folder, key: notice.key, session: notice.sessionId, decision: notice.decisionId, issued: Date.now(), tool: notice.tool, ...shows });
-		for (const row of this.rows()) {
-			if (row.relay === undefined || row[notice.kind] === false) continue;
+		const asked = notice.kind === "answered" ? "approval" : notice.kind, which = notice.decisionId ?? ("seq" in notice ? notice.seq : 0);
+		await Promise.all(this.rows().map(async (row) => {
+			if (row.relay === undefined || row[asked] === false) return;
 			const key = Buffer.from(row.noticeKey, "base64url");
-			const collapse = createHmac("sha256", key).update(`collapse/${notice.decisionId ?? notice.seq}`).digest().subarray(0, 16).toString("base64url");
+			const collapse = createHmac("sha256", key).update(`collapse/${which}`).digest().subarray(0, 16).toString("base64url");
 			const k = seal(plain, row.keyId, key);
 			await fetch(`${this.#relay}/v1/phones/${row.relay.id}/notices`, { method: "POST", headers: { authorization: `Bearer ${row.relay.sendSecret}`, "content-type": "application/json" }, body: JSON.stringify({ kind: notice.kind, collapse, k }), signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
-		}
+		}));
 	}
 }

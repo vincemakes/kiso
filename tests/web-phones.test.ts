@@ -2,12 +2,18 @@
 // phone opens, and the QR code it scans: the standard's published values, then read back by a reader that is not ours.
 import { execFileSync } from "node:child_process";
 import { createDecipheriv } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { digestOf, drawable, seal, showsOf } from "../apps/web/src/main/phones.js";
+import { protectedFiles } from "../apps/web/src/main/agent.js";
+import { ApprovalWatch } from "../apps/web/src/main/approvals.js";
+import { Auth } from "../apps/web/src/main/auth.js";
+import { digestOf, drawable, phoneDoor, Phones, seal, showsOf } from "../apps/web/src/main/phones.js";
+import { kisoHome } from "@vincemakes/kiso-runtime";
 import { codewords, formatBits, qr, remainder, versionBits } from "../apps/web/src/renderer/settings/qr.js";
 
 describe("what a notice may show (§ 4.1)", () => {
@@ -85,3 +91,67 @@ const crc = (b: Buffer): number => {
 	for (const byte of b) for (let k = 0, x = (c ^ byte) & 0xff; k < 8; k++) (x = x & 1 ? 0xedb88320 ^ (x >>> 1) : x >>> 1), k === 7 && (c = (c >>> 8) ^ x);
 	return ~c >>> 0;
 };
+
+describe("the second review of the computer's side", () => {
+	const home = (): string => mkdtempSync(join(tmpdir(), "kiso-phones-"));
+	const web = (dir: string): { sessions: { phone?: string }[]; phones?: unknown[] } => JSON.parse(readFileSync(join(dir, "web.json"), "utf8"));
+	const pair = async (dir: string, auth: Auth, phones: Phones, n = 1): Promise<{ deviceId: string; deviceSecret: string }> =>
+		(await phones.door("/auth/device", { code: auth.code(), name: `phone ${n}`, keyId: `k${n}`, noticeKey: Buffer.alloc(32, n).toString("base64url"), relay: { id: `r${n}`, sendSecret: `s${n}` } }, undefined)).body as never;
+
+	it("a phone that signs in often never pushes a browser out, and keeps only its newest sessions", async () => {
+		const dir = home(), auth = new Auth(dir, 1, undefined), phones = new Phones(dir, auth, null, undefined);
+		for (let i = 0; i < 3; i++) await auth.issue(undefined, `browser ${i}`);
+		const phone = await pair(dir, auth, phones);
+		for (let i = 0; i < 60; i++) expect((await phones.door("/auth/device-session", phone, undefined)).status).toBe(200);
+		const sessions = web(dir).sessions;
+		expect(sessions.filter((s) => s.phone === undefined)).toHaveLength(3);
+		expect(sessions.filter((s) => s.phone === phone.deviceId)).toHaveLength(2);
+	});
+	it("wrong device secrets from anyone do not keep a phone out", async () => {
+		const dir = home(), auth = new Auth(dir, 1, undefined), phones = new Phones(dir, auth, null, undefined);
+		const phone = await pair(dir, auth, phones);
+		for (let i = 0; i < 20; i++) expect((await phones.door("/auth/device-session", { deviceId: phone.deviceId, deviceSecret: `wrong${i}` }, undefined)).status).toBe(401);
+		expect((await phones.door("/auth/device-session", phone, undefined)).status).toBe(200);
+	});
+	it("answers only its three doors, by their exact names", () => {
+		for (const path of ["/auth/device", "/auth/device-session", "/auth/device-revoke"]) expect(phoneDoor(path), path).toBe(true);
+		for (const path of ["/auth/device-anything", "/auth/devices", "/auth/device/", "/auth/device-session2", "/auth/connect"]) expect(phoneDoor(path), path).toBe(false);
+	});
+	it("keeps web.json, which holds the phones' notice keys and relay secrets, from the model", () => {
+		expect(protectedFiles()).toContain(join(kisoHome(), "web.json"));
+	});
+	it("refuses right-to-left letters, which reorder a command on screen without any format character", () => {
+		for (const text of ["echo \u05E9\u05DC\u05D5\u05DD", "rm \u0645\u0631\u062D\u0628\u0627 -rf", "ls a\u0661b", "a\u07C0b", "a\uFB1Db", "a\uFB50b", "a\uFE70b", "a\u{10900}b", "a\u{1E900}b"]) expect(drawable(text), text).toBe(false);
+		expect(drawable("echo \u03A9\u03BC\u03AD\u03B3\u03B1 caf\u00E9")).toBe(true);
+	});
+	it("tells the phones a question was answered, under the same collapse id as the question", async () => {
+		const answered: string[] = [], told: string[] = [];
+		let pending = [{ decisionId: "d1", name: "shell", input: { command: "npm test" } }];
+		const space = { key: "w1", workspace: "/w/garden", opened: () => ["s1"], service: { isRunning: () => true, pendingApprovals: async () => pending } };
+		const watch = new ApprovalWatch(() => [space as never], (n) => told.push(`${n.kind}:${n.decisionId}`), () => null, () => undefined, (n) => answered.push(`${n.kind}:${n.decisionId}`));
+		await watch.poll();
+		pending = [];
+		await watch.poll();
+		await watch.poll();
+		expect(told).toEqual(["approval:d1"]);
+		expect(answered).toEqual(["answered:d1"]);
+	});
+	it("sends to every phone side by side, and an answered notice replaces the question", async () => {
+		const got: { path: string; body: { kind: string; collapse: string } }[] = [];
+		const relay = createServer((req, res) => {
+			let body = "";
+			req.on("data", (d) => (body += d)).on("end", () => setTimeout(() => (got.push({ path: req.url ?? "", body: JSON.parse(body) }), res.end("{}")), 400));
+		});
+		await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
+		const dir = home(), auth = new Auth(dir, 1, undefined), phones = new Phones(dir, auth, null, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
+		for (const n of [1, 2, 3]) await pair(dir, auth, phones, n);
+		const notice = { seq: 1, kind: "approval" as const, key: "w1", sessionId: "s1", decisionId: "d1", tool: "shell", folder: "garden" };
+		const started = Date.now();
+		await phones.send(notice, undefined, "/w/garden");
+		expect(Date.now() - started).toBeLessThan(1000);
+		await phones.answered({ ...notice, kind: "answered" });
+		relay.close();
+		expect(got.map((g) => g.body.kind).sort()).toEqual(["answered", "answered", "answered", "approval", "approval", "approval"]);
+		for (const r of ["r1", "r2", "r3"]) expect(new Set(got.filter((g) => g.path.includes(`/${r}/`)).map((g) => g.body.collapse)).size).toBe(1);
+	});
+});

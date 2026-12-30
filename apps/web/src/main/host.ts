@@ -15,7 +15,7 @@ import type { Settings } from "./settings.js";
 import { Auth } from "./auth.js";
 import { cameFrom, type Remote } from "./remote.js";
 import { ApprovalWatch, type Notice, type Presence } from "./approvals.js";
-import { Phones, readBody } from "./phones.js";
+import { phoneDoor, Phones, readBody } from "./phones.js";
 import { deskApi, type DeskContext } from "./desk-api.js";
 import { Refusal } from "./files.js";
 import { History } from "./history.js";
@@ -220,7 +220,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 	// written only when it changes: the person in front of a Work clears it every second
 	const unread = (sessionId: string, on: boolean): void => void ((options.settings.marksOf(sessionId).unread === true) !== on && options.settings.mark(sessionId, "unread", on));
 	const tell = (n: Notice): void => (options.notify?.(n), void phones!.tell(n, spaces.get(n.key)));
-	const watch = new ApprovalWatch(() => spaces.values(), tell, () => presence, unread);
+	const watch = new ApprovalWatch(() => spaces.values(), tell, () => presence, unread, (a) => void phones!.answered(a));
 	watch.start();
 	// the check for a newer kiso web (update-check.ts): at start, daily, and on a page's open or focus at most hourly; never in front of the first page
 	const updates = new UpdateWatch({ home, version: VERSION ?? "0.0.0", installed: versionOnDisk, build: () => ({ started, now: entry() }), choices: options.settings.updateChoices(), faux: process.env["KISO_WEB_FAUX"] !== undefined });
@@ -276,7 +276,7 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			}
 			return cookie === null ? refuse(res, 401, "the connect code is unknown, used or expired: run kiso web") : answer(res, 200, { ok: true }, { "set-cookie": cookie });
 		}
-		if (path.startsWith("/auth/device") && req.method === "POST" && (away(req) || phoneDev)) {
+		if (phoneDoor(path) && req.method === "POST" && (away(req) || phoneDev)) {
 			if (away(req) ? req.headers.origin !== remote!.origin : !origins.has(req.headers.origin ?? "")) return refuse(res, 403, "Origin not allowed");
 			return ((reply) => answer(res, reply.status, reply.body, reply.cookie === undefined ? {} : { "set-cookie": reply.cookie }))(await phones!.door(path, await readBody(req), auth!.at(req)));
 		}

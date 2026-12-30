@@ -5,7 +5,7 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error a Worker in plain JavaScript, with no declaration file
-import relay from "../services/push-relay/worker.mjs";
+import relay, * as worker from "../services/push-relay/worker.mjs";
 
 const seen: { path: string; headers: IncomingHttpHeaders; body: { aps: Record<string, unknown>; k: unknown } }[] = [];
 const gone = new Set<string>();
@@ -18,9 +18,32 @@ const apns = createServer((req, res) => {
 	});
 });
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-const store = new Map<string, string>();
+// KV as Cloudflare documents it (one write a second per key), and Durable Objects, one per name, each with its own storage; one
+// fake answers both, so the same checks run on a relay built either way
+const store = new Map<string, string>(), lastWrite = new Map<string, number>();
+const objects = new Map<string, { instance: { fetch: (r: Request) => Promise<Response>; alarm: () => Promise<void> }; data: Map<string, unknown>; alarm: number }>();
+let writes = 0;
+const object = (name: string) => {
+	if (!objects.has(name)) {
+		const data = new Map<string, unknown>(), entry = { instance: undefined as never, data, alarm: 0 };
+		const storage = { get: async (k: string) => structuredClone(data.get(k)), put: async (k: string, v: unknown) => void (writes++, data.set(k, structuredClone(v))), deleteAll: async () => void (writes++, data.clear()), setAlarm: async (t: number) => void (writes++, (entry.alarm = t)) };
+		entry.instance = new (worker as { Phone: new (ctx: unknown, e: unknown) => never }).Phone({ storage }, env);
+		objects.set(name, entry);
+	}
+	return objects.get(name)!;
+};
 const env = {
-	PHONES: { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => void store.set(k, v), delete: async (k: string) => void store.delete(k) },
+	PHONES: {
+		get: async (k: string | { name: string }) => (typeof k === "string" ? (store.get(k) ?? null) : { fetch: (url: string, init: RequestInit) => object(k.name).instance.fetch(new Request(url, init)) }),
+		put: async (k: string, v: string) => {
+			if (Date.now() - (lastWrite.get(k) ?? 0) < 1000) throw new Error("KV PUT failed: 429 Too Many Requests");
+			writes++;
+			lastWrite.set(k, Date.now());
+			store.set(k, v);
+		},
+		delete: async (k: string) => void store.delete(k),
+		idFromName: (name: string) => ({ name }),
+	},
 	APNS_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
 	APNS_KEY_ID: "KEYID12345",
 	APNS_TEAM_ID: "TEAMID1234",
@@ -34,6 +57,7 @@ const call = async (method: string, path: string, body?: unknown, secret?: strin
 };
 const token = (n: number): string => n.toString(16).padStart(64, "0");
 const k = { v: 1, d: "keyid", n: "bm9uY2U", c: "c2VhbGVk" };
+const tokenOf = (id: string): string | undefined => (store.has(`phone:${id}`) ? JSON.parse(store.get(`phone:${id}`)!).token : (objects.get(`phone:${id}`)?.data.get("row") as { token?: string } | undefined)?.token);
 const register = async (n: number): Promise<string> => (await call("POST", "/v1/phones", { token: token(n), env: "sandbox", phoneHash: hash(`phone${n}`), sendHash: hash(`send${n}`) })).body["id"] as string;
 
 beforeAll(async () => {
@@ -50,7 +74,7 @@ describe("the relay's rows", () => {
 		expect((await call("PUT", `/v1/phones/${id}`, { token: token(2) }, "send1")).status).toBe(403);
 		expect((await call("PUT", `/v1/phones/${id}`, { token: token(2) }, "wrong")).status).toBe(401);
 		expect((await call("PUT", `/v1/phones/${id}`, { token: token(2) }, "phone1")).status).toBe(200);
-		expect(JSON.parse(store.get(`phone:${id}`)!).token).toBe(token(2));
+		expect(tokenOf(id)).toBe(token(2));
 		expect((await call("POST", `/v1/phones/${id}/notices`, { kind: "approval", collapse: "c".repeat(22), k }, "phone1")).status).toBe(403);
 	});
 	it("forgets a row on either secret", async () => {
@@ -98,6 +122,53 @@ describe("a notice", () => {
 		const id = await register(8);
 		gone.add(token(8));
 		expect((await call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send8")).status).toBe(502);
-		expect(store.has(`phone:${id}`)).toBe(false);
+		expect(tokenOf(id)).toBeUndefined();
+	});
+});
+
+describe("the second review", () => {
+	it("takes only its own kinds, not what every object has", async () => {
+		const id = await register(9);
+		for (const kind of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect((await call("POST", `/v1/phones/${id}/notices`, { kind, collapse: "c".repeat(22), k }, "send9")).status).toBe(400);
+	});
+	it("sends both of two notices at once", async () => {
+		const id = await register(10);
+		const before = seen.length;
+		const both = await Promise.all([1, 2].map(() => call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send10").catch(() => ({ status: 500 }))));
+		expect(both.map((r) => r.status)).toEqual([200, 200]);
+		expect(seen.length - before).toBe(2);
+	});
+	it("never writes an old device token over a new one", async () => {
+		const id = await register(11);
+		const notice = call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send11").catch(() => undefined);
+		const moved = call("PUT", `/v1/phones/${id}`, { token: token(12) }, "phone11");
+		await Promise.all([notice, moved]);
+		await new Promise((r) => setTimeout(r, 1100));
+		await call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send11");
+		expect(tokenOf(id)).toBe(token(12));
+		expect(seen.at(-1)!.path).toBe(`/3/device/${token(12)}`);
+	});
+	it("writes once a notice, as the free plan's daily writes allow", async () => {
+		const id = await register(13);
+		await call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send13");
+		await new Promise((r) => setTimeout(r, 1100));
+		const before = writes;
+		await call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send13");
+		expect(writes - before).toBe(1);
+	});
+	it("sends the push when its count cannot be written, and forgets a row when its alarm comes", async () => {
+		const id = await register(14);
+		const entry = objects.get(`phone:${id}`)!;
+		const real = Map.prototype.set;
+		entry.data.set = function (key: string, value: unknown) {
+			if (key === "taken") throw new Error("storage refused");
+			return real.call(this, key, value);
+		};
+		const before = seen.length;
+		expect((await call("POST", `/v1/phones/${id}/notices`, { kind: "done", collapse: "c".repeat(22), k }, "send14")).status).toBe(200);
+		expect(seen.length - before).toBe(1);
+		expect(entry.alarm - Date.now()).toBeGreaterThan(89 * 86_400_000);
+		await entry.instance.alarm();
+		expect((await call("DELETE", `/v1/phones/${id}`, undefined, "send14")).status).toBe(404);
 	});
 });

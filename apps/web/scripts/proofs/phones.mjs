@@ -69,6 +69,8 @@ const twice = await answer({ verdict: "deny" });
 await waitUntil(async () => !(await s.state()).running, 15_000);
 const log = readFileSync(join(data, "projects", key, "w.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event);
 check(denied.status === 200 && twice.status === 409 && log.filter((e) => e.type === "permission_decided").map((e) => e.decision).join() === "denied", `Deny from the phone decides it once (${denied.status}, then ${twice.status})`);
+await waitUntil(async () => notices().some((n) => n.body.kind === "answered"), 5_000).catch(() => undefined);
+check(notices().find((n) => n.body.kind === "answered")?.body.collapse === first.body.collapse && (await fetch(`${host.origin}/auth/device-anything`, { method: "POST", headers: { origin: host.origin }, body: "{}" })).status === 404, "the answered question is replaced under its collapse id; only the three doors answer");
 
 // the person turned approval notices off on the phone: the next approval is not sent; the same command asks again, no rule was saved
 check((await post("/desk/device-notices", { approval: false, done: true }, mine)).status === 200, "the phone sets which notices it gets");

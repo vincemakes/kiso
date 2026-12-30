@@ -30,6 +30,9 @@ export interface Notice {
 	readonly folder: string;
 }
 
+/** A question the phones were told of that no longer waits (phones.ts sends it, to replace the question on the lock screen). */
+export type Answered = Omit<Notice, "seq" | "kind"> & { readonly kind: "answered" };
+
 const FRESH_MS = 15_000;
 const KEEP = 50;
 
@@ -38,6 +41,7 @@ export class ApprovalWatch {
 	readonly #notify: ((notice: Notice) => void) | undefined;
 	readonly #presence: () => Presence | null;
 	readonly #unread: (sessionId: string, on: boolean) => void;
+	readonly #answered: ((answered: Answered) => void) | undefined;
 	/** decisions already announced, per `key/session`; forgotten once answered */
 	readonly #told = new Map<string, Set<string>>();
 	/** Works seen running at the last look */
@@ -46,11 +50,12 @@ export class ApprovalWatch {
 	#seq = 0;
 	#timer: ReturnType<typeof setInterval> | undefined;
 
-	constructor(spaces: () => Iterable<Space>, notify: ((notice: Notice) => void) | undefined, presence: () => Presence | null, unread: (sessionId: string, on: boolean) => void = () => undefined) {
+	constructor(spaces: () => Iterable<Space>, notify: ((notice: Notice) => void) | undefined, presence: () => Presence | null, unread: (sessionId: string, on: boolean) => void = () => undefined, answered?: (answered: Answered) => void) {
 		this.#spaces = spaces;
 		this.#notify = notify;
 		this.#presence = presence;
 		this.#unread = unread;
+		this.#answered = answered;
 	}
 
 	start(everyMs = 1_000): void {
@@ -106,6 +111,7 @@ export class ApprovalWatch {
 						this.#announce({ kind: "approval", key: space.key, sessionId, decisionId: approval.decisionId, tool: approval.name, folder });
 					}
 				}
+				for (const decisionId of told) if (!still.has(decisionId)) this.#answered?.({ kind: "answered", key: space.key, sessionId, decisionId, folder });
 				if (still.size === 0) this.#told.delete(id);
 				else this.#told.set(id, still);
 			}

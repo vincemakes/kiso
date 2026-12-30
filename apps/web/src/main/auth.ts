@@ -12,8 +12,9 @@ import type { PhoneRow } from "./phones.js";
  * The page's sign-in. The command that starts the host opens the browser on `#c=<code>`: a one-time connect code that lives two
  * minutes. The page trades it once (`POST /auth/connect`) for a session cookie, `HttpOnly` and `SameSite=Strict`, named after the
  * port, and strips the fragment: the page never holds a long-lived secret, and a cookie (unlike page storage) is what Safari copies
- * into a web app added to the Dock. The host keeps the sessions in `$KISO_HOME/web.json` (mode 0600), as SHA-256 hashes only, and
- * reads the file again when it changes, so `kiso-web --revoke-sessions` reaches a host that is running. A cookie on 127.0.0.1 is
+ * into a web app added to the Dock. The host keeps the sessions in `$KISO_HOME/web.json` (mode 0600) as SHA-256 hashes; the same file
+ * holds the paired phones' notice keys and relay send secrets (phones.ts), which are live secrets, so it is on the model's protected
+ * list (agent.ts). The host reads the file again when it changes, so `kiso-web --revoke-sessions` reaches a host that is running. A cookie on 127.0.0.1 is
  * sent to every port of that host, so the cookie is never the whole guard: the Host and Origin checks stay on every request.
  *
  * Each session is one browser, listed and revoked on its own; the host ends the streams and requests of a session no longer kept (host.ts); a
@@ -180,7 +181,9 @@ export class Auth {
 	async issue(at: string | undefined, name: string, phone?: string): Promise<string> {
 		const now = Date.now();
 		const session = randomBytes(32).toString("base64url");
-		await updateSessions(this.#file, (all) => [...all.filter(kept).slice(-(MAX_SESSIONS - 1)), { hash: sha256(session), createdAt: now, name, lastSeen: now, ...(at === undefined ? {} : { at }), ...(phone === undefined ? {} : { phone }) }]);
+		const made: Session = { hash: sha256(session), createdAt: now, name, lastSeen: now, ...(at === undefined ? {} : { at }), ...(phone === undefined ? {} : { phone }) };
+		// a phone keeps its newest session beside the new one (a request may still carry it) and never counts against the browsers
+		await updateSessions(this.#file, (all) => ((live) => [...live.filter((s) => s.phone === undefined).slice(phone === undefined ? -(MAX_SESSIONS - 1) : 0), ...live.filter((s) => s.phone !== undefined && s.phone !== phone), ...live.filter((s) => phone !== undefined && s.phone === phone).slice(-1), made])(all.filter(kept)));
 		const age = ageOf({ at, phone });
 		return at !== undefined ? `${REMOTE_COOKIE}=${session}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}` : `${this.#cookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`;
 	}
