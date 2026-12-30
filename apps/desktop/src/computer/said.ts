@@ -8,6 +8,10 @@ const no = (text: string): BrowserReply => ({ text, error: "refused" });
 /** E3's refusals in words; the rest are said as the helper names them */
 const WHY: Readonly<Record<string, string>> = { person_active: "the person is using the Mac now; try again shortly", use_element: "a control of the outline is there: act on its entry", covered: "something covers that point", outside_window: "that point is outside the window", no_picture: "a point needs a look with a picture", front_app_changed: "the app came to the front by itself, so Kiso takes no more points in it", password_field: "it is a password field", no_such_item: "the menu has no such item", has_submenu: "that item opens a submenu: name one of its items", unchecked: "Kiso could not see that point to check it", events_not_proven: "Kiso does not send that yet", menus_not_proven: "Kiso does not open menus yet", menu_open: "the app already shows a menu, perhaps the person's: nothing was sent", TAKEN_OVER: "the person has taken this window over; wait until they give it back, or ask them in your reply", NO_WINDOW: "that window is gone or Kiso can no longer mark it; `open` the app again", LOOK_FIRST: "look at this window first: the person may have changed it, or Kiso is not showing it is at work there" };
 
+/** A cause of an outcome that is unknown, said in words of its own (the owner's, 2026-12-30): the helper's write went to an editable
+ *  area of a page (it is not a leaf after the write), not a plain field */
+const CAUSE: Readonly<Record<string, string>> = { not_a_leaf_after_write: "The text is in the field, but the field turned out to be an editable area of the page, not a plain text field: anything in it that was not shown was replaced, and the page was not told of the change, so it may not keep it. Kiso does not repeat it: look before you act again." };
+
 /** The helper's answer in words: done, nothing done (and why), or perhaps done, which Kiso never sends again. */
 export function said(a: Answer): BrowserReply {
 	const effect = a["effect"] !== undefined ? ` (${String(a["effect"])})` : "";
@@ -19,6 +23,8 @@ export function said(a: Answer): BrowserReply {
 	if (a.ok) return { text: `Done${effect}.${up.length > 0 ? ` It brought up ${up.join(", ")}, which Kiso uses only once allowed.` : ""} Look to see what changed.` };
 	const reason = WHY[String(a["why"] ?? a.error)], at = typeof a["element_index"] === "number" ? ` (e${a["element_index"]})` : "";
 	const why = reason !== undefined ? `${reason}${at}.` : String(a["message"] ?? `${a.error ?? "it failed"}${a["why"] !== undefined ? `: ${String(a["why"])}` : ""}`);
+	const cause = a["result"] === "uncertain" ? CAUSE[String(a["cause"])] : undefined;
+	if (cause !== undefined) return { text: cause, error: "failed" };
 	if (a["result"] === "uncertain") return { text: `It may have taken effect (${String(a["cause"] ?? a["why"] ?? a.error)}). Kiso does not repeat it: look before you act again.`, error: "failed" };
 	if (a.error === "STALE_SNAPSHOT") return no("Nothing was done: the window changed since that snapshot. Look again.");
 	return no(`Nothing was done: ${why}`);

@@ -426,6 +426,20 @@ test("a yes covers the step it was given for: a run without the card's yes sends
 	assert.equal(w.helper.calls.slice(before).filter((c) => c.call === "click").length, 0);
 });
 
+test("text written into an editable area of a page, not a plain field: the owner's words, for that cause alone", async () => {
+	const OWNER = "The text is in the field, but the field turned out to be an editable area of the page, not a plain text field: anything in it that was not shown was replaced, and the page was not told of the change, so it may not keep it. Kiso does not repeat it: look before you act again.";
+	// the helper's answer after a write whose field turned out not to be a leaf (Type.swift's partial, with its cause)
+	const leaf = { ok: false, error: "PARTIAL", result: "uncertain", why: "uncertain", cause: "not_a_leaf_after_write", confirmed: 0, maybe_in: 5, of: 5, message: "The first 5 characters were written, but the field reads otherwise than expected (the app may have corrected or formatted them): look at it before typing again." };
+	let types = 0;
+	const w = wired({ answers: { type: () => (types++, leaf) } });
+	await w.step({ action: "open", app: "Numbers" });
+	const r = await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e3", text: "hello" });
+	assert.deepEqual([r.result.content, r.result.isError, types], [OWNER, true, 1], "said in the owner's words, and typed once");
+	assert.equal(said(leaf).error, "failed");
+	for (const other of [{ ...leaf, cause: "kAXErrorCannotComplete" }, { ...leaf, cause: undefined }, { ...leaf, cause: undefined, why: "field_reads_otherwise" }, { ...leaf, result: "partial", maybe_in: 0 }, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }, { ok: false, error: "REFUSED", why: "not_a_leaf_after_write" }])
+		assert.notEqual(said(other).text, OWNER, JSON.stringify(other));
+});
+
 test("an outcome that is unknown is said so and never sent again; a stop reaches the helper", async () => {
 	let clicks = 0;
 	const w = wired({ answers: { click: () => (clicks++, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }) } });
