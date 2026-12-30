@@ -723,11 +723,11 @@ expect(Web.plan(role: "AXTextField", atomic: true, value: "a\\u{1F600}b", count:
 expect(Web.plan(role: "AXTextField", atomic: true, value: "ce\\u{0301}", count: 3, range: CFRange(location: 2, length: 0), whole: false, text: "x").cause == "no_selection", "a caret between a letter and its accent: nothing sent")
 expect(Web.plan(role: "AXTextArea", atomic: true, value: "one\\ntwo", count: 7, range: CFRange(location: 3, length: 0), whole: false, text: "\\nmid").value == "one\\nmid\\ntwo", "a line break goes in as text; a one-line field is judged by what reads back")
 // 5 and 6. just before the write: the value unchanged, the person not at the keys, and never this app's focused field in front
-expect(Web.before(front: false, focused: false, active: false, same: true) == nil, "behind, unchanged, nobody typing: written")
-expect(Web.before(front: false, focused: false, active: false, same: false) == "value_changed", "changed since it was read: nothing sent")
-expect(Web.before(front: false, focused: true, active: true, same: true) == "person_active", "the person at the keys: nothing sent")
-expect(Web.before(front: true, focused: true, active: false, same: true) == "front_focused", "this app in front with this field focused: refused, not raced")
-expect(Web.before(front: true, focused: false, active: false, same: true) == nil, "in front, another field focused: written")
+expect(Web.before(front: false, focused: false, same: true) == nil, "behind, unchanged, nobody typing: written")
+expect(Web.before(front: false, focused: false, same: false) == "value_changed", "changed since it was read: nothing sent")
+expect(Web.before(front: false, focused: true, same: true) == nil, "behind with this field focused: written, as the person at work elsewhere loses no letters to it (their hand in this window is the gate's, Hand.swift)")
+expect(Web.before(front: true, focused: true, same: true) == "front_focused", "this app in front with this field focused: refused, not raced")
+expect(Web.before(front: true, focused: false, same: true) == nil, "in front, another field focused: written")
 // the focus a click gives is read back for up to 0.5 s: Chromium answers after its renderer's next update
 let focusFrom = Date()
 expect(AX.reads(0.5) { Date().timeIntervalSince(focusFrom) > 0.2 }, "a focus that reads back 200 ms later: proven")
