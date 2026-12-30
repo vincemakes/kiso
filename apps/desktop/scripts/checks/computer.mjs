@@ -666,9 +666,16 @@ test("the engine's Chromium fields: only a real input or textarea is written, th
 // them. What does: AXNode::IsLeaf() is true for data().IsAtomicTextField() (a text field role and not kNonAtomicTextFieldRoot), whose
 // children are hidden from the platform tree, and never prunes a non-atomic one; so a real <input> or <textarea> has no AXChildren,
 // and a contenteditable with any content has some. ChromeAXNodeId is in AXPlatformNodeCocoa's attributes of every role.
-expect(Web.atomic(children: 0, role: "AXTextArea", empty: false) && Web.atomic(children: 0, role: "AXComboBox", empty: false), "a field with text and no children: the real field")
-expect(!Web.atomic(children: 1, role: "AXTextArea", empty: false) && !Web.atomic(children: 3, role: "AXTextField", empty: false), "a contenteditable with content shows its children: refused")
-expect(!Web.atomic(children: nil, role: "AXTextField", empty: false), "children unread: not proven, refused")
+expect(Web.atomic(children: 0), "a leaf, its children read and none: written, empty or not (an empty contenteditable is one too)")
+expect(!Web.atomic(children: 1) && !Web.atomic(children: 3), "a contenteditable with content shows its children: refused")
+expect(!Web.atomic(children: nil), "children unread: never taken for none, refused")
+// after the write of an EMPTY leaf (the lead's pick, 2026-12-30): setInnerText gives a contenteditable a text child, a real field
+// stays a leaf; a child that shows within the wait, or children unread, means it was no real field: uncertain, never done
+expect(Web.grown(wasEmpty: true, within: 0.1) { 1 } && Web.grown(wasEmpty: true, within: 0.1) { nil }, "an empty leaf that grows a child, or whose children cannot be read: no done")
+var asked = 0
+expect(!Web.grown(wasEmpty: true, within: 0.2) { asked += 1; return 0 } && asked > 1, "one that stays a leaf through the wait: done, read more than once")
+asked = 0
+expect(!Web.grown(wasEmpty: false, within: 0.2) { asked += 1; return 1 } && asked == 0, "a leaf that held text before: not read again")
 expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a contenteditable shown as a text area is never written")
 expect(Web.plan(role: "AXTextField", atomic: false, value: "", count: 0, range: CFRange(location: 0, length: 0), whole: false, text: "x").value == nil, "an empty contenteditable shown as a text field is not written either")
 expect(Web.plan(role: "AXGroup", atomic: true, value: "a", count: 1, range: CFRange(location: 1, length: 0), whole: false, text: "x").cause == "not_a_text_field", "only a text field or a text area")
@@ -751,9 +758,10 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 53, out);
+	assert.equal(out.trim().split("\n").length, 56, out);
 	const web = readFileSync(join(helper, "Web.swift"), "utf8");
 	assert.doesNotMatch(web, /BoundsForRange/, "a range's bounds prove nothing and are not read");
+	assert.match(web, /== "held" else \{[\s\S]*?\n\t\t\}\n\t\tif grown\(wasEmpty: old\.isEmpty/, "the second read comes right after the value holds");
 	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
 	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
 	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");
