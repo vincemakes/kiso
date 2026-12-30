@@ -474,10 +474,11 @@ test("a document is opened as a copy, in the background; the person's file is no
 test("`open` with a file works in the window that shows Kiso's copy, never the person's own document", async () => {
 	const w = wired();
 	try {
-		const file = join(w.at.folder, "Budget.numbers");
+		const file = join(w.at.folder, "My Budget #1.numbers"); // the helper's document is the app's raw AXDocument: a percent-encoded file URL
 		writeFileSync(file, "mine");
 		const r = await w.step({ action: "open", app: "Numbers", file });
 		const copy = /is open: (.*)\. The person's own file/.exec(r.result.content)?.[1];
+		assert.match(pathToFileURL(copy).href, /My%20Budget%20%231/);
 		assert.equal(w.helper.calls.find((c) => c.call === "open")?.document, copy, "the helper is told which window: the one showing the copy");
 		assert.equal((await w.step({ action: "type", page: "a7", snapshot: "s-1", target: "e2", text: "14" })).result.content, "Done. Look to see what changed.", "typed into the copy's window");
 		w.state.document = pathToFileURL(file).href; // the window now shows the person's own file
