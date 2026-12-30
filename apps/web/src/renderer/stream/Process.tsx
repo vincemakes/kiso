@@ -79,11 +79,11 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const store = `kiso-fold:${useContext(WorkContext)}:${useContext(RunContext)}:${id}`;
 	const [saved] = useState(() => recall(store));
 	// the person's choice (folded or not) wins over the fold at the run's end, both ways; the quiet form (`every` off) folds while live too
-	// beside an app, the steps show one by one, each with its picture: the window is there to watch them
-	const beside = useBeside().on;
-	const every = useSteps() || beside;
+	const every = useSteps();
 	const [choice, setChoice] = useState<boolean | undefined>(saved?.c);
-	const isFolded = folded(turn, choice, every) && !interrupted;
+	// beside an app, the live group stands open, each app's row with its picture: the window is there to watch them (a choice by hand wins)
+	const beside = useBeside().on;
+	const isFolded = folded(turn, choice, every) && !interrupted && !(beside && live && choice === undefined);
 	const [all, setAll] = useState(false);
 	const rel = useRelative();
 	const body = useRef<HTMLDivElement>(null);
@@ -170,7 +170,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 export function Process({ turn, items, tasks, onAnswer, interrupted = false }: Props): ReactNode {
 	const placed = useContext(PlacedContext);
 	const live = turn.phase === "running" && !interrupted;
-	const apps = useApps(useContext(WorkContext));
+	const apps = useApps(useContext(WorkContext)), beside = useBeside().on;
 	// ADR-0062: a start_session call is drawn as its card or its line, after its group and never folded into it
 	const isMessage = (s: (typeof segments)[number] | undefined): boolean => s?.kind === "line" && s.item.kind === "peer" && s.item.event === "message";
 	// ADR-0062 § 10c: an ask_user call waiting for its answer is its question card, out of the group, once its questions are in (a
@@ -208,7 +208,8 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 				return (
 					<Fragment key={seg.id}>
 						<Group id={seg.id} items={seg.items} turn={turn} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} live={live && last} />
-						<PageCard items={seg.items} all={turn.items} live={live && last} />
+						{/* beside an app, its rows carry its pictures */}
+						{beside ? null : <PageCard items={seg.items} all={turn.items} live={live && last} />}
 						{apps === undefined ? null : <AppNotes apps={apps} calls={seg.items.flatMap((i) => (i.kind === "step" && i.name === "computer" ? [i.callId] : []))} last={last} />}
 						{cards}
 					</Fragment>

@@ -19,7 +19,7 @@ export function BesideKey({ work }: { readonly work: string }): ReactNode {
 	return (
 		<>
 			{side.why === "small" ? <span className="hdr-err" role="status" data-field="beside-small">{t.app.besideSmall}</span> : null}
-			<button className={`cu-side${side.on ? " on" : ""}`} onClick={() => call({ op: "beside" })} title={side.on ? t.app.fullTip : t.app.besideTip} data-act="beside">
+			<button className="cu-side" onClick={() => call({ op: "beside" })} title={side.on ? t.app.fullTip : t.app.besideTip} data-act="beside">
 				<svg className="ico" viewBox="0 0 24 24" aria-hidden="true">{side.on ? <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /> : <><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M14.5 4.5v15" /></>}</svg>
 				{side.on ? t.app.full : t.app.beside}
 				{side.on ? null : <kbd>⌥⌘B</kbd>}

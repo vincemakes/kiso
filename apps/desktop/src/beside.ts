@@ -2,12 +2,13 @@ import type { BaseWindow, Rectangle } from "electron";
 
 /**
  * Kiso's window beside an app it uses (the owner's design, 2026-12-30): by the person's key alone (⌥⌘B, the page's top row, the View
- * menu), a column 380 points wide at the right of the display the window is on, kept on top and on every Space, so the strip at its
- * foot (Stop, Take over, Return control) is there wherever the person is; back by the same key to exactly where it was. Nothing here
+ * menu), a column 380 points wide at the right of the display the window is on, kept on top on its own Space (on another, the bar under
+ * the app has the keys); back by the same key to exactly where it was. Minimised, the key does nothing. Nothing here
  * shows, focuses or raises the window, or touches the app's: the person stays in the app they are in, and the model acts in the
- * background, so the column may lie over the app's window. Kiso's own window in full screen leaves it first. A display with no room
- * left for the app beside the column (under 760 by 520 points) is refused, and said so. A display unplugged while beside: the column
- * goes to the display the window is on now; back, a place on no display keeps its size, in the middle of that one. Quit while beside:
+ * background, so the column may lie over the app's window. Kiso's own window in full screen leaves it first, once however often the
+ * key is pressed meanwhile. A display with no room left for the app beside the column (under 760 by 520 points) is refused, and said
+ * so. A display changed while beside (the Dock resized) leaves the window where it is while a display still shows it; unplugged, the
+ * column goes to the display the window is on now; back, a place on no display keeps its size, in the middle of that one. Quit while beside:
  * the place to keep is the one before (`normal`), and being on top is never kept, so the next launch opens as usual. No Electron here.
  */
 export const COLUMN = 380;
@@ -26,7 +27,7 @@ export function back(was: Rectangle, areas: readonly Rectangle[], now: Rectangle
 	return { x: Math.round(now.x + (now.width - width) / 2), y: Math.round(now.y + (now.height - height) / 2), width, height };
 }
 
-type Win = Pick<BaseWindow, "getBounds" | "getNormalBounds" | "isMaximized" | "isFullScreen" | "setFullScreen" | "getMinimumSize" | "setMinimumSize" | "setAlwaysOnTop" | "setVisibleOnAllWorkspaces" | "setBounds" | "maximize"> & { once(event: "leave-full-screen", f: () => void): unknown };
+type Win = Pick<BaseWindow, "getBounds" | "getNormalBounds" | "isMaximized" | "isMinimized" | "isFullScreen" | "setFullScreen" | "getMinimumSize" | "setMinimumSize" | "setAlwaysOnTop" | "setBounds" | "maximize"> & { once(event: "leave-full-screen", f: () => void): unknown };
 export interface Screen {
 	/** the work area of the display a place is on */
 	areaOf(r: Rectangle): Rectangle;
@@ -48,17 +49,17 @@ export function beside(window: Win, screen: Screen, said: (on: boolean, why?: "s
 	/** where the person last put the small window, and the column it was put in */
 	let mine: Rectangle | undefined;
 	let placed: Rectangle | undefined;
+	/** leaving full screen, to go beside after */
+	let leaving = false;
 	const min = window.getMinimumSize() as [number, number];
 	const place = (r: Rectangle): void => void window.setBounds((placed = r), !screen.reduced());
 	const go = (): void => {
-		if (window.isFullScreen()) return void (window.once("leave-full-screen", go), window.setFullScreen(false));
+		if (window.isFullScreen()) return void (window.once("leave-full-screen", () => ((leaving = false), go())), (leaving = true), window.setFullScreen(false));
 		const area = screen.areaOf(window.getBounds()), to = column(area);
 		if (to === undefined) return said(false, "small");
 		was = { bounds: window.getNormalBounds(), max: window.isMaximized() };
 		window.setMinimumSize(COLUMN - 40, min[1]);
 		window.setAlwaysOnTop(true, "floating");
-		// skipTransformProcessType: Electron would otherwise show the Dock icon again, which may bring Kiso forward
-		window.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true });
 		place(mine !== undefined && seen(mine, [area]) ? mine : to);
 		said(true);
 	};
@@ -68,7 +69,6 @@ export function beside(window: Win, screen: Screen, said: (on: boolean, why?: "s
 		const to = back(was!.bounds, screen.areas(), screen.areaOf(now)), max = was!.max;
 		was = undefined;
 		window.setAlwaysOnTop(false);
-		window.setVisibleOnAllWorkspaces(false, { skipTransformProcessType: true });
 		place(to);
 		window.setMinimumSize(...min);
 		if (max) window.maximize();
@@ -78,9 +78,9 @@ export function beside(window: Win, screen: Screen, said: (on: boolean, why?: "s
 		get on() {
 			return was !== undefined;
 		},
-		toggle: () => (was === undefined ? go() : off()),
+		toggle: () => (leaving || window.isMinimized() ? undefined : was === undefined ? go() : off()),
 		moved() {
-			if (was === undefined) return;
+			if (was === undefined || seen(window.getBounds(), screen.areas())) return;
 			const to = column(screen.areaOf(window.getBounds()));
 			if (to === undefined) off();
 			else place(to);

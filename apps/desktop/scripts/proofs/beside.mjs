@@ -1,6 +1,6 @@
 // Kiso's window beside an app it uses (src/beside.ts), in the app itself. Kiso Computer is not needed for the window's half, and is not
 // started: main tells the page that a page of an app is held, as hold.ts does. No app held, the menu's key does nothing; then the page's
-// key puts the window in a 380-point column at the right of its display, on top ("floating") and on every Space, its focus as it was; the
+// key puts the window in a 380-point column at the right of its display, on top ("floating") on its own Space, its focus as it was; the
 // page draws the strip; the same key brings it back to exactly where it was, not on top; quit while beside keeps the place before, and the
 // next launch opens there, as usual. With KISO_DESKTOP_SHOTS, the window beside, light and dark, while Kiso works and while the person has
 // the app. Opens a window: the Desktop job or the mini only.
@@ -47,7 +47,7 @@ check(await waitUntil(async () => (await state()).top, 5_000), "the key puts the
 await sleep(800);
 const s = await state();
 check(s.b.width === 380 && s.b.x + 380 + 8 === area.x + area.width && s.b.y === area.y + 8 && s.b.height === area.height - 16, `a 380-point column at the right of its display (${JSON.stringify(s.b)} in ${JSON.stringify(area)})`);
-check(s.top && s.spaces && (await app.main(`${W}.isAlwaysOnTop()`)), "on top, on every Space");
+check(s.top && !s.spaces, "on top, on its own Space");
 check(s.focused === was.focused, `its focus as it was: nothing brought it forward (${was.focused} → ${s.focused})`);
 check(await waitUntil(() => app.eval(`document.documentElement.dataset.beside === "1" && document.querySelector("[data-kind=strip]")?.innerText.replace(/\\s+/g, " ").trim() === "Kiso is using Numbers Stop Take over"`), 5_000), "the page draws the strip while Kiso works");
 await snap("working");
