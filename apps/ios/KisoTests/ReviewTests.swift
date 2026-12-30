@@ -150,3 +150,32 @@ final class NavigationTests: XCTestCase {
 		XCTAssertEqual(Navigation.decide(URL(string: "about:blank"), origin: origin, mainFrame: false, tapped: false), .allow)
 	}
 }
+
+/// The second review of PR 721.
+final class SecondReviewTests: XCTestCase {
+	let origin = URL(string: "https://mac-studio.tail1234.ts.net")!
+
+	/// 3: with the passcode removed, Face ID to open can never succeed: Kiso opens and turns the switch off, instead of a cover for good.
+	func testNoPasscodeOpensInsteadOfLockingForGood() {
+		XCTAssertEqual(LockRule.onAsk(canEvaluate: false, error: .passcodeNotSet), .openAndTurnOff)
+		XCTAssertEqual(LockRule.onAsk(canEvaluate: true, error: nil), .ask)
+		// anything else (Face ID locked out, not enrolled with a passcode set) still asks: the passcode opens it
+		XCTAssertEqual(LockRule.onAsk(canEvaluate: false, error: .biometryLockout), .ask)
+	}
+
+	/// 4: an answer that failed because the phone was locked says so, not that the computer could not be reached.
+	func testALockedPhoneIsNamedAsTheReason() {
+		XCTAssertFalse(Phone.failedAnswer(PhoneError.locked, computer: "mac-studio").contains("reach"))
+		XCTAssertTrue(Phone.failedAnswer(PhoneError.locked, computer: "mac-studio").contains("locked"))
+		XCTAssertTrue(Phone.failedAnswer(HostError.unreachable, computer: "mac-studio").contains("Couldn't reach mac-studio"))
+	}
+
+	/// 5: only the computer's own files, and files the page built (blobs), download without a tap; the rest goes through decide.
+	func testOnlyOwnOriginAndBlobsDownload() {
+		XCTAssertTrue(Navigation.mayDownload(URL(string: "https://mac-studio.tail1234.ts.net/desk/fs/file?path=a"), origin: origin))
+		XCTAssertTrue(Navigation.mayDownload(URL(string: "blob:https://mac-studio.tail1234.ts.net/1234"), origin: origin))
+		XCTAssertFalse(Navigation.mayDownload(URL(string: "https://example.com/payload.zip"), origin: origin))
+		XCTAssertFalse(Navigation.mayDownload(URL(string: "data:application/zip;base64,AAAA"), origin: origin))
+		XCTAssertFalse(Navigation.mayDownload(URL(string: "https://mac-studio.tail1234.ts.net/x"), origin: nil))
+	}
+}

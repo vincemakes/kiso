@@ -175,8 +175,14 @@ final class Phone {
 		} catch HostError.turnedAway {
 			await say("\(computer.name) turned this phone away. Open Kiso to see why.", thread: computer.name)
 		} catch {
-			await say("Couldn't reach \(computer.name). Open Kiso to answer.", thread: computer.name)
+			await say(Self.failedAnswer(error, computer: computer.name), thread: computer.name)
 		}
+	}
+
+	/// What the local notice says when an answer did not reach the computer.
+	nonisolated static func failedAnswer(_ error: Error, computer: String) -> String {
+		if case PhoneError.locked = error { return "The phone was locked, so the answer was not sent. Open Kiso to answer." }
+		return "Couldn't reach \(computer). Open Kiso to answer."
 	}
 
 	/// Settings › Notifications: kept here, and told to the computer, which leaves out what is off.

@@ -8,6 +8,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	private var cover: LockCover?
 	/// asked once each time Kiso comes to the front; a cancelled prompt leaves the cover and its Unlock button, not a new prompt
 	private var askedThisTime = false
+	/// the cover went up only because Kiso stopped being active (Control Center, the app switcher, a system sheet), and Kiso never
+	/// went to the background: it comes down again without a prompt
+	private var shadeOnly = false
 
 	func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
 		guard let scene = scene as? UIWindowScene else { return }
@@ -35,11 +38,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	func sceneDidBecomeActive(_ scene: UIScene) {
 		// Kiso is in front: the page shows what still waits, so the delivered text leaves Notification Center (ADR-0073 § 4.3)
 		UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-		if cover != nil, !askedThisTime { askToUnlock() }
+		if shadeOnly {
+			shadeOnly = false
+			cover?.removeFromSuperview()
+			cover = nil
+		} else if cover != nil, !askedThisTime {
+			askToUnlock()
+		}
+	}
+
+	// the app switcher can take its picture while Kiso is only inactive: the cover is up before that
+	func sceneWillResignActive(_ scene: UIScene) {
+		guard Phone.shared.faceIDToOpen, cover == nil else { return }
+		lock()
+		shadeOnly = true
 	}
 
 	func sceneDidEnterBackground(_ scene: UIScene) {
 		askedThisTime = false
+		shadeOnly = false
 		if Phone.shared.faceIDToOpen { lock() }
 	}
 
@@ -54,7 +71,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	private func askToUnlock() {
 		askedThisTime = true
-		LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open Kiso") { ok, _ in
+		let context = LAContext()
+		var why: NSError?
+		let can = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &why)
+		if LockRule.onAsk(canEvaluate: can, error: why.map { LAError.Code(rawValue: $0.code) } ?? nil) == .openAndTurnOff {
+			Phone.shared.faceIDToOpen = false
+			cover?.removeFromSuperview()
+			cover = nil
+			let alert = UIAlertController(title: "Face ID to open Kiso is off", message: "This phone has no passcode any more, so Kiso can't ask for one. Set a passcode in iOS Settings, then turn it on again in Kiso's Settings.", preferredStyle: .alert)
+			alert.addAction(UIAlertAction(title: "OK", style: .default))
+			window?.rootViewController?.present(alert, animated: true)
+			return
+		}
+		context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open Kiso") { ok, _ in
 			DispatchQueue.main.async {
 				guard ok else { return }
 				self.cover?.removeFromSuperview()
@@ -105,6 +134,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			}
 		}
 	#endif
+}
+
+/// What asking to unlock does, given what the phone says it can do.
+enum LockRule: Equatable {
+	case ask
+	/// the phone has no passcode any more: nothing can ever open the cover, so Kiso opens and the switch goes off
+	case openAndTurnOff
+
+	static func onAsk(canEvaluate: Bool, error: LAError.Code?) -> LockRule {
+		!canEvaluate && error == .passcodeNotSet ? .openAndTurnOff : .ask
+	}
 }
 
 /// What covers Kiso until Face ID or the passcode opens it.

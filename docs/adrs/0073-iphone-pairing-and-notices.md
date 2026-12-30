@@ -253,6 +253,7 @@ Only a real iPhone with real APNs can answer (needs the Apple account):
 5. The keyboard and the file picker in the web view.
 6. That `deviceSecret` (`WhenUnlocked`) can be read in the background wake straight after Face ID on the lock screen.
 7. That the long view shows all 160 characters of a command, unwrapped or wrapped but whole.
+8. That a script's `click()` on a link to another site is not reported as `linkActivated`, so it does not open Safari.
 
 Allow on the notice stays off in code until 1, 2 and 4 pass.
 

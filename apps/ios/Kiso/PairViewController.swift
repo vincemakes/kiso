@@ -196,9 +196,13 @@ final class PairedViewController: UIViewController {
 		let noteWords = UIStackView(arrangedSubviews: [Look.label("garden-planner is waiting for you", size: 15, weight: .semibold),
 		                                               Look.label(example, size: 15, color: Look.mute)])
 		noteWords.axis = .vertical
-		let appIcon = UIImageView(image: UIImage(systemName: "sparkles"))
-		appIcon.tintColor = Look.accent
-		appIcon.contentMode = .center
+		// the notice's app icon: Kiso's mark on its tile
+		let appIcon = UIView()
+		let mark = KisoMark()
+		mark.translatesAutoresizingMaskIntoConstraints = false
+		appIcon.addSubview(mark)
+		NSLayoutConstraint.activate([mark.centerXAnchor.constraint(equalTo: appIcon.centerXAnchor), mark.centerYAnchor.constraint(equalTo: appIcon.centerYAnchor),
+		                             mark.widthAnchor.constraint(equalToConstant: 24), mark.heightAnchor.constraint(equalToConstant: 24)])
 		appIcon.backgroundColor = Look.pair(0xFFFFFF, 0x3A3B41)
 		appIcon.layer.cornerRadius = 9
 		appIcon.layer.borderWidth = 0.5

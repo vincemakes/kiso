@@ -55,10 +55,11 @@ once the relay is deployed. In the Apple Developer account: the App ID with Push
   `/auth/device-session` with its `unknown_device` answer, `/auth/device-revoke`, `/desk/device-answer`, `/desk/device-notices`),
   the sender, `GET /desk/app` (the app's "Update kiso on mac-studio" check, which comes with that door), the page's
   "This phone" row that opens the app's settings, and the status-bar band. The relay is `services/push-relay`.
-- An app icon. Until then the example notice on the paired screen shows a placeholder.
+- An app icon. The example notice on the paired screen draws Kiso's mark on a plain tile.
 - "How it works" is a short alert, not a page of its own.
 - Checked only on a real iPhone: taking a photo or video in the page's file picker (the Simulator has no camera; the microphone
-  text is there), the keyboard in the web view, and downloads from the computer (built: `WKDownload`, then the share sheet).
+  text is there), the keyboard in the web view, and downloads from the computer (built: `WKDownload`, then the share sheet;
+  only the computer's own address and blobs download), and whether a script's `click()` on a link to another site opens Safari.
 
 ## Screens the Simulator can show
 

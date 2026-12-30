@@ -111,8 +111,10 @@ final class WashView: UIView {
 
 	private func paint() {
 		let dark = traitCollection.userInterfaceStyle == .dark
-		blue.colors = [(dark ? Look.rgb(0x5474B2, 0.34) : Look.rgb(0x92B0E8, 0.42)).cgColor, UIColor.clear.cgColor]
-		warm.colors = [(dark ? Look.rgb(0xA86C50, 0.28) : Look.rgb(0xEEBEA4, 0.4)).cgColor, UIColor.clear.cgColor]
+		// each colour fades to itself at alpha 0: UIColor.clear is black at alpha 0, and fading to it greys the light screens
+		let blueColor = dark ? Look.rgb(0x5474B2, 0.34) : Look.rgb(0x92B0E8, 0.42), warmColor = dark ? Look.rgb(0xA86C50, 0.28) : Look.rgb(0xEEBEA4, 0.4)
+		blue.colors = [blueColor.cgColor, blueColor.withAlphaComponent(0).cgColor]
+		warm.colors = [warmColor.cgColor, warmColor.withAlphaComponent(0).cgColor]
 	}
 
 	override func layoutSubviews() {
@@ -226,5 +228,51 @@ final class GlassView: UIView {
 		button.widthAnchor.constraint(equalToConstant: 44).isActive = true
 		button.heightAnchor.constraint(equalToConstant: 44).isActive = true
 		return glass
+	}
+}
+
+/// Kiso's mark (apps/web/resources/favicon.svg): the rounded four-lobed shape with a star cut out, in its blue-violet-orange.
+final class KisoMark: UIView {
+	private static let path = "M50 13C57.5 13 65.5 2 79.5 2C90.5 2 98 9.5 98 20.5C98 34.5 87 42.5 87 50C87 57.5 98 65.5 98 79.5C98 90.5 90.5 98 79.5 98C65.5 98 57.5 87 50 87C42.5 87 34.5 98 20.5 98C9.5 98 2 90.5 2 79.5C2 65.5 13 57.5 13 50C13 42.5 2 34.5 2 20.5C2 9.5 9.5 2 20.5 2C34.5 2 42.5 13 50 13ZM50 19C51.2 38.5 61.5 48.8 81 50C61.5 51.2 51.2 61.5 50 81C48.8 61.5 38.5 51.2 19 50C38.5 48.8 48.8 38.5 50 19Z"
+	private let gradient = CAGradientLayer(), shape = CAShapeLayer()
+
+	init() {
+		super.init(frame: .zero)
+		gradient.colors = [Look.rgb(0x6A9BF6).cgColor, Look.rgb(0xA593DF).cgColor, Look.rgb(0xF79A6C).cgColor]
+		gradient.startPoint = CGPoint(x: 0.08, y: 0.08)
+		gradient.endPoint = CGPoint(x: 0.92, y: 0.92)
+		shape.fillRule = .evenOdd
+		gradient.mask = shape
+		layer.addSublayer(gradient)
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) { fatalError() }
+
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		gradient.frame = bounds
+		shape.path = Self.draw(Self.path, scale: min(bounds.width, bounds.height) / 100)
+	}
+
+	/// The SVG path's M, C and Z, which is all the mark uses.
+	static func draw(_ d: String, scale: CGFloat) -> CGPath {
+		let path = CGMutablePath()
+		var numbers: [CGFloat] = [], command: Character = "M"
+		func flush() {
+			let p = numbers.map { $0 * scale }
+			if command == "M", p.count == 2 { path.move(to: CGPoint(x: p[0], y: p[1])) }
+			if command == "C" { for i in stride(from: 0, to: p.count - 5, by: 6) { path.addCurve(to: CGPoint(x: p[i + 4], y: p[i + 5]), control1: CGPoint(x: p[i], y: p[i + 1]), control2: CGPoint(x: p[i + 2], y: p[i + 3])) } }
+			numbers = []
+		}
+		var token = ""
+		for ch in d + " " {
+			if ch.isNumber || ch == "." || (ch == "-" && token.isEmpty) { token.append(ch); continue }
+			if let n = Double(token) { numbers.append(CGFloat(n)) }
+			token = ""
+			if "MCZ".contains(ch) { flush(); command = ch; if ch == "Z" { path.closeSubpath() } }
+		}
+		flush()
+		return path
 	}
 }

@@ -117,7 +117,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	private var origin: URL? { Phone.shared.computer?.origin }
 
 	func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-		if action.shouldPerformDownload { return .download }
+		if action.shouldPerformDownload, Navigation.mayDownload(action.request.url, origin: origin) { return .download }
 		switch Navigation.decide(action.request.url, origin: origin, mainFrame: action.targetFrame?.isMainFrame ?? false,
 		                         tapped: action.navigationType == .linkActivated) {
 		case .allow: return .allow
