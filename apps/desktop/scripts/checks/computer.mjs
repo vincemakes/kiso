@@ -759,3 +759,28 @@ test("the model reads a refused rich editor in the owner's words, after main's p
 	assert.equal(r.text, `Nothing was done: ${text}`);
 	assert.equal(r.error, "refused");
 });
+
+// the window's number (B, 2026-12-30): two windows of an app on one frame with no title to tell them apart (a browser's twins on this
+// Mac: 3 apps of 31) gave none, so no marks and every action refused; the window server's own number for the AX window comes first
+test("the engine's window number: the window server's own for the window, else one window of the app by frame and title", () => {
+	const { out, status } = compiled(`${expectations}
+func w(_ n: Int, pid: Int32 = 7, layer: Int = 0, x: CGFloat = 0, name: String = "") -> [String: Any] {
+	[kCGWindowNumber as String: n, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowName as String: name,
+	 kCGWindowBounds as String: ["X": x, "Y": 0, "Width": 800, "Height": 600] as [String: CGFloat]]
+}
+let at = CGPoint.zero, size = CGSize(width: 800, height: 600)
+let twins = [w(41), w(42)]
+expect(AX.number(exact: nil, list: twins, pid: 7, position: at, size: size, title: "") == nil, "twins with no number of their own: none, as before")
+expect(AX.number(exact: 42, list: twins, pid: 7, position: at, size: size, title: "") == 42, "twins: the window server's number for the window")
+expect(AX.number(exact: 42, list: [w(41), w(42, pid: 8)], pid: 7, position: at, size: size, title: "") == 41, "a number of another app's window is not taken: the frame decides")
+expect(AX.number(exact: 42, list: [w(41), w(42, layer: 3)], pid: 7, position: at, size: size, title: "") == 41, "nor one off the windows' layer")
+expect(AX.number(exact: 99, list: [w(41), w(42, x: 50)], pid: 7, position: at, size: size, title: "") == 41, "a number not in the list: the frame decides")
+expect(AX.number(exact: nil, list: [w(41, name: "A"), w(42, name: "B")], pid: 7, position: at, size: size, title: "B") == 42, "the frame and the title, as before")
+expect(Behind.test["window_number"] == true, "this macOS has the window server's number for an Accessibility window (the self-test says so)")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 7, out);
+	assert.match(readFileSync(join(helper, "Behind.swift"), "utf8"), /"_AXUIElementGetWindow"/, "looked up at run time with the other private calls");
+});
