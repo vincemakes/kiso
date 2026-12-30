@@ -354,6 +354,10 @@ expect(walked.truncated && names.count == 100, "a look that stops at its most sa
 expect(Array(names.prefix(21)) == [5000] + Array(1...20) && names.contains(6000) && names.contains(6001), "the rows on screen first, then what follows the list, before any row no one sees")
 expect(Array(names.suffix(77)) == Array(20..<97).map { rows[$0] }, "then the unseen rows, in order")
 expect(!Look.walk(0, most: 2000) { (n: Int) -> Result<Node<Int>, AXFailure>? in .success(Node(fields: long, frame: .zero, children: table.kids[n] ?? [], unseen: [])) }.truncated, "a look that reads everything is not truncated")
+// deep pages put real inputs below 40 (the lead, 2026-12-30): the look reaches as deep as Web.place climbs, still within its most
+let chain = { (deep: Int) in Look.walk(0) { (n: Int) -> Result<Node<Int>, AXFailure>? in .success(Node(fields: Fields(role: n == deep ? "AXTextField" : "AXGroup", subrole: "", name: "\\(n)", value: "", enabled: true), frame: .zero, children: n < deep ? [n + 1] : [], unseen: [])) } }
+expect(chain(150).elements.last?.1.role == "AXTextField" && Look.deepest == 200, "an input 150 levels down is in the look")
+expect(chain(1000).truncated == false && chain(1000).elements.count == 200, "a chain deeper than 200 stops at 200, not at the most")
 
 // what the model is shown, and the picture covered where a password field is
 expect(Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "Password", value: "hunter2", enabled: true).shown == "<hidden>", "a password field's value is hidden")
