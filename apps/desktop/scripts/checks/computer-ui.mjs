@@ -78,6 +78,7 @@ expect(at(5) == "NO_WINDOW unmarked", "a page with no window number gets no mark
 var bar: [String] = []
 Seam.push = { l in bar.append("\(l["page"] as? Int ?? -1) \(l["press"] as? String ?? "")") }
 cancelled = 0
+Seam.cancel = { _ in cancelled += 1 }   // the helper made above set its own
 Seam.held(10, 1, 110, "w"); o.set(10, .human); Seam.held(11, 1, 110, "x"); Thread.sleep(forTimeInterval: 0.2)
 expect(at(11) == "TAKEN_OVER marked", "a new page of a window the person has taken is theirs, whatever conversation opened it")
 Seam.held(12, 1, 120, "w")

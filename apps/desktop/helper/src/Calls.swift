@@ -100,7 +100,7 @@ final class Helper {
 		return Apps.signedAs(page.pid, page.bundleId) ? .success(page) : .failure(Refused("bundle_changed", "none"))
 	}
 
-	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set"]
+	static let actions: Set<String> = ["click", "type", "press", "scroll", "menu", "set", "drag"]
 
 	/// On the thread that reads the socket, in the order calls arrive, before any call is dispatched: an action's gate is registered
 	/// first, and stop, close and revoke cancel what is in flight at once. So no action that arrived before a stop is sent after it.

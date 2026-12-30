@@ -181,7 +181,7 @@ enum Point {
 		guard gate.claim() else { return Act.notSent }
 		// the window made key in its own app without raising it, for every point: a view that refuses the first mouse takes none otherwise
 		guard let back = Behind.borrow(pid: pid) else {
-			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "uncertain", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
+			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "not_sent", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
 		}
 		defer { back() }
 		#if KISO_LAB

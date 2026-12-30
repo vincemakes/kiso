@@ -36,10 +36,11 @@ final class Overlay {
 	private var timer: Timer?
 	private func with(_ page: Int, _ f: (inout State) -> Void) { lock.lock(); if var s = states[page] { f(&s); states[page] = s }; lock.unlock(); sync(page) }
 
-	/// nil while the model may act on the page; else why not, as an error code: the person has it, or it is to be looked at first
+	/// nil while the model may act on the page; else why not, as an error code: the person has it, or it is to be looked at first, or
+	/// it has no marks to act under (no window number, or gone): no edge, no bar, no Take over
 	func refusal(page: Int) -> String? {
 		lock.lock(); defer { lock.unlock() }
-		guard let s = states[page] else { return nil }
+		guard let s = states[page] else { return "NO_WINDOW" }
 		return s.holder == .human ? "TAKEN_OVER" : s.mustLook || !s.marked ? "LOOK_FIRST" : nil
 	}
 
@@ -47,9 +48,20 @@ final class Overlay {
 	func marked(page: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return states[page]?.marked == true }
 	func hold(page: Int, pid: pid_t, windowId: Int?, conversation: String) {
 		guard let windowId else { return }
-		lock.lock(); states[page] = State(pid: pid, windowId: windowId, conversation: conversation); lock.unlock()
+		lock.lock()
+		var s = State(pid: pid, windowId: windowId, conversation: conversation)
+		// the holder is the window's: a new page of a window the person has taken is theirs too
+		if states.values.contains(where: { $0.windowId == windowId && $0.holder == .human }) { s.holder = .human }
+		states[page] = s; lock.unlock()
 		sync(page)
 	}
+	/// the pages of the page's window, it among them; under the lock
+	private func window(of page: Int) -> [Int] {
+		guard let w = states[page]?.windowId else { return [page] }
+		return states.filter { $0.value.windowId == w }.map(\.key).sorted()
+	}
+	/// the page whose marks a window shows, of its pages and whether each is marked: one edge and one bar
+	static func face(_ marked: [Int: Bool]) -> Int? { marked.filter(\.value).keys.min() }
 	/// a look of the page: a run goes on, and its marks are back before any action. A look that arrived before the conversation's
 	/// stop and ends after it (`stopped`, read under this lock, which the stop's settle takes after cancelling) leaves them down.
 	func looked(page: Int, stopped: () -> Bool = { false }) { with(page) { if !stopped() { $0.mustLook = false; $0.idle = false; $0.marked = true } } }
@@ -63,8 +75,9 @@ final class Overlay {
 
 	/// where the model acts now, in screen points from the main screen's top left (the element's centre, or E3's point)
 	func act(page: Int, at p: CGPoint) {
+		lock.lock(); let w = states[page]?.windowId; lock.unlock()
 		DispatchQueue.main.async { [self] in
-			guard let h = held[page] else { return }
+			guard let h = held[page] ?? held.values.first(where: { $0.windowId == w }) else { return }
 			let top = NSScreen.screens.first?.frame.maxY ?? 0
 			h.point(CGPoint(x: p.x - h.window.minX, y: p.y - (top - h.window.maxY)))
 		}
@@ -79,20 +92,24 @@ final class Overlay {
 		return ["ok": true]
 	}
 
-	/// who has the page, from its bar: taken, its next action is refused and what is in flight cancelled, before main hears of it;
-	/// given back, it is looked at first, and with no run going its marks wait for that look
+	/// who has the page's window, from its bar: taken, the next action of each of its pages is refused and what is in flight
+	/// cancelled, before main hears of it; given back, each is looked at first, and with no run going its marks wait for that look
 	func set(_ page: Int, _ h: Holder) {
-		with(page) { s in
-			if h == .agent && s.holder == .human { s.mustLook = true; if s.idle { s.marked = false } }
-			s.holder = h
+		lock.lock(); let pages = window(of: page); lock.unlock()
+		for p in pages {
+			with(p) { s in
+				if h == .agent && s.holder == .human { s.mustLook = true; if s.idle { s.marked = false } }
+				s.holder = h
+			}
 		}
-		if h == .human { DispatchQueue.global().async { Seam.cancel(page) } }
+		if h == .human { DispatchQueue.global().async { pages.forEach { Seam.cancel($0) } } }
 	}
 
-	private func pressed(_ page: Int, _ what: String) {
+	/// a press on the window's bar, told to main for each of its pages
+	func pressed(_ page: Int, _ what: String) {
 		if what == "take" { set(page, .human) } else if what == "give" { set(page, .agent) }
-		lock.lock(); let c = states[page]?.conversation ?? ""; lock.unlock()
-		Seam.push(["event": "bar", "page": page, "conversation": c, "press": what])
+		lock.lock(); let told = window(of: page).map { ($0, states[$0]?.conversation ?? "") }; lock.unlock()
+		for (p, c) in told { Seam.push(["event": "bar", "page": p, "conversation": c, "press": what]) }
 	}
 
 	func drop(_ which: (Int, String) -> Bool) {
@@ -100,15 +117,17 @@ final class Overlay {
 		pages.forEach(sync)
 	}
 
-	/// the panels as the page's state says: made, changed or closed on the main queue
+	/// the panels of the page's window as its pages' states say, one edge and one bar: made, changed or closed on the main queue
 	private func sync(_ page: Int) {
 		guard Overlay.draws else { return }
 		DispatchQueue.main.async { [self] in
-			lock.lock(); let s = states[page]; lock.unlock()
-			guard let s, s.marked else { held[page]?.close(); held[page] = nil; if held.isEmpty { timer?.invalidate(); timer = nil }; return }
+			lock.lock(); let w = states[page]?.windowId ?? held[page]?.windowId; let mine = states.filter { $0.key == page || $0.value.windowId == w }; lock.unlock()
+			let face = Overlay.face(mine.mapValues(\.marked))
+			for p in Set(mine.keys).union([page]) where p != face { held[p]?.close(); held[p] = nil }
+			guard let page = face, let s = mine[page] else { if held.isEmpty { timer?.invalidate(); timer = nil }; return }
 			let m = held[page] ?? Mark(page: page, conversation: s.conversation, windowId: s.windowId, app: Overlay.plain(NSRunningApplication(processIdentifier: s.pid)?.localizedName ?? "this app"), press: { [weak self] in self?.pressed(page, $0) })
 			held[page] = m
-			m.holder = s.holder; m.idle = s.idle
+			m.holder = s.holder; m.idle = mine.values.allSatisfy(\.idle)
 			follow(); startTimer()
 		}
 	}
@@ -126,8 +145,9 @@ final class Overlay {
 		let asking = list.filter { Overlay.asks($0) }.compactMap(Overlay.bounds)
 		for (k, h) in held {
 			guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(h.windowId)) as? [[String: Any]])?.first, let frame = Overlay.bounds(info) else {
-				drop { p, _ in p == k }
-				Seam.push(["event": "gone", "page": k, "conversation": h.conversation])
+				lock.lock(); let gone = states.filter { $0.value.windowId == h.windowId }.map { ($0.key, $0.value.conversation) }; lock.unlock()
+				drop { p, _ in p == k || gone.contains { $0.0 == p } }
+				for (p, c) in gone.isEmpty ? [(k, h.conversation)] : gone { Seam.push(["event": "gone", "page": p, "conversation": c]) }
 				continue
 			}
 			let shown = info[kCGWindowIsOnscreen as String] as? Bool ?? false
