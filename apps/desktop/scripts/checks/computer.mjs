@@ -676,6 +676,10 @@ expect(Web.take(role: "AXTextField", names: plainWeb, settable: true, place: { .
 expect(Web.take(role: "AXSlider", names: plainWeb, settable: true, place: { .web }) == .present && Web.take(role: "AXDateTimeArea", names: plainWeb, settable: true, place: { .web }) == .present, "a slider or a date in a page: the present route")
 expect(Web.take(role: "AXTextField", names: chrome, settable: true, place: { .outside }) == .present, "Chromium's own views, outside a page: the present route")
 expect(Web.take(role: "AXTextField", names: ["AXEditableAncestor"], settable: true, place: { .unknown }) == .present, "WebKit's fields: the present route until measured")
+// an ARIA spinbutton or a date's month or day part is an incrementor that is not editable: not a text box, so the present route and
+// never the rich-text words; a number field is editable, and comes in that way
+expect(Web.take(role: "AXIncrementor", names: plainWeb, settable: true, place: { .web }) == .present, "a spinbutton or a date part: the present route, not refused as a text box")
+expect(Web.take(role: "AXIncrementor", names: chrome, settable: true, place: { .web }) == .web, "a number field, editable: the web route")
 // where it is cannot be told: nothing sent (type and set both come through Web.put), never the present set, which writes the value
 let deep = Web.place { _ in "AXGroup" }
 expect(deep == .unknown && Web.take(role: "AXGroup", names: chrome, settable: true, place: { deep }) == .refuse("place_unknown"), "a contenteditable 205 levels deep: unknown, refused")
@@ -732,7 +736,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 48, out);
+	assert.equal(out.trim().split("\n").length, 50, out);
 	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
 	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
 	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");
