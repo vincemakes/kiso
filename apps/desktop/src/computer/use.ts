@@ -6,7 +6,7 @@ import { plain } from "../browser/live.js";
 import type { BrowserReply } from "../browser/steps.js";
 import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf, notDocument } from "./documents.js";
-import { keyName, risk, type Row } from "./risk.js";
+import { foreign, keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
 import { fitFor, type Fit } from "./fit.js";
 import { adhocNo, away, line, marked, REFUSED, rebuilt, notCopy, notCopyHere, unmarked } from "./lines.js";
@@ -52,7 +52,7 @@ export interface ComputerNamed {
 type App = { name: string; bundle_id: string; at_most: "look" | "use" | "no"; refused: string | null };
 /** `copy`: the path of Kiso's copy it was opened for; `ours`: its window shows that document (AXDocument), never guessed; `button`: the
  *  window's default button in the last look; `marked`: the helper numbered its window, so its bar (Stop, Take over) is on it */
-interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; readonly marked: boolean; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
+interface Page { readonly work: string; readonly app: string; readonly bundle: string; readonly copy?: string; readonly marked: boolean; readonly foreign: boolean; ours: boolean; button: number | undefined; dialog?: readonly [number, number] | null | undefined; readonly lookOnly: boolean; snapshot?: string; rows: Row[]; look?: ComputerNamed["picture"] }
 /** `adhoc`: the cdhash of the build the person is asked about, which alone the grant covers */
 /** `bundle`: the app an `open` was judged and asked for; `hit`: the outline row a click at a point lands on (the helper's `at`), judged and sent as a click on that row */
 interface Need { readonly bundle?: string; readonly hit?: number; readonly ask?: string; readonly never?: string; readonly refused?: string; readonly grant?: "look" | "use"; readonly adhoc?: string; readonly seal?: string; readonly named?: Omit<ComputerNamed, "call"> }
@@ -67,6 +67,8 @@ export interface UseOptions {
 	readonly present?: () => boolean;
 	/** the person holds a window of this app, as the helper's bar told it (hold.ts), from any conversation, page closed or not */
 	readonly taken?: (bundle: string) => boolean;
+	/** the Mac's preferred languages, first first: an app's language when the helper does not say it (an older one) */
+	readonly languages?: () => readonly string[];
 }
 
 const ACTS = new Set(["click", "set", "type", "press", "scroll", "menu", "drag"]);
@@ -218,7 +220,7 @@ export class ComputerUse {
 		const { x: _x, y: _y, ...rest } = input, given = hit === undefined ? input : { ...rest, target: `e${hit}` };
 		const row = page.rows.find((r) => `e${r.element_index}` === (given["target"] ?? given['from'])), button = page.rows.find((r) => r.element_index === page.button);
 		const pressed = action === "press" && keyName(String(input["key"] ?? "")) === "return" ? button : row;
-		const { ask, never } = risk(given, row, page.ours, button, sheet(page, pressed));
+		const { ask, never } = risk(given, row, page.ours, button, sheet(page, pressed), page.foreign);
 		if (never !== undefined) return { never };
 		const why = ask ?? (tier === "manual" ? "every step is asked in Manual" : undefined);
 		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : typeof input["item"] === "string" ? input["item"] : row?.label;
@@ -248,11 +250,7 @@ export class ComputerUse {
 		const id = String(call.input["page"]), page = this.#pages.get(id);
 		if (page === undefined || page.work !== work) return no(`There is no page ${id}: \`open\` the app first.`);
 		const helperPage = Number(id.slice(1));
-		if (action === "close") {
-			this.#pages.delete(id);
-			await this.#call({ call: "close", conversation: work, page: helperPage });
-			return { text: `Page ${id} closed; ${page.app} goes on.` };
-		}
+		if (action === "close") return this.#pages.delete(id), await this.#call({ call: "close", conversation: work, page: helperPage }), { text: `Page ${id} closed; ${page.app} goes on.` };
 		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call, fitFor(call.model));
 		if (call.tier === "plan") return no("Nothing was done: plan mode only looks.");
 		// a point that hit a row is sent as a click on it, by index: the helper checks that row against the snapshot
@@ -336,7 +334,7 @@ export class ComputerUse {
 		// A window new since the last open, from an app that names no document, is kept: it proves nothing, so typing there is refused
 		if (copy !== undefined && a["found_by"] !== "new_window" && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
 		const id = `a${String(a["page"])}`;
-		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
+		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", foreign: foreign(typeof a["language"] === "string" ? a["language"] : this.#o.languages?.()[0]), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
 		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call, fitFor(call.model));
 		return copy === undefined || doc === undefined || "refused" in doc ? looked : { ...looked, text: `A copy of ${doc.full} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
 	}

@@ -123,10 +123,10 @@ function helperDouble(answers = {}, state = {}) {
 }
 
 /** The host's half and main's, joined as the app joins them; `asked` is the person's answer to a card. */
-function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders(), taken, model } = {}) {
+function wired({ tier = "default", answers, permit = async () => true, yes = true, state = {}, present, level = "use", at = folders(), taken, model, languages } = {}) {
 	const helper = helperDouble(answers, state);
 	const opened = [], told = [];
-	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), ...(taken !== undefined ? { taken } : {}), open: async (args) => void opened.push(args) });
+	const use = new ComputerUse({ connect: async () => helper.link, permit, tell: (e) => told.push(e), ...(present !== undefined ? { present } : {}), ...(taken !== undefined ? { taken } : {}), ...(languages !== undefined ? { languages } : {}), open: async (args) => void opened.push(args) });
 	const tools = new ComputerTools((m) => m.type === "computer" && void use.answer(m.work, m.call).then((r) => tools.answer(m.id, r)));
 	const ext = tools.for(work(tier, at, model));
 	const step = async (input, id = `c${helper.calls.length}`) => {
@@ -586,6 +586,35 @@ test("steps that always ask: words that send or remove, a control with no name, 
 	assert.deepEqual(risk({ action: "press", key: "Delete" }, row("AXTextField", "To"), false), {}, "Delete in a field removes a character");
 	assert.deepEqual(risk({ action: "scroll" }, row("AXButton", "Delete"), false), {});
 	assert.match(risk({ action: "type" }, { ...row("AXTextField", "Password"), password: true }, false).never, /password/);
+});
+
+test("irreversible names in English and Chinese, more of them: discard, trash, erase, reset, clear history, uninstall, leave, end a meeting", () => {
+	const row = (label) => ({ element_index: 1, role: "AXButton", label, value: "", password: false, enabled: true });
+	for (const label of ["Discard", "Don't Save", "Don\u2019t Save", "Move to Trash", "Empty Trash", "Erase", "Reset", "Clear History", "Clear All", "Clear Data", "Uninstall", "Revoke", "Block", "Leave", "End Meeting", "End Call", "End for All"]) assert.match(risk({ action: "click" }, row(label), true).ask ?? "", /^its name says "/, label);
+	for (const label of ["\u653e\u5f03", "\u4e0d\u4fdd\u5b58", "\u79fb\u5230\u5e9f\u7eb8\u7bd3", "\u6e05\u5012\u5e9f\u7eb8\u7bd3", "\u62b9\u6389", "\u91cd\u7f6e", "\u6e05\u9664\u5386\u53f2", "\u6e05\u9664\u5168\u90e8", "\u5168\u90e8\u6e05\u9664", "\u6e05\u9664\u6570\u636e", "\u5378\u8f7d", "\u540a\u9500", "\u5c4f\u853d", "\u62c9\u9ed1", "\u79bb\u5f00", "\u7ed3\u675f\u4f1a\u8bae", "\u7ed3\u675f\u901a\u8bdd"]) assert.match(risk({ action: "click" }, row(label), true).ask ?? "", /^its name says "/, label);
+	assert.match(risk({ action: "menu", path: ["File", "Move to Trash"] }, undefined, true).ask ?? "", /Move to Trash/, "a menu item too");
+	for (const label of ["Clear", "Archive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
+});
+
+test("an app that shows neither English nor Chinese: every step judged by a name asks, and says why; the app's own language decides", async () => {
+	const why = "Kiso reads only English and Chinese names, and this app shows another language";
+	const french = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: 41, language: "fr" }) } });
+	await french.step({ action: "open", app: "Numbers" });
+	for (const step of [{ action: "click", target: "e3" }, { action: "menu", path: ["Format", "Gras"] }, { action: "press", target: "e3", key: "Space" }]) {
+		const r = await french.step({ page: "a7", snapshot: "s-1", ...step }, `c-${step.action}-${step.key ?? ""}`);
+		assert.equal(r.verdict, "ask", JSON.stringify(step));
+		assert.equal(french.told.at(-1).named.at(-1).why, why, "the card says why");
+	}
+	for (const step of [{ action: "set", target: "e2", text: "14" }, { action: "scroll", target: "e2", direction: "down" }, { action: "press", target: "e2", key: "Tab" }]) assert.equal((await french.step({ page: "a7", snapshot: "s-1", ...step })).verdict, "allow", step.action);
+	const unasked = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: 41, language: "de" }) } });
+	await unasked.step({ action: "open", app: "Numbers" });
+	const r = await unasked.use.answer("w", { op: "run", input: { action: "click", page: "a7", snapshot: "s-1", target: "e3" }, tier: "default" });
+	assert.equal(r.text, `Nothing was done: ${why}, and nobody was asked. Look again: it is asked then.`, "what the model reads");
+	for (const [app, mac, asks] of [["en", ["de-DE"], false], ["zh-Hans", ["fr-FR"], false], [undefined, ["de-DE"], true], [undefined, ["en-GB"], false], [undefined, ["zh-Hans-CN"], false], [undefined, undefined, false], ["pt-BR", ["en-US"], true]]) {
+		const w = wired({ languages: mac && (() => mac), answers: { open: () => ({ ok: true, page: 7, window_id: 41, ...(app !== undefined ? { language: app } : {}) }) } });
+		await w.step({ action: "open", app: "Numbers" });
+		assert.equal((await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).verdict, asks ? "ask" : "allow", `${app} on ${mac}`);
+	}
 });
 
 test("the helper's null for a missing window size or document: no ring, and the page is the person's", async () => {
