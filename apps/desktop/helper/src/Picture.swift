@@ -15,20 +15,22 @@ enum Picture {
 	/// What a picture may be at most: its long edge, and its cells of `cell` pixels a side, as a model counts a picture. Main's when it
 	/// sends one; else the standard tier of the provider's documentation (2026-12-30), which refuses a larger picture in a tool's answer.
 	struct Budget {
-		var edge = 1568, cells = 1568, cell = 28
+		/// short: the short edge at most, for models that shrink a picture's short side without saying so; none unless main sends one
+		var edge = 1568, cells = 1568, cell = 28, short: Int?
 		init(_ v: Any? = nil) {
 			guard let b = v as? [String: Any] else { return }
 			if let e = b["edge"] as? Int, (64...8192).contains(e) { edge = e }
 			if let c = b["cells"] as? Int, (16...65536).contains(c) { cells = c }
 			if let c = b["cell"] as? Int, (1...512).contains(c) { cell = c }
+			if let s = b["short"] as? Int, (64...8192).contains(s) { short = s }
 		}
 		/// the largest size of a w x h picture, its shape kept, within the budget; never larger than it is
 		func fit(_ w: CGFloat, _ h: CGFloat) -> (Int, Int) {
 			guard w >= 1, h >= 1 else { return (max(1, Int(w)), max(1, Int(h))) }
 			let n = { (a: Int) in (a + cell - 1) / cell }, high = { (wide: Int) in max(1, Int((h * CGFloat(wide) / w + 1e-6).rounded(.down))) }
-			let f = min(1, CGFloat(edge) / max(w, h), (CGFloat(cells * cell * cell) / (w * h)).squareRoot())
+			let f = min(1, CGFloat(edge) / max(w, h), (CGFloat(cells * cell * cell) / (w * h)).squareRoot(), CGFloat(short ?? Int.max) / min(w, h))
 			var wide = max(1, Int((w * f + 1e-6).rounded(.down)))
-			while wide > 1 && (n(wide) * n(high(wide)) > cells || high(wide) > edge) { wide -= 1 }
+			while wide > 1 && (n(wide) * n(high(wide)) > cells || high(wide) > edge || min(wide, high(wide)) > short ?? Int.max) { wide -= 1 }
 			return (wide, high(wide))
 		}
 	}
