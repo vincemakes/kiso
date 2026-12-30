@@ -6,13 +6,15 @@ import { LockedError, nativeLockAdapter, type LockHandle } from "@vincemakes/kis
 import { Refusal } from "./files.js";
 import type { Remote } from "./remote.js";
 import type { Device } from "../shared/devices.js";
+import type { PhoneRow } from "./phones.js";
 
 /**
  * The page's sign-in. The command that starts the host opens the browser on `#c=<code>`: a one-time connect code that lives two
  * minutes. The page trades it once (`POST /auth/connect`) for a session cookie, `HttpOnly` and `SameSite=Strict`, named after the
  * port, and strips the fragment: the page never holds a long-lived secret, and a cookie (unlike page storage) is what Safari copies
- * into a web app added to the Dock. The host keeps the sessions in `$KISO_HOME/web.json` (mode 0600), as SHA-256 hashes only, and
- * reads the file again when it changes, so `kiso-web --revoke-sessions` reaches a host that is running. A cookie on 127.0.0.1 is
+ * into a web app added to the Dock. The host keeps the sessions in `$KISO_HOME/web.json` (mode 0600) as SHA-256 hashes; the same file
+ * holds the paired phones' notice keys and relay send secrets (phones.ts), which are live secrets, so it is on the model's protected
+ * list (agent.ts). The host reads the file again when it changes, so `kiso-web --revoke-sessions` reaches a host that is running. A cookie on 127.0.0.1 is
  * sent to every port of that host, so the cookie is never the whole guard: the Host and Origin checks stay on every request.
  *
  * Each session is one browser, listed and revoked on its own; the host ends the streams and requests of a session no longer kept (host.ts); a
@@ -28,6 +30,8 @@ const COOKIE_AGE_S = 365 * 86_400;
 /** a remote device signs in again after this, however much it is used */
 const REMOTE_AGE_S = 30 * 86_400;
 const REMOTE_COOKIE = "__Host-kiso_web";
+/** a phone's device session (ADR-0074 § 3): the app trades its secret again for the next */
+const PHONE_AGE_S = 86_400;
 /** wrong codes the remote address takes in two minutes before it takes none */
 const MAX_WRONG = 10;
 const MAX_SESSIONS = 50;
@@ -36,17 +40,20 @@ const SEEN_EVERY_MS = 300_000;
 /** how long an update waits for another process's: one takes milliseconds */
 const LOCK_WAIT_MS = 5_000;
 
-interface Session {
+export interface Session {
 	readonly hash: string;
 	readonly createdAt: number;
 	readonly name?: string;
 	readonly lastSeen?: number;
 	/** the remote address it was paired at; none: a browser on this computer */
 	readonly at?: string;
+	/** the paired phone (phones.ts) whose device session this is; it lasts a day */
+	readonly phone?: string;
 }
 
-interface WebFile {
+export interface WebFile {
 	readonly sessions?: readonly Session[];
+	readonly phones?: readonly PhoneRow[];
 }
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -54,10 +61,10 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 export const cookieName = (port: number): string => `kiso_web_${port}`;
 export const webFile = (home: string): string => join(home, "web.json");
 
-function readWeb(file: string): WebFile {
+export function readWeb(file: string): WebFile {
 	try {
 		const web = JSON.parse(readFileSync(file, "utf8")) as WebFile;
-		return { ...web, sessions: web.sessions!.filter((s) => typeof s.hash === "string") };
+		return { ...web, sessions: (web.sessions ?? []).filter((s) => typeof s.hash === "string") };
 	} catch {
 		// no file, or not one we wrote: nobody is signed in
 		return {};
@@ -76,16 +83,19 @@ function writeWeb(file: string, data: WebFile): void {
  *  old copy would bring a revoked session back. The lock is the session store's (ADR-0050): never taken from a live holder, a dead one's
  *  taken over by identity, possession asked again right before the write. `change` answers null to leave the file alone; it may be
  *  asked twice. Exported for the proof. */
-export async function updateSessions(file: string, change: (sessions: readonly Session[]) => readonly Session[] | null): Promise<void> {
+export const updateSessions = (file: string, change: (sessions: readonly Session[]) => readonly Session[] | null): Promise<void> =>
+	updateWeb(file, (web) => ((next) => (next === null ? null : { ...web, sessions: next }))(change(web.sessions ?? [])));
+
+/** The same step for the whole file: the sessions and the phone rows (phones.ts) change together. */
+export async function updateWeb(file: string, change: (web: WebFile) => WebFile | null): Promise<void> {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 	for (const deadline = Date.now() + LOCK_WAIT_MS; ; await new Promise((r) => setTimeout(r, 50))) {
 		let lock: LockHandle | undefined;
 		try {
 			lock = await nativeLockAdapter.acquire(`${file}.lock`, "sign-ins", () => undefined);
-			const web = readWeb(file);
-			const next = change(web.sessions ?? []);
+			const next = change(readWeb(file));
 			if (next === null) return;
-			if (lock.verify()) return writeWeb(file, { ...web, sessions: next });
+			if (lock.verify()) return writeWeb(file, next);
 			throw new LockedError("the sign-ins are being changed elsewhere");
 		} catch (error) {
 			if (!(error instanceof LockedError)) throw error;
@@ -100,13 +110,14 @@ export async function updateSessions(file: string, change: (sessions: readonly S
 /** Forget every session: each page signed in before must be opened again from the command. Returns how many were forgotten. */
 export async function revokeSessions(home: string): Promise<number> {
 	let count = 0;
-	await updateSessions(webFile(home), (sessions) => ((count = sessions.length), []));
+	await updateWeb(webFile(home), (web) => ((count = (web.sessions?.length ?? 0) + (web.phones?.length ?? 0)), { ...web, sessions: [], phones: [] }));
 	return count;
 }
 
 /** The name a session goes by in the list: a hash of its hash, so it neither signs anyone in nor tells what does. */
 const idOf = (s: Session): string => sha256(`device:${s.hash}`).slice(0, 16);
-const kept = (s: Session): boolean => typeof s.createdAt === "number" && Date.now() - s.createdAt < (s.at === undefined ? COOKIE_AGE_S : REMOTE_AGE_S) * 1000;
+const ageOf = (s: { readonly at?: string | undefined; readonly phone?: string | undefined }): number => (s.phone !== undefined ? PHONE_AGE_S : s.at === undefined ? COOKIE_AGE_S : REMOTE_AGE_S);
+const kept = (s: Session): boolean => typeof s.createdAt === "number" && Date.now() - s.createdAt < ageOf(s) * 1000;
 
 /** "Safari on macOS", from what the browser says of itself: two words of ours, never its own text. */
 function browserName(agent: string): string {
@@ -135,7 +146,7 @@ export class Auth {
 	}
 
 	/** The address a request was made to: the remote one's origin, or undefined for this computer (remote.ts let the request in). */
-	#at(req: Pick<IncomingMessage, "headers">): string | undefined {
+	at(req: Pick<IncomingMessage, "headers">): string | undefined {
 		return this.#remote !== undefined && req.headers.host === this.#remote.host ? this.#remote.origin : undefined;
 	}
 
@@ -150,26 +161,41 @@ export class Auth {
 
 	/** Trade a code for a new session: the Set-Cookie value, or null (unknown, used, expired, or made for the other address). */
 	async connect(code: unknown, req: Pick<IncomingMessage, "headers">): Promise<string | null> {
-		const at = this.#at(req);
+		const at = this.at(req);
+		return this.take(code, at) ? this.issue(at, browserName(req.headers["user-agent"] ?? "")) : null;
+	}
+
+	/** Use a code once (a phone's pairing takes the same codes): false when unknown, used, expired or made for the other address. */
+	take(code: unknown, at: string | undefined): boolean {
 		const now = Date.now();
 		if (at !== undefined && (this.#wrong = this.#wrong.filter((t) => now - t < CODE_TTL_MS)).length >= MAX_WRONG) throw new Refusal(429, "too many wrong codes: wait two minutes");
 		const key = typeof code === "string" && code.length <= 128 ? sha256(code) : "";
 		const made = this.#codes.get(key);
 		this.#codes.delete(key);
-		if (made === undefined || now - made.made > CODE_TTL_MS || made.at !== at) {
-			if (at !== undefined) this.#wrong = [...this.#wrong, now];
-			return null;
-		}
-		const agent = req.headers["user-agent"] ?? "";
+		if (made !== undefined && now - made.made <= CODE_TTL_MS && made.at === at) return true;
+		if (at !== undefined) this.#wrong = [...this.#wrong, now];
+		return false;
+	}
+
+	/** A new session at that address: its Set-Cookie value. `phone`: a phone's device session (phones.ts). */
+	async issue(at: string | undefined, name: string, phone?: string): Promise<string> {
+		const now = Date.now();
 		const session = randomBytes(32).toString("base64url");
-		await updateSessions(this.#file, (all) => [...all.filter(kept).slice(-(MAX_SESSIONS - 1)), { hash: sha256(session), createdAt: now, name: browserName(agent), lastSeen: now, ...(at === undefined ? {} : { at }) }]);
-		if (at !== undefined) return `${REMOTE_COOKIE}=${session}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${REMOTE_AGE_S}`;
-		return `${this.#cookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_AGE_S}`;
+		const made: Session = { hash: sha256(session), createdAt: now, name, lastSeen: now, ...(at === undefined ? {} : { at }), ...(phone === undefined ? {} : { phone }) };
+		// a phone keeps its newest session beside the new one (a request may still carry it) and never counts against the browsers
+		await updateSessions(this.#file, (all) => ((live) => [...live.filter((s) => s.phone === undefined).slice(phone === undefined ? -(MAX_SESSIONS - 1) : 0), ...live.filter((s) => s.phone !== undefined && s.phone !== phone), ...live.filter((s) => phone !== undefined && s.phone === phone).slice(-1), made])(all.filter(kept)));
+		const age = ageOf({ at, phone });
+		return at !== undefined ? `${REMOTE_COOKIE}=${session}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}` : `${this.#cookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`;
+	}
+
+	/** The phone a session belongs to, or undefined: a browser's. */
+	phoneOf(session: string): string | undefined {
+		return this.#kept().find((s) => s.hash === session)?.phone;
 	}
 
 	/** The session whose cookie the request carries, as `holds` takes it, or null: no cookie, or one revoked or too old. */
 	signedIn(req: Pick<IncomingMessage, "headers">): string | null {
-		const at = this.#at(req);
+		const at = this.at(req);
 		const name = at === undefined ? this.#cookie : REMOTE_COOKIE;
 		const given = (req.headers.cookie ?? "")
 			.split(";")
@@ -192,7 +218,7 @@ export class Auth {
 	/** The signed-in browsers, the latest first. */
 	list(req: Pick<IncomingMessage, "headers">): readonly Device[] {
 		const mine = this.signedIn(req);
-		return [...this.#kept()].reverse().map((s) => ({ id: idOf(s), name: s.name ?? null, createdAt: s.createdAt, lastSeen: s.lastSeen ?? null, current: s.hash === mine, ...(s.at === undefined ? {} : { at: s.at }) }));
+		return [...this.#kept()].filter((s) => s.phone === undefined).reverse().map((s) => ({ id: idOf(s), name: s.name ?? null, createdAt: s.createdAt, lastSeen: s.lastSeen ?? null, current: s.hash === mine, ...(s.at === undefined ? {} : { at: s.at }) }));
 	}
 
 	/** Forget one session; false when there is none by that id. */

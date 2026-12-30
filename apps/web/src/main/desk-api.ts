@@ -58,6 +58,8 @@ export interface DeskContext {
 	readonly devices: { readonly list: (req: IncomingMessage) => readonly Device[]; readonly revoke: (id: string) => Promise<boolean> };
 	/** with a remote address (ADR-0066): whether a request came through it, and a link that signs one device in there */
 	readonly remote?: { readonly away: (req: IncomingMessage) => boolean; readonly pair: () => string };
+	/** ADR-0074: the text a phone's pairing code carries; none where phones cannot pair */
+	readonly phonePair?: () => string;
 }
 
 /** What only this computer's own pages may ask: a key typed in, a window or an app opened here, a preview served here. Against
@@ -366,8 +368,9 @@ export async function deskApi(ctx: DeskContext, req: IncomingMessage, url: URL):
 				if (away) throw new Refusal(403, NOT_AWAY);
 				return json(200, { link: ctx.remote.pair() });
 			}
+			if (body["phone"] === true && ctx.phonePair !== undefined && !away) return json(200, { pair: ctx.phonePair() });
 			if (post && !(await ctx.devices.revoke(str(body["revoke"]) ?? ""))) return json(404, { error: "no such sign-in" });
-			return json(200, { devices: ctx.devices.list(req), ...(ctx.remote !== undefined && !away ? { pairs: true } : {}) });
+			return json(200, { devices: ctx.devices.list(req), ...(ctx.remote !== undefined && !away ? { pairs: true } : {}), ...(ctx.phonePair !== undefined && !away ? { phones: true } : {}) });
 		}
 		if (path === "/desk/login" && post) {
 			const b = await readJson(req);

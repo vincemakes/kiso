@@ -254,6 +254,11 @@ not another recalibration)
   request off is the same byte for byte; per app and conversation, Look or
   Use, asked in every mode; steps that may send, remove or pay asked first;
   documents opened as copies — PROPOSED, 2026-12-29
+- 0074 — Kiso for iPhone: pairing by a code read only inside Kiso, a
+  device secret traded for the browser's own cookie, notices sealed for one
+  phone through a relay that sees only ciphertext, Allow on a notice only
+  for a drawable shell command and held to the exact act; reverses parts of
+  0066 — PROPOSED, 2026-12-30
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

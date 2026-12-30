@@ -32,6 +32,9 @@
 	--ground: var(--solid);
 	--paper: light-dark(#fff, #212226);
 	--raise: light-dark(#fff, #2a2b30);
+	/* a QR code is dark on light in either theme: readers expect it */
+	--qr-paper: #fff;
+	--qr-ink: #000;
 	--sunk: light-dark(#f4f5f8, #2f3036);
 	--track: light-dark(#e9ebef, #3c3e45);
 	--key: light-dark(#fff, #44464e);

@@ -1,0 +1,11 @@
+// The values the owner sets once the Apple account is ready (apps/ios/README.md). Nothing here is a secret.
+
+// the App ID; the extension is KISO_BUNDLE_ID.notices
+KISO_BUNDLE_ID = dev.kiso.phone
+// the Apple team; empty builds for the Simulator only
+DEVELOPMENT_TEAM =
+// the notice relay (services/push-relay, not deployed yet), e.g. https:/$()/relay.example; empty pairs without notices
+KISO_RELAY_URL =
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1

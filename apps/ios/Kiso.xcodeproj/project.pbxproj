@@ -1,0 +1,469 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1A31134F56F765E98A5208B4 /* KisoNotices.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 86081438901D997A0AB153CB /* KisoNotices.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4FEDDF65B961EB3DF647F4B4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 176D41E15ED58160FF5794CC;
+			remoteInfo = KisoNotices;
+		};
+		C15C0A393F3C5A262E06A007 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7D1043473D55BFA90E8530D3;
+			remoteInfo = Kiso;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		060C35239F908B8E4EB554F4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1A31134F56F765E98A5208B4 /* KisoNotices.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		6D795F13C8C22E022040EE00 /* Kiso.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kiso.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		86081438901D997A0AB153CB /* KisoNotices.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KisoNotices.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		52B2AADC24FDB88E6CBCE16A /* KisoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KisoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		88CEAA489E5229503EE15E09 /* Kiso.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Kiso.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		493D717793F579FBC137FAC5 /* Kiso */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Kiso;
+			sourceTree = "<group>";
+		};
+		5CE2EC86D22529A10DE7B6B8 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		FD49E94016E1C2A95D2E07BB /* NoticeService */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = NoticeService;
+			sourceTree = "<group>";
+		};
+		44D45468CF3A4EAF1E641B4C /* KisoTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = KisoTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		10D96045B3E45AC508E86541 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9EA39451749FC45A517B32CD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A6E15395A9B608D8AB2E8F6F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		B28B7AF69320201D1CF206EB = {
+			isa = PBXGroup;
+			children = (
+				493D717793F579FBC137FAC5 /* Kiso */,
+				5CE2EC86D22529A10DE7B6B8 /* Shared */,
+				FD49E94016E1C2A95D2E07BB /* NoticeService */,
+				44D45468CF3A4EAF1E641B4C /* KisoTests */,
+				DFBA7AADE0868074C2861C98 /* Config */,
+				FBDC4F23F93125BBEEAE800C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		DFBA7AADE0868074C2861C98 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				88CEAA489E5229503EE15E09 /* Kiso.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		FBDC4F23F93125BBEEAE800C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6D795F13C8C22E022040EE00 /* Kiso.app */,
+				86081438901D997A0AB153CB /* KisoNotices.appex */,
+				52B2AADC24FDB88E6CBCE16A /* KisoTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7D1043473D55BFA90E8530D3 /* Kiso */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7FF9E9FFFC5257B58665EDE9 /* Build configuration list for PBXNativeTarget "Kiso" */;
+			buildPhases = (
+				35E9DEDDABD21680D544BFFC /* Sources */,
+				10D96045B3E45AC508E86541 /* Frameworks */,
+				050C1F942AFEF7DB7B604C9C /* Resources */,
+				060C35239F908B8E4EB554F4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2B4CFDD0FB4C01CC639843CA /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				493D717793F579FBC137FAC5 /* Kiso */,
+				5CE2EC86D22529A10DE7B6B8 /* Shared */,
+			);
+			name = Kiso;
+			productName = Kiso;
+			productReference = 6D795F13C8C22E022040EE00;
+			productType = "com.apple.product-type.application";
+		};
+		176D41E15ED58160FF5794CC /* KisoNotices */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 776CD34F4F9AE5828E1C77BB /* Build configuration list for PBXNativeTarget "KisoNotices" */;
+			buildPhases = (
+				1691FFF90ABB086E71E55759 /* Sources */,
+				9EA39451749FC45A517B32CD /* Frameworks */,
+				8F2CBD32E19D48E162A7E9AB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				FD49E94016E1C2A95D2E07BB /* NoticeService */,
+				5CE2EC86D22529A10DE7B6B8 /* Shared */,
+			);
+			name = KisoNotices;
+			productName = KisoNotices;
+			productReference = 86081438901D997A0AB153CB;
+			productType = "com.apple.product-type.app-extension";
+		};
+		04D13FD0AA6F0197CF2C9990 /* KisoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 017921776E38CA1C2A03BC88 /* Build configuration list for PBXNativeTarget "KisoTests" */;
+			buildPhases = (
+				FBCB50F2E9F58E012AB76E3D /* Sources */,
+				A6E15395A9B608D8AB2E8F6F /* Frameworks */,
+				D476D40D976DC807851F28C8 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CFEA4CCED3C737A78C00D32C /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				44D45468CF3A4EAF1E641B4C /* KisoTests */,
+			);
+			name = KisoTests;
+			productName = KisoTests;
+			productReference = 52B2AADC24FDB88E6CBCE16A;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = FB9E4E686C2872EF716F18BC /* Build configuration list for PBXProject "Kiso" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = B28B7AF69320201D1CF206EB;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FBDC4F23F93125BBEEAE800C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7D1043473D55BFA90E8530D3 /* Kiso */,
+				176D41E15ED58160FF5794CC /* KisoNotices */,
+				04D13FD0AA6F0197CF2C9990 /* KisoTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		050C1F942AFEF7DB7B604C9C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8F2CBD32E19D48E162A7E9AB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D476D40D976DC807851F28C8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		35E9DEDDABD21680D544BFFC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1691FFF90ABB086E71E55759 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FBCB50F2E9F58E012AB76E3D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2B4CFDD0FB4C01CC639843CA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 176D41E15ED58160FF5794CC /* KisoNotices */;
+			targetProxy = 4FEDDF65B961EB3DF647F4B4 /* PBXContainerItemProxy */;
+		};
+		CFEA4CCED3C737A78C00D32C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7D1043473D55BFA90E8530D3 /* Kiso */;
+			targetProxy = C15C0A393F3C5A262E06A007 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		5E8ACABCCBE1DB5D311988C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F84FD35CA8548076F2B51EDF /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		9303EFBCAFCD82C17933C9EB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/Kiso.entitlements;
+				INFOPLIST_FILE = "Config/Kiso-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KISO_BUNDLE_ID)";
+				PRODUCT_NAME = Kiso;
+			};
+			name = Debug;
+		};
+		0F8B4C7FB77C768D3A78A504 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/Kiso.entitlements;
+				INFOPLIST_FILE = "Config/Kiso-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KISO_BUNDLE_ID)";
+				PRODUCT_NAME = Kiso;
+			};
+			name = Release;
+		};
+		2539B21F1450F066B08C4D97 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Notices.entitlements;
+				INFOPLIST_FILE = "Config/Notices-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KISO_BUNDLE_ID).notices";
+				PRODUCT_NAME = KisoNotices;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		A54D1F0EAA9C0DA30C89BD94 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Notices.entitlements;
+				INFOPLIST_FILE = "Config/Notices-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KISO_BUNDLE_ID).notices";
+				PRODUCT_NAME = KisoNotices;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		1DAA2CFFBF6E2812445B9A1F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KISO_BUNDLE_ID).tests";
+				PRODUCT_NAME = KisoTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Kiso.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Kiso";
+			};
+			name = Debug;
+		};
+		30C48ACA9D3ED5BF1ECACF5C /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 88CEAA489E5229503EE15E09 /* Kiso.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KISO_BUNDLE_ID).tests";
+				PRODUCT_NAME = KisoTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Kiso.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Kiso";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		FB9E4E686C2872EF716F18BC /* Build configuration list for PBXProject "Kiso" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5E8ACABCCBE1DB5D311988C9 /* Debug */,
+				F84FD35CA8548076F2B51EDF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7FF9E9FFFC5257B58665EDE9 /* Build configuration list for PBXNativeTarget "Kiso" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9303EFBCAFCD82C17933C9EB /* Debug */,
+				0F8B4C7FB77C768D3A78A504 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		776CD34F4F9AE5828E1C77BB /* Build configuration list for PBXNativeTarget "KisoNotices" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2539B21F1450F066B08C4D97 /* Debug */,
+				A54D1F0EAA9C0DA30C89BD94 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		017921776E38CA1C2A03BC88 /* Build configuration list for PBXNativeTarget "KisoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1DAA2CFFBF6E2812445B9A1F /* Debug */,
+				30C48ACA9D3ED5BF1ECACF5C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

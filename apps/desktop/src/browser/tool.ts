@@ -24,7 +24,7 @@ export const PARAMETERS = {
 		key: { type: "string", description: "the key `press` presses, as `Enter`, `Tab` or `Shift+Tab`; into `target` when given" },
 		by: { type: "integer", description: "pixels the `scroll` action goes down, or up when negative; over `target` when given" },
 		width: { type: "integer", minimum: 320, maximum: 1920, description: "the page's width, 320 to 1920. 390 shows a phone's layout. When not given: 1280 for `open`, the page's last width for `look`" },
-		scroll: { type: "integer", minimum: 0, description: "how far down the page the picture starts, in pixels; 0 when not given" },
+		scroll: { type: "integer", minimum: 0, description: "how far down the page the picture starts, in pixels; when not given, 0 for `open` and where the page stands for `look`" },
 		picture: { type: "boolean", description: "`false` leaves the picture out" },
 		expression: { type: "string", description: "JavaScript; its JSON value comes back, 8 KB at most, within 5 s" },
 	},
@@ -164,7 +164,7 @@ export class BrowserTools {
 			if (wrong !== null) return wrong;
 			const seal = toAsk.get(ctx.callId ?? "");
 			const allowed = toAsk.delete(ctx.callId ?? "");
-			const view: View = { ...(input.width !== undefined ? { width: input.width } : {}), scroll: input.scroll ?? 0, picture: input.picture !== false };
+			const view: View = { ...(input.width !== undefined ? { width: input.width } : {}), ...(input.scroll !== undefined || input.action === "open" ? { scroll: input.scroll ?? 0 } : {}), picture: input.picture !== false };
 			if (input.action === "open") {
 				const target = input.target!.trim();
 				const address = addressOf(target);
