@@ -692,11 +692,13 @@ a = App(); r = run(a, "Swift")
 expect(r.taken && r.back() == nil && a.focus == "Swift", "nothing focused before: left, and nothing said")
 a = App(); a.focus = "Name"; a.slow = ["Swift"]; r = run(a, "Swift"); a.focus = "Swift"; a.refuses = ["Name"]
 expect(!r.taken && r.took && r.back() == "moved" && a.takes == 2, "taken but not read focused, then moved late: not taken, the earlier field asked back, moved said")
+a = App(); a.focus = "Name"; a.slow = ["Swift"]; r = run(a, "Swift")
+expect(!r.taken && r.back() == "moved" && a.takes == 2 && a.focus == "Name", "not read focused: where the focus ends cannot be known (Kiso Proof N's N Slow took it 0.7 s late), so moved, though the earlier field reads it now")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 8, out);
+	assert.equal(out.trim().split("\n").length, 9, out);
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), type = readFileSync(join(helper, "Type.swift"), "utf8");
 	assert.match(act, /guard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: the gate first (the person's hand), then the focus");
 	assert.match(act, /let back = focus\.back\(\)[\s\S]*focus\.taken && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
