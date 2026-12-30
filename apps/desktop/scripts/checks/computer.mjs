@@ -124,7 +124,7 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 });
 
 test("the lab's switches are compiled only into the lab's engine: every lab word in the helper's sources stands inside #if KISO_LAB", () => {
-	const words = [/"typist"/, /"nocheck"/, /"selftest"/, /"askpost"/, /"uncovered"/, /kiso-lab/, /LabTypist/, /cghidEventTap/, /\bLab\./, /enum Lab\b/];
+	const words = [/"typist"/, /"webprobe"/, /"nocheck"/, /"selftest"/, /"askpost"/, /"uncovered"/, /kiso-lab/, /LabTypist/, /cghidEventTap/, /\bLab\./, /enum Lab\b/];
 	for (const f of readdirSync(helper).filter((x) => x.endsWith(".swift"))) {
 		// what is left outside the lab's blocks: from #if KISO_LAB to its #else or #endif
 		const outside = readFileSync(join(helper, f), "utf8").replace(/#if KISO_LAB[\s\S]*?(#else|#endif)/g, "$1");
@@ -649,14 +649,32 @@ exit(failed == 0 ? 0 : 1)
 });
 test("the engine's Chromium fields: only a real input or textarea is written, the text spliced in, done only once it holds", () => {
 	const { out, status } = compiled(`${expectations}
-// 1. a contenteditable shows the roles of a field: only Chromium's bounds for a range prove a real <input> or <textarea>
+// 1. a contenteditable shows the roles of a field: only Chromium's bounds for a range prove a real <input> or <textarea>.
+// Read in -[BrowserAccessibilityCocoa frameForRange:] (CGRectNull unless IsText() || IsAtomicTextField(), and AXBoundsForRange answers
+// nil for CGRectNull) and AXNodeData::IsAtomicTextField() (a text field role and not kNonAtomicTextFieldRoot), the same at the tags
+// 120.0.6099.338, 126.0.6478.270, 132.0.6834.245, 138.0.7204.310, 144.0.7559.264 and 156.0.8078.129 (Electron 45.7.0): a contenteditable
+// root answers nil at every one. ChromeAXNodeId is in AXPlatformNodeCocoa's attributes of every role at all six.
 expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a contenteditable shown as a text area is never written")
 expect(Web.plan(role: "AXTextField", atomic: false, value: "", count: 0, range: CFRange(location: 0, length: 0), whole: false, text: "x").value == nil, "an empty contenteditable shown as a text field is not written either")
 expect(Web.plan(role: "AXGroup", atomic: true, value: "a", count: 1, range: CFRange(location: 1, length: 0), whole: false, text: "x").cause == "not_a_text_field", "only a text field or a text area")
 // 2. set writes the value too: the same guard
 expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: nil, whole: true, text: "gone").cause == "not_atomic", "set never replaces a contenteditable")
 expect(Web.plan(role: "AXTextField", atomic: true, value: "old", count: 3, range: nil, whole: true, text: "new").value == "new", "set on a real field: the whole value")
-// 3. only Chromium's content takes this route: anything else keeps the present one
+// a read-only or disabled field is not written: nothing sent, in the words set already uses
+expect(Web.plan(role: "AXTextField", atomic: true, settable: false, value: "kept", count: 4, range: CFRange(location: 4, length: 0), whole: false, text: "x").cause == "value_not_settable", "a read-only input: its value is not settable")
+expect(Web.plan(role: "AXTextField", atomic: true, settable: false, value: "kept", count: 4, range: nil, whole: true, text: "x").cause == "value_not_settable", "a disabled input: set refused the same way")
+// an atomic combo box (<input role=combobox>, a datalist) and a number field are written; a contenteditable combo box is not
+expect(Web.plan(role: "AXComboBox", atomic: true, value: "sea", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "rch").value == "search", "an atomic combo box is written")
+expect(Web.plan(role: "AXComboBox", atomic: false, value: "doc", count: 3, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a non-atomic combo box is refused")
+expect(Web.plan(role: "AXIncrementor", atomic: true, value: "12", count: 2, range: CFRange(location: 2, length: 0), whole: false, text: "3").value == "123", "a number field is written")
+// the same text over the same selection, or a set to the value already there: a write would prove nothing, nothing is claimed
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: CFRange(location: 0, length: 3), whole: false, text: "abc").cause == "same_value", "the selection replaced by the same text: not typed")
+expect(Web.plan(role: "AXTextField", atomic: true, value: "abc", count: 3, range: nil, whole: true, text: "abc").cause == "same_value", "set to the value already there: not set")
+// 3. only Chromium's web content takes this route, and in it only text roles or what is editable; anything else keeps the present one
+expect(Web.takes(role: "AXTextField", chromium: true, inWeb: true, editable: true) && Web.takes(role: "AXGroup", chromium: true, inWeb: true, editable: true), "a web field, and any editable web element (it may be a contenteditable)")
+expect(!Web.takes(role: "AXSlider", chromium: true, inWeb: true, editable: false) && !Web.takes(role: "AXDateTimeArea", chromium: true, inWeb: true, editable: false), "a slider or a date in a page: the present route")
+expect(!Web.takes(role: "AXTextField", chromium: true, inWeb: false, editable: true), "Chromium's own views, outside a page: the present route")
+expect(!Web.takes(role: "AXTextField", chromium: false, inWeb: true, editable: true), "WebKit's fields: the present route until measured")
 expect(Web.put(Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "", name: "", value: "", enabled: true), frame: .zero), text: "x", whole: false, gate: Gate()) == nil, "an element that is not Chromium's: not this route")
 // 4. done only when the new value holds: two equal reads at least 150 ms apart
 let heldFrom = Date()
@@ -689,12 +707,18 @@ let focusFrom = Date()
 expect(AX.reads(0.5) { Date().timeIntervalSince(focusFrom) > 0.2 }, "a focus that reads back 200 ms later: proven")
 let neverFrom = Date()
 expect(!AX.reads(0.5) { false } && Date().timeIntervalSince(neverFrom) < 0.7, "a focus that never reads back: not proven, within about 0.5 s")
+// 4. a web password field: type and set refused before this route
+let secret = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: .zero)
+expect(Type.type(secret, text: "pw", window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field" && Act.set(secret, value: "pw", replaceWhole: true, window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field", "a password field: type and set refused, nothing read")
 let r = Web.refused("not_atomic")
 expect(r["why"] as? String == "events_not_proven" && r["cause"] as? String == "not_atomic" && r["result"] as? String == "not_sent", "a refusal in approved words, its cause kept, nothing sent")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 28, out);
+	assert.equal(out.trim().split("\n").length, 40, out);
+	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
+	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
+	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");
 	for (const f of ["Type.swift", "Act.swift"]) assert.match(readFileSync(join(helper, f), "utf8"), /Web\.put\(/, `${f} sends a Chromium field by its value`);
 });

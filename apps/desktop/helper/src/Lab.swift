@@ -30,6 +30,7 @@ enum Lab {
 		if let t = proof.first(where: { $0.hasPrefix("typist") }) { return LabTypist.start(Int(t.dropFirst(6)) ?? 200) }   // typist<N>: N letters
 		if proof.contains("warmed") { return ["ok": true, "warmed": warmed] }   // what the last warm-up saw; nothing sent
 		if proof.contains("chained") { return ["ok": true, "chain": chain] }   // what the last point found, element and parents; nothing sent
+		if proof.contains("webprobe") { return ["ok": true, "fields": webProbe(page.window)] }   // each field's facts for the web route; nothing sent
 		if proof.contains("statewatch") { watch(page) }   // and the call goes on as it would
 		// how long the focus record is given before a point's events: wait<ms> in the proof, else as shipped
 		warm = proof.contains("warm")
@@ -47,6 +48,24 @@ enum Lab {
 }
 
 extension Lab {
+	/// Every text-role or editable element of the window, with what the web route reads of it before a write: read only.
+	static func webProbe(_ window: AXUIElement) -> [[String: Any]] {
+		var out: [[String: Any]] = [], todo: [(AXUIElement, Int)] = [(window, 0)], seen = 0
+		while let (e, d) = todo.popLast(), seen < 3000 {
+			seen += 1
+			let role = AX.get(e, kAXRoleAttribute).0 as? String ?? "", n = Web.names(e)
+			if ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor"].contains(role) || n.contains("AXEditableAncestor") {
+				let v = AX.get(e, kAXValueAttribute).0
+				out.append(["role": role, "label": AX.get(e, kAXDescriptionAttribute).0 as? String ?? AX.get(e, kAXTitleAttribute).0 as? String ?? "",
+					"chromium": n.contains("ChromeAXNodeId"), "editable": n.contains("AXEditableAncestor"), "in_web": Web.inWeb(e), "atomic": Web.atomic(e),
+					"settable": AX.settable(e, kAXValueAttribute), "count": (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue ?? -1,
+					"value_type": v.map { String(describing: type(of: $0)) } ?? "none", "value_len": ((v as? String) as NSString?)?.length ?? -1])
+			}
+			if d < 40, let kids = AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] { todo += kids.map { ($0, d + 1) } }
+		}
+		return out
+	}
+
 	/// For 2.5 s, every 30 ms, what Accessibility and AppKit say of the page's app and window, and any menu it shows, one line
 	/// each to ~/kiso-bench/numstate.log: read only, while the call goes on.
 	static func watch(_ page: Page) {

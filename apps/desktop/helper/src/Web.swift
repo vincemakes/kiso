@@ -10,10 +10,25 @@ import Foundation
 
 enum Web {
 	/// Chromium's content: an attribute only Chromium has.
-	static func chromium(_ e: AXUIElement) -> Bool {
+	static func names(_ e: AXUIElement) -> [String] {
 		var names: CFArray?
-		guard AXUIElementCopyAttributeNames(e, &names) == .success, let n = names as? [String] else { return false }
-		return n.contains("ChromeAXNodeId")
+		return AXUIElementCopyAttributeNames(e, &names) == .success ? names as? [String] ?? [] : []
+	}
+	/// Inside a web page: Chromium's own views (not web content) carry ChromeAXNodeId too, and keep the present route.
+	static func inWeb(_ e: AXUIElement) -> Bool {
+		var at: AXUIElement? = e
+		for _ in 0..<40 {
+			guard let here = at else { return false }
+			if AX.get(here, kAXRoleAttribute).0 as? String == "AXWebArea" { return true }
+			at = AX.element(AX.get(here, kAXParentAttribute).0)
+		}
+		return false
+	}
+	/// Whether this route takes the element: Chromium's web content (ChromeAXNodeId, only Chromium has it), and a text role or anything
+	/// editable (Chromium lists AXEditableAncestor only for those), since a contenteditable may show any role. Everything else (a
+	/// slider, a date, a check box, Chromium's own views, WebKit, native apps) keeps the present route.
+	static func takes(role: String, chromium: Bool, inWeb: Bool, editable: Bool) -> Bool {
+		chromium && inWeb && (["AXTextField", "AXTextArea", "AXComboBox"].contains(role) || editable)
 	}
 
 	/// A real input or textarea: a range's bounds, which Chromium gives only in one (or in text).
@@ -28,17 +43,19 @@ enum Web {
 
 	/// The value to write, or why nothing may be. `whole`: the text replaces the value (set); else it goes in at the selection, whose
 	/// edges must fall between characters (UTF-16, as Accessibility counts), and the value must be read whole.
-	static func plan(role: String, atomic: Bool, value: String?, count: Int?, range: CFRange?, whole: Bool, text: String) -> (value: String?, cause: String?) {
-		guard ["AXTextField", "AXTextArea"].contains(role) else { return (nil, "not_a_text_field") }
+	static func plan(role: String, atomic: Bool, settable: Bool = true, value: String?, count: Int?, range: CFRange?, whole: Bool, text: String) -> (value: String?, cause: String?) {
+		// a combo box (<input role=combobox>, a datalist) and a number field (an incrementor) are atomic fields too, when proven
+		guard ["AXTextField", "AXTextArea", "AXComboBox", "AXIncrementor"].contains(role) else { return (nil, "not_a_text_field") }
 		guard atomic else { return (nil, "not_atomic") }
+		guard settable else { return (nil, "value_not_settable") }
 		guard let value, let count, count == (value as NSString).length else { return (nil, "value_cut") }
-		if whole { return (text, nil) }
-		guard let range, let out = Type.replaced(value, range, with: text), edge(value, range.location), edge(value, range.location + range.length) else { return (nil, "no_selection") }
-		return (out, nil)
+		guard let out = whole ? text : range.flatMap({ r in edge(value, r.location) && edge(value, r.location + r.length) ? Type.replaced(value, r, with: text) : nil }) else { return (nil, "no_selection") }
+		// the field already reads so: a write would prove nothing, and nothing is claimed of it
+		return out == value ? (nil, "same_value") : (out, nil)
 	}
 	static func edge(_ value: String, _ at: Int) -> Bool {
 		let ns = value as NSString
-		return at == ns.length || ns.rangeOfComposedCharacterSequence(at: at).location == at
+		return at >= 0 && at <= ns.length && (at == ns.length || ns.rangeOfComposedCharacterSequence(at: at).location == at)
 	}
 
 	/// What stops the write just before it: the value changed since it was read, the person at the keyboard or mouse, or this app in
@@ -70,11 +87,17 @@ enum Web {
 
 	/// Type (`whole` false) or set in a field of Chromium's; nil when the element is not Chromium's, which keeps the present route.
 	static func put(_ held: Held, text: String, whole: Bool, gate: Gate) -> [String: Any]? {
-		let e = held.element
-		guard chromium(e) else { return nil }
+		let e = held.element, n = names(e)
+		guard takes(role: held.fields.role, chromium: n.contains("ChromeAXNodeId"), inWeb: inWeb(e), editable: n.contains("AXEditableAncestor")) else { return nil }
 		let v = AX.get(e, kAXValueAttribute).0 as? String, r = Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0)
-		let p = plan(role: held.fields.role, atomic: atomic(e), value: v, count: (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue, range: r, whole: whole, text: text)
-		guard let new = p.value, let old = v else { return refused(p.cause ?? "no_value") }
+		let p = plan(role: held.fields.role, atomic: atomic(e), settable: AX.settable(e, kAXValueAttribute), value: v, count: (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue, range: r, whole: whole, text: text)
+		guard let new = p.value, let old = v else {
+			switch p.cause {
+			case "value_not_settable": return Act.fail("NO_ROUTE", ["why": "value_not_settable"])
+			case "same_value": return Act.fail("NO_EFFECT", ["why": "same_value", "result": "not_sent"])
+			default: return refused(p.cause ?? "no_value")
+			}
+		}
 		var pid: pid_t = 0
 		AXUIElementGetPid(e, &pid)
 		if !Point.pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
