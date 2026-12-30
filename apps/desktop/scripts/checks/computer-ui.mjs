@@ -117,6 +117,12 @@ expect(!took(top: 42, click: 12.5, inside: false) && !took(click: 12.5, inside: 
 expect(!took(fronted: nil, key: 12.5), "when it came to the front is not known: not taken")
 expect(took(fronted: 2, checked: 9, key: 10) && !took(fronted: 2, checked: 11, key: 10) && !took(fronted: 2, key: 10.5), "a slow typist: a key since the page's last check counts; one judged already does not; with no check, the last 2 s")
 expect(!took(front: 8, key: 12.5) && !took(top: 42, key: 12.5), "another app in front, or another window of it: not taken")
+// a press on the bar is no work in the window: giving back stamps the last check of every page of the window (the bar may lie in
+// a window that fills the screen); an app in front since before the helper started came there at the helper's start
+Seam.held(40, 1, 400, "w"); Seam.held(41, 1, 400, "w"); o.set(40, .human)
+let given = ProcessInfo.processInfo.systemUptime; o.set(41, .agent)
+expect((Hand.last(40) ?? 0) >= given && (Hand.last(41) ?? 0) >= given, "Return control stamps each page of the window: its own press takes nothing back")
+expect(Hand.frontTime(99_999) != nil && Hand.frontTime(99_999)! <= ProcessInfo.processInfo.systemUptime, "an app in front before the helper started came there at the helper's start")
 Hand.now = { _, _, w in w == 300 }
 Seam.held(30, 1, 300, "w"); Seam.held(31, 1, 301, "w")
 let mine = h.arrive(["call": "type", "page": 30, "conversation": "w"])!, theirs = h.arrive(["call": "set", "page": 31, "conversation": "w"])!
@@ -134,7 +140,7 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 43, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 45, run.stdout);
 		// one check for every write, in the gate every send claims; an AX write waits for no one working elsewhere
 		assert.match(readFileSync(join(helper, "Workers.swift"), "utf8"), /func claim\(\) -> Bool \{[^\n]*Seam\.hand\(page\)/, "the gate asks the person's hand before each send");
 		assert.doesNotMatch(readFileSync(join(helper, "Web.swift"), "utf8"), /Point\.pause\(\)/, "a web field's write waits for no one");

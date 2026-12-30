@@ -835,14 +835,18 @@ expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: [5]) == 1
 expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: [5, 6]) == nil, "and none new: none")
 expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: nil) == nil, "and nothing known of before: none")
 expect(Doc.pick(want: want, docs: [other, nil], numbers: [5, 6], before: [5]) == nil, "an app that does say its documents, and not this one: none")
+// never the focused window: a document that names no file is none; a try that finds none notes nothing, as main tries again
+func none(_ r: Result<(AXUIElement, Int?)?, AXFailure>) -> Bool { if case .success(nil) = r { return true }; return false }
+expect(none(Doc.window(getpid(), "not a path", within: 0)) && none(Doc.window(getpid(), 5, within: 0)), "a document that is no path: none, not the focused window")
+expect(Doc.noted(getpid()) == nil, "and nothing noted of the app's windows")
 try? FileManager.default.removeItem(atPath: d)
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 11, out);
+	assert.equal(out.trim().split("\n").length, 13, out);
 	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
-	assert.match(calls, /Doc\.window\(pid, req\["document"\] as\? String/, "open takes the document's window");
+	assert.match(calls, /Doc\.window\(pid, req\["document"\], within:/, "open takes the document's window");
 	assert.match(calls, /err\("NO_WINDOW", req\["document"\] == nil \? \[:\] : \["why": "document"\]\)/, "and says when none shows it");
 	assert.match(calls, /Doc\.by\(w\.0, req\["document"\], pid\)/, "and how the window was found");
 });
