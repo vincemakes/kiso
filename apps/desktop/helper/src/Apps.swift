@@ -35,6 +35,17 @@ enum Apps {
 	}
 
 	/// The process runs, and its code is validly signed under this identifier: read from the code itself, never from AppKit's list.
+	/// The language the app shows: its localization macOS picks under the app's own languages (else the Mac's), in BCP 47, for main
+	/// to ask before a named click in an app that shows neither English nor Chinese; none when the app has no localization of its own.
+	static func language(_ app: NSRunningApplication) -> [String: Any] {
+		guard let url = app.bundleURL, let b = Bundle(url: url), let id = app.bundleIdentifier else { return [:] }
+		let own = CFPreferencesCopyAppValue("AppleLanguages" as CFString, id as CFString) as? [String]
+		return language(localizations: b.localizations, preferences: own).map { ["language": $0] } ?? [:]
+	}
+	static func language(localizations: [String], preferences: [String]?) -> String? {
+		let l = localizations.filter { $0 != "Base" }
+		return l.isEmpty ? nil : Bundle.preferredLocalizations(from: l, forPreferences: preferences).first.map(Locale.canonicalLanguageIdentifier(from:))
+	}
 	static func signedAs(_ pid: pid_t, _ bundleId: String) -> Bool {
 		guard kill(pid, 0) == 0, let code = Code.running(pid: pid), Code.valid(code) else { return false }
 		return Code.identifier(Code.info(code)) == bundleId

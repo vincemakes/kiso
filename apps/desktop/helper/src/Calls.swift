@@ -255,7 +255,7 @@ final class Helper {
 				Seam.held(id, pid, w.1, conversation)
 				// held first, then asked: a stop that came meanwhile cancelled the gate before it settled the conversation's pages
 				if gate?.isCancelled == true { locked { pages[id] = nil }; Seam.dropped(id); return Act.notSent }
-				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)].merging(Doc.by(w.0, req["document"], pid)) { $1 }
+				return ["ok": true, "page": id, "window_id": w.1 ?? NSNull(), "document": Look.document(w.0)].merging(Doc.by(w.0, req["document"], pid)) { $1 }.merging(Apps.language(app)) { $1 }
 			}
 		}
 	}
