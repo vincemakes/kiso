@@ -8,7 +8,7 @@ import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf, notDocument } from "./documents.js";
 import { foreign, keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
-import { fitFor, type Fit } from "./fit.js";
+import { budgetFor, type Budget } from "./fit.js";
 import { adhocNo, away, line, marked, REFUSED, rebuilt, notCopy, notCopyHere, unmarked } from "./lines.js";
 import type { Answer, HelperLink } from "./helper.js";
 
@@ -251,7 +251,7 @@ export class ComputerUse {
 		if (page === undefined || page.work !== work) return no(`There is no page ${id}: \`open\` the app first.`);
 		const helperPage = Number(id.slice(1));
 		if (action === "close") return this.#pages.delete(id), await this.#call({ call: "close", conversation: work, page: helperPage }), { text: `Page ${id} closed; ${page.app} goes on.` };
-		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call, fitFor(call.model));
+		if (action === "look") return this.#look(work, id, call.input["picture"] !== false, call.call, budgetFor(call.model));
 		if (call.tier === "plan") return no("Nothing was done: plan mode only looks.");
 		// a point that hit a row is sent as a click on it, by index: the helper checks that row against the snapshot
 		const sent = need.hit === undefined ? call.input : { ...call.input, target: `e${need.hit}`, x: undefined, y: undefined };
@@ -335,13 +335,13 @@ export class ComputerUse {
 		if (copy !== undefined && a["found_by"] !== "new_window" && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
 		const id = `a${String(a["page"])}`;
 		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", foreign: foreign(typeof a["language"] === "string" ? a["language"] : this.#o.languages?.()[0]), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
-		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call, fitFor(call.model));
+		const looked = await this.#look(work, id, call.input["picture"] !== false, call.call, budgetFor(call.model));
 		return copy === undefined || doc === undefined || "refused" in doc ? looked : { ...looked, text: `A copy of ${doc.full} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
 	}
 
-	async #look(work: string, id: string, picture: boolean, call?: string, fit?: Fit): Promise<BrowserReply> {
+	async #look(work: string, id: string, picture: boolean, call?: string, budget?: Budget): Promise<BrowserReply> {
 		const page = this.#pages.get(id)!;
-		const a = await this.#call({ call: "look", conversation: work, page: Number(id.slice(1)), picture, ...(fit !== undefined ? { fit } : {}) });
+		const a = await this.#call({ call: "look", conversation: work, page: Number(id.slice(1)), picture, ...(budget !== undefined ? { budget } : {}) });
 		if (!a.ok) return said(a);
 		page.rows = a["rows"] as Row[];
 		page.snapshot = String(a["snapshot"]);

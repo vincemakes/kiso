@@ -8,8 +8,9 @@ const FIELD = /^AX(TextField|TextArea|ComboBox|SearchField)$/;
 const DOCUMENT = /\b(save|close|quit|replace|overwrite|revert|erase|empty|share|upload)\b|\u4fdd\u5b58|\u5173\u95ed|\u66ff\u6362|\u8986\u76d6|\u8fd8\u539f|\u6e05\u7a7a|\u5171\u4eab|\u5206\u4eab|\u4e0a\u4f20/i;
 /** names that may lose work or cannot be undone, which stakes.ts (the browser's too) does not hold: for apps only, the Chinese as escapes */
 const MORE = /\b(discard|don['\u2019]t save|do not save|move to trash|empty trash|erase|reset|clear (history|all|data)|uninstall|revoke|block|leave|end (meeting|call|for all))\b|\u653e\u5f03|\u4e0d\u4fdd\u5b58|\u5e9f\u7eb8\u7bd3|\u62b9\u6389|\u91cd\u7f6e|\u6e05\u9664\u5386\u53f2|\u6e05\u9664\u5168\u90e8|\u5168\u90e8\u6e05\u9664|\u6e05\u9664\u6570\u636e|\u5378\u8f7d|\u540a\u9500|\u5c4f\u853d|\u62c9\u9ed1|\u79bb\u5f00|\u7ed3\u675f\u4f1a\u8bae|\u7ed3\u675f\u901a\u8bdd/i;
-/** an app that shows a language whose names Kiso cannot judge (the helper's `language`, else the Mac's first) */
-export const foreign = (language: string | undefined): boolean => language !== undefined && !/^(en|zh)([-_]|$)/i.test(language);
+/** an app that shows a language whose names Kiso cannot judge (the helper's `language`, the bundle's own spelling as "en_GB",
+ *  "English" or "zh-Hans"; else the Mac's first) */
+export const foreign = (language: string | undefined): boolean => language !== undefined && !/^(en|english|zh|chinese)([-_]|$)/i.test(language);
 const FOREIGN = "Kiso reads only English and Chinese names, and this app shows another language";
 /** What stakes.ts reads of a target, from its outline entry: an app has no forms, so nothing submits one. */
 export const factsOf = (r: Row | undefined, words = r?.label ?? ""): Facts => ({ form: null, submits: false, words, field: FIELD.test(r?.role ?? ""), multi: r?.role === "AXTextArea", link: r?.role === "AXLink", search: r?.role === "AXSearchField", filled: r?.password === true ? "password" : "", sends: "", card: false });

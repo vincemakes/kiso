@@ -610,7 +610,7 @@ test("an app that shows neither English nor Chinese: every step judged by a name
 	await unasked.step({ action: "open", app: "Numbers" });
 	const r = await unasked.use.answer("w", { op: "run", input: { action: "click", page: "a7", snapshot: "s-1", target: "e3" }, tier: "default" });
 	assert.equal(r.text, `Nothing was done: ${why}, and nobody was asked. Look again: it is asked then.`, "what the model reads");
-	for (const [app, mac, asks] of [["en", ["de-DE"], false], ["zh-Hans", ["fr-FR"], false], [undefined, ["de-DE"], true], [undefined, ["en-GB"], false], [undefined, ["zh-Hans-CN"], false], [undefined, undefined, false], ["pt-BR", ["en-US"], true]]) {
+	for (const [app, mac, asks] of [["en", ["de-DE"], false], ["English", ["de-DE"], false], ["en_GB", ["de-DE"], false], ["zh_TW", ["de-DE"], false], ["ja", ["en-US"], true], [null, ["de-DE"], true], [null, ["en-US"], false], ["zh-Hans", ["fr-FR"], false], [undefined, ["de-DE"], true], [undefined, ["en-GB"], false], [undefined, ["zh-Hans-CN"], false], [undefined, undefined, false], ["pt-BR", ["en-US"], true]]) {
 		const w = wired({ languages: mac && (() => mac), answers: { open: () => ({ ok: true, page: 7, window_id: 41, ...(app !== undefined ? { language: app } : {}) }) } });
 		await w.step({ action: "open", app: "Numbers" });
 		assert.equal((await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).verdict, asks ? "ask" : "allow", `${app} on ${mac}`);
@@ -715,20 +715,20 @@ test("taken over, then taken back with Stop using: allowed again, the app opens 
 	assert.match(again.result.content, /^Page a7 of Numbers/, "and opens: no hold is left behind");
 });
 
-test("the picture is fitted for the model that reads it: Claude gets the helper's own fit, any other a short edge of 768", async () => {
+test("the picture is fitted for the model that reads it: Claude gets the helper's own budget, any other a short edge of 768", async () => {
 	let now = { kind: "anthropic", model: "claude-opus-5-6" };
 	const w = wired({ model: () => now });
 	await w.step({ action: "open", app: "Numbers" });
-	assert.equal("fit" in w.helper.calls.findLast((c) => c.call === "look"), false, "a model we vouch for: nothing is sent");
+	assert.equal("budget" in w.helper.calls.findLast((c) => c.call === "look"), false, "a model we vouch for: nothing is sent");
 	now = { kind: "openai-compat", model: "gpt-4o" }; // switched in the middle of the conversation
 	await w.step({ action: "look", page: "a7" });
-	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").fit, { long: 1568, short: 768 }, "a tile model never shrinks it further");
+	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").budget, { edge: 1568, short: 768 }, "a tile model never shrinks it further");
 	now = { kind: "anthropic", model: "some-gateway-model" };
 	await w.step({ action: "look", page: "a7" });
-	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").fit, { long: 1568, short: 768 }, "an Anthropic route to a model that is not Claude is not vouched for");
+	assert.deepEqual(w.helper.calls.findLast((c) => c.call === "look").budget, { edge: 1568, short: 768 }, "an Anthropic route to a model that is not Claude is not vouched for");
 	const none = wired();
 	await none.step({ action: "open", app: "Numbers" });
-	assert.deepEqual(none.helper.calls.findLast((c) => c.call === "look").fit, { long: 1568, short: 768 }, "no model known: the safe fit");
+	assert.deepEqual(none.helper.calls.findLast((c) => c.call === "look").budget, { edge: 1568, short: 768 }, "no model known: the safe fit");
 });
 
 test("a page the helper could not number has no bar, so no Stop or Take over: it is looked at, and no step is sent there", async () => {
