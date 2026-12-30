@@ -137,13 +137,14 @@ enum Web {
 			return why == "value_changed" ? Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]) : refused(why)
 		}
 		guard gate.claim() else { return Act.notSent }
-		let w = AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, new as CFString)
+		let sent = Date(), w = AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, new as CFString)
 		if w != .success { return Act.sentAnswer(w, [:]) }
 		guard settle(want: new, old: old, { AX.get(e, kAXValueAttribute).0 as? String }) == "held" else {
 			return whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise")
 		}
-		if grown(wasEmpty: old.isEmpty, { children(e) }) {
-			return whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "cause": "not_a_leaf_after_write", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise", cause: "not_a_leaf_after_write")
+		if grown(wasEmpty: old.isEmpty, { children(e) }) {   // grew_ms: from the write to the child's first read, for the wait to be set from
+			let ms = Int(Date().timeIntervalSince(sent) * 1000)
+			return (whole ? Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_reads_otherwise", "cause": "not_a_leaf_after_write", "route": "ax_value"]) : Type.partial("", text, text, "field_reads_otherwise", cause: "not_a_leaf_after_write")).merging(["grew_ms": ms]) { $1 }
 		}
 		var out: [String: Any] = ["ok": true, "effect": whole ? "set" : "typed", "route": "ax_value", "undo_steps": 0]
 		if !whole { out["characters"] = text.count }
