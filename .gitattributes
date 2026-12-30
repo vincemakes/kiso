@@ -25,3 +25,7 @@ assets/readme/*.webp -text
 # The web app's icon (2026-10-27): the one image the app ships (about 100 KB, the kiso mark on a rounded square), a true binary, declared so the
 # whitespace / CJK / control-byte gates skip it by this row alone.
 apps/web/resources/*.png -text
+
+# The iPhone app's icon (2026-12-30): Kiso's mark in light, dark and tinted, three 1024 px PNGs the asset catalog needs, true
+# binaries, declared so the whitespace / CJK / control-byte gates skip them by this row alone.
+apps/ios/Kiso/Assets.xcassets/AppIcon.appiconset/*.png -text
