@@ -812,3 +812,37 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(calls, /Picture\.Budget\(req\["budget"\]\)/, "the look takes main's budget");
 	assert.match(calls, /Picture\.of\(window: number, cover: cover, budget: budget\)/, "and its picture is made within it");
 });
+
+// the window of Kiso's copy (S5, 2026-12-30): open with a file took the app's focused window, perhaps the person's own document; now
+// only the window whose document resolves to the copy, or, where the app gives no window a document, one that was not there before
+test("the engine's window for a document: the one showing the copy, else a new window where no window says its document, never the focused one", () => {
+	const { out, status } = compiled(`${expectations}
+let d = NSTemporaryDirectory() + "kiso-doc-\\(getpid())"
+try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+let file = d + "/My Budget #1.numbers"
+FileManager.default.createFile(atPath: file, contents: Data())
+try? FileManager.default.createSymbolicLink(atPath: d + "/link.numbers", withDestinationPath: file)
+let want = Doc.resolved(file)!
+expect(want.hasPrefix("/private/"), "resolved through /private")
+expect(Doc.resolved(URL(fileURLWithPath: file).absoluteString) == want && URL(fileURLWithPath: file).absoluteString.contains("%20%231"), "a percent-encoded file URL is the same file")
+expect(Doc.resolved(d + "/link.numbers") == want && Doc.resolved(file.replacingOccurrences(of: "/private/", with: "/")) == want, "a link to it, and its path without /private, too")
+expect(Doc.resolved("") == nil && Doc.resolved("relative/x") == nil, "nothing that is not a path")
+let other = "/private/tmp/other.numbers"
+expect(Doc.pick(want: want, docs: [other, want], numbers: [1, 2], before: [1, 2]) == 1, "the window showing the copy, wherever it stands")
+expect(Doc.pick(want: want, docs: [want, want], numbers: [3, 4], before: []) == 0, "the copy in two windows or two tabs: the frontmost of them")
+expect(Doc.pick(want: want, docs: [other], numbers: [1], before: []) == nil, "only the person's document shows: none, never the focused window")
+expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: [5]) == 1, "no window says its document: the one that was not there before")
+expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: [5, 6]) == nil, "and none new: none")
+expect(Doc.pick(want: want, docs: [nil, nil], numbers: [5, 6], before: nil) == nil, "and nothing known of before: none")
+expect(Doc.pick(want: want, docs: [other, nil], numbers: [5, 6], before: [5]) == nil, "an app that does say its documents, and not this one: none")
+try? FileManager.default.removeItem(atPath: d)
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 11, out);
+	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
+	assert.match(calls, /Doc\.window\(pid, req\["document"\] as\? String/, "open takes the document's window");
+	assert.match(calls, /err\("NO_WINDOW", req\["document"\] == nil \? \[:\] : \["why": "document"\]\)/, "and says when none shows it");
+	assert.match(calls, /Doc\.by\(w\.0, req\["document"\], pid\)/, "and how the window was found");
+});
