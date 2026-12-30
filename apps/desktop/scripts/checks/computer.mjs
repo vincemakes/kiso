@@ -14,13 +14,27 @@ import { fileURLToPath } from "node:url";
 
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
-test("Kiso Computer never calls what could ask macOS for a permission", () => {
+test("Kiso Computer asks macOS for a permission in one place only: the guide's one Accessibility ask on 27.3, before the page opens (ADR-0071)", async () => {
 	const files = readdirSync(helper).filter((f) => f.endsWith(".swift"));
 	assert.ok(files.length >= 5);
 	for (const f of files) {
 		const source = readFileSync(join(helper, f), "utf8");
-		assert.doesNotMatch(source, /AXIsProcessTrustedWithOptions|CGRequestScreenCaptureAccess|kAXTrustedCheckOptionPrompt/, f);
+		assert.doesNotMatch(source, /CGRequestScreenCaptureAccess/, f);
+		if (f !== "Drag.swift") assert.doesNotMatch(source, /AXIsProcessTrustedWithOptions|kAXTrustedCheckOptionPrompt/, f);
 	}
+	// in Drag.swift: once, and only behind the guide's own `ask`
+	const drag = readFileSync(join(helper, "Drag.swift"), "utf8");
+	assert.equal(drag.match(/AXIsProcessTrustedWithOptions/g)?.length, 1);
+	assert.match(drag, /if req\["ask"\] as\? Bool == true \{ out\["asked"\] = ask\(\) \}/);
+	assert.match(drag, /private static func ask\(\) -> Bool \{\n[^}]*AXIsProcessTrustedWithOptions\(\[kAXTrustedCheckOptionPrompt/);
+	// main sends it for Accessibility on 27.3 and later, once a guide, before System Settings is opened
+	const { asksFirst } = await import("../../dist/computer/place.js");
+	assert.deepEqual(["override", "control", "list"].map((e) => asksFirst("accessibility", e, false)), [true, false, false], "27.3 only: earlier, the same call shows macOS's old dialog");
+	assert.equal(asksFirst("accessibility", "override", true), false, "once");
+	assert.equal(asksFirst("screenRecording", "override", false), false, "never for Screen Recording");
+	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
+	const at = guideJs.indexOf("ask: true"), opens = guideJs.indexOf("await open();");
+	assert.ok(at > 0 && at < opens && guideJs.indexOf("ask: true", at + 1) < 0, "one ask, sent before the page is opened");
 });
 
 test("the guide's helper ended half way (macOS's Quit & Reopen) is connected again, and the guide ends done with the grant seen", async () => {

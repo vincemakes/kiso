@@ -118,6 +118,9 @@ export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
 		note: "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.",
 	};
 }
+/** The guide asks once for Accessibility, before System Settings opens the page: on 27.3 that lists the app under Recently Requested
+ *  with no dialog. Never earlier, where the same call shows macOS's old dialog, and never for Screen Recording. */
+export const asksFirst = (step: Exclude<Step, "done">, era: Era, asked: boolean): boolean => step === "accessibility" && era === "override" && !asked;
 export const paneOf = (p: Exclude<Step, "done">): string => (p === "accessibility" ? "Privacy_Accessibility" : "Privacy_ScreenCapture");
 
 /** The step card: to the left of System Settings, level with its top; with no room there, over the window's left edge but short of its

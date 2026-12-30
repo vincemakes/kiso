@@ -6,6 +6,7 @@ import ScreenCaptureKit
 /// - over the bar's icon, a see-through panel of its own that starts a native drag of this very app, with Finder's operations
 ///   (Electron's drag offers copy alone outside the app, and System Settings' list refused it at the sitting), and says how it ended;
 /// - the page System Settings shows, once Accessibility lets its window be read (nil before);
+/// - with `ask: true`, once, the Accessibility ask that lists it under Recently Requested on 27.3 (main's guide, before the page opens);
 /// - the first picture, of the guide's own bar right after Screen Recording, so that macOS's one question about pictures comes there,
 ///   announced, and never in a run.
 final class Drag: NSView, NSDraggingSource {
@@ -21,7 +22,14 @@ final class Drag: NSView, NSDraggingSource {
 		lock.lock(); defer { lock.unlock() }
 		var out: [String: Any] = ["ok": true, "drag": on ? "on" : "idle", "page": shown ?? NSNull(), "picture": pictured ?? NSNull()]
 		if let e = ended { out["ended"] = e; ended = nil }
+		if req["ask"] as? Bool == true { out["asked"] = ask() }
 		return out
+	}
+
+	/// The one ask (ADR-0071 §3a): on 27.3 it shows no dialog and lists this app under Recently Requested behind System Settings' +
+	/// (measured on the mini, 2026-12-30). Main sends it once a guide, before it opens the page, and only on 27.3 and later
+	private static func ask() -> Bool {
+		AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
 	}
 
 	/// Electron's points from the first screen's top left, as the bar's own bounds; nil hides it (never during a drag: it is its source)

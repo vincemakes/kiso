@@ -3,7 +3,7 @@ import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { type Aside, asideWords, caller, WIDE, barPlace, barWords, cardWords, drags, follow, fresh, type GuideState, keyOf, listPoint, logoShown, pageOf, type Permissions, type Settings, type Step, stepOf } from "./place.js";
+import { type Aside, asideWords, asksFirst, caller, eraOf, WIDE, barPlace, barWords, cardWords, drags, follow, fresh, type GuideState, keyOf, listPoint, logoShown, pageOf, type Permissions, type Settings, type Step, stepOf } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
@@ -101,9 +101,13 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	};
 	if (!(await ask(o.updated === true ? "updated" : "first"))) return end("not_now");
 
+	const era = eraOf(process.getSystemVersion());
+	let asked = false;
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
 		let opened = 0;
 		const open = (): Promise<unknown> => ((opened = Date.now()), (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`));
+		// on 27.3 the one ask lists Kiso Computer under Recently Requested; before the page opens, as the page may read its list only then
+		if (asksFirst(step, era, asked)) (asked = true), await call({ call: "guide", icon: null, ask: true });
 		await open();
 		await say(windows.bar, `step(${JSON.stringify(step)}, ${JSON.stringify(barWords(step, n))})`);
 		let tick = 0, way = "", watch = fresh(), said: string, dragging = false, keyed = false, saying: Aside | null | undefined;

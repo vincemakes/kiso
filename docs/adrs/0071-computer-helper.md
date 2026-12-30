@@ -37,8 +37,9 @@ to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made
     team and identifier). An older genuine copy would keep a Developer ID grant, so main reads the version in the helper's `hello`
     and uses no helper that is not its own version. The copy still checks its peer as below: it serves only Kiso's main as built.
   - Main names Kiso.app to the copy (`--kiso`); the name is only where to look, since every check of the peer still applies.
-- **It never asks.** Its source calls neither `AXIsProcessTrustedWithOptions` nor `CGRequestScreenCaptureAccess` (a check); it only
-  reads the two permissions, in a fresh `--check` process of its own. Asking is the person's, in System Settings.
+- **It asks in one place only.** It never calls `CGRequestScreenCaptureAccess`, and it calls `AXIsProcessTrustedWithOptions` with
+  the prompt option once: the guide's ask in §3a, on macOS 27.3 and later, before the page opens (a check holds both). Otherwise it
+  only reads the two permissions, in a fresh `--check` process of its own. Granting is the person's, in System Settings.
 - **Its arguments** are `--dir <folder> [--kiso <Kiso.app>]`, `--check` and `--pins <Kiso.app>`. Its environment is not read; a library named in
   `DYLD_INSERT_LIBRARIES` is not loaded (the hardened runtime), and the proof shows what it maps to run is its own and the system's.
 
@@ -125,6 +126,16 @@ grant by itself, turns to Screen Recording for one more drag, then shows a tick,
 - **Nothing in System Settings but the passing logo.** Its window takes no clicks and is never key, at floating level, so it is
   always below macOS's password window. It shows only while Settings has its one window and macOS asks for no password, and never
   during a drag.
+- **The one ask (exception, 2026-12-30).** On macOS 27.3 and later, when the person presses Continue for Accessibility, main sends
+  the helper `{call: "guide", ask: true}` once per guide, before it opens System Settings, and the helper calls
+  `AXIsProcessTrustedWithOptions` with the prompt option. On the mini (27.3, 26C62) that showed no dialog, and within 3 s put the
+  app's bundle id into macOS's record of recently requested apps (`com.apple.universalaccess`,
+  `axAuthWarnRecentlyDeniedApplications`); the record still held it 25 minutes later. System Settings shows that record under +,
+  "Recently Requested". This is measured on 27.3 only, and Apple documents neither the record nor how long it lasts. A page that was
+  already open when the app asked showed no Recently Requested, so the ask comes before the page opens.
+  Before 27.3 the same call shows macOS's own dialog, so it is not sent there. Screen Recording is never asked for by the helper.
+  The step on 27.3 holds either way: "Choose Kiso Computer, or find it in Applications in the window that opens".
+- **Untried systems.** macOS 26 and 27.0 to 27.2 have not been tried on a Mac of ours. Their steps follow macOS's own descriptions.
 - **Grants are seen by `status`,** which reads both afresh in a new process and never asks macOS to prompt. If macOS ends the
   helper ("Quit & Reopen" after Screen Recording), the guide starts it again.
 - **The page has no preload.** It tells main what the person chose only through its address (`#continue`, `#not-now`, `#drag`);
@@ -149,7 +160,8 @@ grant by itself, turns to Screen Recording for one more drag, then shows a tick,
 
 ## 5. Proofs
 
-- **`scripts/checks/computer.mjs`:** the source never calls what could prompt; main's client in a Kiso without the helper.
+- **`scripts/checks/computer.mjs`:** the source never calls what could prompt, but for the one ask of §3a (in `Drag.swift`, behind
+  `ask`, sent once on 27.3 before the page opens); main's client in a Kiso without the helper.
 - **`scripts/proofs/computer.mjs`** (Desktop job, no permission):
   - **the bundle:** its signatures, no entitlement, what it holds, the system's libraries only, its pins and size;
   - **started with a library to insert**, it maps only its bundle's code and the system's;
