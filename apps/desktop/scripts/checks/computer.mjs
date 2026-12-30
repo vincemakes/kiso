@@ -821,6 +821,22 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(calls, /Picture\.of\(window: number, cover: cover, budget: budget\)/, "and its picture is made within it");
 });
 
+// the app's language (the lead, 2026-12-30): the localization macOS picks for it, so main can ask before a named click in an app that
+// shows neither English nor Chinese; in BCP 47, whatever the bundle's own spelling; none where it cannot be told
+test("the engine's language of an app: the localization picked under its languages, canonical, and none when it has none", () => {
+	const { out, status } = compiled(`${expectations}
+expect(Apps.language(localizations: ["en", "de", "Base"], preferences: ["de-DE"]) == "de", "German under German")
+expect(Apps.language(localizations: ["English", "zh_CN"], preferences: ["zh-Hans-CN"]) == "zh-Hans" && Apps.language(localizations: ["English", "zh_CN"], preferences: ["fr-FR"]) == "en", "an old bundle's spellings, as BCP 47")
+expect(Apps.language(localizations: ["en_GB", "fr"], preferences: ["en-US"]) == "en-GB" && Apps.language(localizations: ["ja", "zh-Hant"], preferences: ["zh-Hant-TW"]) == "zh-Hant", "a region or script kept")
+expect(Apps.language(localizations: ["Base"], preferences: ["en"]) == nil && Apps.language(localizations: [], preferences: ["en"]) == nil, "an app with no localization of its own: none")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 4, out);
+	assert.match(readFileSync(join(helper, "Calls.swift"), "utf8"), /\.merging\(Apps\.language\(app\)\)/, "open answers it");
+});
+
 // the window of Kiso's copy (S5, 2026-12-30): open with a file took the app's focused window, perhaps the person's own document; now
 // only the window whose document resolves to the copy, or, where the app gives no window a document, one that was not there before
 test("the engine's window for a document: the one showing the copy, else a new window where no window says its document, never the focused one", () => {
