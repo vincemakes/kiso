@@ -133,6 +133,11 @@ export class PageRecord {
 		}
 	}
 
+	/** Whether a request asked for since then (`Date.now()`) has had no answer yet: an act's own are waited for (acts.ts). */
+	waiting(since: number): boolean {
+		return [...this.#requests.values()].some((r) => r.at >= since && r.done !== true && r.failed === undefined);
+	}
+
 	/** How many times it logged, for `logsSince`. */
 	get count(): number {
 		return this.#count;
@@ -199,13 +204,14 @@ function asked({ method, url, type, status, ms, size, failed }: Request, page: s
 	return `${method} ${shown} ${facts.join(", ")}`;
 }
 
-/** What Kiso did not let the page load, in words. An address loses its query, which can hold a secret. */
-export function refusals(refused: readonly RefusedRequest[], clean: Clean): string[] {
+/** What Kiso did not let the page load, in words. An address loses its query, which can hold a secret; an outside page's (`outside`)
+ *  its path too, which the page writes. */
+export function refusals(refused: readonly RefusedRequest[], clean: Clean, outside = false): string[] {
 	const kinds = new Map<string, string[]>();
 	for (const { url, at } of refused) {
 		const u = URL.canParse(url) ? new URL(url) : null;
 		const kind = u !== null && originKey(url) === null && /^(https?|wss?):$/.test(u.protocol) ? "outside this computer" : u !== null && originKey(url) !== null ? "on this computer, but not a server this conversation started" : "of a kind that is not opened";
-		const what = u === null ? cutTo(clean(url), 200) : /^(https?|wss?):$/.test(u.protocol) ? cutTo(clean(`${u.origin === "null" ? `${u.protocol}//${u.host}` : u.origin}${u.pathname}`), 300) : `${u.protocol}…`;
+		const what = u === null ? (outside ? "(no address)" : cutTo(clean(url), 200)) : /^(https?|wss?):$/.test(u.protocol) ? cutTo(clean(`${u.origin === "null" ? `${u.protocol}//${u.host}` : u.origin}${outside ? "" : u.pathname}`), 300) : `${u.protocol}…`;
 		kinds.set(kind, [...(kinds.get(kind) ?? []), `${clock(at)} ${what}`]);
 	}
 	if (kinds.size === 0) return [];

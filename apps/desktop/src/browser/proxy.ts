@@ -4,8 +4,8 @@ import { BlockList, connect, createServer, isIP, type Server, type Socket } from
 /**
  * The proxy of a conversation's outside partition (ADR-0069 section 3): Chromium hands it every request of that partition, whatever the
  * name, loopback included. It takes only `CONNECT`, so only https and wss pass, and TLS stays end to end. It looks the name up itself,
- * refuses the name when any of its addresses is private, and connects to the very address it checked, so that a second lookup cannot
- * rebind it. No Electron here (scripts/checks/outside.mjs).
+ * refuses the name when any of its addresses is private, and connects to the very addresses it checked, each in turn, so that a second
+ * lookup cannot rebind it. No Electron here (scripts/checks/outside.mjs).
  */
 
 const PRIVATE = new BlockList();
@@ -113,12 +113,19 @@ export class SiteProxy {
 			this.refused.splice(0, this.refused.length - KEPT);
 			return void client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
 		}
+		this.#dial(client, addresses, port, rest);
+	}
+
+	/** The first of the checked addresses that connects, each in turn (an IPv6 one first on a Mac with no IPv6 route): only these. */
+	#dial(client: Socket, addresses: readonly string[], port: number, rest: Buffer): void {
 		if (client.destroyed) return;
-		const server = this.#held(dialing.current.connect(addresses[0]!, port));
+		const [address, ...next] = addresses;
+		const server = this.#held(dialing.current.connect(address!, port));
 		let open = false;
 		server.setTimeout(CONNECT_MS, () => !open && server.destroy(new Error("no answer")));
-		server.on("error", () => (open ? client.destroy() : client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n")));
-		client.on("close", () => server.destroy());
+		const cut = (): void => void server.destroy();
+		client.on("close", cut);
+		server.on("error", () => (open ? client.destroy() : (client.off("close", cut), next.length > 0 ? this.#dial(client, next, port, rest) : client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"))));
 		server.on("connect", () => {
 			open = true;
 			server.setTimeout(0);
