@@ -11,6 +11,7 @@ const MORE = /\b(discard|don['\u2019]t save|do not save|move to trash|empty tras
 /** an app that shows a language whose names Kiso cannot judge (the helper's `language`, the bundle's own spelling as "en_GB",
  *  "English" or "zh-Hans"; else the Mac's first) */
 export const foreign = (language: string | undefined): boolean => language !== undefined && !/^(en|english|zh|chinese)([-_]|$)/i.test(language);
+/** the card's reason, and what the model reads when nobody was asked (the owner's words, 2026-12-30) */
 const FOREIGN = "Kiso reads only English and Chinese names, and this app shows another language";
 /** What stakes.ts reads of a target, from its outline entry: an app has no forms, so nothing submits one. */
 export const factsOf = (r: Row | undefined, words = r?.label ?? ""): Facts => ({ form: null, submits: false, words, field: FIELD.test(r?.role ?? ""), multi: r?.role === "AXTextArea", link: r?.role === "AXLink", search: r?.role === "AXSearchField", filled: r?.password === true ? "password" : "", sends: "", card: false });

@@ -10,13 +10,13 @@ export const ADHOC_LINE = "This app has no developer signature, so macOS can't t
 export const adhocNo = (app: string): string => `The person did not allow ${app}, which has no developer signature. Do not ask for it again in this conversation: go on without it, or say so in your answer.`;
 export const rebuilt = (app: string): string => `Nothing was done: ${app} is not the build the person allowed (it was rebuilt or replaced since). Open it again, and the person is asked again.`;
 export const away = (app: string): string => `Nothing was done: ${app} is not allowed yet, and only a person at this Mac can allow it. Nobody is at it now, or the run is followed from elsewhere: do it another way, or ask the person to allow ${app} at the Mac.`;
-/** a page whose window the helper could not number: no bar on it, so no Stop or Take over there (pending the owner's words) */
+/** a page whose window the helper could not number: no bar on it, so no Stop or Take over there (the owner's words, 2026-12-30) */
 export const unmarked = (app: string): string => `Nothing was done: Kiso cannot mark this window of ${app} as in use, so the person could not see or stop a step there. Kiso only looks at it; say so to the person.`;
-/** `open` with a file whose window does not show Kiso's copy, and typing there (the leader's words, 2026-12-30, pending the owner) */
+/** `open` with a file whose window does not show Kiso's copy, and typing there (the owner's words, 2026-12-30) */
 export const notCopy = (app: string): string => `Nothing was done: ${app} did not show Kiso's copy in a window Kiso can tell apart, and the one it shows may be the person's own document. Ask the person to quit ${app} and try again, or to do this step themselves.`;
 export const notCopyHere = (app: string): string => `Nothing was done: Kiso cannot tell whether this window of ${app} shows its copy or the person's own document, so it does not type there. Look again once; if it is still so, ask the person to do this step.`;
 
-/** `open` of an app that shows no window (the leader's words, 2026-12-30, pending the owner) */
+/** `open` of an app that shows no window (the owner's words, 2026-12-30) */
 export const noWindow = (app: string): string => `Nothing was done: ${app} shows no window Kiso can use. Open one with \`file\`, or ask the person to open its window.`;
 /** a name an app gives itself, or the model gives it: one line, 60 characters at most */
 export const named = (name: string): string => plain(name, 60) ?? "the app";
