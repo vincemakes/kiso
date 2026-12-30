@@ -1,4 +1,4 @@
-# ADR-0073: Kiso for iPhone: pairing, notices and answers
+# ADR-0074: Kiso for iPhone: pairing, notices and answers
 
 > A paired phone is a shell on this computer, like every signed-in device (ADR-0066). This decides how a phone becomes one, how it
 > is told that Kiso waits, and how an answer from its lock screen is held to the exact act it would allow.

@@ -250,7 +250,7 @@ not another recalibration)
   calls first; a gate per call, so not_sent is true and uncertain is never
   sent again. E1 looks, clicks, sets and chooses from menus — PROPOSED,
   2026-12-28
-- 0073 — Kiso for iPhone: pairing by a code read only inside Kiso, a
+- 0074 — Kiso for iPhone: pairing by a code read only inside Kiso, a
   device secret traded for the browser's own cookie, notices sealed for one
   phone through a relay that sees only ciphertext, Allow on a notice only
   for a drawable shell command and held to the exact act; reverses parts of

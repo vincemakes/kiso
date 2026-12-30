@@ -1,6 +1,6 @@
 import UserNotifications
 
-/// Opens a sealed notice and decides what it shows (ADR-0073 § 4.2). If it cannot open the notice in time, iOS shows the push
+/// Opens a sealed notice and decides what it shows (ADR-0074 § 4.2). If it cannot open the notice in time, iOS shows the push
 /// as it came: "Kiso is waiting for you", with no Allow, because no push ever names the category that has one.
 final class NotificationService: UNNotificationServiceExtension {
 	private var handler: ((UNNotificationContent) -> Void)?

@@ -11,7 +11,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 		return true
 	}
 
-	/// ADR-0073 § 4.2. Allow and Deny ask for Face ID or the passcode first, Deny too: a stranger's Deny stops your run.
+	/// ADR-0074 § 4.2. Allow and Deny ask for Face ID or the passcode first, Deny too: a stranger's Deny stops your run.
 	/// The title is hidden on a locked phone with previews hidden, since it names the folder.
 	static var categories: Set<UNNotificationCategory> {
 		let allow = UNNotificationAction(identifier: Action.allow, title: "Allow", options: [.authenticationRequired])

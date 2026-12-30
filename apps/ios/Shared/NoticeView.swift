@@ -16,7 +16,7 @@ enum Action {
 }
 
 enum Flags {
-	/// ADR-0073 § 1: Allow on the notice is built but off until a real iPhone has shown that the extension's category decides
+	/// ADR-0074 § 1: Allow on the notice is built but off until a real iPhone has shown that the extension's category decides
 	/// the actions, what a locked phone shows, and that an answer reaches the computer from the background (§ 8, items 1, 2, 4).
 	static let allowOnNotice = false
 }

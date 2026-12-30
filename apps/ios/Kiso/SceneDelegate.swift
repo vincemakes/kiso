@@ -36,7 +36,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	}
 
 	func sceneDidBecomeActive(_ scene: UIScene) {
-		// Kiso is in front: the page shows what still waits, so the delivered text leaves Notification Center (ADR-0073 § 4.3)
+		// Kiso is in front: the page shows what still waits, so the delivered text leaves Notification Center (ADR-0074 § 4.3)
 		UNUserNotificationCenter.current().removeAllDeliveredNotifications()
 		if shadeOnly {
 			shadeOnly = false

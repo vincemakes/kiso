@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The notice relay (ADR-0073 § 5). Its address is built in (`KisoRelayURL` in Info.plist, from `Config/Kiso.xcconfig`); empty
+/// The notice relay (ADR-0074 § 5). Its address is built in (`KisoRelayURL` in Info.plist, from `Config/Kiso.xcconfig`); empty
 /// means none, and the phone pairs without one. The phone makes both secrets: the phone secret never leaves it, the send secret
 /// goes to the computer.
 final class RelayClient {

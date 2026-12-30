@@ -18,7 +18,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 		let wash = WashView()
 		Look.pin(wash, in: view)
 		let config = WKWebViewConfiguration()
-		// memory only: the session cookie and anything the page stores go when the app quits (ADR-0073 § 3)
+		// memory only: the session cookie and anything the page stores go when the app quits (ADR-0074 § 3)
 		config.websiteDataStore = .nonPersistent()
 		config.allowsInlineMediaPlayback = true
 		config.userContentController.add(WeakHandler(self), name: "kiso")

@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// What a computer seals for one phone (ADR-0073 § 4.1). Only this phone and that computer hold the key.
+/// What a computer seals for one phone (ADR-0074 § 4.1). Only this phone and that computer hold the key.
 struct Notice: Codable, Equatable {
 	let v: Int
 	let kind: String

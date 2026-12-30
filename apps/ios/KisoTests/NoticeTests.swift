@@ -21,7 +21,7 @@ final class DrawableTests: XCTestCase {
 		XCTAssertFalse(Drawable.command("ls  ; rm -rf ~"))
 	}
 
-	/// ADR-0073 § 4.1 [R1]: one case per excluded category, and each code point the review named.
+	/// ADR-0074 § 4.1 [R1]: one case per excluded category, and each code point the review named.
 	func testEveryCharacterNotDrawnAsItselfRefusesTheWholeCommand() {
 		let refused: [(String, UInt32)] = [
 			("newline", 0x0A), ("carriage return", 0x0D), ("tab", 0x09), ("escape", 0x1B), ("delete", 0x7F), ("next line", 0x85),

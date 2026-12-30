@@ -91,7 +91,7 @@ final class Phone {
 		set { defaults.set(newValue, forKey: "faceIDToOpen") }
 	}
 
-	// MARK: pairing (ADR-0073 § 2)
+	// MARK: pairing (ADR-0074 § 2)
 
 	@discardableResult
 	func pair(_ code: PairCode, name: String? = nil) async throws -> Computer {
@@ -128,7 +128,7 @@ final class Phone {
 		use(computer.deviceId)
 	}
 
-	// MARK: signing in (ADR-0073 § 3)
+	// MARK: signing in (ADR-0074 § 3)
 
 	func signIn(_ computer: Computer) async throws -> HTTPCookie {
 		if let cookie = devCookies[computer.deviceId] { return cookie }
@@ -154,7 +154,7 @@ final class Phone {
 		}
 	}
 
-	// MARK: answers (ADR-0073 § 6)
+	// MARK: answers (ADR-0074 § 6)
 
 	/// Allow or Deny from a notice, to the computer the notice came from. The decision keeps waiting there if this fails; a local
 	/// notice says why.
@@ -204,7 +204,7 @@ final class Phone {
 		try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
 	}
 
-	// MARK: signing out (ADR-0073 § 7)
+	// MARK: signing out (ADR-0074 § 7)
 
 	func signOut(_ computer: Computer) async {
 		if let secret = secrets.read(.deviceSecret(deviceId: computer.deviceId)).data {

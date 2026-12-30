@@ -26,7 +26,7 @@ struct Paired: Equatable {
 	let version: String?
 }
 
-/// The doors of kiso web a phone uses (ADR-0073 §§ 2, 3, 6). Each request is its own: no cookie jar, no cache, nothing on disk.
+/// The doors of kiso web a phone uses (ADR-0074 §§ 2, 3, 6). Each request is its own: no cookie jar, no cache, nothing on disk.
 /// The session cookie goes only into the web view's memory.
 final class HostClient {
 	private let session: URLSession
@@ -83,7 +83,7 @@ final class HostClient {
 		let digest: String?
 	}
 
-	/// One answer to one decision. The host applies it once; it never becomes a rule or a change of mode (ADR-0073 § 6.4).
+	/// One answer to one decision. The host applies it once; it never becomes a rule or a change of mode (ADR-0074 § 6.4).
 	func answer(origin: URL, cookie: HTTPCookie, _ answer: Answer) async throws {
 		let (data, response) = try await post(origin, "desk/device-answer", answer, cookie: cookie)
 		switch response.statusCode {

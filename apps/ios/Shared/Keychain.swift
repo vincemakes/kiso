@@ -22,7 +22,7 @@ protocol SecretStore {
 	func remove(_ item: Keychain.Item)
 }
 
-/// The phone's secrets (ADR-0073 § 2.6). None syncs, none is restored onto another phone.
+/// The phone's secrets (ADR-0074 § 2.6). None syncs, none is restored onto another phone.
 struct Keychain: SecretStore {
 	enum Item: Equatable {
 		/// trades for a session; readable only while the phone is unlocked; one per paired computer

@@ -1,6 +1,6 @@
 import Foundation
 
-/// ADR-0073 § 4.1: a command is shown on the lock screen, with Allow beside it, only if every character in it is drawn as itself.
+/// ADR-0074 § 4.1: a command is shown on the lock screen, with Allow beside it, only if every character in it is drawn as itself.
 /// The text is never altered: a newline turned into a space would make two commands read as one harmless line. A command that
 /// fails here gets no Allow; the person opens Kiso to see it. The host applies the same rule; where the two disagree (a Unicode
 /// version apart), the stricter wins, since both must pass.

@@ -2,7 +2,7 @@
 
 A thin shell around kiso web's phone page (`apps/web`), so that Kiso can tell you when it waits while the page is closed. The page
 does everything; the app pairs with one computer, signs the page in, keeps it to that computer, and opens sealed notices. The
-design is ADR-0073 (`docs/adrs/0073-iphone-pairing-and-notices.md`).
+design is ADR-0074 (`docs/adrs/0074-iphone-pairing-and-notices.md`).
 
 iOS 18 and later, iPhone only. No dependencies.
 
@@ -50,7 +50,7 @@ once the relay is deployed. In the Apple Developer account: the App ID with Push
 
 - Allow on a notice is built and off (`Flags.allowOnNotice`, and the app refuses an Allow itself) until a real iPhone has shown
   that the extension's category decides the actions, what a locked phone shows, and that an answer reaches the computer from the
-  background (ADR-0073 § 8).
+  background (ADR-0074 § 8).
 - The computer's side is a separate PR in `apps/web`: the pairing page with its QR code, the phone doors (`/auth/device`,
   `/auth/device-session` with its `unknown_device` answer, `/auth/device-revoke`, `/desk/device-answer`, `/desk/device-notices`),
   the sender, `GET /desk/app` (the app's "Update kiso on mac-studio" check, which comes with that door), the page's
