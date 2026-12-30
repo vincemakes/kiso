@@ -60,7 +60,9 @@ enum Web {
 	/// too, and nothing tells it from an empty field before the write: after it, `grown` does. A leaf of only blanks with a line break
 	/// is a rich editor's empty state (<br>, <p><br></p>), never an <input>'s: refused, a textarea of blank lines with it.
 	static func atomic(_ e: AXUIElement) -> Bool { atomic(children: children(e), value: AX.get(e, kAXValueAttribute).0 as? String) }
-	static func atomic(children: Int?, value: String? = nil) -> Bool { children == 0 && !(blank(value ?? "x") && value!.unicodeScalars.contains { CharacterSet.newlines.contains($0) }) }
+	static func atomic(children: Int?, value: String? = nil) -> Bool { children == 0 && !(value.map(emptyEditor) ?? false) }
+	/// A rich editor's empty state: blank, and holding a line break.
+	static func emptyEditor(_ v: String) -> Bool { blank(v) && v.unicodeScalars.contains { CharacterSet.newlines.contains($0) } }
 	/// Nothing but spaces, line breaks and zero-width characters (or nothing at all).
 	static func blank(_ v: String) -> Bool { v.unicodeScalars.allSatisfy { CharacterSet.whitespacesAndNewlines.contains($0) || [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF].contains($0.value) } }
 	static func children(_ e: AXUIElement) -> Int? { let (k, r) = AX.get(e, kAXChildrenAttribute); return r == .success ? (k as? [AXUIElement])?.count : nil }
