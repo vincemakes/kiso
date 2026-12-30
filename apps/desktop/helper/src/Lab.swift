@@ -1,5 +1,6 @@
 // The lab's own switches, compiled only into the lab's engine (swiftc -D KISO_LAB): the helper that ships has none of them, and a
-// check holds that every lab word in the sources stands between these lines. Never named by the model's tool.
+// check holds that every lab word in the sources stands between these lines. Never named by the model's tool. One proof switch is not
+// here: right click's `proof: ["menu"]` (Point.swift) ships, as the sitting's proof (computer-mini.mjs) sends it to the shipped helper.
 #if KISO_LAB
 import AppKit
 import ApplicationServices
