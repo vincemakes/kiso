@@ -56,7 +56,8 @@ struct Snapshot {
 struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let unseen: Set<Int> }
 
 enum Look {
-	static let most = 800, deepest = 40, within = 2.0
+	/// deepest: as deep as Web.place climbs, since deep pages put real inputs below 40; the most and the time still bound the walk
+	static let most = 800, deepest = 200, within = 2.0
 
 	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var depths: [Int] = []; var truncated = false; var error: AXError? }
 

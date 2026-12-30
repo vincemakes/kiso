@@ -18,8 +18,7 @@ enum Web {
 	}
 	enum Place: Equatable { case web, outside, unknown }
 	/// Where the element is: in a web page (a web area above it), outside one (the walk reached the window or the application without
-	/// one: Chromium's own views carry ChromeAXNodeId too), or unknown: a parent read failed, or 200 parents gave no answer (deep pages
-	/// put real inputs below 40). The walk stops at the first answer.
+	/// one: Chromium's own views carry ChromeAXNodeId too), or unknown: a parent read failed, or Look.deepest parents gave no answer. The walk stops at the first answer.
 	static func place(_ e: AXUIElement) -> Place {
 		var at = e
 		return place { _ in
@@ -29,7 +28,7 @@ enum Web {
 		}
 	}
 	/// `role(i)`: the role of the i-th element up (0: the element itself), nil when it cannot be read.
-	static func place(most: Int = 200, _ role: (Int) -> String?) -> Place {
+	static func place(most: Int = Look.deepest, _ role: (Int) -> String?) -> Place {
 		for i in 0...most {
 			guard let r = role(i) else { return .unknown }
 			if r == "AXWebArea" { return .web }

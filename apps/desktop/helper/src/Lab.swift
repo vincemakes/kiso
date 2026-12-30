@@ -62,7 +62,7 @@ extension Lab {
 					"settable": AX.settable(e, kAXValueAttribute), "count": (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue ?? -1,
 					"value_type": v.map { String(describing: type(of: $0)) } ?? "none", "value_len": ((v as? String) as NSString?)?.length ?? -1])
 			}
-			if d < 40, let kids = AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] { todo += kids.map { ($0, d + 1) } }
+			if d < Look.deepest, let kids = AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] { todo += kids.map { ($0, d + 1) } }
 		}
 		return out
 	}

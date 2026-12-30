@@ -380,7 +380,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 36, out);
+	assert.equal(out.trim().split("\n").length, 38, out);
 });
 
 // the calls Helper.handle gives to act, from its source
