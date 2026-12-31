@@ -120,6 +120,8 @@
 .menu button.danger { color: var(--red); }
 .menu.smenu kbd { margin-left: auto; font: inherit; font-size: 12px; color: var(--mute); }
 .side-err { margin: 6px 4px; padding: 7px 10px; border-radius: 9px; background: var(--bad-bg); color: var(--red); font-size: 12.5px; line-height: 1.45; }
+.side-done { display: flex; align-items: center; justify-content: space-between; margin: 6px 4px; padding: 4px 4px 4px 12px; border-radius: 9px; background: var(--hover); font-size: 13px; }
+.side-done button { padding: 6px 10px; border-radius: 7px; color: var(--blue); font-weight: 500; }
 .archived-h { display: block; width: 100%; text-align: left; }
 .archived-h:hover { color: var(--ink); }
 /* Recents by folder: a folder row (its icon open while expanded; on hover, a new task in it), its Works one step in */

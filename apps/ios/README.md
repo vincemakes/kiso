@@ -48,6 +48,15 @@ once the relay is deployed. With Xcode signed in to the team, automatic signing 
 `<team>.<bundle id>.shared`, in `Config/*.entitlements`) start with the team's prefix, so nothing is registered for them in the
 Apple Developer account. In that account: only an APNs key, for the relay.
 
+## Uploading a build to TestFlight
+
+`apps/ios/testflight.sh <an empty folder outside the repository>` archives the committed tree (it refuses a working tree with
+changes), signed for the team in `Config/Kiso.xcconfig`, exports it as App Store Connect would get it, and checks the package:
+the bundle ids, the relay address, `aps-environment` `production`, `beta-reports-active`, no `get-task-allow`, the two keychain
+groups, an Apple Distribution signature of the team, and no Simulator debug arguments. It uploads nothing. Run it again with
+`--upload` on the same folder to check that archive once more and upload it, for internal testing only. Xcode must be signed in
+to the team; the first run may make the distribution certificate. Raise `CURRENT_PROJECT_VERSION` before each new upload.
+
 ## Not yet
 
 - Allow on a notice is built and off (`Flags.allowOnNotice`, and the app refuses an Allow itself) until a real iPhone has shown

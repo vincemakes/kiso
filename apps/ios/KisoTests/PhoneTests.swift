@@ -177,3 +177,13 @@ func XCTAssertThrowsAsync<E: Error & Equatable>(_ body: @autoclosure () async th
 		XCTAssertEqual(error as? E, expected, file: file, line: line)
 	}
 }
+
+final class NoticePermissionTests: XCTestCase {
+	func testEachAnswerOfIOSHasItsState() {
+		XCTAssertEqual(NoticePermission(.notDetermined), .notAsked)
+		XCTAssertEqual(NoticePermission(.denied), .refused)
+		XCTAssertEqual(NoticePermission(.authorized), .allowed)
+		XCTAssertEqual(NoticePermission(.provisional), .allowed)
+		XCTAssertEqual(NoticePermission(.ephemeral), .allowed)
+	}
+}
