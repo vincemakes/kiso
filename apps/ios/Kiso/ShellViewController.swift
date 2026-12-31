@@ -217,7 +217,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 			             fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: t.ticket, rel: rel) },
 			             download: { rel, file in try await host.viewerDownload(origin: origin, cookie: cookie, ticket: t.ticket, rel: rel, to: file) })
 		}
-		present(ViewerViewController(name: (path as NSString).lastPathComponent, modes: modes, ask: ask) { [weak self] mode in
+		present(ViewerViewController(name: (path as NSString).lastPathComponent, computer: Phone.shared.computer?.name ?? "the computer", modes: modes, ask: ask) { [weak self] mode in
 			self?.web.evaluateJavaScript("document.querySelector('button[data-mode=\"\(mode)\"]')?.click()")
 		}, animated: true)
 	}

@@ -91,6 +91,9 @@ export function answers(address: string): Promise<boolean> {
 
 /** Serve `rel` of `root` (a path inside it, decoded): the refusals and ranges every preview has, the desktop's servers and a phone's
  *  viewer alike. `quieted`: a thumbnail's page, its opening tags renamed. */
+/** The policy a model's page runs under, in a preview and in Kiso for iPhone's viewer alike: an opaque origin, its own folder's files. */
+const PAGE = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'";
+
 function serveFile(req: IncomingMessage, res: ServerResponse, root: string, rel: string, headers: Readonly<Record<string, string>>, log: string | undefined, quieted: boolean): void {
 	const end = (status: number, why: string): void => {
 		if (log !== undefined) appendFileSync(log, `${req.method} ${req.url} ${status} ${why}\n`);
@@ -170,7 +173,8 @@ export class Previews {
 			return { status: e instanceof Refusal ? e.status : 404, body: { error: e instanceof Refusal ? e.message : "no such file" } };
 		}
 		const kind = VIEWED[extname(entry).toLowerCase()];
-		if (kind === undefined || !statSync(entry).isFile()) return { status: 400, body: { error: "not a page, a PDF, a video or a sound" } };
+		const unplayable = /^\.(webm|ogg)$/i.test(extname(entry)) ? `iPhone cannot play a ${extname(entry).toLowerCase()} file` : null; // the panel plays them
+		if (kind === undefined || !statSync(entry).isFile()) return { status: 400, body: { error: unplayable ?? "not a page, a PDF, a video or a sound" } };
 		const now = Date.now();
 		for (const [id, t] of this.#tickets) if (now - t.at > IDLE_MS) this.#tickets.delete(id);
 		const ticket = randomBytes(16).toString("base64url");
@@ -182,7 +186,7 @@ export class Previews {
 	view(req: IncomingMessage, res: ServerResponse, pathname: string, owner: string | null): void {
 		const [id = "", ...rest] = pathname.slice("/desk/viewer/".length).split("/");
 		const t = this.#tickets.get(id);
-		const headers = { "x-content-type-options": "nosniff", "cache-control": "no-store", "referrer-policy": "no-referrer" };
+		const headers = { "content-security-policy": `${PAGE}; frame-ancestors 'none'`, "x-content-type-options": "nosniff", "cache-control": "no-store", "referrer-policy": "no-referrer" };
 		let rel: string | null = null;
 		try {
 			rel = decodeURIComponent(rest.join("/"));
@@ -217,7 +221,7 @@ export class Previews {
 	}
 
 	async #start(key: string, root: string, name: string, ancestor: string, thumb: boolean): Promise<Preview> {
-		const policy = thumb ? "sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self' data: blob:; form-action 'self'" : "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'";
+		const policy = thumb ? "sandbox; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self' data: blob:; form-action 'self'" : PAGE;
 		const headers = {
 			"content-security-policy": `${policy}; frame-ancestors ${ancestor}`,
 			...(thumb ? { "x-dns-prefetch-control": "off" } : {}),

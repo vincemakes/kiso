@@ -110,7 +110,6 @@ final class HostClient {
 		return .http(status)
 	}
 
-	/// Best effort: the phone forgets the computer whatever the answer.
 	/// One file of a viewer ticket's folder (`GET /desk/viewer/<ticket>/<rel>`, ADR-0074 § 9): its bytes, status and type.
 	func viewerFile(origin: URL, cookie: HTTPCookie, ticket: String, rel: String) async throws -> (Data, Int, String) {
 		let request = try viewerRequest(origin: origin, cookie: cookie, ticket: ticket, rel: rel)
@@ -159,6 +158,7 @@ final class HostClient {
 		return request
 	}
 
+	/// Best effort: the phone forgets the computer whatever the answer.
 	func revoke(origin: URL, deviceId: String, deviceSecret: String) async {
 		_ = try? await post(origin, "auth/device-revoke", ["deviceId": deviceId, "deviceSecret": deviceSecret])
 	}

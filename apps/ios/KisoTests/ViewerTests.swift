@@ -170,4 +170,31 @@ final class ViewerTests: XCTestCase {
 		XCTAssertEqual(Viewer.decide(URL(string: "kiso-view://file/../x"), mainFrame: true, tapped: true), .cancel)
 		XCTAssertEqual(Viewer.decide(URL(string: "mailto:a@b.c"), mainFrame: true, tapped: true), .cancel)
 	}
+
+	/// A download that ends after the viewer closed (or Open it again overtook it) leaves no file behind and builds no player; a computer
+	/// that does not answer is named as such, not as an ended preview. The wait ignores cancellation, as a download that already ended does.
+	func testALoadTheViewerOutlivedLeavesNoFileAndAComputerThatDoesNotAnswerIsSaidSo() async throws {
+		let written = Locked()
+		let late = ViewerViewController.Opened(name: "a.pdf", kind: "pdf", fetch: { _ in (Data(), 404, "") }) { _, file in
+			await withCheckedContinuation { c in DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { c.resume() } }
+			try Data("%PDF-1.4".utf8).write(to: file)
+			written.add(file.path)
+			return 200
+		}
+		let viewer = ViewerViewController(name: "a.pdf", computer: "Studio", modes: [], ask: { late }) { _ in }
+		viewer.loadViewIfNeeded()
+		try await Task.sleep(for: .milliseconds(50))
+		viewer.viewDidDisappear(false)
+		try await Task.sleep(for: .milliseconds(600))
+		XCTAssertEqual(written.all.count, 1)
+		XCTAssertFalse(FileManager.default.fileExists(atPath: written.all.first ?? "/"), "the file written after the viewer closed is deleted")
+		XCTAssertTrue(viewer.children.isEmpty, "no player is built on a closed viewer")
+
+		let lost = ViewerViewController(name: "a.pdf", computer: "Studio", modes: [], ask: { throw HostError.unreachable }) { _ in }
+		lost.loadViewIfNeeded()
+		try await Task.sleep(for: .milliseconds(200))
+		func labels(_ v: UIView) -> [String] { ((v as? UILabel)?.text).map { [$0] } ?? [] + v.subviews.flatMap(labels) }
+		XCTAssertTrue(labels(lost.view).contains("Can't reach Studio"), "\(labels(lost.view))")
+		XCTAssertFalse(labels(lost.view).contains("This preview ended."))
+	}
 }

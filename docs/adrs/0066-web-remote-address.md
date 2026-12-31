@@ -114,7 +114,11 @@ same page on the computer's own origin sends the cookie, and a viewer without
 the rule lets its form and navigation through. Its policy is the desktop
 preview's, word for word. A PDF is drawn by PDFKit, and a video or a sound plays
 from a file of its own in the caches, downloaded to it as it comes and deleted
-when the viewer closes. A second phone's session gets nothing with the first
+when the viewer closes, or at once when a load finishes after the viewer closed
+or Open it again overtook it. The viewer's page answers carry the previews'
+sandbox policy themselves, so a page opened straight at kiso's origin still runs in
+an opaque origin. A .webm video or an .ogg sound, which the panel plays but iPhone
+cannot, is refused in those words. A second phone's session gets nothing with the first
 one's ticket, and a phone signed out on the computer gets nothing at all. Pictures, text, code and changes stay on the page.
 
 ## 5. Not built, on purpose

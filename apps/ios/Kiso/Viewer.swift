@@ -3,10 +3,10 @@ import PDFKit
 import UIKit
 import WebKit
 
-/// The viewer for what kiso web's page cannot show itself on a phone: a page Kiso made, a PDF, a video (ADR-0074 § 9). A page is
+/// The viewer for what kiso web's page cannot show itself on a phone: a page Kiso made, a PDF, a video, a sound (ADR-0066 § 4). A page is
 /// untrusted, so it never runs on the computer's origin and never sees its address: it runs at `kiso-view://file/<its name>` in a web
 /// view of its own, with its own empty store (no kiso cookie to send), no message handlers, no popups and no downloads, and only the
-/// scheme handler below talks to the computer, with this phone's device session, through the viewer ticket the page asked for.
+/// scheme handler below talks to the computer, with this phone's device session, through the viewer ticket the app asked for.
 enum Viewer {
 	static let scheme = "kiso-view"
 
@@ -119,7 +119,8 @@ final class ViewerNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
 /// The viewer's screen: Done and the file's name on top, the item, and at the foot the panel's own switch (Preview / Code / Changes)
 /// when it has more than one mode. Another mode closes the viewer and goes to the page's own view of the file (`chose`). The viewer asks
 /// the computer for the item itself (`ask`, with the phone's session); a ticket that has ended, or a refusal, says so in words, with
-/// Open it again, which asks anew in place.
+/// Open it again, which asks anew in place. A computer that does not answer is named as such, in the app's words for it. A load the
+/// viewer's closing or Open it again overtook is cancelled, and a file it had already written is deleted.
 final class ViewerViewController: UIViewController {
 	/// what one ticket opens: the item's name and kind, and its folder's files read with that ticket
 	struct Opened {
@@ -131,15 +132,19 @@ final class ViewerViewController: UIViewController {
 	}
 
 	private let title0: String
+	/// what the app says of a computer that does not answer: "Can't reach Studio"
+	private let unreachable: String
 	private let modes: [(String, String)]
 	private let ask: () async throws -> Opened
 	private let chose: (String) -> Void
 	private let navigation = ViewerNavigation()
 	private let body = UIView()
 	private var cached: URL?
+	private var loading: Task<Void, Never>?
 
-	init(name: String, modes: [(String, String)], ask: @escaping () async throws -> Opened, chose: @escaping (String) -> Void) {
+	init(name: String, computer: String, modes: [(String, String)], ask: @escaping () async throws -> Opened, chose: @escaping (String) -> Void) {
 		title0 = name
+		unreachable = "Can't reach \(computer)"
 		self.modes = modes
 		self.ask = ask
 		self.chose = chose
@@ -184,6 +189,7 @@ final class ViewerViewController: UIViewController {
 
 	override func viewDidDisappear(_ animated: Bool) {
 		super.viewDidDisappear(animated)
+		loading?.cancel()
 		drop()
 	}
 
@@ -199,43 +205,54 @@ final class ViewerViewController: UIViewController {
 		let wait = UIActivityIndicatorView(style: .medium)
 		wait.startAnimating()
 		Look.pin(wait, in: body)
-		Task { @MainActor in
+		loading?.cancel()
+		loading = Task { @MainActor [weak self] in
 			do {
-				show(try await ask())
+				guard let item = try await self?.ask(), !Task.isCancelled else { return }
+				try await self?.show(item)
+			} catch HostError.unreachable {
+				if !Task.isCancelled { self?.ended(self?.unreachable) }
 			} catch {
-				ended((error as? HostClient.ViewerRefused)?.words)
+				if !Task.isCancelled { self?.ended((error as? HostClient.ViewerRefused)?.words) }
 			}
 		}
 	}
 
-	private func show(_ item: Opened) {
+	private func show(_ item: Opened) async throws {
 		body.subviews.forEach { $0.removeFromSuperview() }
 		if item.kind == "page" {
-			navigation.failed = { [weak self] in self?.ended(nil) }
-			let web = Viewer.pageView(files: ViewerFiles(fetch: item.fetch), navigation: navigation)
+			var lost = false
+			let files = ViewerFiles { rel in
+				do { return try await item.fetch(rel) } catch HostError.unreachable { lost = true; throw HostError.unreachable }
+			}
+			navigation.failed = { [weak self] in self?.ended(lost ? self?.unreachable : nil) }
+			let web = Viewer.pageView(files: files, navigation: navigation)
 			web.isOpaque = false
 			Look.pin(web, in: body)
 			let escaped = item.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? ""
 			web.load(URLRequest(url: URL(string: "\(Viewer.scheme)://file/\(escaped)")!))
 			return
 		}
-		Task { @MainActor in
-			// a file of its own in the caches, written as it comes and deleted when the viewer closes
-			let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension((item.name as NSString).pathExtension)
-			guard (try? await item.download(item.name, file)) == 200 else { return ended(nil) }
-			cached = file
-			if item.kind == "pdf", let pdf = PDFDocument(url: file) {
-				let view = PDFView()
-				view.autoScales = true
-				view.document = pdf
-				return Look.pin(view, in: body)
-			}
-			let player = AVPlayerViewController()
-			player.player = AVPlayer(url: file)
-			addChild(player)
-			Look.pin(player.view, in: body)
-			player.didMove(toParent: self)
+		// a file of its own in the caches, written as it comes and deleted when the viewer closes, or at once if it closed meanwhile
+		let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension((item.name as NSString).pathExtension)
+		let status = try await item.download(item.name, file)
+		if Task.isCancelled {
+			try? FileManager.default.removeItem(at: file)
+			return
 		}
+		guard status == 200 else { return ended(nil) }
+		cached = file
+		if item.kind == "pdf", let pdf = PDFDocument(url: file) {
+			let view = PDFView()
+			view.autoScales = true
+			view.document = pdf
+			return Look.pin(view, in: body)
+		}
+		let player = AVPlayerViewController()
+		player.player = AVPlayer(url: file)
+		addChild(player)
+		Look.pin(player.view, in: body)
+		player.didMove(toParent: self)
 	}
 
 	private func ended(_ words: String?) {

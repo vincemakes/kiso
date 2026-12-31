@@ -8,7 +8,7 @@ import { launch, scratch, checker } from "./lib.mjs";
 const { check, verdict } = checker("viewer");
 const data = scratch("viewer-data"), workspace = scratch("viewer-ws"), outside = scratch("viewer-out");
 mkdirSync(join(workspace, "site/css"), { recursive: true }), mkdirSync(join(workspace, "site/node_modules"), { recursive: true });
-for (const [f, text] of [["site/index.html", "<h1>Hi</h1>"], ["site/css/a.css", "h1{}"], ["site/.env", "KEY=1"], ["site/id_rsa", "k"], ["site/node_modules/x.js", "1"], ["site/clip.mp4", "0123456789"], ["notes.md", "# n"]]) writeFileSync(join(workspace, f), text);
+for (const [f, text] of [["site/index.html", "<h1>Hi</h1>"], ["site/css/a.css", "h1{}"], ["site/.env", "KEY=1"], ["site/id_rsa", "k"], ["site/node_modules/x.js", "1"], ["site/clip.mp4", "0123456789"], ["site/clip.webm", "w"], ["notes.md", "# n"]]) writeFileSync(join(workspace, f), text);
 writeFileSync(join(outside, "secret.txt"), "s"), symlinkSync(outside, join(workspace, "site/out"));
 const host = await launch({ data, workspace, fauxScript: [], env: { KISO_WEB_PHONE_DEV: "1" } });
 const post = (path, body, headers = {}) => fetch(`${host.origin}${path}`, { method: "POST", headers: { origin: host.origin, ...headers }, body: JSON.stringify(body) });
@@ -28,12 +28,17 @@ const phone = cookieOf(await post("/auth/device-session", { deviceId: paired.dev
 
 const browser = await post("/desk/device-viewer", { path: "site/index.html" }, page);
 const got = await post("/desk/device-viewer", { path: "site/index.html" }, phone), { ticket, name, kind } = await got.json();
+const webm = await (await post("/desk/device-viewer", { path: "site/clip.webm" }, phone)).json();
+check(webm.error === "iPhone cannot play a .webm file", `a video iPhone cannot play is refused in plain words (${webm.error})`);
 const md = await post("/desk/device-viewer", { path: "notes.md" }, phone), out = await post("/desk/device-viewer", { path: join(outside, "secret.txt") }, phone);
 check(browser.status === 401 && got.status === 200 && ticket.length === 22 && name === "index.html" && kind === "page" && md.status === 400 && out.status >= 400, `a ticket only for a phone's session, for a page, a PDF, a video or a sound inside the folder (browser ${browser.status}, phone ${got.status} ${kind}, .md ${md.status}, outside ${out.status})`);
 
 const get = (rel, headers = phone, t = ticket) => fetch(`${host.origin}/desk/viewer/${t}/${rel}`, { headers, redirect: "manual" });
 const [file, css, other, unknown] = [await get("index.html"), await get("css/a.css"), await get("index.html", page), await get("index.html", phone, "x".repeat(22))];
 check(file.status === 200 && (await file.text()) === "<h1>Hi</h1>" && css.status === 200 && other.status === 404 && unknown.status === 404, `the ticket serves the folder's files to its session, and nothing to another or under another ticket (${file.status} ${css.status} ${other.status} ${unknown.status})`);
+// opened straight at kiso's origin with a valid session and ticket, a page still runs in an opaque origin, under the previews' policy
+const csp = file.headers.get("content-security-policy") ?? "";
+check(csp.startsWith("sandbox allow-scripts allow-forms; default-src 'self'") && csp.includes("frame-ancestors 'none'"), `the page carries the previews' sandbox policy itself (${csp})`);
 const refused = await Promise.all([".env", "id_rsa", "node_modules/x.js", "out/secret.txt", "%2e%2e%2fnotes.md", ""].map((r) => get(r).then((x) => x.status)));
 check(refused.join() === "403,403,403,403,403,404", `the previews' refusals hold: a dot-file, a key-like name, node_modules, a link out, a step up, no listing (${refused.join()})`);
 const v = (await (await post("/desk/device-viewer", { path: "site/clip.mp4" }, phone)).json()).ticket;
