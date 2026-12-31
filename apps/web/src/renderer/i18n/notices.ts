@@ -9,4 +9,12 @@ export const notices = {
 	noticeExit: "exit {code}",
 	didEnded: "{n} background tasks ended",
 	didEndedOne: "a background task ended",
+	/** the folded line beside "(N failed)": steps refused, or stopped before they finished, which no done word may count */
+	didDenied: "({n} denied)",
+	didInterrupted: "({n} interrupted)",
+	/** a group where nothing ran: what was refused, or stopped before it ran */
+	didNone: {
+		denied: { shell: ["denied a command", "denied {n} commands"], "*": ["denied an action", "denied {n} actions"] },
+		interrupted: { shell: ["interrupted a command", "interrupted {n} commands"], "*": ["interrupted an action", "interrupted {n} actions"] },
+	} as Readonly<Record<"denied" | "interrupted", Readonly<Record<string, readonly [string, string]>>>>,
 };
