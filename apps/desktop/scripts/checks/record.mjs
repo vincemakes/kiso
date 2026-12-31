@@ -156,3 +156,20 @@ test("whether a request asked for since a moment has no answer yet: failed, fini
 	r.heard("Network.webSocketHandshakeResponseReceived", { requestId: "3", timestamp: 7, response: { status: 101 } });
 	assert.equal(r.waiting(since), false);
 });
+
+test("on an outside page, the failed requests and the page's own are listed; the rest only counted", () => {
+	const r = new PageRecord();
+	const page = "https://shop.test/orders";
+	r.heard("Network.requestWillBeSent", { requestId: "1", timestamp: 1, type: "Fetch", request: { url: "https://shop.test/api/orders", method: "GET" } });
+	r.heard("Network.responseReceived", { requestId: "1", response: { status: 200 } });
+	r.heard("Network.loadingFinished", { requestId: "1", timestamp: 1.01, encodedDataLength: 50 });
+	for (const [id, url] of [["2", "https://tracker.test/px"], ["3", "https://ads.test/a"], ["4", "https://cdn.test/f.js"]]) {
+		r.heard("Network.requestWillBeSent", { requestId: id, timestamp: 1, type: "Fetch", request: { url, method: "GET" } });
+		r.heard("Network.responseReceived", { requestId: id, response: { status: 200 } });
+		r.heard("Network.loadingFinished", { requestId: id, timestamp: 1.01, encodedDataLength: 50 });
+	}
+	r.heard("Network.requestWillBeSent", { requestId: "5", timestamp: 1, type: "Fetch", request: { url: "https://ads.test/b", method: "GET" } });
+	r.heard("Network.loadingFailed", { requestId: "5", timestamp: 1.01, errorText: "net::ERR_CONNECTION_REFUSED" });
+	const lines = r.take(page, cleaner(), true).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));
+	assert.deepEqual(lines, ["Requests that failed:", "- TIME GET https://ads.test/b Fetch, net::ERR_CONNECTION_REFUSED, 10 ms", "Other requests:", "- GET /api/orders Fetch, 200, 10 ms, 50 bytes", "- and 3 more, left out"]);
+});

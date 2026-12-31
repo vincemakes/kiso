@@ -1,7 +1,7 @@
 // A page as text (src/browser/outline.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brief, clickables, MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
+import { brief, clickables, clickText, MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
 
 /** nothing taken out */
 const as = [(s) => s, () => false];
@@ -162,6 +162,10 @@ test("a card, row or box a person can click and that has no role is found: a poi
 		["BUTTON", 2, { pointer: true }], ["SPAN", 15, { listens: true }], ["#text", 16, { text: "Save" }],
 	]);
 	assert.deepEqual([...clickables(snapshot, new Set([108, 115]))], [[103, "Order 1 shipped"], [110, "Toggle"]]);
+	// read again before an act, the same way: its drawn words, not its style
+	assert.equal(clickText(snapshot, 103), "Order 1 shipped");
+	assert.equal(clickText(snapshot, 110), "Toggle");
+	assert.equal(clickText(snapshot, 999), "", "a node no longer there has no words");
 });
 
 test("such an element is an entry of its own, named by its text, its children still read; acted on by its own role and name", () => {
@@ -169,5 +173,5 @@ test("such an element is an entry of its own, named by its text, its children st
 	for (const [i, n] of tree.entries()) n.backendDOMNodeId = 200 + i;
 	const { lines: out, targets } = outlineOf(tree, ...as, { clickable: new Map([[201, "Order 1 shipped"]]) });
 	assert.deepEqual(out, ['[e201] clickable "Order 1 shipped"', "text: Order 1", "text: shipped", '[e205] button "Save"']);
-	assert.deepEqual(targets.get(201), { role: "generic", name: "" });
+	assert.deepEqual(targets.get(201), { role: "generic", name: "", text: "Order 1 shipped" }, "its text is kept: an act checks it, as a name is checked");
 });

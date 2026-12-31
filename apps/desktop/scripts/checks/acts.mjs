@@ -63,6 +63,13 @@ function page(extra = []) {
 		"DOM.resolveNode": ({ backendNodeId }) => (node(backendNodeId), { object: { objectId: `o${backendNodeId}` } }),
 		"Runtime.callFunctionOn": (params) => ({ result: { value: fn(params) } }),
 		"Runtime.evaluate": () => ({ result: { value: 0 } }),
+		// each node with a text as an element holding it, drawn
+		"DOMSnapshot.captureSnapshot": () => {
+			const strings = [], at = (s) => (strings.includes(s) ? strings.indexOf(s) : strings.push(s) - 1);
+			const nodes = { parentIndex: [], nodeType: [], nodeName: [], nodeValue: [], backendNodeId: [] };
+			for (const [id, n] of state.nodes) if (n.text !== undefined) for (const [type, name, value, b] of [[1, n.tag, -1, id], [3, "#text", at(n.text), id + 10_000]]) (nodes.parentIndex.push(type === 1 ? -1 : nodes.backendNodeId.length - 1), nodes.nodeType.push(type), nodes.nodeName.push(at(name)), nodes.nodeValue.push(value), nodes.backendNodeId.push(b));
+			return { strings, documents: [{ nodes, layout: { nodeIndex: nodes.backendNodeId.map((_, i) => i), styles: nodes.backendNodeId.map(() => []) } }] };
+		},
 	};
 	const typed = (params) => {
 		if (params.text !== undefined && state.focus !== undefined && params.type !== "keyUp") state.values.set(state.focus, state.keep(state.focus, params.type === "keyDown" && params.key === "Backspace" ? "" : params.text));
@@ -81,9 +88,9 @@ function page(extra = []) {
 	};
 	const history = { canGoBack: () => state.entries.length > 1, goBack: () => state.back++, getActiveIndex: () => state.entries.length - 1, getEntryAtIndex: (i) => (i >= 0 ? { url: state.entries[i] } : undefined) };
 	const web = { debugger: debug, getURL: () => state.url, getTitle: () => state.title, isDestroyed: () => false, isLoading: () => false, navigationHistory: history };
-	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set(), waiting: () => false }, size: { width: 1280, scale: 1 }, pointed: [], point: (at, act, key) => tab.pointed.push([at, act, key]) };
+	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set(), waiting: () => false }, size: { width: 1280, scale: 1 }, pointed: [], point: (at, act, key, label) => (tab.pointed.push([at, act, key]), (tab.label = label)) };
 	const lines = () => [...state.nodes].map(([id, n]) => `[e${id}] ${n.role} "${n.name}"`);
-	const seen = async () => ({ doc: `F ${state.loader}`, lines: lines(), targets: await kinds(web, new Map([...state.nodes].map(([id, n]) => [id, { role: n.role, name: n.name }]))) });
+	const seen = async () => ({ doc: `F ${state.loader}`, lines: lines(), targets: await kinds(web, new Map([...state.nodes].map(([id, n]) => [id, { role: n.role, name: n.name, ...(n.text !== undefined ? { text: n.text } : {}) }]))) });
 	let sends = 0;
 	/** `taken`: from then on the lease is no longer the model's, as `sent` of lease.ts says */
 	const control = { taken: false, read: seen };
@@ -480,4 +487,27 @@ test("covered for good, or not shown: refused with what to do next, and nothing 
 		assert.equal(p.state.centred, 1, "once more, in the middle");
 		assert.equal(p.state.input.length, 0);
 	}
+});
+
+test("a clickable box with no role is checked by its text: a row drawn again with other words is stale, and nothing is sent", async () => {
+	const p = page([[9, { role: "generic", name: "", tag: "DIV", text: "Order 1041 shipped" }]]);
+	const s = await p.snap();
+	// a list that reuses its rows by index: node 9 now says another order
+	p.state.nodes.get(9).text = "Order 1042 pending";
+	const { text, error } = await p.run({ act: "click", target: "e9", snapshot: s.id });
+	assert.equal(error, "refused");
+	assert.match(text, /^STALE_SNAPSHOT: e9 is gone, or is no longer the generic it was in s\d+\. Nothing was done\./);
+	assert.equal(p.state.input.length, 0);
+	// the same words: clicked, and the pointer is named by them
+	const again = await p.run({ act: "click", target: "e9" });
+	assert.match(again.text, /^Clicked e9\./, again.text);
+	assert.equal(p.tab.label, "Order 1042 pending");
+});
+
+test("after an act, a start that is gone is said as a look says it, and no outline is compared with another window of it", async () => {
+	const p = page();
+	const s = remember(p.tab, { ...(await p.control.read()), from: "e1401" });
+	p.control.read = async () => ({ doc: `F ${p.state.loader}`, lines: ["[e1] button \"Top\""], targets: new Map(), gone: true });
+	const { text } = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.match(text, /^Clicked e4\.\ne1401 is no longer on the page: the outline starts at its top\.\nSnapshot s\d+ of t1\.$/, text);
 });
