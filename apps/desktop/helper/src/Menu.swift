@@ -1,14 +1,16 @@
-// A context menu, opened by a right click (ADR-0072 §2a), is never left open: while it is open it takes the person's next click or
-// key. Its items are read, the one named pressed, or the menu cancelled and read back closed; a stop, a take over, sleep and a
-// deadline cancel it too. An item with a menu of its own (Services, Share, Speech) is refused by place, whatever its name. Only a
-// menu we asked for is ours: a right click is refused while the app shows a menu already, and nothing else is ever closed.
+// A menu Kiso opens, by a right click (ADR-0072 §2a) or by an act on a pop-up or a menu button, is never left open:
+// behind, it takes the person's next click or key (the lab, 2027-01-01). Its items are read, the one named pressed, or the menu
+// cancelled and read back closed; a stop, a take over, sleep and a deadline cancel it too. An item with a menu of its own is refused by
+// place. Only a menu we asked for, or one a watch saw come after an act, is ours: one that stood before, or may be the person's, is left.
 import ApplicationServices
 import CoreGraphics
 import Foundation
 
 enum ContextMenu {
 	private static let lock = NSLock()
-	nonisolated(unsafe) private static var asks: [pid_t: String] = [:]   // the apps we asked for a menu, and for which conversation
+	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date }   // and the menu windows that stood before
+	nonisolated(unsafe) private static var asks: [pid_t: Ask] = [:]   // the apps we asked for a menu, or whose menu a watch closes
+	nonisolated(unsafe) private static var watched: [String: [[String: Any]]] = [:]   // the items of a menu a watch closed, for its conversation's next look
 
 	nonisolated(unsafe) private static var opened: [pid_t: AXUIElement] = [:]   // the menu the app's menu-opened notification handed over
 	private static func isMenu(_ e: AXUIElement) -> Bool { (AX.get(e, kAXRoleAttribute).0 as? String) == kAXMenuRole }
@@ -45,35 +47,96 @@ enum ContextMenu {
 	static func unobserve(_ o: AXObserver?, _ pid: pid_t) {
 		if let o { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(o), .defaultMode) }
 	}
-	/// The witness that a menu of the app stands open: its window at the pop-up menu level, as the window server lists it.
-	static func standsOpen(_ pid: pid_t) -> Bool {
+	/// The app's windows at the pop-up menu level, by number, as the window server lists them: the witness that a menu stands open.
+	static func windows(_ pid: pid_t) -> Set<Int> {
 		let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-		return list.contains { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == level }
+		return Set(list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
 	}
+	/// A menu of the app stands open that did not stand before (`before`).
+	static func standsOpen(_ pid: pid_t, before: Set<Int> = []) -> Bool { !windows(pid).subtracting(before).isEmpty }
 	/// A menu Accessibility cannot see, closed by an Escape to the app only while its window stands: true when it is gone.
-	static func escape(_ pid: pid_t) -> Bool {
-		guard standsOpen(pid) else { return true }
+	static func escape(_ pid: pid_t, before: Set<Int> = []) -> Bool {
+		guard standsOpen(pid, before: before) else { return true }
 		for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.postToPid(pid) }
-		return AX.reads(0.5) { !standsOpen(pid) }
+		return AX.reads(0.5) { !standsOpen(pid, before: before) }
 	}
 
 	/// Kept just before the menu is asked for, so that a deadline or a stop that comes while the app is inside its tracking closes it.
-	static func asked(_ pid: pid_t, conversation: String) { lock.lock(); asks[pid] = conversation; lock.unlock() }
+	@discardableResult static func asked(_ pid: pid_t, conversation: String, before: Set<Int> = [], front: Bool? = nil, since: Date = Date(), free: Bool = false) -> Bool {
+		let ask = Ask(conversation: conversation, before: before, front: front ?? AX.front(pid), since: since)
+		lock.lock(); defer { lock.unlock() }
+		if free, asks[pid] != nil { return false }   // a watch never takes over an app an act holds
+		asks[pid] = ask
+		return true
+	}
+	/// The menu may be the person's, so Kiso closes nothing: the app came to the front since the act, or was in front and they
+	/// clicked or typed since. Behind, keys that reach it are the very thing it is closed for.
+	static func theirs(wasFront: Bool, isFront: Bool, acted: Bool) -> Bool { isFront && (!wasFront || acted) }
+	static func theirs(_ pid: pid_t) -> Bool {
+		lock.lock(); let a = asks[pid]; lock.unlock()
+		guard let a else { return false }
+		return theirs(wasFront: a.front, isFront: AX.front(pid), acted: [CGEventType.keyDown, .leftMouseDown, .rightMouseDown].contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < Date().timeIntervalSince(a.since) })
+	}
 	/// The apps whose menu is ours, of one conversation or of all (nil).
 	static func ours(conversation: String?) -> [pid_t] {
 		lock.lock(); defer { lock.unlock() }
-		return asks.filter { conversation == nil || $0.value == conversation }.map { $0.key }
+		return asks.filter { conversation == nil || $0.value.conversation == conversation }.map { $0.key }
 	}
 
 	/// The app's menu cancelled and read back closed, if we asked for it: true when no menu of ours is open. Any other is left alone.
 	@discardableResult static func cancel(_ pid: pid_t) -> Bool {
-		lock.lock(); let ours = asks.removeValue(forKey: pid) != nil; lock.unlock()
+		let mine = !theirs(pid)   // one that may be the person's is ours no more, and left open
+		lock.lock(); let ask = asks.removeValue(forKey: pid); lock.unlock()
 		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
-		guard ours else { return true }
-		guard let menu = find(pid) else { return escape(pid) }
+		guard let ask, mine, ask.before.isEmpty || standsOpen(pid, before: ask.before) else { return true }
+		guard let menu = find(pid) else { return escape(pid, before: ask.before) }
 		_ = AXUIElementPerformAction(menu, kAXCancelAction as CFString)
-		return AX.reads(0.5) { find(pid) == nil } && escape(pid)
+		return AX.reads(0.5) { find(pid) == nil } && escape(pid, before: ask.before)
+	}
+
+	/// Where an act is expected to open a menu: a pop-up or a menu button, clicked or sent Space, Down or Return (a combo box is set by its text).
+	static func expects(call: String, role: String, key: String?, button: String?) -> Bool {
+		["click", "press"].contains(call) && button == nil && [kAXPopUpButtonRole, kAXMenuButtonRole].contains(role) && (key.map { ["space", "down", "return"].contains($0.lowercased()) } ?? true)
+	}
+	/// Every act on a page: where a menu is expected, `opening`; an item where none is, refused unsent; any other answered at once.
+	static func around(_ call: String, _ held: Held?, page: Page, req: [String: Any], gate: Gate, _ act: () -> [String: Any]) -> [String: Any] {
+		guard let held, expects(call: call, role: held.fields.role, key: req["key"] as? String, button: (req["button"] ?? req["count"]).map { "\($0)" }) else {
+			if req["item"] != nil, req["button"] == nil { return Act.fail("NO_TARGET", ["result": "not_sent"]) }
+			let before = windows(page.pid), front = AX.front(page.pid), since = Date()
+			defer { if gate.sent, ["click", "press"].contains(call) { watch(page.pid, before: before, front: front, since: since, conversation: page.conversation) } }
+			return act()
+		}
+		return opening(page.pid, conversation: page.conversation, item: req["item"] as? String, right: false, gate: gate, from: held.element, act)
+	}
+	/// One call where a menu is expected: refused while the person types, as events are, or while a menu stands; registered, so that a
+	/// stop, a take over, sleep or a deadline closes it; then `item` pressed or the items read, and closed. No menu came: the act's answer.
+	static func opening(_ pid: pid_t, conversation: String, item: String?, right: Bool = true, gate: Gate, from: AXUIElement? = nil, _ act: () -> [String: Any]) -> [String: Any] {
+		if let open = busy(pid) { return open }
+		if Point.personActive() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		asked(pid, conversation: conversation)
+		let o = observe(pid); defer { unobserve(o, pid) }
+		let since = Date(), out = act()
+		let menu = out["ok"] as? Bool == true ? settle(pid: pid, item: item, route: out["route"] as? String ?? "event_to_pid", gate: gate, opened: since, from: from) : nil
+		if menu == nil { cancel(pid) }
+		return menu.map { $0["why"] as? String == "menu_unseen" && $0["menu_window"] as? Bool != true && item == nil && !right ? out : $0 } ?? out
+	}
+	/// After a click or a key that expects no menu, off the worker: a menu that comes within half a second, did not stand before and
+	/// Accessibility reads as a menu is closed, unless it may be the person's or an act holds the app; its items kept for the
+	/// conversation's next look. Not after set, type or scroll, nor any other new window (a list of completions): those are left.
+	static func watch(_ pid: pid_t, before: Set<Int>, front: Bool, since: Date, conversation: String) {
+		DispatchQueue.global().async {
+			guard AX.reads(0.5, { standsOpen(pid, before: before) }), find(pid) != nil, asked(pid, conversation: conversation, before: before, front: front, since: since, free: true) else { return }
+			let names = find(pid).map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
+			let mine = !theirs(pid)   // the person's is left, and ours no more
+			guard cancel(pid), mine else { return }
+			lock.lock(); watched["\(pid) \(conversation)"] = names; lock.unlock()
+		}
+	}
+	/// The items of a menu a watch closed in the app since this conversation's last look, given once.
+	static func taken(_ pid: pid_t, conversation: String) -> [[String: Any]]? {
+		lock.lock(); defer { lock.unlock() }
+		return watched.removeValue(forKey: "\(pid) \(conversation)")
 	}
 
 	/// The menus we left open, of one app, of one conversation, or all, cancelled off the caller's thread (a stop, a take over, sleep).
@@ -105,6 +168,7 @@ enum ContextMenu {
 			_ = CFRunLoopRunInMode(.defaultMode, 0.05, true)   // the observer's notification arrives here
 			menu = find(pid) ?? from.flatMap(shown(by:))
 		}
+		if theirs(pid), cancel(pid) { return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active"]) }   // perhaps theirs now: left
 		guard let menu else {
 			// unseen by Accessibility: the window list witnesses it, and it is closed by an Escape to the app; never left open
 			let stood = standsOpen(pid), closed = cancel(pid)
@@ -136,15 +200,13 @@ enum ContextMenu {
 	static func show(_ held: Held, window: AXUIElement, pid: pid_t, conversation: String, item: String?, gate: Gate) -> [String: Any]? {
 		guard AX.actions(held.element).contains(kAXShowMenuAction) else { return nil }
 		if let f = Act.fresh(held, window) { return f }
-		if let open = busy(pid) { return open }
-		guard gate.claim() else { return Act.notSent }
-		asked(pid, conversation: conversation)
-		let watch = observe(pid); defer { unobserve(watch, pid) }
-		let opened = Date()
-		let r = AXUIElementPerformAction(held.element, kAXShowMenuAction as CFString)
-		let took = Int(Date().timeIntervalSince(opened) * 1000)
-		if r != .success && r != .cannotComplete { cancel(pid); return Act.sentAnswer(r, [:]) }
-		var out = settle(pid: pid, item: item, route: "ax_show_menu", gate: gate, opened: opened, from: held.element)
+		var took = 0
+		var out = opening(pid, conversation: conversation, item: item, gate: gate, from: held.element) {
+			guard gate.claim() else { return Act.notSent }
+			let at = Date(), r = AXUIElementPerformAction(held.element, kAXShowMenuAction as CFString)
+			took = Int(Date().timeIntervalSince(at) * 1000)
+			return r == .success || r == .cannotComplete ? ["ok": true, "route": "ax_show_menu"] : Act.sentAnswer(r, [:])
+		}
 		out["show_menu_ms"] = took
 		return out
 	}

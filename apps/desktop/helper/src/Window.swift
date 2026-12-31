@@ -8,12 +8,13 @@ extension Look {
 
 	/// The window's default button (the one Return presses) as its index in this outline, or null when there is none or it is not in
 	/// the outline; and the window's size in points, when this look carried a picture.
-	static func facts(_ window: AXUIElement, _ elements: [Int: Held], pictured: Bool) -> [String: Any] {
+	static func facts(_ window: AXUIElement, _ elements: [Int: Held], pictured: Bool, pid: pid_t = 0, conversation: String = "") -> [String: Any] {
 		let (got, _) = AX.batch(window, [kAXDefaultButtonAttribute, kAXSizeAttribute, kAXSubroleAttribute])
 		var out = facts(elements, default: AX.element(got[kAXDefaultButtonAttribute]), size: pictured ? AX.size(got[kAXSizeAttribute]) : nil)
 		out["document"] = document(window)
 		out["dialog"] = dialog(elements, window: got[kAXSubroleAttribute] as? String ?? "").map { [$0.lowerBound, $0.upperBound] } ?? NSNull()
 		out["hidden"] = hidden(window)
+		if let m = ContextMenu.taken(pid, conversation: conversation) { out["menu_watched"] = m }   // a menu a watch closed since the last look
 		return out
 	}
 

@@ -762,6 +762,14 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font", "Manage Subscription", "Subscription", "Subscribed", "Renewal Date", "\u7ba1\u7406\u8ba2\u9605", "\u8ba2\u9605\u8be6\u60c5"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
+test("a menu a watch closed after a step is said in the next look, in standing words, its items between the app's marks", async () => {
+	const w = wired({ answers: { look: () => ({ ok: true, snapshot: "s-1", rows: ROWS, menu_watched: [{ name: "Small", enabled: true }, { name: "Large", enabled: false }], images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300] }) } });
+	const text = (await w.step({ action: "open", app: "Numbers" })).result.content;
+	assert.match(text, /\nThe menu was read and closed; nothing was chosen\.\nThe menu:\n/, text);
+	assert.ok(text.includes('"Small"') && text.includes('"Large" (off)'), text);
+	assert.doesNotMatch(text, /Click again with/, "`item` is not offered on a plain click yet");
+});
+
 test("set on a checkbox or a radio button is judged as a click on it, which is what it does (third reading, S4)", () => {
 	const box = (role, label) => ({ element_index: 1, role, label, value: "0", password: false, enabled: true });
 	for (const role of ["AXCheckBox", "AXRadioButton"]) {

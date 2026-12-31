@@ -332,18 +332,12 @@ enum Point {
 		switch place(at, drag: false) {
 		case .failure(let r): return r.answer
 		case .success(let c):
-			if button == .right, let open = ContextMenu.busy(page.pid) { return open }
-			Seam.acting(id, screen(c))
-			if button == .right { ContextMenu.asked(page.pid, conversation: page.conversation) }
-			let watch = button == .right ? ContextMenu.observe(page.pid) : nil; defer { ContextMenu.unobserve(watch, page.pid) }
-			let opened = Date()
-			let sent = post(events(button, count: count, at: screen(c), window: windowId, origin: window.origin), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
-			// a right click by events may open a menu too: never left open
-			guard button == .right, sent["ok"] as? Bool == true else { if button == .right { ContextMenu.cancel(page.pid) }; return sent }
-			let menu = ContextMenu.settle(pid: page.pid, item: item, route: "event_to_pid", gate: gate, opened: opened)
-			// no menu came: the click itself, unless an item was named; then the item was not chosen, and the answer says so
-			if menu["why"] as? String == "menu_unseen" && menu["menu_window"] as? Bool != true && item == nil { return sent }
-			return menu
+			let send = { () -> [String: Any] in
+				Seam.acting(id, screen(c))
+				return post(events(button, count: count, at: screen(c), window: windowId, origin: window.origin), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
+			}
+			// a right click by events may open a menu too: one call, as for a pop-up, never left open
+			return button == .right ? ContextMenu.opening(page.pid, conversation: page.conversation, item: item, gate: gate, send) : send()
 		}
 	}
 	struct Refusal: Error { let answer: [String: Any]; init(_ a: [String: Any]) { answer = a } }

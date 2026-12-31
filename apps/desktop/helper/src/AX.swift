@@ -21,6 +21,7 @@ enum AX {
 	static let timeout: Float = 1.0
 
 	/// the element's app is the one in front
+	static func front(_ pid: pid_t) -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
 	static func front(_ e: AXUIElement) -> Bool { var pid: pid_t = 0; AXUIElementGetPid(e, &pid); return NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
 	static func timed(_ e: AXUIElement) -> AXUIElement { AXUIElementSetMessagingTimeout(e, timeout); return e }
 	static func app(_ pid: pid_t) -> AXUIElement { timed(AXUIElementCreateApplication(pid)) }

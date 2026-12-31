@@ -868,6 +868,19 @@ expect(Look.sameRow(["45%"], ["46%"]) && Look.sameRow(["12.3 MB of 40 MB"], ["14
 expect(Look.rowChanged(Snapshot(id: "s", elements: [1: rw("AXRow", 1), 2: tx("Report.pdf", 2)], picture: false), 1), "the row itself")
 // "nan", "inf" and "0x10" are no numbers for set (third reading, later)
 expect(["nan", "inf", "-inf", "0x10", "1e3"].allSatisfy { Act.number(NSNumber(value: 5), $0) == nil } && Act.number(NSNumber(value: 5), "-2.5")?.doubleValue == -2.5, "only plain decimals")
+// a menu behind takes the person's keys while it stands (the lab, 2027-01-01): where one is expected, one call opens, reads or chooses,
+// and closes it; a pop-up, a menu button or a combo box clicked, or sent Space, Down or Return; never set or type, never a right click
+expect(ContextMenu.expects(call: "click", role: "AXPopUpButton", key: nil, button: nil) && ContextMenu.expects(call: "press", role: "AXMenuButton", key: "Space", button: nil) && ContextMenu.expects(call: "press", role: "AXPopUpButton", key: "down", button: nil) && !ContextMenu.expects(call: "click", role: "AXButton", key: nil, button: nil) && !ContextMenu.expects(call: "press", role: "AXPopUpButton", key: "Tab", button: nil) && !ContextMenu.expects(call: "click", role: "AXPopUpButton", key: nil, button: "right") && !ContextMenu.expects(call: "click", role: "AXComboBox", key: nil, button: nil) && !ContextMenu.expects(call: "press", role: "AXComboBox", key: "Down", button: nil), "a menu expected where one opens; a combo box is set by its text (its list is no menu)")
+// a menu that came may be the person's: once the app came to the front since the act, or, in front all along, once they clicked or
+// typed since; behind, keys that reach it are what is closed for
+expect(ContextMenu.theirs(wasFront: false, isFront: true, acted: false) && ContextMenu.theirs(wasFront: true, isFront: true, acted: true) && !ContextMenu.theirs(wasFront: true, isFront: true, acted: false) && !ContextMenu.theirs(wasFront: false, isFront: false, acted: true), "the person's menu is left alone")
+// any other act is answered at once: the watch goes off the worker, and only after something was sent
+let mp = Page(conversation: "c", bundleId: "b", pid: 1, window: AXUIElementCreateApplication(1), windowId: nil, snapshot: nil)
+expect(ContextMenu.around("click", rw("AXButton", 1), page: mp, req: [:], gate: Gate()) { ["ok": true, "probe": 1] }["probe"] as? Int == 1 && ContextMenu.windows(1).isEmpty && ContextMenu.taken(1, conversation: "c") == nil, "a plain act, its own answer")
+// an item on a click that opens no menu is refused before anything is sent, never pressed (review M1); a right click's goes its own way
+expect(ContextMenu.around("click", rw("AXButton", 1), page: mp, req: ["item": "x"], gate: Gate()) { ["ok": true, "probe": 1] }.description == Act.fail("NO_TARGET", ["result": "not_sent"]).description && ContextMenu.around("click", rw("AXButton", 1), page: mp, req: ["item": "x", "button": "right"], gate: Gate()) { ["ok": true, "probe": 1] }["probe"] as? Int == 1, "no menu, no item")
+// a watch never takes over an app another act holds (S1): it registers only where none is
+expect(ContextMenu.asked(99, conversation: "a") && !ContextMenu.asked(99, conversation: "b", free: true) && ContextMenu.cancel(99) && ContextMenu.asked(99, conversation: "b", free: true) && ContextMenu.cancel(99), "a watch over no act only")
 // Return presses the default button main judged (should 5): still that one, or still none; else refused (a stand-in window has none)
 expect(Look.defaultMoved(kw, Snapshot(id: "s", elements: [1: rw("AXButton", 1)], picture: false), judged: NSNull()) == nil && Look.defaultMoved(kw, Snapshot(id: "s", elements: [1: rw("AXButton", 1)], picture: false), judged: 1)?["why"] as? String == "default_button_changed", "none then and none now: pressed; one judged, none now: refused")
 // a slider's or a stepper's value is a number: written and read back as one (should 14); text stays text
@@ -947,7 +960,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 109 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 114 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1068,13 +1081,35 @@ exit(failed == 0 ? 0 : 1)
 	assert.doesNotMatch(hand, /counts as the person/, "the old, unmeasured claim is gone");
 	assert.match(calls, /let stale: \(\) -> \[String: Any\]\? = \{ req\["asked"\] as\? Bool == true && /, "a step that was asked: its row checked");
 	assert.match(calls, /\[target, req\["from"\] as\? Int, req\["to"\] as\? Int\]\.contains \{ \$0\.map \{ Look\.rowChanged\(snap, \$0\) \}/, "every index a step names, a drag's two ends and a double click's target among them (S2)");
-	assert.ok(calls.includes("{ stale() ?? Point.act("), "a drag, a double click and a right click by index: the rows read in the worker too");
+	assert.ok(calls.includes("{ stale() ?? ContextMenu.around(call, target.flatMap { snap.elements[$0] }, page: page, req: req, gate: gate) { Point.act("), "a drag, a double click and a right click by index: the rows read in the worker too");
 	const look = readFileSync(join(helper, "Window.swift"), "utf8");
 	assert.match(look, /static func rowOf\(_ e: AXUIElement[^\n]*\n[^\n]*kAXParentAttribute/, "the row the control is in now, climbed to from the control (S2)");
 	assert.match(look, /depth > deepest \? \[\]/, "its texts read as deep as a look reads (S1)");
-	for (const act of ["Act.set(", "Type.type(", "Scroll.scroll(", "Act.click("]) assert.ok(calls.includes(`{ stale() ?? ${act}`), `${act}: the row read in the worker, under its deadline`);
-	assert.match(calls, /\{ stale\(\) \?\? \(key == "return"/, "press: the row, then Return's button, then the key, all in the worker");
+	for (const act of ["Act.set(", "Type.type(", "Scroll.scroll(", "Act.click("]) assert.ok(calls.includes(`{ stale() ?? ContextMenu.around(call, held, page: page, req: req, gate: gate) { ${act}`), `${act}: the row read in the worker, under its deadline, then the menu rule`);
+	assert.match(calls, /\{ stale\(\) \?\? ContextMenu\.around\(call, held, page: page, req: req, gate: gate\) \{ \(key == "return"/, "press: the row, then Return's button, then the key, all in the worker");
 	assert.doesNotMatch(calls, /Look\.rowChanged\([^\n]*\) \{ return/, "never before the worker, where a hung app has no deadline");
+	assert.equal((calls.match(/ContextMenu\.around\(/g) ?? []).length, 6, "every act but the menu path goes through the menu rule: set, type, press, scroll, click and Point's");
+	assert.match(calls, /Act\.menu\([^\n]*conversation: page\.conversation\)/, "the menu path is registered under its conversation");
+	const menus = readFileSync(join(helper, "Menu.swift"), "utf8"), acts = readFileSync(join(helper, "Act.swift"), "utf8");
+	assert.match(menus, /if Point\.personActive\(\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tasked\(pid, conversation: conversation\)\n\t\tlet o = observe/, "the one call: refused while the person types, as events are, then registered");
+	assert.match(menus, /var out = opening\(pid, conversation: conversation, item: item, gate: gate, from: held\.element\) \{\n\t\t\tguard gate\.claim\(\) else \{ return Act\.notSent \}/, "AXShowMenu too, which had no person check: the one call, claimed inside it");
+	assert.match(menus, /&& item == nil && !right \? out : \$0/, "no menu after a right click is said (menu_unseen); after a pop-up the act's own answer");
+	assert.match(menus, /static func cancel\(_ pid: pid_t\) -> Bool \{\n\t\tlet mine = !theirs\(pid\)[^\n]*\n[^\n]*\n[^\n]*\n\t\tguard let ask, mine, /, "a stop, a take over, sleep or a deadline closes ours, never the person's");
+	assert.match(menus, /AX\.reads\(0\.5, \{ standsOpen\(pid, before: before\) \}\)/, "the watch: half a second, only a menu that did not stand before");
+	assert.match(menus, /let mine = !theirs\(pid\)[^\n]*\n\t\t\tguard cancel\(pid\), mine else \{ return \}/, "and not the person's, which is ours no more (unregistered, so it blocks no later watch)");
+	assert.match(menus, /if theirs\(pid\), cancel\(pid\) \{ return Act\.fail\("UNCERTAIN"/, "the one call's wait: the same test before it presses or closes");
+	assert.match(menus, /defer \{ if gate\.sent, \["click", "press"\]\.contains\(call\) \{ watch\(/, "no watch after set, type or scroll, where a new window may be a list of completions (M2)");
+	assert.match(menus, /guard AX\.reads\(0\.5, \{ standsOpen\(pid, before: before\) \}\), find\(pid\) != nil, asked\([^\n]*free: true\) else \{ return \}/, "an Escape only for a menu Accessibility reads (M2), and none over an act that holds the app (S1)");
+	assert.match(menus, /guard let ask, mine, ask\.before\.isEmpty \|\| standsOpen\(pid, before: ask\.before\) else \{ return true \}/, "with menus there before, only one outside them is closed (S3)");
+	assert.match(menus, /watched\["\\\(pid\) \\\(conversation\)"\] = names/, "kept for its own conversation's look, never another's (S4)");
+	assert.match(menus, /button: \(req\["button"\] \?\? req\["count"\]\)\.map/, "a double click expects no menu either");
+	assert.match(readFileSync(join(helper, "Workers.swift"), "utf8"), /ContextMenu\.cancelAll\(pid\)[^\n]*\n\t\treturn \.late\(/, "a deadline closes our menu on that app, whichever act opened it (S2)");
+	assert.doesNotMatch(calls, /ContextMenu\.cancelAll\(page\.pid\) \}   \/\/ a deadline/, "once, in the worker's deadline");
+	assert.match(readFileSync(join(helper, "Window.swift"), "utf8"), /ContextMenu\.taken\(pid, conversation: conversation\)/, "the look's conversation");
+	assert.match(menus, /static func escape\(_ pid: pid_t, before: Set<Int> = \[\]\)/, "an Escape only while a menu stands that did not stand before");
+	assert.match(acts, /ContextMenu\.asked\(pid, conversation: conversation, before: ContextMenu\.windows\(pid\)\)[^\n]*\n\t\tvar opened/, "the menu path registered before it opens");
+	assert.match(acts, /out\["menus_closed"\] = close\(opened\)\n\t\tContextMenu\.cancel\(pid\)/, "and ours no more once it closed its own, anything left closed");
+	assert.match(readFileSync(join(helper, "Window.swift"), "utf8"), /if let m = ContextMenu\.taken\(pid, conversation: conversation\) \{ out\["menu_watched"\] = m \}/, "what a watch closed, in the page's next look");
 	assert.match(calls, /Look\.defaultMoved\(page\.window, snap, judged: req\["default_button"\]\)[^\n]*\?\? Keys\.press\(/, "Return's button checked just before the key, in the worker");
 	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /let number = number\(AX\.get\(held\.element, kAXValueAttribute\)\.0, value\)/, "set writes a number for a number");
 	assert.match(readFileSync(join(helper, "main.swift"), "utf8"), /func finish\(_ code: Int32\) -> Never \{\n\thelper\.willSleep\(\)[^\n]*\n\tThread\.sleep\(forTimeInterval: 0\.1\)/, "an exit cancels the flights as a sleep does, and lets their last events land (should 7)");
@@ -1086,7 +1121,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal((menu.match(/if away\(\) \{ return other \}\n\t+guard gate\.claim\(\)/g) ?? []).length, 2, "before the first claim and before the last");
 	assert.equal((menu.match(/gate\.claim\(\)/g) ?? []).length, 2, "and no other claim");
 	assert.match(act, /static func menu\([^\n]*\n\t\tif let no = kiso\.map\(\{ moves\(\$0, mine: mine\) \}\) \?\? moves\(front: AX\.front\(AX\.app\(pid\)\), mine: false, focused: false\) \{ return no \}/, "in front, the gate of click, type, set and press");
-	assert.match(calls, /Act\.menu\(page\.pid, window: page\.window, path: path, gate: gate, kiso: kiso, mine: mine\)/, "with the page's window and Kiso's own focus");
+	assert.match(calls, /Act\.menu\(page\.pid, window: page\.window, path: path, gate: gate, kiso: kiso, mine: mine, conversation: page\.conversation\)/, "with the page's window and Kiso's own focus");
 	// a point or a drag waits for the person to pause before its reads, and posts with no second wait (must 2); `at` does not wait
 	assert.match(point, /if call != "at", !pause\(\) \{[^\n]*person_active[^\n]*\}\n\t\tlet window = frame\(page\.window\)/, "the wait before the window's frame, what covers it and the pixels");
 	assert.match(point, /static func post\([^\n]*\n\t\tif personActive\(\) \{ return Act\.fail\("REFUSED", \["why": "person_active"/, "in post, a plain refusal");

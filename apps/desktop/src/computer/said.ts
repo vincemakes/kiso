@@ -1,6 +1,10 @@
 import { plain } from "../browser/live.js";
 import type { BrowserReply } from "../browser/steps.js";
 import type { Answer } from "./helper.js";
+import { marked, named } from "./lines.js";
+
+/** A menu's items as the model is shown them: the app's text, between its marks, a disabled one marked (off) */
+export const menuOf = (app: string, items: readonly { name: string; enabled: boolean }[]): string => `The menu:\n${marked(named(app), items.map((i) => `${JSON.stringify(i.name)}${i.enabled ? "" : " (off)"}`))}`;
 
 /** What the model reads of Kiso Computer Use's answer to a step (ADR-0073 section 6). */
 

@@ -94,12 +94,14 @@ enum Act {
 
 	/// `path` from the menu bar to an item ("File", "Save"). An item is pressed without opening its menus when AX lists them already;
 	/// a menu that is built only when opened is opened, and closed again after.
-	static func menu(_ pid: pid_t, window: AXUIElement, path: [String], gate: Gate, kiso: AXUIElement?, mine: Bool) -> [String: Any] {
+	static func menu(_ pid: pid_t, window: AXUIElement, path: [String], gate: Gate, kiso: AXUIElement?, mine: Bool, conversation: String = "") -> [String: Any] {
 		if let no = kiso.map({ moves($0, mine: mine) }) ?? moves(front: AX.front(AX.app(pid)), mine: false, focused: false) { return no }
+		ContextMenu.asked(pid, conversation: conversation, before: ContextMenu.windows(pid))   // so that a stop, a take over or sleep closes what the path opens
 		var opened: [AXUIElement] = []
 		var out = choose(pid, window, path, gate, &opened)
 		out["menus_opened"] = opened.count
 		out["menus_closed"] = close(opened)
+		ContextMenu.cancel(pid)   // ours no more, and anything it left closed
 		return out
 	}
 

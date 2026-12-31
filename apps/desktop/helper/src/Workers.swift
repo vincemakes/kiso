@@ -71,6 +71,7 @@ final class Workers {
 		if let r = box.value.first { lock.unlock(); return .done(r) }
 		if timedOut { worker.hung = true }
 		lock.unlock()
+		ContextMenu.cancelAll(pid)   // a deadline: no menu of ours left open on the app, whichever act opened it
 		return .late(sent: gate?.cancel() ?? false)
 	}
 }

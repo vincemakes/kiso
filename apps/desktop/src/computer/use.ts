@@ -7,7 +7,7 @@ import type { BrowserReply } from "../browser/steps.js";
 import type { ComputerCall, Tier } from "../computer-tool.js";
 import { copyOf } from "./documents.js";
 import { foreign, keyName, risk, type Row } from "./risk.js";
-import { said } from "./said.js";
+import { menuOf, said } from "./said.js";
 import { opening, type App, type Need, type Opening } from "./opening.js";
 import { budgetFor, type Budget } from "./fit.js";
 import { type Halted, Halts } from "./halts.js";
@@ -243,7 +243,7 @@ export class ComputerUse {
 		if (a.error === "NOT_ALLOWED_BY_MACOS" && call.call !== undefined) this.#say(work, { call: call.call, app: page.app, act: action, waiting: true });
 		// a right click's menu is the app's text: its items between marks, for an `item` to name
 		const items = a["menu_items"] as { name: string; enabled: boolean }[] | undefined;
-		return items === undefined ? said(a) : { ...said(a), text: `${said(a).text}\nThe menu:\n${marked(named(page.app), items.map((i) => `${JSON.stringify(i.name)}${i.enabled ? "" : " (off)"}`))}` };
+		return items === undefined ? said(a) : { ...said(a), text: `${said(a).text}\n${menuOf(page.app, items)}` };
 	}
 
 	/** The row of the snapshot drawn on top at a point of its picture, sending nothing; undefined for none or no answer; the words of a refusal. */
@@ -349,7 +349,7 @@ export class ComputerUse {
 		page.look = shot !== undefined && call !== undefined ? { call, width: shot.width, height: shot.height, ...(size !== undefined ? { window: size } : {}) } : undefined;
 		const missing = a["picture"] as { why?: string } | undefined;
 		const head = `Page ${id} of ${named(page.app)}, snapshot ${page.snapshot}${a["truncated"] === true ? `. ${String(a["truncated_why"])}` : ""}${a["partial"] === true ? ". The app ended the look early: some controls are missing" : ""}${missing !== undefined ? `. No picture (${missing.why ?? "cannot capture"})` : ""}.`;
-		return { text: `${head}\n${a["hidden"] === true ? `${HIDDEN}\n` : ""}${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
+		return { text: `${head}\n${a["hidden"] === true ? `${HIDDEN}\n` : ""}${Array.isArray(a["menu_watched"]) ? `The menu was read and closed; nothing was chosen.\n${menuOf(page.app, a["menu_watched"] as { name: string; enabled: boolean }[])}\n` : ""}${marked(named(page.app), page.rows.map(line))}`, ...(image !== undefined ? { picture: Buffer.from(image, "base64") } : {}) };
 	}
 
 	/** The conversation's steps not yet sent are not sent. */
