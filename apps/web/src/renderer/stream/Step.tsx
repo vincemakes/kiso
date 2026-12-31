@@ -143,7 +143,7 @@ export function Step({ step, task, frozen = false, shown = false, onShow, quiet 
 		<div className={`step ${step.status}${shown ? " shown" : ""}`} data-kind="step" data-tool={step.name} data-shown={opens ? shown : undefined}>
 			<div className={`s-row${opens ? " click" : ""}`} onClick={opens ? (e) => (e.target as Element).closest("[data-chip]") ?? onShow?.() : undefined} {...(quiet && opens ? { role: "button", tabIndex: 0, "aria-expanded": shown, onKeyDown: pressed(() => onShow?.()) } : {})}>
 				<span className="s-ic">{running ? <Busy seed={step.id} /> : toolIcon(step.name)}</span>
-				{waiting ? <span className="s-verb">{t.app.waitingIn}</span> : quiet && named !== null ? null : <span className="s-verb">{replaced ? t.qReplaced : quiet ? verbIn(step, running ? t.doing : t.done) : (t.verb[wordOf(step)] ?? pretty(step.name))}</span>}
+				{waiting ? <span className="s-verb">{t.app.waitingIn}</span> : quiet && named !== null ? null : <span className="s-verb">{replaced ? t.qReplaced : quiet ? (step.status === "denied" ? t.denied : verbIn(step, running || step.status === "interrupted" ? t.doing : t.done)) : (t.verb[wordOf(step)] ?? pretty(step.name))}</span>}
 				{waiting ? <code className="s-obj">{app?.app || t.app.anApp}</code> : named !== null ? <span className="s-name" title={object}>{named}</span> : chip ? <Chip path={object} /> : object === "" ? null : <code className="s-obj">{object}</code>}
 				<Delta d={delta(step)} />
 				{opens ? <Chevron /> : null}

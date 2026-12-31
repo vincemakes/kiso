@@ -7,6 +7,8 @@ import { AppRows } from "./General.js";
 import type { SettingsPage } from "./Nav.js";
 import { Group } from "./parts.js";
 import { UpdateRows } from "./Updates.js";
+import { inIphoneApp, openIphoneSettings } from "../state/in-app.js";
+import { hereName, isPhone } from "../state/phone.js";
 
 /** A row that opens one of the pages: what it is, what is chosen, the chevron. */
 const opens = (page: SettingsPage, label: string, value: string, onPage: (page: SettingsPage) => void): ReactNode => (
@@ -23,6 +25,15 @@ export function OnePage({ s, onPage }: { readonly s: SettingsReply; readonly onP
 	const effort = s.effort === null ? "" : (s.effort.current ?? s.effort.default ?? "");
 	return (
 		<>
+			{inIphoneApp() ? (
+				<Group title={t.settingsThisIphone}>
+					<button type="button" className="srow sopen" onClick={openIphoneSettings} data-settings-page="iphone">
+						<span className="slabel">{t.settingsIphoneOpen}</span>
+						<span className="sval" />
+						<I.chevron />
+					</button>
+				</Group>
+			) : null}
 			<Group title={t.settingsApp}>
 				<AppRows />
 			</Group>
@@ -30,7 +41,7 @@ export function OnePage({ s, onPage }: { readonly s: SettingsReply; readonly onP
 				{opens("general", t.settingsTier, t.tier[s.mode] ?? s.mode, onPage)}
 				{opens("models", t.settingsModel, [current === null ? "\u2014" : shortModel(current.model), ...(effort === "" ? [] : [t.effort[effort] ?? effort])].join(" \u00b7 "), onPage)}
 			</Group>
-			<Group title={t.railHere}>
+			<Group title={isPhone() ? hereName() : t.railHere}>
 				{opens("devices", t.settingsPages.devices, "", onPage)}
 				<UpdateRows />
 			</Group>

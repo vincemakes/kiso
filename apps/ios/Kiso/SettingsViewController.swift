@@ -1,10 +1,25 @@
 import UIKit
 import UserNotifications
 
+/// Whether iOS lets Kiso show notices. The device token, and so the relay row, comes whatever the answer, so a phone that was
+/// never asked, or said no, is sent notices it never shows: Settings says so and offers the one way on.
+enum NoticePermission: Equatable {
+	case notAsked, refused, allowed
+
+	init(_ status: UNAuthorizationStatus) {
+		switch status {
+		case .notDetermined: self = .notAsked
+		case .denied: self = .refused
+		default: self = .allowed // authorized, provisional, ephemeral
+		}
+	}
+}
+
 /// The app's own settings, as in the approved picture: the paired computers (one in use), which notices come, and this phone.
 final class SettingsViewController: UIViewController {
 	private let stack = UIStackView()
 	private var previews: UNShowPreviewsSetting = .whenAuthenticated
+	private var permission: NoticePermission = .allowed
 
 	init() {
 		super.init(nibName: nil, bundle: nil)
@@ -42,8 +57,16 @@ final class SettingsViewController: UIViewController {
 			stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
 		])
 		build()
+		readNotices()
+		// a choice made in iOS Settings is read again when Kiso comes back
+		NotificationCenter.default.addObserver(self, selector: #selector(readNotices), name: UIApplication.willEnterForegroundNotification, object: nil)
+	}
+
+	@objc private func readNotices() {
 		Task { @MainActor in
-			previews = await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting
+			let settings = await UNUserNotificationCenter.current().notificationSettings()
+			previews = settings.showPreviewsSetting
+			permission = NoticePermission(settings.authorizationStatus)
 			build()
 		}
 	}
@@ -56,7 +79,9 @@ final class SettingsViewController: UIViewController {
 		var computers: [UIView] = phone.computers.map { computer in
 			let inUse = computer.deviceId == current?.deviceId
 			let status: String
-			if inUse {
+			if inUse, Phone.shared.unanswered.contains(computer.deviceId) {
+				status = ["Can't reach it", computer.reached.map { "last answered \(RelativeDateTimeFormatter().localizedString(for: $0, relativeTo: Date()))" }].compactMap { $0 }.joined(separator: " · ")
+			} else if inUse {
 				status = ["Connected", computer.version.map { "kiso \($0)" }].compactMap { $0 }.joined(separator: " · ")
 			} else if let reached = computer.reached {
 				status = "Last answered \(RelativeDateTimeFormatter().localizedString(for: reached, relativeTo: Date()))"
@@ -64,7 +89,7 @@ final class SettingsViewController: UIViewController {
 				status = computer.origin.host ?? ""
 			}
 			let trailing = inUse ? Look.label("In use", size: 15, color: Look.accent) : Look.label("›", size: 20, color: Look.mute)
-			return row(tile: true, computer.name, status, trailing: trailing, dot: inUse) { [weak self] in self?.choose(computer) }
+			return row(tile: true, computer.name, status, trailing: trailing, dot: inUse && !Phone.shared.unanswered.contains(computer.deviceId)) { [weak self] in self?.choose(computer) }
 		}
 		computers.append(row("Pair another computer", color: Look.accent) { [weak self] in
 			self?.present(PairViewController(adding: true), animated: true)
@@ -74,19 +99,40 @@ final class SettingsViewController: UIViewController {
 		if let current {
 			let approval = toggle(current.noticeApproval) { [weak self] on in self?.notices(current, approval: on, done: nil) }
 			let done = toggle(current.noticeDone) { [weak self] on in self?.notices(current, approval: nil, done: on) }
-			let allow = toggle(Flags.allowOnNotice) { _ in }
-			allow.isEnabled = false
-			var foot = "Commands are sealed so only this phone can read them. A command too long, or that looks like a secret, offers Open "
-				+ "instead of Allow."
-			if !Flags.allowOnNotice { foot += " Allow and Deny on the notice come once they have been tried on a real iPhone." }
-			if previews == .always {
-				foot += "\n\nYour lock screen shows notice text, so commands Kiso asks about are visible there (iOS Settings › Notifications › Show Previews)."
+			// what cannot arrive is not drawn as on: greyed, the choice kept for when iOS allows notifications
+			approval.isEnabled = permission == .allowed
+			done.isEnabled = permission == .allowed
+			var foot: String
+			if Flags.allowOnNotice {
+				foot = "Commands are sealed so only this phone can read them. A command too long, or that looks like a secret, offers Open "
+					+ "instead of Allow."
+				if previews == .always {
+					foot += "\n\nYour lock screen shows notice text, so commands Kiso asks about are visible there (iOS Settings › Notifications › Show Previews)."
+				}
+			} else {
+				// the notice says only that Kiso wants to run a command: nothing of it is on the lock screen
+				foot = "Notices are sealed so only this phone can read them. Open Kiso to see a command and allow it."
 			}
-			group("Notifications", [
+			var rows: [UIView] = []
+			switch permission {
+			case .notAsked:
+				rows.append(row("Turn on notifications", "Kiso can't show notifications until you allow them", color: Look.accent) { [weak self] in
+					Task { @MainActor in
+						_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+						self?.readNotices()
+					}
+				})
+			case .refused:
+				rows.append(row("Notifications are off for Kiso", "Turn them on in iOS Settings",
+				                trailing: Look.label("Open Settings", size: 15, color: Look.accent)) {
+					if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+				})
+			case .allowed: break
+			}
+			group("Notifications", rows + [
 				row("When Kiso waits for you", trailing: approval),
 				row("When a conversation finishes", trailing: done),
-				row("Allow and Deny on the notice", trailing: allow),
-			], foot: foot)
+			] + (Flags.allowOnNotice ? [row("Allow and Deny on the notice", trailing: allowed())] : []), foot: foot)
 		}
 
 		let faceID = toggle(phone.faceIDToOpen) { on in Phone.shared.faceIDToOpen = on }
@@ -154,6 +200,13 @@ final class SettingsViewController: UIViewController {
 		button.isAccessibilityElement = true
 		button.addAction(UIAction { _ in action() }, for: .touchUpInside)
 		return button
+	}
+
+	/** Allow and Deny on the notice: shown with the feature only, set by the build. */
+	private func allowed() -> UISwitch {
+		let allow = toggle(true) { _ in }
+		allow.isEnabled = false
+		return allow
 	}
 
 	private func toggle(_ on: Bool, _ changed: @escaping (Bool) -> Void) -> UISwitch {

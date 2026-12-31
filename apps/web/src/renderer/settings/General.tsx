@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import { t, tiersInOrder } from "../i18n/index.js";
+import { inIphoneApp } from "../state/in-app.js";
 import { notifyState, turnOff, turnOn, type NotifyState } from "../state/notify.js";
 import { chooseSteps, useSteps } from "../state/steps.js";
 import { chooseTheme, themeNow, THEMES } from "../state/theme.js";
@@ -27,9 +28,11 @@ export function AppRows(): ReactNode {
 			<Row label={t.settingsSteps} note={t.settingsStepsNote}>
 				<Switch label={t.settingsSteps} on={steps} data-act="steps" onClick={() => chooseSteps(!steps)} />
 			</Row>
-			<Row label={t.settingsNotify} note={notify === "blocked" ? t.notifyBlocked : notify === "unsupported" ? t.notifyUnsupported : document.documentElement.dataset["lights"] === undefined ? t.settingsNotifyNote : t.settingsNotifyNoteApp}>
+{inIphoneApp() ? null : ( // Kiso for iPhone has notifications of its own, in its Settings
+							<Row label={t.settingsNotify} note={notify === "blocked" ? t.notifyBlocked : notify === "unsupported" ? t.notifyUnsupported : document.documentElement.dataset["lights"] === undefined ? t.settingsNotifyNote : t.settingsNotifyNoteApp}>
 				<Switch label={t.settingsNotify} on={notify === "on"} disabled={notify === "blocked" || notify === "unsupported"} data-act="notify" data-field="notify" data-state={notify} onClick={() => (notify === "on" ? setNotify(turnOff()) : void turnOn().then(setNotify))} />
 			</Row>
+			)}
 		</>
 	);
 }

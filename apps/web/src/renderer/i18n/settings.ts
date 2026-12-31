@@ -6,6 +6,8 @@ export const settings = {
 	settingsTier: "Permissions",
 	settingsTierNote: "The level new conversations start with. Each one can set its own under its input box.",
 	settingsApp: "App",
+	settingsThisIphone: "This iPhone",
+	settingsIphoneOpen: "Notifications, Face ID and pairing",
 	settingsTheme: "Appearance",
 	settingsThemeNote: "On this device: follow the system, or stay light or dark",
 	theme: { system: "System", light: "Light", dark: "Dark" },

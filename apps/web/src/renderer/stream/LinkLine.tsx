@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { tellIphoneDown } from "../state/in-app.js";
 import { fmt, t } from "../i18n/index.js";
 import type { Session } from "../state/store.js";
 import { Busy } from "./Busy.js";
@@ -26,6 +27,8 @@ export function useLink(session: Session | null): Down | null {
 		const id = setInterval(() => tick((n) => n + 1), 1000);
 		return () => clearInterval(id);
 	}, [link]);
+	const late = link.state.kind === "refused" || (link.state.kind === "retrying" && Date.now() - link.since >= 30_000);
+	useEffect(() => (late ? tellIphoneDown() : undefined), [late, link.since]);
 	if (link.state.kind === "open") return null;
 	const since = link.since;
 	if (offline) return { text: t.offline, retry: null, since, next: null };
