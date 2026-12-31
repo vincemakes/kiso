@@ -10,7 +10,7 @@ import ApplicationServices
 import Foundation
 
 struct Grant { let level: Apps.Level; let identity: Identity }
-/// `focused`: the field Kiso itself last gave the focus to on this page (its click) or typed into: a type in front may go there (Type.paused).
+/// `focused`: the field Kiso itself last gave the focus to on this page (its click) or typed into: a type in front may go there (Hand.mine).
 struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let window: AXUIElement; let windowId: Int?; var snapshot: Snapshot?; var focused: (element: AXUIElement, since: Double, left: String)? = nil }
 
 final class Helper {
@@ -32,7 +32,7 @@ final class Helper {
 	}
 
 	private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
-	private func focus(_ id: Int, _ e: AXUIElement, _ left: String) { locked { pages[id]?.focused = (e, ProcessInfo.processInfo.systemUptime, left) } }   // read outside the lock: an AX read may wait
+	private func focus(_ id: Int, _ e: AXUIElement, _ left: String, _ since: Double) { locked { pages[id]?.focused = (e, since, left) } }   // read outside the lock: an AX read may wait; since: the call's start
 	private func err(_ code: String, _ extra: [String: Any] = [:]) -> [String: Any] { var o = extra; o["ok"] = false; o["error"] = code; return o }
 
 	// the state first, then the flights: an action that arrives between the two finds the state already gone
@@ -347,8 +347,8 @@ final class Helper {
 			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, path: path, gate: gate) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
-		let mark = { (out: [String: Any]) -> [String: Any] in if ["focused", "typed", "set"].contains(out["effect"] as? String ?? "") { self.focus(id, held.element, Type.trace(held.element)) }; return out }
-		let mine = Hand.mine(locked { pages[id] }, held.element)   // the element is Kiso's own focus on this page, read once for click, type, set and press
+		let began = ProcessInfo.processInfo.systemUptime, mine = Hand.mine(locked { pages[id] }, held.element)   // the element is Kiso's own focus on this page, read once for click, type, set and press
+		let mark = { (out: [String: Any]) -> [String: Any] in if ["focused", "typed"].contains(out["effect"] as? String ?? "") || out["effect"] as? String == "set" && (mine || out["focus"] != nil) { self.focus(id, held.element, Type.trace(held.element), began) }; return out }
 		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))
 		switch call {
 		case "set":

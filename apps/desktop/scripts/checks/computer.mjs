@@ -1023,14 +1023,18 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(calls, /Type\.type\(held, text: text, window: page\.window, gate: gate, mine: mine\)/, "Calls says whether the field is Kiso's own focus");
 	assert.match(calls, /Act\.click\(held, window: page\.window, gate: gate, mine: mine\)/, "and for click");
 	// one mine, read once for click, type, set and press (M7): no other reading of Kiso's own focus in Calls
-	assert.match(calls, /let mine = Hand\.mine\(locked \{ pages\[id\] \}, held\.element\)/, "the one mine");
+	assert.match(calls, /mine = Hand\.mine\(locked \{ pages\[id\] \}, held\.element\)/, "the one mine");
 	assert.equal(calls.match(/focused\.map \{ CFEqual/g), null, "and no other");
-	assert.match(calls, /self\.focus\(id, held\.element, Type\.trace\(held\.element\)\)/, "stored with the field as Kiso left it");
+	// since: when the call began, so a press of the person's during a long type ends it (Kiso's own events are not on the HID state)
+	assert.match(calls, /let began = ProcessInfo\.processInfo\.systemUptime, mine = Hand\.mine/, "the call's start, read before anything is sent");
+	assert.match(calls, /self\.focus\(id, held\.element, Type\.trace\(held\.element\), began\)/, "stored with the field as Kiso left it, from the call's start");
 	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
 	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
 	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
 	assert.match(calls, /Keys\.press\(held, key: key, mods: mods, window: page\.window, pid: page\.pid, gate: gate, mine: mine\)/, "and for press");
-	assert.match(calls, /\["focused", "typed", "set"\]\.contains\(out\["effect"\] as\? String \?\? ""\)/, "a click that focused it, a type or a set into it, makes it Kiso's, as Kiso left it");
+	// a set marks the field only if Kiso took the focus or it was Kiso's already: behind, the person's own focus stays theirs, so a later
+	// type puts their selection back (N4; critique 5)
+	assert.match(calls, /if \["focused", "typed"\]\.contains\(out\["effect"\] as\? String \?\? ""\) \|\| out\["effect"\] as\? String == "set" && \(mine \|\| out\["focus"\] != nil\)/, "a click that focused it, or a type into it, makes it Kiso's; a set only when Kiso took the focus or it was Kiso's");
 	assert.match(calls, /return mark\(engine\(workers\.run\(page\.pid, "set"/, "a set stores what it left, so Kiso's own set never reads as the person's text");
 	// taken over and given back, nothing is Kiso's own focus: the person may have moved the caret in it (critique 2, N3)
 	assert.match(calls, /Seam\.cancel = \{[^\n]*pages\[p\]\?\.focused = nil/, "a take over clears Kiso's own focus");
