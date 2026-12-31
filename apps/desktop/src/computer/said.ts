@@ -19,7 +19,7 @@ const CAUSE: Readonly<Record<string, string>> = { not_a_leaf_after_write: "The t
 /** The helper's answer in words: done, nothing done (and why), or perhaps done, which Kiso never sends again. */
 export function said(a: Answer): BrowserReply {
 	const effect = a["effect"] !== undefined ? ` (${String(a["effect"])})` : "";
-	if (a.ok && a["effect"] === "menu_read") return { text: "The menu was read and closed; nothing was chosen. Click again with `item`." };
+	if (a.ok && a["effect"] === "menu_read") return { text: `${a["why"] === "person_active" ? "The person is using the Mac now; try again shortly. " : ""}The menu was read and closed; nothing was chosen. Click again with \`item\`.` };
 	// an event posted to the app (E3): it went, and only the next look shows whether it took
 	if (a.ok && a["result"] === "uncertain") return { text: `Sent${effect}. Whether it took effect shows in the next look: look before you act again.` };
 	// a double click may bring up another app or window (`came_up`): said, as Kiso does not use an app the person has not allowed

@@ -35,11 +35,14 @@ enum Act {
 	static func moves(front: Bool, mine: Bool, focused: Bool) -> [String: Any]? { front && !(mine && focused) ? Web.refused("front_focused") : nil }
 	static func moves(_ e: AXUIElement, mine: Bool) -> [String: Any]? { moves(front: AX.front(e), mine: mine, focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true) }
 
+	/// What a click asks before it sends, and a kept menu item before it is pressed: fresh, and text in front only where Kiso focused it.
+	static func ready(_ held: Held, _ window: AXUIElement, mine: Bool = false) -> [String: Any]? {
+		fresh(held, window) ?? (Point.editable(held) ? moves(held.element, mine: mine) : nil)
+	}
 	static func click(_ held: Held, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
-		if let f = fresh(held, window) { return f }
+		if let f = ready(held, window, mine: mine) { return f }
 		// editable text is never pressed and never sent events: a click only gives it the focus, read back (the lead, 2026-12-30)
 		if Point.editable(held) {
-			if let no = moves(held.element, mine: mine) { return no }
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 			guard gate.claim() else { return notSent }
 			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)

@@ -12,6 +12,9 @@ enum ContextMenu {
 	nonisolated(unsafe) private static var asks: [pid_t: Ask] = [:]   // the apps we asked for a menu, or whose menu a watch closes
 	nonisolated(unsafe) private static var watched: [String: [[String: Any]]] = [:]   // the items of a menu a watch closed, for its conversation's next look
 
+	static let stands = "A menu stands open in this app and Kiso Computer Use cannot close it: stop, and ask the person to press Escape."
+	/// Kept on the page by Calls: the items of a pop-up's menu, with its control; none, items that die with it; nil drops them.
+	nonisolated(unsafe) static var keep: (_ page: Int, _ control: AXUIElement, _ items: [AXUIElement]?) -> Void = { _, _, _ in }
 	nonisolated(unsafe) private static var opened: [pid_t: AXUIElement] = [:]   // the menu the app's menu-opened notification handed over
 	private static func isMenu(_ e: AXUIElement) -> Bool { (AX.get(e, kAXRoleAttribute).0 as? String) == kAXMenuRole }
 
@@ -29,9 +32,25 @@ enum ContextMenu {
 			guard let el = at else { return nil }
 			if let m = AX.get(el, "AXShownMenuUIElement").0, CFGetTypeID(m as CFTypeRef) == AXUIElementGetTypeID() { return (m as! AXUIElement) }
 			if let m = AX.elements(AX.get(el, kAXChildrenAttribute).0).first(where: isMenu) { return m }
-			at = AX.get(el, kAXParentAttribute).0.flatMap { CFGetTypeID($0 as CFTypeRef) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+			at = parent(el)
 		}
 		return nil
+	}
+	private static func parent(_ e: AXUIElement) -> AXUIElement? { AX.get(e, kAXParentAttribute).0.flatMap { CFGetTypeID($0 as CFTypeRef) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
+	/// A pop-up in a web page (a <select>): its open menu's items are out of Accessibility's reach (the lab, 2027-01-01).
+	static func web(_ e: AXUIElement?, _ depth: Int = Look.deepest) -> Bool {
+		guard let e, depth > 0 else { return false }
+		return AX.get(e, kAXRoleAttribute).0 as? String == "AXWebArea" || web(parent(e), depth - 1)
+	}
+	/// An item kept or read, read again before it is pressed: still there, the same name, enabled, with no menu of its own.
+	static func usable(_ e: AXUIElement, _ item: String) -> Bool {
+		let (got, r) = AX.batch(e, [kAXTitleAttribute, kAXEnabledAttribute, kAXChildrenAttribute])
+		return r == .success && got[kAXTitleAttribute] as? String == item && got[kAXEnabledAttribute] as? Bool == true && !AX.elements(got[kAXChildrenAttribute]).contains(where: isMenu)
+	}
+	/// An item pressed with its menu closed (the lab, 2027-01-01: it chooses it, and opens nothing); claimed here when no act claimed it.
+	static func press(_ e: AXUIElement, item: String, route: String, gate: Gate?) -> [String: Any] {
+		if let gate, !gate.claim() { return Act.notSent }
+		return Act.sentAnswer(AXUIElementPerformAction(e, kAXPressAction as CFString), ["effect": "menu_item_chosen", "route": route, "item": item])
 	}
 	/// An observer of the app's menu-opened notification, on this thread's run loop, made before the menu is asked for.
 	static func observe(_ pid: pid_t) -> AXObserver? {
@@ -107,19 +126,34 @@ enum ContextMenu {
 			defer { if gate.sent, ["click", "press"].contains(call) { watch(page.pid, before: before, front: front, since: since, conversation: page.conversation) } }
 			return act()
 		}
-		return opening(page.pid, conversation: page.conversation, item: req["item"] as? String, right: false, gate: gate, from: held.element, act)
+		let id = req["page"] as? Int ?? -1
+		if web(held.element) { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
+		if let item = req["item"] as? String, let kept = page.kept.first(where: { CFEqual($0.control, held.element) }) {
+			if let f = Act.ready(held, page.window) { return f }
+			if kept.items.isEmpty { return opening(page.pid, conversation: page.conversation, item: item, right: false, gate: gate, from: held.element, act) }
+			if held.fields.enabled, let hit = kept.items.first(where: { usable($0, item) }) { return press(hit, item: item, route: "kept_item", gate: gate) }
+			keep(id, held.element, nil)   // stale: dropped, and opened again under the check
+		}
+		return opening(page.pid, conversation: page.conversation, item: req["item"] as? String, right: false, stand: false, gate: gate, from: held.element, keep: { keep(id, held.element, $0) }, act)
 	}
 	/// One call where a menu is expected: refused while the person types, as events are, or while a menu stands; registered, so that a
 	/// stop, a take over, sleep or a deadline closes it; then `item` pressed or the items read, and closed. No menu came: the act's answer.
-	static func opening(_ pid: pid_t, conversation: String, item: String?, right: Bool = true, gate: Gate, from: AXUIElement? = nil, _ act: () -> [String: Any]) -> [String: Any] {
+	static func opening(_ pid: pid_t, conversation: String, item: String?, right: Bool = true, stand: Bool = true, gate: Gate, from: AXUIElement? = nil, keep: (([AXUIElement]) -> Void)? = nil, _ act: () -> [String: Any]) -> [String: Any] {
 		if let open = busy(pid) { return open }
-		if Point.personActive() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		if Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
 		asked(pid, conversation: conversation)
 		let o = observe(pid); defer { unobserve(o, pid) }
 		let since = Date(), out = act()
-		let menu = out["ok"] as? Bool == true ? settle(pid: pid, item: item, route: out["route"] as? String ?? "event_to_pid", gate: gate, opened: since, from: from) : nil
+		let menu = out["ok"] as? Bool == true ? settle(pid: pid, item: item, route: out["route"] as? String ?? "event_to_pid", gate: gate, opened: since, from: from, stand: stand, keep: keep) : nil
+		// its items died with the menu: once more under the same check, the item pressed while the menu stands
+		if menu?["why"] as? String == "item_dead" { return reread(opening(pid, conversation: conversation, item: item, gate: gate, from: from, act), menu) }
 		if menu == nil { cancel(pid) }
 		return menu.map { $0["why"] as? String == "menu_unseen" && $0["menu_window"] as? Bool != true && item == nil && !right ? out : $0 } ?? out
+	}
+	/// The second opening's answer as it is, unless nothing was sent or no menu came and none stands: then the first reading, nothing chosen.
+	static func reread(_ again: [String: Any], _ first: [String: Any]?) -> [String: Any] {
+		guard again["result"] as? String == "not_sent" || again["why"] as? String == "menu_unseen" && again["menu_window"] as? Bool != true else { return again }
+		return ["ok": true, "effect": "menu_read", "route": first?["route"] ?? "", "menu_items": first?["menu_items"] ?? [], "why": again["why"] ?? NSNull()]
 	}
 	/// After a click or a key that expects no menu, off the worker: a menu that comes within half a second, did not stand before and
 	/// Accessibility reads as a menu is closed, unless it may be the person's or an act holds the app; its items kept for the
@@ -160,7 +194,7 @@ enum ContextMenu {
 	}
 
 	/// What a right click opened: the item named pressed, else the menu cancelled and its items answered.
-	static func settle(pid: pid_t, item: String?, route: String, gate: Gate, opened: Date, from: AXUIElement? = nil) -> [String: Any] {
+	static func settle(pid: pid_t, item: String?, route: String, gate: Gate, opened: Date, from: AXUIElement? = nil, stand: Bool = true, keep: (([AXUIElement]) -> Void)? = nil) -> [String: Any] {
 		// at most a second: an app whose Accessibility does not answer inside the menu's tracking must not read as hung
 		var menu: AXUIElement?
 		let end = Date().addingTimeInterval(1.0)
@@ -174,40 +208,33 @@ enum ContextMenu {
 			let stood = standsOpen(pid), closed = cancel(pid)
 			return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_unseen", "menu_window": stood, "menu_closed": closed, "message": closed
 				? "A menu was asked for, and Kiso Computer Use cannot read it; it was closed again. Right click is not available in this app."
-				: "A menu stands open in this app and Kiso Computer Use cannot close it: stop, and ask the person to press Escape."])
+				: stands])
 		}
 		let all = items(menu)
 		let named = all.map { i -> [String: Any] in var o: [String: Any] = ["name": i.name, "enabled": i.enabled]; if i.submenu { o["refused"] = "has_submenu" }; return o }
-		let ms = { Int(Date().timeIntervalSince(opened) * 1000) }
-		if !gate.isCancelled, let item, let hit = all.first(where: { $0.name == item && $0.enabled && !$0.submenu }) {
-			let r = AXUIElementPerformAction(hit.element, kAXPressAction as CFString)
-			let closed = cancel(pid)
-			var out = Act.sentAnswer(r, ["effect": "menu_item_chosen", "route": route, "item": item])
-			out["menu_open_ms"] = ms(); out["menu_closed"] = closed
+		let ms = Int(Date().timeIntervalSince(opened) * 1000), hit = all.first { $0.name == item && $0.enabled && !$0.submenu }
+		// a context menu, or items that die with it: pressed as soon as it is read, while the menu stands (the lab, 2027-01-01)
+		if stand, !gate.isCancelled, let item, let hit {
+			var out = press(hit.element, item: item, route: route, gate: nil)
+			out["menu_open_ms"] = ms; out["menu_closed"] = cancel(pid)
 			return out
 		}
 		let closed = cancel(pid)
+		if closed, !stand { keep?(all.map { $0.element }) }   // its items, kept with the page and that control
+		guard closed else { return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_open", "menu_closed": false, "message": stands]) }
+		if !gate.isCancelled, let item, let hit {
+			if usable(hit.element, item) {
+				var out = press(hit.element, item: item, route: route, gate: nil)
+				out["menu_open_ms"] = ms; out["menu_closed"] = closed
+				return out
+			}
+			keep?([])   // they die with the menu (Numbers, the lab): kept as such, and it is opened once more
+			return ["ok": false, "why": "item_dead", "menu_items": named, "route": route]
+		}
 		var out: [String: Any] = gate.isCancelled ? Act.fail("CANCELLED", ["result": "uncertain", "message": "Stopped: the menu was closed again."])
 			: item == nil ? ["ok": true, "effect": "menu_read", "route": route, "menu_items": named, "message": "The menu was read and closed again: right click again with item to choose one."]
 			: Act.fail("REFUSED", ["why": all.contains { $0.name == item && $0.submenu } ? "has_submenu" : "no_such_item", "menu_items": named, "message": "That item cannot be chosen here; the menu was closed again."])
-		out["menu_open_ms"] = ms(); out["menu_closed"] = closed
-		if !closed { out["message"] = "Kiso Computer Use could not close the menu: press Escape to close it." }
-		return out
-	}
-
-	/// A right click on a held element by its AXShowMenu. The call may not return until the app answers from inside the menu's
-	/// tracking: it is bounded by Accessibility's timeout, and a timeout there still goes on to find and close the menu.
-	static func show(_ held: Held, window: AXUIElement, pid: pid_t, conversation: String, item: String?, gate: Gate) -> [String: Any]? {
-		guard AX.actions(held.element).contains(kAXShowMenuAction) else { return nil }
-		if let f = Act.fresh(held, window) { return f }
-		var took = 0
-		var out = opening(pid, conversation: conversation, item: item, gate: gate, from: held.element) {
-			guard gate.claim() else { return Act.notSent }
-			let at = Date(), r = AXUIElementPerformAction(held.element, kAXShowMenuAction as CFString)
-			took = Int(Date().timeIntervalSince(at) * 1000)
-			return r == .success || r == .cannotComplete ? ["ok": true, "route": "ax_show_menu"] : Act.sentAnswer(r, [:])
-		}
-		out["show_menu_ms"] = took
+		out["menu_open_ms"] = ms; out["menu_closed"] = closed
 		return out
 	}
 }

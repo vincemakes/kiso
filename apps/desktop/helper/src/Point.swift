@@ -91,21 +91,21 @@ enum Point {
 	}
 
 	/// The person at the keyboard or mouse: a key, a modifier or a button held, or any input in the last half second.
-	static func personActive() -> Bool {
+	static func personActive(quiet: Double = 0.5) -> Bool {
 		#if KISO_LAB
 		if Lab.noCheck { return false }
 		#endif
 		let s = CGEventSourceStateID.hidSystemState
 		return active(flags: CGEventSource.flagsState(s), buttons: NSEvent.pressedMouseButtons, keyHeld: (0..<128).contains { CGEventSource.keyState(s, key: CGKeyCode($0)) },
-			sinceAny: CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!), sinceKey: CGEventSource.secondsSinceLastEventType(s, eventType: .keyDown))
+			sinceAny: CGEventSource.secondsSinceLastEventType(s, eventType: CGEventType(rawValue: ~0)!), sinceKey: CGEventSource.secondsSinceLastEventType(s, eventType: .keyDown), quiet: quiet)
 	}
 	/// A key reads held only with a key down in the last 2 s: a held key repeats, while a key state left down without its up (the mini,
 	/// 2026-12-29: key 0 read held 11 minutes after the last input) is no hand on the keyboard. Modifiers and buttons count as they read.
-	static func active(flags: CGEventFlags, buttons: Int, keyHeld: Bool, sinceAny: Double, sinceKey: Double) -> Bool {
+	static func active(flags: CGEventFlags, buttons: Int, keyHeld: Bool, sinceAny: Double, sinceKey: Double, quiet: Double = 0.5) -> Bool {
 		if !flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl, .maskSecondaryFn]).isEmpty { return true }
 		if buttons != 0 { return true }
 		if keyHeld && sinceKey < 2 { return true }
-		return sinceAny < 0.5
+		return sinceAny < quiet
 	}
 
 	enum Button: String { case left, right }
@@ -162,15 +162,15 @@ enum Point {
 	}
 
 	/// Posts the events to the app's process, each with the pointer and the front app read after it.
-	static func post(_ events: [CGEvent], pid: pid_t, gate: Gate, effect: String) -> [String: Any] {
+	static func post(_ events: [CGEvent], pid: pid_t, gate: Gate, effect: String, borrow: Bool = true) -> [String: Any] {
 		if personActive() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person is using the Mac now; try again shortly."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
 		// without macOS's leave to post events they are dropped without a word (a per-app Accessibility grant, the lab 2026-12-29)
 		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send clicks: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
 		if !Behind.ready { return Act.fail("NOT_SUPPORTED", ["why": "behind_unavailable", "result": "not_sent", "test": Behind.test, "message": "This macOS lacks what Kiso Computer Use needs to click an app behind yours: use the app's controls by their index instead."]) }
 		guard gate.claim() else { return Act.notSent }
-		// the window made key in its own app without raising it, for every point: a view that refuses the first mouse takes none otherwise
-		guard let back = Behind.borrow(pid: pid) else {
+		// the window made key in its own app without raising it, for every point but a right click's (giving it back closed its menu): a view that refuses the first mouse takes none otherwise
+		guard let back = borrow ? Behind.borrow(pid: pid) : {} else {
 			return Act.fail("NOT_SUPPORTED", ["why": "focus_refused", "result": "not_sent", "message": "The window server refused to make the app's window key; no click was sent: use the app's controls by their index instead."])
 		}
 		defer { back() }
@@ -271,7 +271,6 @@ enum Point {
 		if button == .right && !proof.contains("menu") { return noMenus }
 		if call == "click", let t = req["target"] as? Int, let held = snap.elements[t] {
 			if editable(held) { return textByIndex(t) }   // a double or a right click into editable text, refused as at a point
-			if button == .right, let done = ContextMenu.show(held, window: page.window, pid: page.pid, conversation: page.conversation, item: item, gate: gate) { return done }
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
 		}
 		#if KISO_LAB
@@ -334,7 +333,7 @@ enum Point {
 		case .success(let c):
 			let send = { () -> [String: Any] in
 				Seam.acting(id, screen(c))
-				return post(events(button, count: count, at: screen(c), window: windowId, origin: window.origin), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked")
+				return post(events(button, count: count, at: screen(c), window: windowId, origin: window.origin), pid: page.pid, gate: gate, effect: count == 2 ? "double_clicked" : button == .right ? "right_clicked" : "clicked", borrow: button != .right)
 			}
 			// a right click by events may open a menu too: one call, as for a pop-up, never left open
 			return button == .right ? ContextMenu.opening(page.pid, conversation: page.conversation, item: item, gate: gate, send) : send()

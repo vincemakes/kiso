@@ -11,7 +11,7 @@ import Foundation
 
 struct Grant { let level: Apps.Level; let identity: Identity }
 /// `focused`: the field Kiso itself last gave the focus to on this page (its click) or typed into: a type in front may go there (Hand.mine).
-struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let window: AXUIElement; let windowId: Int?; var snapshot: Snapshot?; var focused: (element: AXUIElement, since: Double, left: String)? = nil }
+struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let window: AXUIElement; let windowId: Int?; var snapshot: Snapshot?; var focused: (element: AXUIElement, since: Double, left: String)? = nil; var kept: [(control: AXUIElement, items: [AXUIElement])] = [] }
 
 final class Helper {
 	let kiso: String, own: String
@@ -28,6 +28,9 @@ final class Helper {
 
 	init(kiso: String, own: String, allowed: Allowed = Allowed()) {
 		self.kiso = kiso; self.own = own; self.allowed = allowed
+		ContextMenu.keep = { [weak self] p, control, items in   // one control's items replace its last, nil drops them
+			self?.locked { self?.pages[p]?.kept = (self?.pages[p]?.kept ?? []).filter { !CFEqual($0.control, control) } + (items.map { [(control, $0)] } ?? []) }
+		}
 		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let pid = self?.locked({ self?.pages[p]?.focused = nil; return self?.pages[p]?.pid }) { ContextMenu.cancelAll(pid) } }
 	}
 

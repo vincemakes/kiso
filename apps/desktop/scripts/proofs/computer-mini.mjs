@@ -452,8 +452,8 @@ if (from === 1) {
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right" });
 			check(r.error === "NOT_BUILT" && r.why === "menus_not_proven", `a right click from the model's tool: not yet (${r.error} ${r.why})`);
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", proof: ["menu"] });
-			records["right click, A's name field"] = { route: r.route, effect: r.effect ?? r.error, show_menu_ms: r.show_menu_ms, menu_open_ms: r.menu_open_ms, menu_closed: r.menu_closed, items: (r.menu_items ?? []).length };
-			console.log(`MEASURE AXShowMenu returned after ${r.show_menu_ms} ms (1000 or more: it waits inside the menu's tracking); the menu was open ${r.menu_open_ms} ms`);
+			records["right click, A's name field"] = { route: r.route, effect: r.effect ?? r.error, menu_open_ms: r.menu_open_ms, menu_closed: r.menu_closed, items: (r.menu_items ?? []).length };
+			console.log(`MEASURE the right click by events (${r.route}): the menu was open ${r.menu_open_ms} ms`);
 			check(r.ok === true && (r.menu_items ?? []).length > 0 && r.menu_closed === true && front() === was, `a right click on the name field reads its menu and closes it again, read back closed (${r.route} ${r.error ?? r.effect}, ${(r.menu_items ?? []).length} items)`);
 			const sub = (r.menu_items ?? []).find((x) => x.refused === "has_submenu");
 			if (sub) {

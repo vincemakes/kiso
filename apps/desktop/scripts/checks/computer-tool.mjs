@@ -762,6 +762,11 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font", "Manage Subscription", "Subscription", "Subscribed", "Renewal Date", "\u7ba1\u7406\u8ba2\u9605", "\u8ba2\u9605\u8be6\u60c5"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
+test("a second opening refused for the person: the menu was read and closed, nothing chosen, and why", () => {
+	assert.equal(said({ ok: true, effect: "menu_read", why: "person_active", menu_items: [] }).text, "The person is using the Mac now; try again shortly. The menu was read and closed; nothing was chosen. Click again with `item`.");
+	assert.equal(said({ ok: true, effect: "menu_read", why: "menu_unseen", menu_items: [] }).text, "The menu was read and closed; nothing was chosen. Click again with `item`.", "any other: the plain words");
+});
+
 test("a menu a watch closed after a step is said in the next look, in standing words, its items between the app's marks", async () => {
 	const w = wired({ answers: { look: () => ({ ok: true, snapshot: "s-1", rows: ROWS, menu_watched: [{ name: "Small", enabled: true }, { name: "Large", enabled: false }], images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300] }) } });
 	const text = (await w.step({ action: "open", app: "Numbers" })).result.content;
