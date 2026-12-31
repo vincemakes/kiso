@@ -10,10 +10,14 @@ final class PairViewController: UIViewController {
 	/// shown from Settings, to add a computer: it can be closed, and pairing ends by closing it
 	private let adding: Bool
 
-	init(adding: Bool = false) {
+	/// `signedOutBy`: the computer that signed this phone out, so the screen says why it is back here
+	init(adding: Bool = false, signedOutBy: String? = nil) {
 		self.adding = adding
 		super.init(nibName: nil, bundle: nil)
+		if let signedOutBy { status.text = Self.signedOut(by: signedOutBy) }
 	}
+
+	static func signedOut(by computer: String) -> String { "\(computer) signed this phone out. Pair it again to use Kiso here." }
 
 	@available(*, unavailable)
 	required init?(coder: NSCoder) { fatalError() }

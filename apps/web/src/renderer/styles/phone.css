@@ -62,7 +62,7 @@
 	.win :is(.chat, .settings) { border-radius: 0; }
 	/* the panel is the whole window: its title clears the sidebar's key */
 	.panel .pv-h { padding: 0 4px 0 56px; }
-	.pv-h [data-act="panel-full"] { display: none; }
+	.pv-h [data-act="panel-full"], .fvh :is([data-act="show-model"], [data-act="open-in"]) { display: none; }
 	/* the composer: --foot keeps it above the home indicator or the keyboard */
 	.comp:not(.inline) { left: 10px; right: 10px; width: auto; transform: none; }
 	.scroll { padding-bottom: calc(var(--comp-h, 90px) + 32px + var(--sb)); scrollbar-gutter: auto; }

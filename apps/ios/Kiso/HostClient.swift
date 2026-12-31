@@ -110,6 +110,54 @@ final class HostClient {
 		return .http(status)
 	}
 
+	/// One file of a viewer ticket's folder (`GET /desk/viewer/<ticket>/<rel>`, ADR-0074 § 9): its bytes, status and type.
+	func viewerFile(origin: URL, cookie: HTTPCookie, ticket: String, rel: String) async throws -> (Data, Int, String) {
+		let request = try viewerRequest(origin: origin, cookie: cookie, ticket: ticket, rel: rel)
+		do {
+			let (data, response) = try await session.data(for: request)
+			guard let http = response as? HTTPURLResponse else { throw HostError.badAnswer }
+			return (data, http.statusCode, http.value(forHTTPHeaderField: "content-type") ?? "application/octet-stream")
+		} catch let error as URLError {
+			throw error.code == .cancelled ? error : HostError.unreachable
+		}
+	}
+
+	struct ViewerTicket: Decodable { let ticket: String; let name: String; let kind: String }
+	/// The host's refusal of a viewer ticket, in its words (not a page, a PDF, a video or a sound; outside the folder; gone).
+	struct ViewerRefused: Error { let words: String }
+
+	/// `POST /desk/device-viewer {key, path}` (ADR-0066 § 4): a ticket for `path`'s folder, for this phone's session alone.
+	func viewerTicket(origin: URL, cookie: HTTPCookie, key: String?, path: String) async throws -> ViewerTicket {
+		struct Ask: Encodable { let key: String?; let path: String }
+		let (data, response) = try await post(origin, "desk/device-viewer", Ask(key: key, path: path), cookie: cookie)
+		guard response.statusCode == 200 else {
+			throw ViewerRefused(words: ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String ?? "This preview ended.")
+		}
+		return try JSONDecoder().decode(ViewerTicket.self, from: data)
+	}
+
+	/// The same, written to `file` as it comes (a long video never sits in memory); the status. Only a 200 leaves the file.
+	func viewerDownload(origin: URL, cookie: HTTPCookie, ticket: String, rel: String, to file: URL) async throws -> Int {
+		let request = try viewerRequest(origin: origin, cookie: cookie, ticket: ticket, rel: rel)
+		do {
+			let (temporary, response) = try await session.download(for: request)
+			guard let http = response as? HTTPURLResponse else { throw HostError.badAnswer }
+			if http.statusCode == 200 { try FileManager.default.moveItem(at: temporary, to: file) } else { try? FileManager.default.removeItem(at: temporary) }
+			return http.statusCode
+		} catch let error as URLError {
+			throw error.code == .cancelled ? error : HostError.unreachable
+		}
+	}
+
+	private func viewerRequest(origin: URL, cookie: HTTPCookie, ticket: String, rel: String) throws -> URLRequest {
+		let escaped = rel.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? "" }
+		let base = origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+		guard let url = URL(string: "\(base)/desk/viewer/\(ticket)/\(escaped.joined(separator: "/"))") else { throw HostError.badAnswer }
+		var request = URLRequest(url: url)
+		request.setValue("\(cookie.name)=\(cookie.value)", forHTTPHeaderField: "cookie")
+		return request
+	}
+
 	/// Best effort: the phone forgets the computer whatever the answer.
 	func revoke(origin: URL, deviceId: String, deviceSecret: String) async {
 		_ = try? await post(origin, "auth/device-revoke", ["deviceId": deviceId, "deviceSecret": deviceSecret])

@@ -3,6 +3,7 @@ import { ago, fmt, t } from "../i18n/index.js";
 import type { Down } from "../stream/LinkLine.js";
 import { Gear, I } from "../stream/Icons.js";
 import type { WorkRow } from "../../shared/history.js";
+import { downWords, hereName } from "../state/phone.js";
 
 /**
  * A phone's list (apps/desktop/DESIGN.md, A phone): the sidebar as the first page. Above the rows the conversations that need the person and
@@ -29,14 +30,13 @@ export const subOf = (row: WorkRow, inFolder: boolean): string => {
 	return inFolder ? when : `${row.state === "waiting" ? `${when} · ${row.folder}` : `${row.folder} · ${when}`}`;
 };
 
-/** This computer's name as the page was opened at it (a name on a network, not an address), and whether the page is connected to it. */
-const named = location.hostname.split(".")[0] ?? "";
+/** This computer's name, and whether the page is connected to it. */
 export function PhoneTop({ linked, onSettings }: { readonly linked: boolean; readonly onSettings: () => void }): ReactNode {
 	return (
 		<div className="ptop" data-kind="phone-top">
 			<span className="glass gname" data-kind="computer">
 				<i className={`dot${linked ? " on" : ""}`} role="img" aria-label={linked ? t.linkOn : t.linkOff} />
-				{/^(localhost|[\d[\]:]*)$/.test(named) ? t.railHere : named}
+				{hereName()}
 			</span>
 			<button className="glass gkey" aria-label={t.settings} title={t.settings} onClick={onSettings} data-act="phone-settings">
 				<Gear />
@@ -54,7 +54,7 @@ export const PhoneFoot = ({ onNew }: { readonly onNew: () => void }): ReactNode 
 export const PhoneDown = ({ down }: { readonly down: Down }): ReactNode => (
 	<div className="pdown" data-kind="phone-down" role="status">
 		<I.computer />
-		<h2>{t.phoneDown}</h2>
+		<h2>{downWords()}</h2>
 		<p>{down.text === t.offline ? t.offline : [fmt(t.phoneDownSince, { ago: ago(down.since ?? Date.now(), Date.now()) }), ...(down.next == null ? [] : [down.next === 0 ? t.phoneDownNow : fmt(t.phoneDownNext, { s: down.next })])].join(" \u00b7 ")}</p>
 		{down.retry !== null ? <button className="btn pri" onClick={down.retry} data-act="retry-now">{t.retryNow}</button> : null}
 	</div>
