@@ -8,14 +8,14 @@ import { back, beside, column, seen } from "../../dist/beside.js";
 
 const MAIN = { x: 0, y: 25, width: 1512, height: 920 }, SIDE = { x: 1512, y: 0, width: 1920, height: 1055 };
 
-function rig({ full = false, areas = [MAIN, SIDE], reduced = false } = {}) {
+function rig({ full = false, areas = [MAIN, SIDE], reduced = false, at = { x: 200, y: 120, width: 1100, height: 760 }, normal, max = false } = {}) {
 	const did = [];
 	const on = new Map();
-	let bounds = { x: 200, y: 120, width: 1100, height: 760 }, top = false, everywhere = false, fullScreen = full, min = [420, 480], minimised = false;
+	let bounds = { ...at }, top = false, everywhere = false, fullScreen = full, min = [420, 480], minimised = false;
 	const window = {
 		getBounds: () => ({ ...bounds }),
-		getNormalBounds: () => ({ ...bounds }),
-		isMaximized: () => false,
+		getNormalBounds: () => ({ ...(normal ?? bounds) }),
+		isMaximized: () => max,
 		isFullScreen: () => fullScreen,
 		isMinimized: () => minimised,
 		setFullScreen: (f) => (did.push(`full ${f}`), (fullScreen = f), queueMicrotask(() => on.get("leave-full-screen")?.())),
@@ -111,6 +111,21 @@ test("a display unplugged while beside: the column goes to the display left; bac
 	assert.deepEqual(r.now().bounds, { x: 256, y: 135, width: 1000, height: 700 });
 	assert.ok(seen({ x: 200, y: 120, width: 1100, height: 760 }, [MAIN]) && !seen({ x: 1700, y: 100, width: 1000, height: 700 }, [MAIN]));
 	assert.deepEqual(back({ x: 4000, y: 0, width: 2400, height: 1400 }, [MAIN], MAIN), { x: 0, y: 25, width: 1512, height: 920 });
+});
+
+// the Desktop job, 2026-12-31: the first window (1280 by 820) on a 1024 by 677 display, fitted by macOS to 674 points; Electron says
+// maximized, with the normal place off the screen
+test("a window macOS fitted to a small display comes back as it stood, not maximized to the whole display; quit keeps that place", () => {
+	const area = { x: 0, y: 31, width: 1024, height: 677 }, stood = { x: 0, y: 31, width: 1024, height: 674 };
+	const r = rig({ areas: [area], at: stood, normal: { x: -33, y: 31, width: 1280, height: 820 }, max: true });
+	r.side.toggle();
+	assert.deepEqual(r.side.normal(), stood);
+	r.side.toggle();
+	assert.deepEqual(r.now().bounds, stood);
+	assert.ok(!r.did.includes("maximize"), r.did.join(", "));
+	const z = rig({ areas: [area], at: area, max: true });
+	z.side.toggle(), z.side.toggle();
+	assert.ok(z.did.includes("maximize"), "a window that filled the display is maximized again");
 });
 
 test("quit while beside: the place kept is the one before, so the next launch opens at its size and not on top", () => {

@@ -27,7 +27,7 @@ export function back(was: Rectangle, areas: readonly Rectangle[], now: Rectangle
 	return { x: Math.round(now.x + (now.width - width) / 2), y: Math.round(now.y + (now.height - height) / 2), width, height };
 }
 
-type Win = Pick<BaseWindow, "getBounds" | "getNormalBounds" | "isMaximized" | "isMinimized" | "isFullScreen" | "setFullScreen" | "getMinimumSize" | "setMinimumSize" | "setAlwaysOnTop" | "setBounds" | "maximize"> & { once(event: "leave-full-screen", f: () => void): unknown };
+type Win = Pick<BaseWindow, "getBounds" | "isMaximized" | "isMinimized" | "isFullScreen" | "setFullScreen" | "getMinimumSize" | "setMinimumSize" | "setAlwaysOnTop" | "setBounds" | "maximize"> & { once(event: "leave-full-screen", f: () => void): unknown };
 export interface Screen {
 	/** the work area of the display a place is on */
 	areaOf(r: Rectangle): Rectangle;
@@ -57,7 +57,7 @@ export function beside(window: Win, screen: Screen, said: (on: boolean, why?: "s
 		if (window.isFullScreen()) return void (window.once("leave-full-screen", () => ((leaving = false), go())), (leaving = true), window.setFullScreen(false));
 		const area = screen.areaOf(window.getBounds()), to = column(area);
 		if (to === undefined) return said(false, "small");
-		was = { bounds: window.getNormalBounds(), max: window.isMaximized() };
+		const b = window.getBounds(); was = { bounds: b, max: window.isMaximized() && JSON.stringify(b) === JSON.stringify(area) };
 		window.setMinimumSize(COLUMN - 40, min[1]);
 		window.setAlwaysOnTop(true, "floating");
 		place(mine !== undefined && seen(mine, [area]) ? mine : to);
