@@ -1064,7 +1064,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(calls, /self\.focus\(id, held\.element, Type\.trace\(held\.element\), began\)/, "stored with the field as Kiso left it, from the call's start");
 	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
 	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
-	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
+	assert.match(hand, /A post at the HID tap\n\/\/ does not move that state either \(measured on the mini, 2027-01-01/, "said where it is read, as measured");
+	assert.doesNotMatch(hand, /counts as the person/, "the old, unmeasured claim is gone");
 	assert.match(calls, /let stale: \(\) -> \[String: Any\]\? = \{ req\["asked"\] as\? Bool == true && /, "a step that was asked: its row checked");
 	assert.match(calls, /\[target, req\["from"\] as\? Int, req\["to"\] as\? Int\]\.contains \{ \$0\.map \{ Look\.rowChanged\(snap, \$0\) \}/, "every index a step names, a drag's two ends and a double click's target among them (S2)");
 	assert.ok(calls.includes("{ stale() ?? Point.act("), "a drag, a double click and a right click by index: the rows read in the worker too");
