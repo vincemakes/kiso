@@ -37,43 +37,36 @@ enum Picture {
 
 	/// The window `id`'s picture as PNG in base64, within `budget`, with `cover` (window points) filled in.
 	static func of(window id: Int, cover: [CGRect] = [], budget: Budget = Budget(), within seconds: Double = 2.0) -> Outcome {
+		take(id, cover, within: seconds, budget.fit) { image in png(image).map { .png($0, width: image.width, height: image.height, image: image) } ?? .cannot("encode") }
+	}
+
+	/// The whole window again at the look's picture's size, covered as it was: a point's square is cut from both on one grid (a square
+	/// taken alone is drawn on another, and text at any scale but 1 then differs at every edge). Nil when it cannot be taken.
+	static func region(window id: Int, width: Int, height: Int, cover: [CGRect], within seconds: Double = 1.0) -> CGImage? {
+		guard case .png(_, _, _, let image) = take(id, cover, within: seconds, { _, _ in (width, height) }, { .png("", width: $0.width, height: $0.height, image: $0) }) else { return nil }
+		return image
+	}
+
+	/// One capture of the window `id` alone, its size from its pixels by `size`, `cover` filled in, and `then` on the image: a look's
+	/// picture and a point's whole window again take it the same way
+	private static func take(_ id: Int, _ cover: [CGRect], within seconds: Double, _ size: @escaping @Sendable (CGFloat, CGFloat) -> (Int, Int), _ then: @escaping @Sendable (CGImage) -> Outcome) -> Outcome {
 		let box = Box(), done = DispatchSemaphore(value: 0)
 		Task.detached {
 			defer { done.signal() }
 			do {
 				let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
 				guard let w = content.windows.first(where: { $0.windowID == CGWindowID(id) }) else { box.value = .cannot("no_such_window"); return }
-				let filter = SCContentFilter(desktopIndependentWindow: w)
-				let config = SCStreamConfiguration()
-				let scale = CGFloat(filter.pointPixelScale)
-				(config.width, config.height) = budget.fit(filter.contentRect.width * scale, filter.contentRect.height * scale)
+				let filter = SCContentFilter(desktopIndependentWindow: w), config = SCStreamConfiguration(), scale = CGFloat(filter.pointPixelScale)
+				(config.width, config.height) = size(filter.contentRect.width * scale, filter.contentRect.height * scale)
 				config.showsCursor = false
 				let taken = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
 				guard let image = covered(taken, cover, scale: CGFloat(taken.width) / max(1, filter.contentRect.width)) else { box.value = .cannot("cover"); return }
-				box.value = png(image).map { .png($0, width: image.width, height: image.height, image: image) } ?? .cannot("encode")
+				box.value = then(image)
 			} catch {
 				box.value = (error as NSError).code == SCStreamError.userDeclined.rawValue ? .denied : .cannot("capture_failed")
 			}
 		}
 		return done.wait(timeout: .now() + seconds) == .timedOut ? .cannot("timeout") : box.value
-	}
-
-	private final class Shot { var image: CGImage? }
-
-	/// The whole window again at the look's picture's size, covered as it was: a point's square is cut from both on one grid (a square
-	/// taken alone is drawn on another, and text at any scale but 1 then differs at every edge). Nil when it cannot be taken.
-	static func region(window id: Int, width: Int, height: Int, cover: [CGRect], within seconds: Double = 1.0) -> CGImage? {
-		let shot = Shot(), done = DispatchSemaphore(value: 0)
-		Task.detached {
-			defer { done.signal() }
-			guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
-				let w = content.windows.first(where: { $0.windowID == CGWindowID(id) }) else { return }
-			let config = SCStreamConfiguration(), filter = SCContentFilter(desktopIndependentWindow: w)
-			(config.width, config.height, config.showsCursor) = (width, height, false)
-			guard let taken = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return }
-			shot.image = covered(taken, cover, scale: CGFloat(taken.width) / max(1, filter.contentRect.width))
-		}
-		return done.wait(timeout: .now() + seconds) == .timedOut ? nil : shot.image
 	}
 
 	/// `image` with each of `rects` (window points from the top left, times `scale` pixels) filled in grey, a little wider than the

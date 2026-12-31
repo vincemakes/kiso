@@ -625,7 +625,7 @@ ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width:
 ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fill(CGRect(x: 40, y: 70, width: 40, height: 10))   // the dots, near the top
 let white = ctx.makeImage()!
 let pw = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: CGRect(x: 15, y: 8, width: 30, height: 10))
-let shot = Picture.covered(white, Look.covered([1: pw]), scale: 2)!
+let shot = Picture.covered(white, [pw].filter { $0.fields.masked }.map { $0.frame }, scale: 2)!   // as Calls covers a look's picture
 func pixel(_ i: CGImage, _ x: Int, _ y: Int) -> UInt8 {
 	let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 	c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
@@ -1385,7 +1385,7 @@ expect(Doc.pick(want: want, docs: [other, nil], numbers: [5, 6], before: [5]) ==
 // never the focused window: a document that names no file is none; a try that finds none notes nothing, as main tries again
 func none(_ r: Result<(AXUIElement, Int?)?, AXFailure>) -> Bool { if case .success(nil) = r { return true }; return false }
 expect(none(Doc.window(getpid(), "not a path", within: 0)) && none(Doc.window(getpid(), 5, within: 0)), "a document that is no path: none, not the focused window")
-expect(Doc.noted(getpid()) == nil, "and nothing noted of the app's windows")
+expect(Doc.seen[getpid()] == nil, "and nothing noted of the app's windows")
 try? FileManager.default.removeItem(atPath: d)
 exit(failed == 0 ? 0 : 1)
 `);

@@ -148,7 +148,4 @@ enum Look {
 			return abs(d.minX - n.minX) <= 0.5 && abs(d.minY - n.minY) <= 0.5 && abs(d.width - n.width) <= 0.5 && abs(d.height - n.height) <= 0.5
 		}
 	}
-
-	/// Where the picture must be covered: every password field, and every field that shows a run of mask characters.
-	static func covered(_ elements: [Int: Held]) -> [CGRect] { elements.values.filter { $0.fields.masked }.map { $0.frame } }
 }

@@ -8,7 +8,7 @@ import ApplicationServices
 
 enum Doc {
 	private static let lock = NSLock()
-	nonisolated(unsafe) private static var seen: [pid_t: Set<Int>] = [:]
+	nonisolated(unsafe) static var seen: [pid_t: Set<Int>] = [:]   // not private: the checks read it
 
 	/// a path or a file URL as the file it names: percent-encoding, links and /private resolved; nil for anything else
 	static func resolved(_ s: String) -> String? {
@@ -54,7 +54,5 @@ enum Doc {
 		let mine = Set(list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowNumber as String] as? Int })
 		locked { seen[pid] = mine }
 	}
-	/// what is noted of the app's windows, for the checks
-	static func noted(_ pid: pid_t) -> Set<Int>? { locked { seen[pid] } }
 	private static func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
 }
