@@ -117,22 +117,31 @@ final class ViewerNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
 }
 
 /// The viewer's screen: Done and the file's name on top, the item, and at the foot the panel's own switch (Preview / Code / Changes)
-/// when it has more than one mode. Another mode closes the viewer onto the page's own view of the file (`chose`); a ticket that has
-/// ended says so, with Open it again, which asks the page for a fresh one.
+/// when it has more than one mode. Another mode closes the viewer and goes to the page's own view of the file (`chose`). The viewer asks
+/// the computer for the item itself (`ask`, with the phone's session); a ticket that has ended, or a refusal, says so in words, with
+/// Open it again, which asks anew in place.
 final class ViewerViewController: UIViewController {
-	struct Item { let ticket: String; let name: String; let kind: String; let modes: [(String, String)] }
-	private let item: Item
-	private let fetch: ViewerFiles.Fetch
-	/// a PDF's, a video's or a sound's file, written to the given place as it comes; its status
-	private let download: (String, URL) async throws -> Int
+	/// what one ticket opens: the item's name and kind, and its folder's files read with that ticket
+	struct Opened {
+		let name: String
+		let kind: String
+		let fetch: ViewerFiles.Fetch
+		/// a PDF's, a video's or a sound's file, written to the given place as it comes; its status
+		let download: (String, URL) async throws -> Int
+	}
+
+	private let title0: String
+	private let modes: [(String, String)]
+	private let ask: () async throws -> Opened
 	private let chose: (String) -> Void
 	private let navigation = ViewerNavigation()
+	private let body = UIView()
 	private var cached: URL?
 
-	init(_ item: Item, fetch: @escaping ViewerFiles.Fetch, download: @escaping (String, URL) async throws -> Int, chose: @escaping (String) -> Void) {
-		self.item = item
-		self.fetch = fetch
-		self.download = download
+	init(name: String, modes: [(String, String)], ask: @escaping () async throws -> Opened, chose: @escaping (String) -> Void) {
+		title0 = name
+		self.modes = modes
+		self.ask = ask
 		self.chose = chose
 		super.init(nibName: nil, bundle: nil)
 		modalPresentationStyle = .fullScreen
@@ -145,24 +154,23 @@ final class ViewerViewController: UIViewController {
 		view.backgroundColor = Look.paper
 		let done = UIButton(type: .system, primaryAction: UIAction(title: "Done") { [weak self] _ in self?.dismiss(animated: true) })
 		done.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-		let name = Look.label(item.name, size: 17, weight: .semibold)
+		let name = Look.label(title0, size: 17, weight: .semibold)
 		name.textAlignment = .center
 		name.lineBreakMode = .byTruncatingMiddle
 		let top = UIStackView(arrangedSubviews: [done, name, UIView()])
 		top.spacing = 8
 		top.arrangedSubviews[2].widthAnchor.constraint(equalTo: done.widthAnchor).isActive = true
-		let body = UIView()
 		let stack = UIStackView(arrangedSubviews: [top, body])
 		stack.axis = .vertical
 		stack.spacing = 8
-		if item.modes.count > 1 {
-			let modes = UISegmentedControl(items: item.modes.map(\.1))
-			modes.selectedSegmentIndex = 0
-			modes.addAction(UIAction { [weak self, weak modes] _ in
-				guard let self, let at = modes?.selectedSegmentIndex, at > 0 else { return }
-				dismiss(animated: true) { self.chose(self.item.modes[at].0) }
+		if modes.count > 1 {
+			let switcher = UISegmentedControl(items: modes.map(\.1))
+			switcher.selectedSegmentIndex = 0
+			switcher.addAction(UIAction { [weak self, weak switcher] _ in
+				guard let self, let at = switcher?.selectedSegmentIndex, at > 0 else { return }
+				dismiss(animated: true) { self.chose(self.modes[at].0) }
 			}, for: .valueChanged)
-			stack.addArrangedSubview(modes)
+			stack.addArrangedSubview(switcher)
 		}
 		stack.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(stack)
@@ -171,18 +179,40 @@ final class ViewerViewController: UIViewController {
 			stack.topAnchor.constraint(equalTo: guide.topAnchor, constant: 8), stack.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
 			stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12), stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
 		])
-		show(in: body)
+		load()
 	}
 
 	override func viewDidDisappear(_ animated: Bool) {
 		super.viewDidDisappear(animated)
-		if let cached { try? FileManager.default.removeItem(at: cached) }
+		drop()
 	}
 
-	private func show(in body: UIView) {
+	private func drop() {
+		if let cached { try? FileManager.default.removeItem(at: cached) }
+		cached = nil
+	}
+
+	private func load() {
+		body.subviews.forEach { $0.removeFromSuperview() }
+		children.forEach { $0.willMove(toParent: nil); $0.removeFromParent() }
+		drop()
+		let wait = UIActivityIndicatorView(style: .medium)
+		wait.startAnimating()
+		Look.pin(wait, in: body)
+		Task { @MainActor in
+			do {
+				show(try await ask())
+			} catch {
+				ended((error as? HostClient.ViewerRefused)?.words)
+			}
+		}
+	}
+
+	private func show(_ item: Opened) {
+		body.subviews.forEach { $0.removeFromSuperview() }
 		if item.kind == "page" {
-			navigation.failed = { [weak self, weak body] in if let body { self?.ended(in: body) } }
-			let web = Viewer.pageView(files: ViewerFiles(fetch: fetch), navigation: navigation)
+			navigation.failed = { [weak self] in self?.ended(nil) }
+			let web = Viewer.pageView(files: ViewerFiles(fetch: item.fetch), navigation: navigation)
 			web.isOpaque = false
 			Look.pin(web, in: body)
 			let escaped = item.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? ""
@@ -192,7 +222,7 @@ final class ViewerViewController: UIViewController {
 		Task { @MainActor in
 			// a file of its own in the caches, written as it comes and deleted when the viewer closes
 			let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension((item.name as NSString).pathExtension)
-			guard (try? await download(item.name, file)) == 200 else { return ended(in: body) }
+			guard (try? await item.download(item.name, file)) == 200 else { return ended(nil) }
 			cached = file
 			if item.kind == "pdf", let pdf = PDFDocument(url: file) {
 				let view = PDFView()
@@ -208,17 +238,22 @@ final class ViewerViewController: UIViewController {
 		}
 	}
 
-	private func ended(in body: UIView) {
+	private func ended(_ words: String?) {
 		body.subviews.forEach { $0.removeFromSuperview() }
-		let words = Look.label("This preview ended.", size: 17, weight: .semibold)
+		let said = Look.label(words ?? "This preview ended.", size: 17, weight: .semibold)
+		said.numberOfLines = 0
+		said.textAlignment = .center
 		let again = Look.button("Open it again", primary: true)
-		again.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) { self?.chose("again") } }, for: .touchUpInside)
-		let stack = UIStackView(arrangedSubviews: [words, again])
+		again.addAction(UIAction { [weak self] _ in self?.load() }, for: .touchUpInside)
+		let stack = UIStackView(arrangedSubviews: [said, again])
 		stack.axis = .vertical
 		stack.spacing = 16
 		stack.alignment = .center
 		stack.translatesAutoresizingMaskIntoConstraints = false
 		body.addSubview(stack)
-		NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: body.centerXAnchor), stack.centerYAnchor.constraint(equalTo: body.centerYAnchor)])
+		NSLayoutConstraint.activate([
+			stack.centerXAnchor.constraint(equalTo: body.centerXAnchor), stack.centerYAnchor.constraint(equalTo: body.centerYAnchor),
+			stack.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -32),
+		])
 	}
 }

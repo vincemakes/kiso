@@ -123,6 +123,20 @@ final class HostClient {
 		}
 	}
 
+	struct ViewerTicket: Decodable { let ticket: String; let name: String; let kind: String }
+	/// The host's refusal of a viewer ticket, in its words (not a page, a PDF, a video or a sound; outside the folder; gone).
+	struct ViewerRefused: Error { let words: String }
+
+	/// `POST /desk/device-viewer {key, path}` (ADR-0066 § 4): a ticket for `path`'s folder, for this phone's session alone.
+	func viewerTicket(origin: URL, cookie: HTTPCookie, key: String?, path: String) async throws -> ViewerTicket {
+		struct Ask: Encodable { let key: String?; let path: String }
+		let (data, response) = try await post(origin, "desk/device-viewer", Ask(key: key, path: path), cookie: cookie)
+		guard response.statusCode == 200 else {
+			throw ViewerRefused(words: ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String ?? "This preview ended.")
+		}
+		return try JSONDecoder().decode(ViewerTicket.self, from: data)
+	}
+
 	/// The same, written to `file` as it comes (a long video never sits in memory); the status. Only a 200 leaves the file.
 	func viewerDownload(origin: URL, cookie: HTTPCookie, ticket: String, rel: String, to file: URL) async throws -> Int {
 		let request = try viewerRequest(origin: origin, cookie: cookie, ticket: ticket, rel: rel)

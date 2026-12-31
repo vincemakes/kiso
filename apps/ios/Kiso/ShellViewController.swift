@@ -204,18 +204,21 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 		if body["open"] as? String == "preview" { view(body) }
 	}
 
-	/// `{ open: "preview", ticket, name, kind, modes }` (ADR-0074 § 9): the item in the app's own viewer, which alone reads its files, with
-	/// this phone's session; the mode chosen there to leave it goes back to the page as a `kiso-viewed` event.
+	/// `{ open: "preview", key, path, modes }` (ADR-0066 § 4): the item in the app's own viewer, which asks the computer for a ticket with
+	/// this phone's session and alone reads its files. Another mode chosen there presses that mode's button on the page's panel.
 	private func view(_ body: [String: Any]) {
-		guard let ticket = body["ticket"] as? String, ticket.count == 22, let name = body["name"] as? String, let kind = body["kind"] as? String,
-		      ["page", "pdf", "video", "audio"].contains(kind), let origin, let cookie, presentedViewController == nil else { return }
-		let modes = (body["modes"] as? [[String]] ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
-		let item = ViewerViewController.Item(ticket: ticket, name: name, kind: kind, modes: modes.isEmpty ? [(kind, name)] : modes)
+		guard let path = body["path"] as? String, !path.isEmpty, let origin, let cookie, presentedViewController == nil else { return }
+		let key = body["key"] as? String
+		let modes = (body["modes"] as? [[String]] ?? []).compactMap { $0.count == 2 && $0[0].allSatisfy(\.isLetter) ? ($0[0], $0[1]) : nil }
 		let host = Phone.shared.host
-		present(ViewerViewController(item, fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: ticket, rel: rel) },
-		                             download: { rel, file in try await host.viewerDownload(origin: origin, cookie: cookie, ticket: ticket, rel: rel, to: file) }) { [weak self] mode in
-			let quoted = String(data: (try? JSONEncoder().encode(mode)) ?? Data(), encoding: .utf8) ?? "\"\""
-			self?.web.evaluateJavaScript("dispatchEvent(new CustomEvent('kiso-viewed', { detail: \(quoted) }))")
+		let ask = { () async throws -> ViewerViewController.Opened in
+			let t = try await host.viewerTicket(origin: origin, cookie: cookie, key: key, path: path)
+			return .init(name: t.name, kind: t.kind,
+			             fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: t.ticket, rel: rel) },
+			             download: { rel, file in try await host.viewerDownload(origin: origin, cookie: cookie, ticket: t.ticket, rel: rel, to: file) })
+		}
+		present(ViewerViewController(name: (path as NSString).lastPathComponent, modes: modes, ask: ask) { [weak self] mode in
+			self?.web.evaluateJavaScript("document.querySelector('button[data-mode=\"\(mode)\"]')?.click()")
 		}, animated: true)
 	}
 }

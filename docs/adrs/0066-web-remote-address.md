@@ -93,9 +93,10 @@ is refused too, and the page served there may frame nothing.
 viewer, never on kiso's origin** (the owner agreed with the design of the
 phone's preview viewer). A page, a PDF or a video the model made opened blank on
 a phone: its preview server is on this computer's loopback address. Now, in the
-app only, the panel asks `POST /desk/device-viewer {key, path}`, which answers
-a paired phone's device session alone (`phones.ts`), for a page, a PDF or a
-video inside the Work's folder, with a ticket: 128 random bits, bound to that
+app only, the page hands the app the file's path, and the app asks
+`POST /desk/device-viewer {key, path}` with the phone's session. That door answers
+a paired phone's device session alone (`phones.ts`), for a page, a PDF, a video
+or a sound inside the Work's folder, with a ticket: 128 random bits, bound to that
 session and that file's folder, gone after ten minutes unused or a restart.
 The app reads the folder's files with it, `GET /desk/viewer/<ticket>/<rel>`,
 which serves them with the previews' own refusals (dot-files, `node_modules`,
@@ -110,9 +111,11 @@ cancelled. Proven in the app's own WKWebView (`ViewerTests`): a page there that
 fetches, loads an image, posts a form and navigates to the computer's address
 sends no kiso cookie and never navigates there, and its store stays empty; the
 same page on the computer's own origin sends the cookie, and a viewer without
-the rule lets its form and navigation through. A PDF is drawn by PDFKit and a
-video plays from a file of its own in the caches, deleted when the viewer
-closes. Pictures, text, code and changes stay on the page.
+the rule lets its form and navigation through. Its policy is the desktop
+preview's, word for word. A PDF is drawn by PDFKit, and a video or a sound plays
+from a file of its own in the caches, downloaded to it as it comes and deleted
+when the viewer closes. A second phone's session gets nothing with the first
+one's ticket, and a phone signed out on the computer gets nothing at all. Pictures, text, code and changes stay on the page.
 
 ## 5. Not built, on purpose
 
