@@ -89,11 +89,11 @@ export function answers(address: string): Promise<boolean> {
 	});
 }
 
-/** Serve `rel` of `root` (a path inside it, decoded): the refusals and ranges every preview has, the desktop's servers and a phone's
- *  viewer alike. `quieted`: a thumbnail's page, its opening tags renamed. */
 /** The policy a model's page runs under, in a preview and in Kiso for iPhone's viewer alike: an opaque origin, its own folder's files. */
 const PAGE = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'";
 
+/** Serve `rel` of `root` (a path inside it, decoded): the refusals and ranges every preview has, the desktop's servers and a phone's
+ *  viewer alike. `quieted`: a thumbnail's page, its opening tags renamed. */
 function serveFile(req: IncomingMessage, res: ServerResponse, root: string, rel: string, headers: Readonly<Record<string, string>>, log: string | undefined, quieted: boolean): void {
 	const end = (status: number, why: string): void => {
 		if (log !== undefined) appendFileSync(log, `${req.method} ${req.url} ${status} ${why}\n`);
