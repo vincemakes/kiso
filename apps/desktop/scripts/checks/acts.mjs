@@ -519,7 +519,7 @@ test("a click moves the mouse first, then reads what stands under the point agai
 	p.state.onInput = (what) => what === "mouseMoved" && (p.state.where = (id) => ({ x: 10 * id, y: 20, shown: true, off: false, on: false, tag: "BUTTON", type: "submit", ro: false, filled: "", options: [] }));
 	const covered = await p.run({ act: "click", target: "e4", snapshot: s.id });
 	assert.match(covered.text, /^NOT_ACTIONABLE: e4 is covered by something else at its centre/);
-	assert.deepEqual(p.state.input.map(([, { type }]) => type), ["mouseMoved"], "the mouse moved; nothing was pressed");
+	assert.deepEqual(p.state.input.map(([, { type, x, y }]) => `${type} ${x} ${y}`), ["mouseMoved 40 20", "mouseMoved -1 -1"], "the mouse moved, nothing was pressed, and it went back off the page");
 	assert.ok(!/Clicked/.test(covered.text));
 	// on an outside page the step is judged after the hover, at the point pressed; its refusal presses nothing
 	const q = page();
@@ -529,6 +529,8 @@ test("a click moves the mouse first, then reads what stands under the point agai
 	assert.equal(refused.text, "Nothing was done: its name says \"Add to cart\".");
 	assert.deepEqual(judged[0], ["40 20", "mouseMoved"]);
 	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 0);
+	assert.deepEqual(q.state.input.map(([, { type, x, y }]) => `${type} ${x} ${y}`), ["mouseMoved 40 20", "mouseMoved -1 -1"], "after a no the page is left as it was seen: what the hover showed leaves");
+	q.state.input.length = 0;
 	const yes = await q.run({ act: "click", target: "e4" });
 	assert.match(yes.text, /^Clicked e4\./);
 	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 1, "and once judged plain, pressed once");
