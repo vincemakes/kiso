@@ -159,7 +159,7 @@ export function keyOf(written: string): { readonly key: string; readonly code: n
  * gets no more of it), then the page read again by `read`, which says instead why it may not be read, when it went to an address that
  * is not the conversation's.
  */
-export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: (from?: string) => Promise<(Seen & { readonly gone?: boolean }) | string>): Promise<BrowserReply> {
+export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: (from?: string) => Promise<(Seen & { readonly gone?: boolean }) | string>, judge?: (at?: string) => Promise<BrowserReply | undefined>): Promise<BrowserReply> {
 	const { page } = tab;
 	const snapshot = snapshots.get(tab.lease)?.all.find((s) => s.id === call.snapshot);
 	if (snapshot === undefined) return stale(`${call.snapshot} is not a snapshot of ${tab.id} that is kept.`);
@@ -200,6 +200,9 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const key = call.key === undefined ? undefined : keyOf(call.key);
 	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key Kiso knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
+	// an outside page's step is judged where it lands, once the target stands there (stakes.ts)
+	const barred = await judge?.(where === undefined ? undefined : `${where.x} ${where.y}`);
+	if (barred !== undefined) return barred;
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
 	const named = node === undefined ? undefined : nameOf(snapshot.targets.get(node));

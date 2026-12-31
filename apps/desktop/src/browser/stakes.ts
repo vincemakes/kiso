@@ -36,8 +36,9 @@ const CARD = /\bcc-|cvc|cvv|card.?num/i;
 export const SECRET = new RegExp(`password|one-time-code|${CARD.source}`, "i");
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
- *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. */
-export const STAKES = `function () {
+ *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
+ *  characters is judged by the words under the click (`point`, else its centre) and by its first 40; what cannot be read, by all. */
+export const STAKES = `function (point) {
 	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i");
 	const el = this.closest?.("button, a[href], input, select, textarea, [role=button], [role=link]") ?? this.closest?.("label")?.control ?? this;
 	const form = "form" in el && el.tagName !== "FORM" ? el.form : (el.closest?.("form") ?? null);
@@ -47,7 +48,10 @@ export const STAKES = `function () {
 	const submits = form !== null && submit(el), all = form === null ? [] : [...form.elements];
 	const sent = (n) => (submits ? at(el, "form" + n) : null) ?? at(form, n);
 	const field = el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
-	return { form: form === null ? null : { method: String(sent("method") ?? "get").toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: named(el), field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search: el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))) };
+	const whole = named(el), r = this.getBoundingClientRect(), [x, y] = point ? point.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2];
+	let hit = el === this && !this.hasAttribute("role") && whole.length > 40 ? (this.getRootNode().elementFromPoint?.(x, y) ?? null) : null;
+	while (hit !== null && hit !== this && this.contains(hit) && named(hit) === "") hit = hit.parentElement;
+	return { form: form === null ? null : { method: String(sent("method") ?? "get").toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search: el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))) };
 }`;
 /** A key with no target goes to what has the focus, through open shadow roots; in a frame, or inside a custom element whose shadow
  *  root is closed (the focus stops at its host), it is not read (null). */
@@ -102,9 +106,9 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 
 /** What main says of a step on an outside page, read on its target as the page has it now; a target that does not answer is not read.
  *  `seal`: what the person's yes is bound to, the host, the target, its name, and its form's method and host. */
-async function judged(tab: ModelTab, step: Step): Promise<ReturnType<typeof stakes> & { readonly seal: string; readonly facts: Facts | null; readonly host: string }> {
+async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnType<typeof stakes> & { readonly seal: string; readonly facts: Facts | null; readonly host: string }> {
 	const node = /^e(\d+)$/.exec(step.target ?? "")?.[1];
-	const read = async (): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
+	const read = async (): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES, at) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
 	const facts = (await read().catch(() => undefined)) ?? null;
 	const host = siteOf(tab.page.getURL()) ?? "";
 	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
@@ -135,9 +139,10 @@ export async function namedHere(tab: ModelTab, call: BrowserCall): Promise<undef
 	return undefined;
 }
 
-/** An act on an outside page, judged again as it runs: the page may have changed under the card. The person's fields go to them. */
-export async function beforeAct(tab: ModelTab, call: Step & { readonly allowed: boolean; readonly seal?: string }): Promise<BrowserReply | undefined> {
-	const { ask, never, seal } = await judged(tab, call);
+/** An act on an outside page, judged again as it runs, at the point it clicks (`at`): the page may have changed under the card. The
+ *  person's fields go to them. */
+export async function beforeAct(tab: ModelTab, call: Step & { readonly allowed: boolean; readonly seal?: string }, at?: string): Promise<BrowserReply | undefined> {
+	const { ask, never, seal } = await judged(tab, call, at);
 	if (never !== undefined) {
 		// after the call ends (live.ts): a take while it runs would answer it as taken over
 		void handOver(tab);

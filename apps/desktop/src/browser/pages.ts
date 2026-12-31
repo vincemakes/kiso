@@ -335,7 +335,7 @@ export class ModelPages {
 	/** An action of the model's in its page (acts.ts), with what the page said and asked for meanwhile. */
 	async #act(id: string, work: Work, tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void): Promise<BrowserReply> {
 		// a sign-in shown on an outside page hands it to the person before anything is done (outside.ts)
-		const barred = (await this.#barred(id, work, tab, call.allowed)) ?? (await signInFirst(tab).then((met) => met && (undone.add(met), met))) ?? (isOutside(tab.page) ? await beforeAct(tab, call) : undefined);
+		const barred = (await this.#barred(id, work, tab, call.allowed)) ?? (await signInFirst(tab).then((met) => met && (undone.add(met), met)));
 		if (barred !== undefined) return barred;
 		const unused = asksToUse(call.act) ? await this.#unused(id, work, tab) : undefined;
 		if (unused !== undefined && !call.allowed) return refuse(`${unused.origin} was allowed to be looked at, not used, and nobody was asked to allow using it. Nothing was done.`);
@@ -346,7 +346,7 @@ export class ModelPages {
 		try {
 			// a click, a redirect or going back may have left for an address that is no longer the conversation's: judged again before it is read
 			const read = async (from?: string): Promise<(Seen & { gone: boolean }) | string> => (await this.#barred(id, work, tab, false))?.text ?? (await outlined(tab, await seen(tab.page, false), from).then((o) => ({ ...o.seen, gone: o.gone })));
-			const reply = await act(tab, call, () => ((went = true), sent()), read);
+			const reply = await act(tab, call, () => ((went = true), sent()), read, isOutside(tab.page) ? (at) => beforeAct(tab, call, at) : undefined);
 			const clean = await cleanOf(tab);
 			if (reply.error !== undefined) return { text: withNote([clean(reply.text), ...(isOutside(tab.page) && reply.quoted !== undefined ? marked(clean(tab.page.getURL()), reply.quoted.map(clean)) : (reply.quoted ?? []).map(clean))]), error: reply.error };
 			const words = [...tab.record.take(tab.page.getURL(), clean, isOutside(tab.page)), ...tab.said.splice(0).map((what) => `${lined(cutTo(clean(what), 400))}.`)];
