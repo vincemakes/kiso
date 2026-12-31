@@ -64,9 +64,9 @@ enum Web {
 	/// After writing a leaf that was blank: a child within `within` (setInnerText gives a contenteditable one), or children unread: no done.
 	static let grow = 1.0
 	static func grown(was: String, within: Double = grow, _ children: () -> Int?) -> Bool { blank(was) && AX.reads(within) { children() != 0 } }
-	/// Where typed text goes: the selection only while the field itself reads focused; else the end (an unfocused field of Chromium's
-	/// reads 0,0, which put the text before the old).
-	static func at(_ r: CFRange?, focused: Bool, value: String?) -> CFRange? { focused ? r : value.map { CFRange(location: ($0 as NSString).length, length: 0) } }
+	/// Where typed text goes: the selection only while the field itself reads focused, and by Kiso (`mine`: behind, a focus the person
+	/// left keeps their selection); else the end (an unfocused field of Chromium's reads 0,0, which put the text before the old).
+	static func at(_ r: CFRange?, focused: Bool, mine: Bool = true, value: String?) -> CFRange? { focused && mine ? r : value.map { CFRange(location: ($0 as NSString).length, length: 0) } }
 
 	/// The value to write, or why nothing may be. `whole`: the text replaces the value (set); else it goes in at the selection, whose
 	/// edges must fall between characters (UTF-16, as Accessibility counts), and the value must be read whole.
@@ -111,14 +111,14 @@ enum Web {
 	}
 
 	/// Type (`whole` false) or set in a field of Chromium's; nil when the element is not Chromium's, which keeps the present route.
-	static func put(_ held: Held, names: [String]?, text: String, whole: Bool, gate: Gate) -> [String: Any]? {
+	static func put(_ held: Held, names: [String]?, text: String, whole: Bool, gate: Gate, mine: Bool = false) -> [String: Any]? {
 		let e = held.element
 		switch take(role: held.fields.role, names: names, settable: AX.settable(e, kAXValueAttribute), place: { place(e) }) {
 		case .present: return nil
 		case .refuse(let cause): return refused(cause)
 		case .web: break
 		}
-		let v = AX.get(e, kAXValueAttribute).0 as? String, r = at(Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0), focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true, value: v)
+		let v = AX.get(e, kAXValueAttribute).0 as? String, r = at(Type.cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0), focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true, mine: mine, value: v)
 		let p = plan(role: held.fields.role, atomic: atomic(e), settable: AX.settable(e, kAXValueAttribute), value: v, count: (AX.get(e, kAXNumberOfCharactersAttribute).0 as? NSNumber)?.intValue, range: r, whole: whole, text: text)
 		guard let new = p.value, let old = v else {
 			switch p.cause {

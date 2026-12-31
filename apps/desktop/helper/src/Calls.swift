@@ -348,7 +348,7 @@ final class Helper {
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
 		let began = ProcessInfo.processInfo.systemUptime, mine = Hand.mine(locked { pages[id] }, held.element)   // the element is Kiso's own focus on this page, read once for click, type, set and press
-		let mark = { (out: [String: Any]) -> [String: Any] in if ["focused", "typed"].contains(out["effect"] as? String ?? "") || out["effect"] as? String == "set" && (mine || out["focus"] != nil) { self.focus(id, held.element, Type.trace(held.element), began) }; return out }
+		let mark = { (out: [String: Any]) -> [String: Any] in if out["effect"] as? String == "focused" || ["typed", "set"].contains(out["effect"] as? String ?? "") && (mine || out["focus"] != nil) { self.focus(id, held.element, Type.trace(held.element), began) }; return out }
 		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))
 		switch call {
 		case "set":

@@ -209,6 +209,8 @@ export class ComputerUse {
 
 	/** One call of the tool, from the host. */
 	async answer(work: string, call: ComputerCall): Promise<BrowserReply> {
+		// the stops and ends so far, read before the need and the guide, which may stand for minutes: an open stops on any after (S1)
+		const halts = this.#halts.get(work) ?? { halts: 0, ends: 0 };
 		const need = await this.#need(work, call);
 		if (call.op === "judge") {
 			if (need.named !== undefined && call.call !== undefined) this.#say(work, { call: call.call, ...need.named });
@@ -222,7 +224,7 @@ export class ComputerUse {
 		if (!this.#permitted && !(this.#permitted = await this.#permit(work))) return no("Kiso Computer Use does not have the two macOS permissions it needs. The person can give them when Kiso asks; until then, do it another way.");
 		const action = String(call.input["action"]);
 		if (action === "list") return this.#list(work);
-		if (action === "open") return this.#open(work, call, need);
+		if (action === "open") return this.#open(work, call, need, halts);
 		const id = String(call.input["page"]);
 		const page = this.#pages.get(id);
 		if (page === undefined || page.work !== work) return no(`There is no page ${id}: \`open\` the app first.`);
@@ -268,19 +270,20 @@ export class ComputerUse {
 	}
 
 	/** The app, started in the background after the person's yes when it does not run; its refusal read from it; a copy; its window. */
-	async #open(work: string, call: ComputerCall, need: Need): Promise<BrowserReply> {
+	async #open(work: string, call: ComputerCall, need: Need, at: { halts: number; ends: number }): Promise<BrowserReply> {
 		const name = named(String(call.input["app"]));
 		if (name.includes("/")) return no("Name the app, not a path.");
 		const open = this.#o.open ?? run;
 		const find = async (): Promise<App | undefined> => (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
 		// a stop or an end meanwhile ends the open (should 10): nothing is looked at, so no marks come back with no run going; a window
 		// it opened is let go, and an ended conversation keeps no grant made after its end
-		const at = this.#halts.get(work) ?? { halts: 0, ends: 0 }, halted = (): boolean => (this.#halts.get(work)?.halts ?? 0) !== at.halts;
+		const halted = (): boolean => (this.#halts.get(work)?.halts ?? 0) !== at.halts;
 		const halt = async (page?: unknown): Promise<BrowserReply> => {
 			if (page !== undefined) await this.#call({ call: "close", conversation: work, page });
 			if ((this.#halts.get(work)?.ends ?? 0) !== at.ends) this.end(work);
 			return no("Stopped.");
 		};
+		if (halted()) return halt();
 		let app = await find();
 		if (app === undefined && need.grant !== undefined) {
 			await open(["-g", "-a", name]);
@@ -309,6 +312,7 @@ export class ComputerUse {
 				return no(`Nothing was done: ${doc.full} could not be copied (${plain(e instanceof Error ? e.message : String(e), 200) ?? "it failed"}).`);
 			}
 			await open(["-g", "-b", app.bundle_id, copy]);
+			if (halted()) return halt();
 		}
 		let a: Answer = { ok: false };
 		for (let i = 0; i < (copy !== undefined ? 3 : 12) && !a.ok; i++) { // with a copy, each try waits up to 2 s in the helper

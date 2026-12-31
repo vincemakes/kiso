@@ -47,7 +47,7 @@ enum Type {
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
 		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }
-		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate) { return web }
+		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate, mine: mine) { return web }
 		let e = held.element
 		if let no = Act.moves(e, mine: mine) { return no }
 		guard gate.claim() else { return Act.notSent }

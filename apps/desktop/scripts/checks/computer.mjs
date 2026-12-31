@@ -850,7 +850,9 @@ expect(Look.dialog([1: at("AXStaticText", "", 1), 2: at("AXButton", "", 1)], win
 // a menu's command goes to the app's focused window, else its main one (Apple): only when that is the page's window (must 1)
 let kw = AXUIElementCreateApplication(1), ow = AXUIElementCreateApplication(2)
 expect(Act.keyed(focused: kw, main: ow, window: kw) && Act.keyed(focused: nil, main: kw, window: kw), "the page's window focused, or main with none focused: the menu goes")
-expect(!Act.keyed(focused: ow, main: kw, window: kw) && !Act.keyed(focused: nil, main: nil, window: kw), "another of its windows focused, even with the page's own main: refused; neither known: refused")
+expect(!Act.keyed(focused: ow, main: kw, window: kw) && !Act.keyed(focused: nil, main: nil, window: kw), "another of its windows focused, even with the page's own main: refused; neither known, no only window: refused")
+// neither named, as an app started in the background may leave it: the page's window when it is the app's only one (second reading, S2)
+expect(Act.keyed(focused: nil, main: nil, only: kw, window: kw) && !Act.keyed(focused: nil, main: nil, only: ow, window: kw) && !Act.keyed(focused: ow, main: nil, only: kw, window: kw), "the app's only window, the page's: the menu goes; another named: refused")
 // an app judged from its bundle on disk, before Kiso starts it
 expect(Helper.judge(["bundle_id": "com.apple.Terminal"], kiso: "/nowhere")["refused"] as? String == "developer_tools" && Helper.judge(["name": "Safari"], kiso: "/nowhere")["refused"] as? String == "browser", "Terminal and a browser are refused before they are started")
 expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND" && Helper.judge(["name": "../Safari"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND", "an app not found, and a name that is a path, are not judged")
@@ -926,7 +928,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 101 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 102 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1044,6 +1046,8 @@ exit(failed == 0 ? 0 : 1)
 	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
 	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
 	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
+	assert.match(hand, /let top = list\.first \{ \(\$0\[kCGWindowOwnerPID as String\] as\? Int32\) == pid && \[0, 8\]\.contains\(\$0\[kCGWindowLayer as String\] as\? Int \?\? -1\) \}/, "an alert's page, at level 8, is in the hand check too (second reading, M1)");
+	assert.match(readFileSync(join(helper, "Web.swift"), "utf8"), /at\(Type\.cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\), focused: AX\.get\(e, kAXFocusedAttribute\)\.0 as\? Bool == true, mine: mine, value: v\)/, "Web.put is told whose focus it is");
 	// a menu: refused before every claim unless its command goes to the page's window, and in front only on Kiso's own focus (must 1)
 	const menu = /private static func choose[\s\S]*?\n\t\}\n/.exec(act)[0];
 	assert.equal((menu.match(/if away\(\) \{ return other \}\n\t+guard gate\.claim\(\)/g) ?? []).length, 2, "before the first claim and before the last");
@@ -1057,7 +1061,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(calls, /Keys\.press\(held, key: key, mods: mods, window: page\.window, pid: page\.pid, gate: gate, mine: mine\)/, "and for press");
 	// a set marks the field only if Kiso took the focus or it was Kiso's already: behind, the person's own focus stays theirs, so a later
 	// type puts their selection back (N4; critique 5)
-	assert.match(calls, /if \["focused", "typed"\]\.contains\(out\["effect"\] as\? String \?\? ""\) \|\| out\["effect"\] as\? String == "set" && \(mine \|\| out\["focus"\] != nil\)/, "a click that focused it, or a type into it, makes it Kiso's; a set only when Kiso took the focus or it was Kiso's");
+	assert.match(calls, /if out\["effect"\] as\? String == "focused" \|\| \["typed", "set"\]\.contains\(out\["effect"\] as\? String \?\? ""\) && \(mine \|\| out\["focus"\] != nil\)/, "a type marks the field as a set does: Kiso's already, or Kiso took the focus (second reading, M2)");
+	assert.doesNotMatch(calls, /if \["focused", "typed"\]\.contains\(out\["effect"\] as\? String \?\? ""\) \|\| out\["effect"\] as\? String == "set" && \(mine \|\| out\["focus"\] != nil\)/, "a click that focused it, or a type into it, makes it Kiso's; a set only when Kiso took the focus or it was Kiso's");
 	assert.match(calls, /return mark\(engine\(workers\.run\(page\.pid, "set"/, "a set stores what it left, so Kiso's own set never reads as the person's text");
 	// taken over and given back, nothing is Kiso's own focus: the person may have moved the caret in it (critique 2, N3)
 	assert.match(calls, /Seam\.cancel = \{[^\n]*pages\[p\]\?\.focused = nil/, "a take over clears Kiso's own focus");
@@ -1140,6 +1145,10 @@ func at(_ l: Int, _ n: Int, _ f: Bool, _ v: String) -> [Int] { Web.at(CFRange(lo
 expect(at(0, 0, false, "start text") == [10, 0] && at(0, 0, false, "one\\ntwo\\nthree") == [13, 0], "unfocused, one line or several: at the end")
 expect(at(3, 0, true, "start text") == [3, 0] && at(2, 3, true, "start text") == [2, 3] && at(0, 0, true, "start text") == [0, 0], "focused: the caret, the selection, a real caret at 0")
 expect(at(4, 0, false, "start text") == [10, 0], "a caret the field lost with its focus: at the end")
+// behind, a web field the person left focused keeps their selection: the text goes at its end, the first type and the second, as
+// the field is never Kiso's for a type that did not take the focus (second reading, M2)
+expect(Web.at(CFRange(location: 2, length: 3), focused: true, mine: false, value: "start text").map { [$0.location, $0.length] } == [10, 0], "focused by the person: at the end")
+expect(Web.at(CFRange(location: 2, length: 3), focused: true, mine: true, value: "start text").map { [$0.location, $0.length] } == [2, 3], "Kiso's own focus: at its selection")
 expect(Web.at(nil, focused: true, value: "abc") == nil && Web.at(CFRange(location: 0, length: 0), focused: false, value: nil) == nil, "no range when focused, or no value: none")
 expect(Web.plan(role: "AXTextField", atomic: true, value: "start text", count: 10, range: Web.at(CFRange(location: 0, length: 0), focused: false, value: "start text"), whole: false, text: " appended").value == "start text appended", "unfocused prefilled: the whole value expected is the old, then the text")
 expect(Web.plan(role: "AXTextArea", atomic: false, value: "my document", count: 11, range: CFRange(location: 3, length: 0), whole: false, text: "x").cause == "not_atomic", "a contenteditable shown as a text area is never written")
@@ -1227,11 +1236,11 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 76, out);
+	assert.equal(out.trim().split("\n").length, 78, out);
 	const web = readFileSync(join(helper, "Web.swift"), "utf8");
 	assert.doesNotMatch(web, /BoundsForRange/, "a range's bounds prove nothing and are not read");
 	assert.match(web, /== "held" else \{[\s\S]*?\n\t\t\}\n\t\tif grown\(was: old/, "the second read comes right after the value holds");
-	assert.match(web, /r = at\(Type\.cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\), focused: AX\.get\(e, kAXFocusedAttribute\)\.0 as\? Bool == true, value: v\)/, "the range the web plan and the caret use is the one at() picks");
+	assert.match(web, /r = at\(Type\.cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\), focused: AX\.get\(e, kAXFocusedAttribute\)\.0 as\? Bool == true, mine: mine, value: v\)/, "the range the web plan and the caret use is the one at() picks, told whose focus it is");
 	const type = readFileSync(join(helper, "Type.swift"), "utf8"), act = readFileSync(join(helper, "Act.swift"), "utf8");
 	assert.ok(type.indexOf("held.fields.masked") < type.indexOf("Web.put("), "type refuses a password field before the web route");
 	assert.ok(act.indexOf("setRefusal(held.fields") < act.indexOf("Web.put("), "set refuses a password field before the web route");

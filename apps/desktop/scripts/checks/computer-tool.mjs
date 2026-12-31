@@ -163,6 +163,14 @@ test("a stop or an end while an open is under way ends it: no look puts the mark
 	assert.equal(calls(w).includes("look"), false, "stopped during the helper's open: no look");
 	assert.equal(calls(w).at(-1), "close", "and the window it opened is let go");
 	assert.equal(w.use.grants().length, 1, "a stop keeps the person's yes");
+	// a stop or an end while the permission guide stands, before open begins (second reading, S1)
+	w = wired({ answers: { status: () => (w.use.stop("w"), { ok: true, accessibility: true, screenRecording: true }) } });
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Stopped\.$/);
+	assert.equal(calls(w).some((c) => ["grant", "open", "look"].includes(c)), false, "stopped during the guide: nothing granted, opened or looked at");
+	w = wired({ answers: { status: () => (w.use.end("w"), { ok: true, accessibility: true, screenRecording: true }) } });
+	await w.step({ action: "open", app: "Numbers" });
+	assert.deepEqual([calls(w).includes("grant"), w.use.grants()], [false, []], "ended during the guide: no grant");
+	assert.match(readFileSync(new URL("../../src/computer/use.ts", import.meta.url), "utf8"), /await open\(\["-g", "-b", app\.bundle_id, copy\]\);\n\t\t\tif \(halted\(\)\) return halt\(\);/, "and after the copy is opened");
 	w = wired();
 	await w.step({ action: "open", app: "Numbers" });
 	assert.equal(calls(w).includes("look"), true, "with neither, as before");
@@ -633,6 +641,11 @@ test("steps that always ask: words that send or remove, a control with no name, 
 	assert.match(risk({ action: "press", key: "Return" }, row("AXTextField", "Name"), true, row("AXButton", "OK"), sheet).ask, /Return presses "OK": the sheet it is in/);
 	assert.deepEqual(risk({ action: "click" }, row("AXButton", "OK"), true, undefined, "Font size 12 OK"), {}, "a plain sheet asks nothing");
 	assert.match(risk({ action: "click" }, row("AXButton", "OK"), true, undefined, null).ask, /cannot tell which controls/);
+	// a dialog's words refuse its buttons only; any other control in it asks (second reading, S3): one word must not block every click
+	const pay = "Pay $9.99 now Remember me";
+	assert.ok(risk({ action: "click" }, row("AXButton", "OK"), true, undefined, pay).never, "a button: refused as the person's");
+	const box = risk({ action: "click" }, row("AXCheckBox", "Remember me"), true, undefined, pay);
+	assert.deepEqual([box.never, /^the sheet it is in: /.test(box.ask ?? "")], [undefined, true], "a checkbox in it: asked");
 	assert.match(risk({ action: "press", key: "Space" }, row("AXButton", "Delete"), false).ask, /Delete/, "Space presses the focused button");
 	assert.deepEqual(risk({ action: "press", key: "Space" }, row("AXTextField", "To"), false), {});
 	for (const key of ["Cmd+S", "Cmd+W", "Command+Q", "Cmd+Delete", "Cmd+Shift+S", "Ctrl+A", "F5", "Delete"]) assert.match(risk({ action: "press", key }, row("AXButton", "Bold"), true).ask ?? "", /not a key Kiso presses without asking/, key);

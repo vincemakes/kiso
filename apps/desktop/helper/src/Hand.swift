@@ -46,7 +46,7 @@ enum Hand {
 		let last = locked { () -> Double? in defer { checked[page] = now }; return checked[page] }
 		guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-		let top = list.first { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }
+		let top = list.first { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && [0, 8].contains($0[kCGWindowLayer as String] as? Int ?? -1) }   // 8: the app's own alert, a page by its number
 		let frame = (top?[kCGWindowBounds as String] as! CFDictionary?).flatMap { CGRect(dictionaryRepresentation: $0) }
 		let pointer = CGEvent(source: nil)?.location
 		let since = { (t: CGEventType) in now - CGEventSource.secondsSinceLastEventType(s, eventType: t) }

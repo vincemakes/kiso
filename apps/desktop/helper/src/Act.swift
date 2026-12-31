@@ -101,11 +101,12 @@ enum Act {
 	}
 
 	/// A menu's command goes to the app's focused window, else its main one (Apple): only when that is the page's window (must 1)
-	static func keyed(focused: AXUIElement?, main: AXUIElement?, window: AXUIElement) -> Bool { (focused ?? main).map { CFEqual($0, window) } ?? false }
+	/// With neither named, as an app started in the background may leave it, the app's only window (`only`) stands for them (S2).
+	static func keyed(focused: AXUIElement?, main: AXUIElement?, only: AXUIElement? = nil, window: AXUIElement) -> Bool { (focused ?? main ?? only).map { CFEqual($0, window) } ?? false }
 
 	private static func choose(_ pid: pid_t, _ window: AXUIElement, _ path: [String], _ gate: Gate, _ opened: inout [AXUIElement]) -> [String: Any] {
 		let app = AX.app(pid), other = fail("REFUSED", ["why": "LOOK_FIRST", "cause": "other_window", "result": "not_sent"])
-		let away = { !keyed(focused: AX.element(AX.get(app, kAXFocusedWindowAttribute).0), main: AX.element(AX.get(app, kAXMainWindowAttribute).0), window: window) }
+		let away = { !keyed(focused: AX.element(AX.get(app, kAXFocusedWindowAttribute).0), main: AX.element(AX.get(app, kAXMainWindowAttribute).0), only: (AX.get(app, kAXWindowsAttribute).0 as? [AXUIElement]).flatMap { $0.count == 1 ? $0[0] : nil }, window: window) }
 		let (bar, r) = AX.get(app, kAXMenuBarAttribute)
 		if r != .success { return fail(AX.code(r) == "NOT_RESPONDING" ? "APP_NOT_RESPONDING" : AX.code(r), ["result": "not_sent"]) }
 		guard var here = AX.element(bar) else { return fail("NO_ROUTE", ["why": "no_menu_bar"]) }

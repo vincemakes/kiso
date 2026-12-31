@@ -54,7 +54,9 @@ export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefi
 	if (action === "click" && dialog === null) return { ask: "a sheet is open, and Kiso cannot tell which controls are in it" };
 	if (action === "click" && typeof dialog === "string") {
 		const around = risk({ action: "click" }, { ...(row ?? { element_index: 0, role: "AXButton", value: "", password: false, enabled: true }), label: dialog }, copy);
-		if (around.never !== undefined || around.ask !== undefined) return { ...around, ...(around.ask !== undefined ? { ask: `the sheet it is in: ${around.ask}` } : {}) };
+		// its never refuses a button only (S3): in a window that is itself a dialog one word would block every tab and box, so they ask
+		if (around.never !== undefined) return row?.role === "AXButton" ? around : { ask: `the sheet it is in: ${around.never}` };
+		if (around.ask !== undefined) return { ask: `the sheet it is in: ${around.ask}` };
 	}
 	return !copy && (action === "click" || action === "menu") && DOCUMENT.test(words) ? { ask: `its name says "${DOCUMENT.exec(words)![0]}", on a document that is not Kiso's copy` } : {};
 }
