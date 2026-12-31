@@ -129,7 +129,8 @@ async function placed(page: WebContents, node: number, usable = false): Promise<
 	for (let last: Where | undefined, before: Where | undefined, gap = 0; ; gap++) {
 		const now = await on<Where>(page, node, STATE);
 		const still = same(now, last) && same(last, before);
-		if (now === undefined || (still && (!usable || (now.shown && now.on))) || Date.now() >= end) return now && { ...now, moving: !still && last !== undefined };
+		// at the limit, moving only where two reads differ: a slow page may give no third read in time
+		if (now === undefined || (still && (!usable || (now.shown && now.on))) || Date.now() >= end) return now && { ...now, moving: last !== undefined && !(same(now, last) && (before === undefined || same(last, before))) };
 		[before, last] = [last, now];
 		await pause(gap % 2 === 0 ? STILL_MS : STILL_MS * 0.7);
 	}

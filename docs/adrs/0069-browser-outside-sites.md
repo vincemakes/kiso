@@ -328,7 +328,8 @@ This replaces the parts of section 9 that say otherwise.
 which may do anything: its submit asks, a search's aside. The words that ask gain transfer, donate, withdraw, bid, approve,
 deactivate, purchase, subscribe, start subscription and renew, each with its Chinese form; a bare "subscription" asks nothing.
 Accept, decline and reject are left out: every consent banner has them. A radio, checkbox or switch whose words say pay is asked,
-not handed over: it chooses, it pays nothing. A click in a text field is plain, whatever its label says: it only puts the caret there.
+not handed over: it chooses, it pays nothing. A click in a text field is plain, whatever its label says: it only puts the caret there. A button or a link in an editable box is no
+field.
 
 **How a target is named.** A field is named by its labels, its `aria-label`, what `aria-labelledby` points to and its title, never by
 what is written in it; a button also by a picture's alt and an SVG's title. A step is judged by those words and again by the
@@ -337,14 +338,14 @@ judged again by its accessible name, which the engine makes from all its words, 
 A card, security-code, one-time-code or password field is also known by its label and its accessible name.
 
 **The yes is bound** to the host, the page's path, the target, its words, its form's method and the host it sends to, and its row:
-the nearest list item, table row, article or row role, else the nearest box with more words than the target's own while that is
-short (300 characters). The row leaves out a running time: a `time` or `[role=timer]` with words, h:mm, and seconds, minutes and
-hours in English and in Chinese. Never days, months or years, nor plain digits: "Invoice 12" becoming "Invoice 13", or the February
+the nearest list item, table row, article or row role, else the nearest box with more words outside buttons than the target's own
+while that is short (300 characters). The row leaves out a running time: a `[role=timer]` with words, h:mm, and seconds, minutes and
+hours in English and in Chinese, also where the next element's words follow with no space; a `time` element's date stays. Never days, months or years, nor plain digits: "Invoice 12" becoming "Invoice 13", or the February
 bill in the January bill's place, is refused, while a countdown beside "Place bid" is not. A count that moves (3 watching) may still
 ask twice: the cheaper mistake.
 
 **Where a click lands.** A target is still only where three reads agree, over gaps of 100 and 70 ms: two reads a turn apart stand
-at the same place on what bounces evenly. A target's centre is its first box with a size; a control of no size is used on its label. A frame under
+at the same place on what bounces evenly. At the 1 s limit it is moving only where two reads differ, so a slow page is not refused. A target's centre is its first box with a size; a control of no size is used on its label. A frame under
 the point is no hit, and in a label a link or a button under the point is no part of the control: both are refused as covered.
 
 **Never sent.** A site that asks for a client certificate gets none: on the model's pages, on the person's site tabs, and where no page

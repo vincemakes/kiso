@@ -43,17 +43,20 @@ export const SECRET = new RegExp(`password|one.?time.?code|${CARD.source}`, "i")
 
 /** what a row says of a running time, which moves between the card and the yes: a clock (h:mm), seconds, minutes and hours, in
  *  English and in Chinese. Never days, months or years, nor plain digits: they tell one bill, plan or invoice from another. */
-const TIMES = /\b\d+(?::\d\d)+\b|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/gi;
+// a clock or a unit may run straight into the next element's words ("0:42Place bid"): it ends where a digit or a lower-case letter does not follow
+const TIMES = /\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![a-z])|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/g;
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
  *  characters is judged by the words under the click (`point`) and by its first 40; with no point, or one that cannot be read, by all. */
 export const STAKES = `function (point) {
-	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i"), times = new RegExp(${JSON.stringify(TIMES.source)}, "gi");
+	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i"), times = new RegExp(${JSON.stringify(TIMES.source)}, "g");
 	const el = this.closest?.("button, a[href], input, select, textarea, [role=button], [role=link]") ?? this.closest?.("label")?.control ?? this;
 	const form = "form" in el && el.tagName !== "FORM" ? el.form : (el.closest?.("form") ?? null);
 	// a field is named by its labels, not by what is written in it; a button input by its value
-	const box = (e) => e.tagName === "TEXTAREA" || e.isContentEditable || (e.tagName === "INPUT" && !/^(submit|image|button|reset)$/i.test(e.type));
+	// a button or a link in an editable box is no field: being editable is inherited
+	const pressed = (e) => e.matches?.("button, a[href], [role=button], [role=link]") === true;
+	const box = (e) => e.tagName === "TEXTAREA" || (e.isContentEditable && !pressed(e)) || (e.tagName === "INPUT" && !/^(submit|image|button|reset)$/i.test(e.type));
 	const labels = (e) => [...(e.labels ?? [])].map((l) => l.textContent).join(" ");
 	// a name as the engine gives it, in part: what aria-labelledby points to, a picture's alt, an SVG's title
 	const by = (e) => (at(e, "aria-labelledby") ?? "").split(/\\s+/).map((id) => (id && e.getRootNode().getElementById?.(id)?.textContent) || "").join(" ");
@@ -66,16 +69,18 @@ export const STAKES = `function (point) {
 	const search = el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null;
 	// a form with neither a method nor an address ("" or "#" is none) is sent by the page's script, which may do anything: no GET, a search's aside
 	const method = sent("method") ?? (/^#?$/.test((sent("action") ?? "").trim()) && !search ? "script" : "get");
-	const field = el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
+	const field = el.tagName === "TEXTAREA" || (el.isContentEditable && !pressed(el)) || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
 	const whole = named(el), [x, y] = (point ?? "").split(" ").map(Number);
 	let hit = point && el === this && !this.hasAttribute("role") && whole.length > 40 ? (this.getRootNode().elementFromPoint?.(x, y) ?? null) : null;
 	while (hit !== null && hit !== this && this.contains(hit) && named(hit) === "") hit = hit.parentElement;
-	// the row a yes is bound to: a list's item, or the nearest box with more words than the target's own while it is short; less its times
-	const own = (this.textContent ?? "").trim();
+	// the row a yes is bound to: a list's item, or the nearest box with more words outside buttons than the target's own while it is
+	// short ("EditDelete" is no row); less its running times
+	const loose = (e) => (e.nodeType === 3 ? e.data : e.nodeType !== 1 || e.matches("button, [role=button]") ? "" : [...e.childNodes].map(loose).join("")).trim();
+	const own = loose(this).length;
 	let row = this.closest?.("li, tr, article, [role=row], [role=listitem], [role=option]") ?? null;
-	for (let p = this.parentElement; row === null && p !== null; p = p.parentElement) if ((p.textContent ?? "").trim().length > own.length) row = (p.textContent ?? "").trim().length <= 300 ? p : undefined;
+	for (let p = this.parentElement; row === null && p !== null; p = p.parentElement) if (loose(p).length > own) row = (p.textContent ?? "").trim().length <= 300 ? p : undefined;
 	let said = row?.textContent ?? "";
-	for (const t of row ? row.querySelectorAll("time, [role=timer]") : []) if (t.textContent.trim() !== "") said = said.split(t.textContent).join(" ");
+	for (const t of row ? row.querySelectorAll("[role=timer]") : []) if (t.textContent.trim() !== "") said = said.split(t.textContent).join(" ");
 	return { form: form === null ? null : { method: String(method).toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))), row: said.replace(times, " ").replace(/\\s+/g, " ").trim().slice(0, 200), pointed: hit !== null && this.contains(hit), choice: /^(radio|checkbox)$/i.test(el.type ?? "") || /^(radio|checkbox|switch|menuitemradio|menuitemcheckbox)$/.test(at(el, "role") ?? "") };
 }`;
 /** A key with no target goes to what has the focus, through open shadow roots; in a frame, or inside a custom element whose shadow
