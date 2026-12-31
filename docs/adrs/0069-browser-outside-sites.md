@@ -305,7 +305,17 @@ new words for the model. It is what an approval already does.
 
 **What it costs.** A wait can outlast the provider's prompt cache, so the next request may read the conversation cold.
 
+**What the person sees while it waits** (the owner, 2026-12-31, from pictures made with the real renderer). The conversation shows an
+approval's waiting state, unchanged: the amber dot and "Waiting for your answer" in the list, and under "Needs you" on the phone. No
+phone notice is sent. The line of what runs now reads "Waiting for you to sign in", in its place and style. Both last only while the
+page is the person's for that sign-in: Return control gives the normal line and dot at once, and a page the person took themselves
+(Take over) keeps the normal ones. These words are for the person's screen; the model reads none of them. Main marks the page as
+waiting while the call waits (`waits` in its news of the page, `live.ts`); the page reads that mark, and main tells the host per
+conversation (`waitsOn`, the `waits` message), which counts it as waiting in the list (`browserWaits`, `apps/web` `host.ts`).
+
 **Proved.** `scripts/proofs/signin.mjs` replays C2-T-4 and C2-T-2 with a scripted model, the real web host, tool, tabs and proxy. The
 person signs in 2 s after the hand-over and gives the page back. The call's answer is the page they left, no request goes to the
 model meanwhile, and a command of the same response runs to its end. `outside.mjs` covers the second hand-over, an act that met the
-sign-in first, the bound, Stop and a closed page.
+sign-in first, the bound, Stop and a closed page. The waiting state: `signin.mjs` reads the row as waiting while the person has the
+page and not once it is given back; the web proof `sign-in-wait.mjs` checks the dot, the words, the line and the return; the unit
+check `outside.mjs` checks the mark and what the host is told, for a sign-in, a Take over and a closed page.
