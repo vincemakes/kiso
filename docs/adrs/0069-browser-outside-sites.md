@@ -10,7 +10,7 @@
   PR 2 acts on outside sites (`click`, `type`, `press`), and asks first before a step that cannot be taken back (section 9).
 - **Layer:** `apps/desktop` (policy, tabs, pages, tool, a proxy), one card's words in `apps/web`, and one line of the Full access tier
   in `apps/cli/src/mode.ts` (§2). No kernel change, no new
-  dependency, no system prompt byte. The tool stays behind `KISO_DESKTOP_BROWSER=1`.
+  dependency, no system prompt byte. The tool stayed behind `KISO_DESKTOP_BROWSER=1`; since Amendment 2 it is on, and `KISO_DESKTOP_BROWSER=0` turns it off.
 - **Spike** ($0, on a spare Mac, Electron 45.7.0): a partition's `onBeforeRequest` sees only the URL. The address comes after the server
   has answered, which is too late. A proxy of Kiso's own, set with `session.setProxy`, looks the name up itself and refuses it, and the
   server sees nothing. TLS stays end to end through `CONNECT`.
@@ -254,3 +254,20 @@ owner saw the model drive another copy of Chrome instead. Owner-approved, the de
 it is likely, not proved; no paid run has measured the new ones.
 
 **Refunds.** "refund" and its Chinese form join the words of section 9 that are asked first.
+
+## Amendment 2 (2026-12-31): on by default
+
+**The ruling.** The owner approved, on 2026-12-31 (relayed), the tool on by default in the desktop app once the model is told when
+the person returns control after a sign-in. Until then it was on only for an app started with `KISO_DESKTOP_BROWSER=1`. The basis is
+the C round (kiso-doc `kit-browser-c-2026-12-30`): 0 of 12, of which 10 runs reached the page with the order and 2 did not; one model
+(V4.1 Flash on co).
+
+**The switch.** The app gives conversations the tool unless it is started with `KISO_DESKTOP_BROWSER=0`. That is the one way to turn
+it off: Settings has no switch for it, and none is added without a mock-up. Main still tells its host `1` or `0` (`host.ts`), and the
+host still takes the variable out of the environment the model's commands get. `kiso web` and the terminal never read it: their
+requests do not change.
+
+**What it costs.** The tool's entry is the only difference in the request (the proof `browser-tool.mjs` compares the whole request
+with the tool taken out, byte for byte). On the chat-completions wire the entry is 2,878 bytes, its comma included, and 718 tokens
+in `o200k_base` (709 in `cl100k_base`), counted offline. The served model's own tokenizer was not run. Every request of a desktop
+conversation carries it, the first one too, and a cached prefix holds it after that.

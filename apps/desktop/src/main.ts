@@ -38,8 +38,8 @@ let loaded = false;
 let firstShown = (): void => undefined;
 let pageCrashes: number[] = [];
 
-/** The model's pages, with KISO_DESKTOP_BROWSER=1; without it no conversation has the tool and nothing here answers one. */
-const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] === "1";
+/** The model's pages, on unless the app is started with KISO_DESKTOP_BROWSER=0: then no conversation has the tool and nothing here answers one. */
+const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] !== "0";
 let pages: ModelPages | undefined;
 let terms: Terminals | undefined;
 /** the login shell's environment, read once: the host's, and each terminal's before its own changes */

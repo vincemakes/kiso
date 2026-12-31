@@ -4,7 +4,7 @@ import type { Act, BrowserCall, BrowserReply, Command, FromTools, View } from ".
 
 /**
  * The host's half of the model's `browser` tool (design-browser-h1): what the model reads of it, when the person is asked, and the way to
- * main, which does the rest (pages.ts). It is registered for the app's own host only, and only with KISO_DESKTOP_BROWSER=1.
+ * main, which does the rest (pages.ts). It is registered for the app's own host only, and not when the app is started with KISO_DESKTOP_BROWSER=0.
  */
 
 /** main's word, for a `judge` of a page, that it is an outside site's */
