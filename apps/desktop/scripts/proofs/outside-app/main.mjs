@@ -115,6 +115,11 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <p><button class="lift" onclick="fetch('/lift')">Lifts</button></p><p><button class="lifts" onclick="fetch('/lifts')">Lifts slowly</button></p><p><button class="grow" onclick="fetch('/grow')">Grows</button></p>
 <p><button onmouseenter="this.style.transform = 'translateX(200px)'" onclick="fetch('/jump')">Jumps</button></p>
 <p><span style="position:relative;display:inline-block"><button onmouseenter="this.nextElementSibling.style.display = 'block'" onclick="fetch('/veiled')">Veiled</button><span style="display:none;position:absolute;inset:-4px;background:#fff8"></span></span></p>
+<p><button onclick="fetch('/bin')"><img alt="Remove" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button></p>
+<form><input aria-label="Amount"><button onclick="event.preventDefault(); fetch('/script-sent')">Continue</button></form>
+<form role="search"><input aria-label="Find"><button onclick="event.preventDefault()">Go</button></form>
+<p><input type="search" aria-label="Search the site" value="how to pay council tax"> <input name="f1" aria-label="Card number"></p>
+<ul><li><span id="from">From Ana: lunch on Friday?</span> <button onclick="fetch('/del-' + from.textContent.slice(5, 8))">Delete</button></li></ul>
 <div class="r" style="margin-top: 1500px" onclick="fetch('/far')"><span style="width: 250px">Chairs 1043, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Sunday</span></div>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/later-login": { body: `<title>Find</title><input type="search" aria-label="Find">` },
@@ -244,6 +249,23 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		check(farCard.ask === true && /says "Delete"/.test(farCard.text), `a row below the fold is asked by the words under its click (${farCard.text})`);
 		const farRun = await run(far, true, farCard.seal);
 		check(farRun.error === undefined && (await waitUntil(() => docs.hits.includes("/far"), 3_000)), `and the person's one yes clicks it (${farRun.text.slice(0, 140)})`);
+		// the fresh review: a button named by its picture, a form a script sends, a field's value, a card field by its label, a row's words
+		const entry = (role, name) => ({ act: "click", target: new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(said)?.[1] });
+		const bin = await judge(entry("button", "Remove"));
+		check(bin.ask === true && /says "Remove"/.test(bin.text), `a button named only by its picture's label is asked (${bin.text})`);
+		const scripted = await judge(entry("button", "Continue"));
+		check(scripted.ask === true && scripted.text === "it sends a form", `a form with no method and no address is sent by a script: asked (${scripted.text})`);
+		const found = await judge(entry("button", "Go"));
+		check(found.ask === false, `a search form with no address is not (${found.text})`);
+		const searched = await judge(entry("searchbox", "Search the site"));
+		check(searched.ask === false, `what is written in a search box is not its name (${searched.text})`);
+		const cardField = await run({ act: "type", text: "4111", target: /\[(e\d+)\] textbox "Card number"/.exec(said)?.[1] }, true, "any");
+		check(cardField.error === "refused" && /card field, and that is the person's to do/.test(cardField.text) && (await handed()), `a card field known only by its label is never typed into (${cardField.text.slice(0, 140)})`);
+		const mail = entry("button", "Delete");
+		const del = await judge(mail);
+		await tabs.get(at).view.webContents.executeJavaScript(`from.textContent = "From Ben: the contract, signed"`);
+		const other = await run(mail, true, del.seal);
+		check(del.ask === true && other.error === "refused" && /has changed since/.test(other.text) && !docs.hits.some((h) => h.startsWith("/del-")), `a yes to Delete in one row is no yes in another row of the same node (${other.text.slice(0, 120)})`);
 	}
 
 	/** PR 2: acting on an outside page; a step that cannot be taken back asks first, judged on the page and again when it runs */

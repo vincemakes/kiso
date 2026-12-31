@@ -14,7 +14,7 @@ import { Lease } from "../../dist/browser/lease.js";
 
 /** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
 function liveTab(page, lease) {
-	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0, use: { calls: 0, at: 0 } };
+	const real = { id: "t1", view: { webContents: { on: () => undefined, setAudioMuted: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0, use: { calls: 0, at: 0 } };
 	liven(real, "w1", () => undefined);
 	return { real, tab: { ...real, page } };
 }
@@ -361,11 +361,13 @@ test("a sign-in field is found in the document, a frame of its process, an open 
 });
 
 test("whether a page shows a sign-in: by the field's box; another process's frame asked in its world; a page that does not answer is read as not known", async () => {
-	const doc = { root: { nodeId: 1, nodeName: "#document", children: [{ nodeId: 2, nodeName: "INPUT", attributes: ["type", "password"] }] } };
-	const page = ({ box = { width: 200, height: 30 }, answers = true, frames = [] } = {}) => {
+	const doc = { root: { nodeId: 1, nodeName: "#document", children: [{ nodeId: 2, backendNodeId: 12, nodeName: "INPUT", attributes: ["type", "password"] }] } };
+	const page = ({ box = { width: 200, height: 30 }, answers = true, frames = [], visible = true } = {}) => {
+		// what Kiso's own world says of the field: checkVisibility, which a hidden menu's field fails though it keeps its box
+		const world = { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o12" } }, "Runtime.callFunctionOn": { result: { value: visible } } };
 		const main = { processId: 1, framesInSubtree: [] };
 		main.framesInSubtree = [main, ...frames.map((said) => ({ processId: 2, executeJavaScript: () => (said === "never" ? new Promise(() => undefined) : Promise.resolve(said)) }))];
-		return { mainFrame: main, debugger: { sendCommand: (method) => (!answers ? new Promise(() => undefined) : method === "DOM.getDocument" ? Promise.resolve(doc) : box === null ? Promise.reject(new Error("no box")) : Promise.resolve({ model: box })) } };
+		return { mainFrame: main, debugger: { sendCommand: (method) => (!answers ? new Promise(() => undefined) : method === "DOM.getDocument" ? Promise.resolve(doc) : method in world ? Promise.resolve(world[method]) : box === null ? Promise.reject(new Error("no box")) : Promise.resolve({ model: box })) } };
 	};
 	assert.equal(await signIn(page()), "shown");
 	assert.equal(await signIn(page({ box: { width: 0, height: 0 } })), "none", "a field with no size");
@@ -373,6 +375,7 @@ test("whether a page shows a sign-in: by the field's box; another process's fram
 	assert.equal(await signIn(page({ box: null, frames: [true] })), "shown", "a frame of another site that shows one");
 	assert.equal(await signIn(page({ box: null, frames: ["never"] })), "silent", "a frame that never answers");
 	assert.equal(await signIn(page({ answers: false })), "silent", "a page whose debugger never answers");
+	assert.equal(await signIn(page({ visible: false })), "none", "a field in a menu hidden by visibility, which keeps its box");
 });
 
 test("the end of the conversation cuts every tunnel the proxy holds, and a server that never answers the connection is given up", async () => {
@@ -502,7 +505,7 @@ test("a call waiting for a sign-in is heard as waiting while the person has the 
 	const page = { session, getURL: () => "https://shop.example/login", debugger: { sendCommand: async (method) => (method === "DOM.getDocument" ? doc : { model: { width: 200, height: 30 } }) }, mainFrame: { processId: 1, framesInSubtree: [] } };
 	const [heard, told] = [[], []];
 	const host = waitsOn((work, on) => told.push(`${work} ${on}`));
-	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease: new Lease(), work: "", steps: 0, pointer: null, named: [], handed: 0, waits: false };
+	const real = { id: "t1", view: { webContents: { on: () => undefined, setAudioMuted: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease: new Lease(), work: "", steps: 0, pointer: null, named: [], handed: 0, waits: false };
 	liven(real, "x/w1", (event) => (heard.push(event), host(event)));
 	const tab = { ...real, page, refused: [], said: [], record: { take: () => [] } };
 	const waiting = () => heard.at(-1).waits === true && heard.at(-1).holder === "human";
@@ -697,7 +700,9 @@ test("a button is judged by the name the model read as well: a picture's label, 
 	const judge = (target, now) => ((facts.now = now), outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target, snapshot: id } }));
 	assert.equal((await judge("e31", plainFacts)).text, 'its name says "Delete"', "the words STAKES read are empty: the name decides");
 	const link = { ...plainFacts, link: true };
-	assert.match((await judge("e32", link)).text, /says "Pay now", which pays or moves money/, "a link named only for paying, by its name");
+	facts.now = link;
+	const paid = await beforeAct(tab, { act: "click", target: "e32", snapshot: id, allowed: true, seal: "any" });
+	assert.match(paid?.text ?? "", /says "Pay now", which pays or moves money/, "a link named only for paying, by its name: the person's");
 });
 
 test("the person's yes is bound to the target's row and the page's path as well: another row's Delete in the same node refuses", async () => {

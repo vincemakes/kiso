@@ -399,6 +399,17 @@ async function proof() {
 	check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(veiled.text) && (await covering.executeJavaScript("n.veiled")) === undefined, `one a hover covers is refused, nothing pressed: ${veiled.text}`);
 	const folded = await tryOn("Folded");
 	check(/^NOT_ACTIONABLE: e\d+ is not shown\. It may be in a menu or tab that is closed: open that first, then look again\. Nothing was done\.$/.test(folded.text), `one of no size says what to do: ${folded.text}`);
+	// a link that wraps over two lines: its first box is clicked, not the middle of the box around both, which is other text
+	const wraps = await look("one", coversId, [mine.pid], { picture: false });
+	const wrapped = await act(coversId, snapOf(wraps), entryOf(wraps, "link", "aaaa bb"));
+	check(wrapped.error === undefined && (await covering.executeJavaScript("n.wrap")) === 1, `a link that wraps is clicked once (${wrapped.text.split("\n")[0]})`);
+	// a checkbox drawn in its label, the real one of no size: clicked on its label
+	const boxes = await look("one", coversId, [mine.pid], { picture: false });
+	const agreed = await act(coversId, snapOf(boxes), entryOf(boxes, "checkbox", "I agree"));
+	check(agreed.error === undefined && (await covering.executeJavaScript("n.agree")) === 1, `a styled checkbox is ticked once, on its label (${agreed.text.split("\n")[0]})`);
+	// a frame under the point: the click would land inside it, and frames are never acted on
+	const framed = await tryOn("Framed");
+	check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(framed.text) && (await covering.executeJavaScript("n.framed")) === undefined, `one whose centre is a frame is refused, nothing pressed: ${framed.text.split("\n")[0]}`);
 	for (const id of [rowsId, idOf(appPage), coversId]) await close("one", id);
 
 	// ── the end of a permission ──
