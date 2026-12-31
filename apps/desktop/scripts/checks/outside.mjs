@@ -554,15 +554,21 @@ test("the address a site's words are marked with is its origin outside the marks
 	assert.deepEqual(lines.slice(3, -1), ["x"]);
 });
 
-test("a card is judged where the act will click only on a page the model holds with nothing running: in view, the mouse there; else nothing is touched", async () => {
+test("a card is judged where the act will click only on a page the model holds with nothing running: in view, the mouse there; else nothing is touched", async (t) => {
 	const sent = [];
 	const facts = { form: null, submits: false, words: "Oak chair | Add to cart", field: false, search: false, filled: "", sends: "", card: false };
 	// the target's centre, once in view, is (300, 40); STAKES answers with `facts`
-	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method, params) => (sent.push([method, params]), { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: params?.functionDeclaration?.includes("closest") ? facts : [300, 40] } } }[method]) } };
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["shop.example"]));
+	t.after(() => endSite(session));
+	let url = "https://shop.example/a", scrolled = () => undefined;
+	const page = { session, getURL: () => url, debugger: { sendCommand: async (method, params) => (sent.push([method, params]), method === "DOM.scrollIntoViewIfNeeded" && scrolled(), { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: params?.functionDeclaration?.includes("closest") ? facts : [300, 40] } } }[method]) } };
 	const step = { act: "click", target: "e5" };
+	let lease;
 	const card = async (holder, calls) => {
 		sent.length = 0;
-		const { tab } = liveTab(page, { holder, take: () => undefined });
+		lease = { holder, take: () => undefined };
+		const { tab } = liveTab(page, lease);
 		tab.use.calls = calls;
 		const judged = await outsideCall(tab, { op: "judge", page: "t1", act: true, step });
 		return { judged, methods: sent.map(([m, p]) => (m === "Input.dispatchMouseEvent" ? `${m} ${p.type} ${p.x} ${p.y}` : m === "Runtime.callFunctionOn" && p.functionDeclaration.includes("closest") ? `STAKES ${p.arguments?.[0]?.value ?? "-"}` : m)) };
@@ -576,6 +582,15 @@ test("a card is judged where the act will click only on a page the model holds w
 		assert.ok(!methods.includes("DOM.scrollIntoViewIfNeeded") && !methods.some((m) => m.startsWith("Input.")), `${why}: nothing reaches the page (${methods.join(", ")})`);
 		assert.ok(methods.includes("STAKES -"), `${why}: all its words are judged`);
 	}
+	// the person takes the page while it scrolls: the mouse is not moved, and all its words are judged
+	scrolled = () => (lease.holder = "human");
+	const taken = await card("agent", 0);
+	assert.ok(!taken.methods.some((m) => m.startsWith("Input.")) && taken.methods.includes("STAKES -"), taken.methods.join(", "));
+	scrolled = () => undefined;
+	// a tab that stands on a site this conversation does not allow is not touched
+	url = "https://other.example/b";
+	const away = await card("agent", 0);
+	assert.ok(!away.methods.includes("DOM.scrollIntoViewIfNeeded") && !away.methods.some((m) => m.startsWith("Input.")), away.methods.join(", "));
 });
 
 test("a hand-over made during a call takes the page once that call has ended: the call's answer is its own, not 'taken over'", async () => {
