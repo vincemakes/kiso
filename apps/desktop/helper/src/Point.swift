@@ -76,7 +76,7 @@ enum Point {
 	static func probed(_ r: AXError) -> Hit? { r == .success ? nil : r == .noValue ? .nothing : .unchecked }
 
 	/// Why no event may go at a point now; nil when it may. `point` is in window points, as the outline's frames are.
-	static func refusal(point: CGPoint, window: CGRect, looked: CGRect, pictured: Bool, top: Int?, page: Int?, hit: Hit, single: Bool = true) -> [String: Any]? {
+	static func refusal(point: CGPoint, window: CGRect, looked: CGRect, pictured: Bool, top: Int?, page: Int?, hit: Hit, single: Bool = true, moves: (Int?) -> [String: Any]? = { _ in nil }) -> [String: Any]? {
 		if !pictured { return Act.fail("REFUSED", ["why": "no_picture", "message": "A point is used only against the look that carried the picture: look again with a picture."]) }
 		if window.isNull || window != looked { return Act.fail("STALE_SNAPSHOT", ["why": "moved", "message": "The window moved since the picture: look again."]) }
 		if point.x < 0 || point.y < 0 || point.x >= window.width || point.y >= window.height { return Act.fail("REFUSED", ["why": "outside_window"]) }
@@ -85,7 +85,7 @@ enum Point {
 		case .password: return Act.fail("REFUSED", ["why": "password_field"])
 		case .unchecked: return Act.fail("REFUSED", ["why": "unchecked", "message": "Accessibility did not say what lies at that point, so nothing was sent."])
 		case .use(let i): return useElement(i)
-		case .text(let i): return single ? useElement(i) : textByIndex(i)   // a single click there is sent to its index (Act.click focuses it); a double, a drag or a right click is refused by index too (acted, place), so it is refused here in those words: a refusal never names a way that is refused in turn
+		case .text(let i): return single ? moves(i) ?? useElement(i) : textByIndex(i)   // a single click there is sent to its index (Act.click focuses it); a double, a drag or a right click is refused by index too (acted, place), so it is refused here in those words: a refusal never names a way that is refused in turn
 		case .nothing: return nil
 		}
 	}
@@ -187,7 +187,7 @@ enum Point {
 		for (i, e) in events.enumerated() {
 			if i > 0 && gate.isCancelled { return stopped(i, Act.fail("CANCELLED", ["result": "uncertain", "sent": i, "message": "Stopped part way; no button was left down."])) }
 			let sent = Date()
-			e.timestamp = CGEventTimestamp(ProcessInfo.processInfo.systemUptime * 1e9)   // as it goes: a drag's events are 20 ms apart, not one time
+			e.timestamp = CGEventTimestamp(ProcessInfo.processInfo.systemUptime * 1e9)   // uptime in ns, read back as NSEvent.timestamp (measured, Apple silicon, 2026-12-31): as it goes, a drag's events 20 ms apart
 			e.postToPid(pid)
 			Thread.sleep(forTimeInterval: 0.02)
 			if NSWorkspace.shared.frontmostApplication?.processIdentifier != front?.processIdentifier {
@@ -298,7 +298,8 @@ enum Point {
 			}
 			guard let c = points(v, scale: snap.scale) else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 			let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
-			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag), single: !drag && count == 1 && button == .left) { return .failure(Refusal(no)) }
+			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag), single: !drag && count == 1 && button == .left,
+				moves: { i in Act.moves(front: AX.front(AX.app(page.pid)), mine: i.flatMap { snap.elements[$0] }.map { h in page.focused.map { CFEqual($0, h.element) } ?? false } ?? false) }) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
 			guard let shown = snap.image, let was = Pixels.cut(shown, square, scale: s),
 				let now = Picture.region(window: windowId, width: shown.width, height: shown.height, cover: cover).flatMap({ Pixels.cut($0, square, scale: s) }) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer Use could not check what lies at that point now."]))) }

@@ -29,16 +29,21 @@ enum Act {
 		}
 	}
 
-	static func click(_ held: Held, window: AXUIElement, gate: Gate) -> [String: Any] {
+	/// In front, the focus is the person's: a click that would focus editable text, or a press, goes only to Kiso's own focus (M5)
+	static func moves(front: Bool, mine: Bool) -> [String: Any]? { front && !mine ? Web.refused("front_focused") : nil }
+
+	static func click(_ held: Held, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
 		if let f = fresh(held, window) { return f }
 		// editable text is never pressed and never sent events: a click only gives it the focus, read back (the lead, 2026-12-30)
 		if Point.editable(held) {
+			if let no = moves(front: AX.front(held.element), mine: mine) { return no }
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 			guard gate.claim() else { return notSent }
 			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
 			if r != .success { return sentAnswer(r, [:]) }
-			return AX.reads(0.5, { AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true }) ? ["ok": true, "effect": "focused", "route": "ax_focus"]
-				: fail("UNCERTAIN", ["result": "uncertain", "why": "nothing_changed"])
+			guard AX.reads(0.5, { AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true }) else { return fail("UNCERTAIN", ["result": "uncertain", "why": "nothing_changed"]) }
+			Type.toEnd(held.element)   // AppKit selects all of a field it focuses: a type after the click adds, never replaces (S11)
+			return ["ok": true, "effect": "focused", "route": "ax_focus"]
 		}
 		guard AX.actions(held.element).contains(kAXPressAction) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 		guard gate.claim() else { return notSent }

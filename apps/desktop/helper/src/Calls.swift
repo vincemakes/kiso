@@ -323,8 +323,8 @@ final class Helper {
 		guard case .success(let page) = checked else { if case .failure(let r) = checked { return r.answer }; return err("NOT_ALLOWED") }
 		if let why = Seam.blocked(id) { return err(why) }
 		if allowed.now(page.pid) == false, let app = NSRunningApplication(processIdentifier: page.pid) { return Helper.notByMacos(app.localizedName ?? "") }
+		let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
 		if call == "press" {
-			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
 			if mods.isEmpty ? !keys.contains(key) : !combos.contains((mods + [key]).joined(separator: "+")) { return err("REFUSED", ["why": "shortcut_not_on_list"]) }
 			let keys = keysCheck(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { $0.processIdentifier }, target: page.pid)
 			unknownApps = keys.unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
@@ -347,17 +347,17 @@ final class Helper {
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
 		let mark = { (out: [String: Any]) -> [String: Any] in if ["focused", "typed"].contains(out["effect"] as? String ?? "") { self.locked { self.pages[id]?.focused = held.element } }; return out }
+		let mine = locked { pages[id]?.focused.map { CFEqual($0, held.element) } ?? false }   // the element is Kiso's own focus on this page
 		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))
 		switch call {
 		case "set":
-			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false, mine = locked { pages[id]?.focused.map { CFEqual($0, held.element) } ?? false }
+			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false
 			return engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate, mine: mine) }) { $0 }
 		case "type":
-			let text = req["text"] as? String ?? "", mine = locked { pages[id]?.focused.map { CFEqual($0, held.element) } ?? false }
+			let text = req["text"] as? String ?? ""
 			return mark(engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate, mine: mine) }) { $0 })
 		case "press":
-			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
-			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate) }) { $0 }
+			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate, mine: mine) }) { $0 }
 			if !unknownApps.isEmpty { pressed["apps_unknown"] = unknownApps }   // for main to log
 			return pressed
 		case "scroll":
@@ -365,7 +365,7 @@ final class Helper {
 			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, windowId: page.windowId, pid: page.pid, gate: gate) }) { $0 }
 		default: break
 		}
-		return mark(engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 })
+		return mark(engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate, mine: mine) }) { $0 })
 	}
 
 	/// Each Electron app this helper switched on and no page holds any more is switched back off.

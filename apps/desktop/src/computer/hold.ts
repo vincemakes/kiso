@@ -41,6 +41,8 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 	 *  (`gone`), and gives the strip its words */
 	const apps = new Map<string, string>();
 	let stripped = { work: "", page: "" };
+	/** pages the model closed that the helper kept for the person's hold: given back, the helper drops them, so they go here too */
+	const kept = new Set<string>();
 	const appsOf = (work: string): Record<string, string> => Object.fromEntries([...apps].filter(([k]) => k.startsWith(`${work}\n`)).map(([k, b]) => [k.slice(work.length + 1), b]));
 	const last = new Map<string, Told>();
 	/** Stop on a bar: the page stops the conversation's run when this grows (stream/WorkView.tsx) */
@@ -62,7 +64,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		for (const [work, of] of held) {
 			const left = Object.fromEntries(Object.entries(of).filter(([page]) => !which(work, page)));
 			if (Object.keys(left).length === Object.keys(of).length) continue;
-			for (const page of Object.keys(of)) if (!(page in left)) apps.delete(`${work}\n${page}`);
+			for (const page of Object.keys(of)) if (!(page in left)) apps.delete(`${work}\n${page}`), kept.delete(`${work}\n${page}`);
 			held.set(work, left);
 			again(work);
 		}
@@ -71,8 +73,9 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 	const heard = (e: Record<string, unknown>): void => {
 		const work = String(e["conversation"] ?? ""), page = `a${String(e["page"])}`;
 		const of = { ...held.get(work) };
-		if (e["event"] === "gone") delete of[page], apps.delete(`${work}\n${page}`);
+		if (e["event"] === "gone") delete of[page], apps.delete(`${work}\n${page}`), kept.delete(`${work}\n${page}`);
 		else if (e["press"] === "stop") (stop(work), stops.set(work, (stops.get(work) ?? 0) + 1));
+		else if (e["press"] === "give" && kept.delete(`${work}\n${page}`)) delete of[page], apps.delete(`${work}\n${page}`);
 		else if (e["press"] === "take" || e["press"] === "give") of[page] = e["press"] === "take" ? "human" : "agent";
 		held.set(work, of);
 		again(work);
@@ -88,11 +91,13 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 				const a = await call(request), work = String(request["conversation"] ?? "");
 				if (request["call"] === "revoke") drop((w, page) => w === work && apps.get(`${w}\n${page}`) === request["bundle_id"]);
 				if (a.error === "ASLEEP" || a.error === "PERMISSION_GONE") drop(models);
+				if (a.ok && request["call"] === "close" && a["kept"] === true) kept.add(`${work}\na${String(request["page"])}`);
 				if (a.ok && request["call"] === "close" && a["kept"] !== true) drop((w, page) => w === work && page === `a${String(request["page"])}`);
+				if (a.ok && request["call"] === "open") kept.delete(`${work}\na${String(a["page"])}`);
 				if (a.ok && request["call"] === "open") held.set(work, { ...held.get(work), [`a${String(a["page"])}`]: "agent" }), apps.set(`${work}\na${String(a["page"])}`, String(request["bundle_id"]));
 				return a;
 			};
-			void link.closed.then(() => ((helper = undefined), held.clear(), apps.clear(), (stripped = { work: "", page: "" })));
+			void link.closed.then(() => ((helper = undefined), held.clear(), apps.clear(), kept.clear(), (stripped = { work: "", page: "" })));
 			return link;
 		},
 		tell: (event) => void (queue = queue.then(() => tell(event))),

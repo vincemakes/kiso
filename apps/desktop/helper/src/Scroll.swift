@@ -151,13 +151,9 @@ enum Scroll {
 
 	/// The position read until it differs from `before`, for at most `within` seconds: a page that scrolls smoothly has not moved
 	/// yet when the call returns.
-	static func settled(_ before: CGPoint?, within: Double = 0.3, every: Double = 0.03, _ read: () -> CGPoint?) -> CGPoint? {
-		let end = Date().addingTimeInterval(within)
-		var now = read()
-		while now == before, before != nil, Date() < end {
-			Thread.sleep(forTimeInterval: every)
-			now = read()
-		}
+	static func settled(_ before: CGPoint?, within: Double = 0.3, _ read: () -> CGPoint?) -> CGPoint? {
+		var now: CGPoint?
+		_ = AX.reads(within) { now = read(); return before == nil || now != before }
 		return now
 	}
 

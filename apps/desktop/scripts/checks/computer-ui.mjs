@@ -324,6 +324,23 @@ test("a closed page is forgotten unless the helper says it kept it for the perso
 	assert.equal(w.h.holding(), false, "both closed: nothing held, so no shortcut offered");
 });
 
+test("a page kept past the model's close leaves main once the person gives it back: the helper dropped it on the give (critique 3)", async () => {
+	const N = "com.apple.iWork.Numbers";
+	const w = wired({ open: () => ({ ok: true, page: 3 }), close: () => ({ ok: true, kept: true }) });
+	await w.link.call({ call: "open", conversation: "w", bundle_id: N });
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	await w.link.call({ call: "close", conversation: "w", page: 3 });
+	assert.equal(w.h.taken(N), true, "kept: still the person's");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "give" });
+	assert.equal(w.h.taken(N), false, "given back: not the person's");
+	assert.equal(w.h.holding(), false, "and gone from main, so no shortcut offered with nothing held");
+	// a page the model has not closed stays the model's on a give, as before
+	await w.link.call({ call: "open", conversation: "w", bundle_id: N });
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "give" });
+	assert.equal(w.h.holding(), true, "an open page given back is the model's again");
+});
+
 test("a hold the helper ends without a bar event ends here too: revoke, sleep, a permission gone, the helper's end", async () => {
 	const N = "com.apple.iWork.Numbers";
 	let end;

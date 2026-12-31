@@ -48,13 +48,14 @@ enum Keys {
 		return CFEqual(front, window)
 	}
 
-	static func press(_ held: Held, key: String, mods: [String], window: AXUIElement, pid: pid_t, gate: Gate) -> [String: Any] {
+	static func press(_ held: Held, key: String, mods: [String], window: AXUIElement, pid: pid_t, gate: Gate, mine: Bool = false) -> [String: Any] {
 		guard let (code, flags) = event(key, mods) else { return Act.fail("REFUSED", ["why": "shortcut_not_on_list"]) }
 		if secureInput() { return Act.fail("REFUSED", ["why": "secure_input", "message": "A password field is focused somewhere on this Mac, so macOS drops typed keys."]) }
 		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field"]) }
 		if let f = Act.fresh(held, window) { return f }
 		// as for a point: without macOS's leave to post events a key is dropped without a word
 		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send keys: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
+		if let no = Act.moves(front: AX.front(held.element), mine: mine && focused(held, window, pid: pid)) { return no }
 		if !focused(held, window, pid: pid) {
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return Act.fail("REFUSED", ["why": "focus_unproven", "message": "Kiso Computer Use could not prove where the key would go."]) }
 			guard gate.claim() else { return Act.notSent }

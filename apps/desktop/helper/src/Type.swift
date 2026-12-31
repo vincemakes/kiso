@@ -38,6 +38,13 @@ enum Type {
 	static func paused(front: Bool, focused: Bool, mine: Bool) -> String? { mine ? nil : Web.before(front: front, focused: focused, same: true) }
 	static func paused(_ e: AXUIElement, mine: Bool) -> String? { paused(front: AX.front(e), focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true, mine: mine) }
 
+	/// The caret to the field's end, with nothing selected: what is typed next is added, never put over a selection.
+	static func toEnd(_ e: AXUIElement) {
+		guard let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) else { return }
+		var r = CFRange(location: n, length: 0)
+		if let v = AXValueCreate(.cfRange, &r) { _ = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
+	}
+
 	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
 		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer Use never types into a password field."]) }
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
@@ -51,10 +58,7 @@ enum Type {
 		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"].merging(focus.back().map { ["focus": $0] } ?? [:]) { x, _ in x }) }
 		let was = end && !focus.took ? cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0) : nil   // the person's selection, put back after
 		// a field focused for this, or left focused by the person, types at its end, whatever was selected (an AppKit field selects all)
-		if end, let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) {
-			var end = CFRange(location: n, length: 0)
-			if let v = AXValueCreate(.cfRange, &end) { _ = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
-		}
+		if end { toEnd(e) }
 		var out = typed(e, text, gate, atEnd: end), held = AX.get(e, kAXValueAttribute).0 as? String   // read again once the focus is back: a field may commit or correct on leaving
 		if var r = was, let v = AXValueCreate(.cfRange, &r) { out["selection"] = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success && cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0).map { $0.location == r.location && $0.length == r.length } == true ? "restored" : "moved" }
 		if let b = focus.back() { out["focus"] = b; if out["ok"] as? Bool == true && AX.get(e, kAXValueAttribute).0 as? String != held { out = Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_changed_on_leaving", "focus": b]) } }
