@@ -1,5 +1,8 @@
-/** What the browser's notice says while the person is elsewhere, and a background task's transition in the conversation. */
+/** What the browser's notice says while the person is elsewhere, a background task's transition in the conversation, and the line an
+ * archived Work leaves in the list. */
 export const notices = {
+	archivedOne: "Archived",
+	undo: "Undo",
 	noticeWaiting: "Kiso is waiting for you",
 	noticeWaitingBody: "{tool} in {folder}",
 	noticeDone: "Kiso finished",
@@ -9,4 +12,12 @@ export const notices = {
 	noticeExit: "exit {code}",
 	didEnded: "{n} background tasks ended",
 	didEndedOne: "a background task ended",
+	/** the folded line beside "(N failed)": steps refused, or stopped before they finished, which no done word may count */
+	didDenied: "({n} denied)",
+	didInterrupted: "({n} interrupted)",
+	/** a group where nothing ran: what was refused, or stopped before it ran */
+	didNone: {
+		denied: { shell: ["denied a command", "denied {n} commands"], "*": ["denied an action", "denied {n} actions"] },
+		interrupted: { shell: ["interrupted a command", "interrupted {n} commands"], "*": ["interrupted an action", "interrupted {n} actions"] },
+	} as Readonly<Record<"denied" | "interrupted", Readonly<Record<string, readonly [string, string]>>>>,
 };

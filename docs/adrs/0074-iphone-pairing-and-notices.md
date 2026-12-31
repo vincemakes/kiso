@@ -154,8 +154,10 @@ is our reading, to be shown on a real iPhone (§ 8, item 1). Allow and Deny are 
 
 Previews: the categories set `hiddenPreviewsBodyPlaceholder` "Kiso is waiting for you" and not `.hiddenPreviewsShowTitle`, since
 the title names the folder. With iOS's default, Show Previews "When Unlocked", a locked phone shows neither title nor body
-**[read: `UNShowPreviewsSetting`, `hiddenPreviewsShowTitle`]**. The app reads `showPreviewsSetting`; set to Always, its Settings
-says: "Your lock screen shows notice text, so commands Kiso asks about are visible there."
+**[read: `UNShowPreviewsSetting`, `hiddenPreviewsShowTitle`]**. The app reads `showPreviewsSetting`; with Allow on the notice
+on and Show Previews set to Always, its Settings says: "Your lock screen shows notice text, so commands Kiso asks about are
+visible there." While Allow on the notice is off, a notice names no command, and Settings says only: "Notices are sealed so
+only this phone can read them. Open Kiso to see a command and allow it."
 
 ### 4.3 What the unsealed text leaves behind
 
@@ -280,6 +282,30 @@ Only a real iPhone with real APNs can answer (needs the Apple account):
 8. That a script's `click()` on a link to another site is not reported as `linkActivated`, so it does not open Safari.
 
 Allow on the notice stays off in code until 1, 2 and 4 pass.
+
+### Tried on a real iPhone, 2026-12-31 (TestFlight 0.1.0 (1), production APNs, the relay at its own domain)
+
+Driven from the computer with a scripted model in a throwaway home; the phone was the owner's, on Tailscale.
+
+- **Pairing over the tailnet:** paired with a relay row. A phone that pressed "Not now" on the notices screen is never asked
+  again and iOS lists no Notifications page for Kiso, so the only way on was to pair again (fixed in the app: Settings shows
+  the permission's state and the way on).
+- **A done notice, phone locked:** arrived, sealed, and was opened by the extension. Its long view has one action, Open.
+- **Item 1, passed:** with Allow on the notice off, the long view of an approval showed exactly Deny and "Open the
+  conversation": the category the extension set decided the actions. Timeout and crash were not tried.
+- **Item 2, partly:** locked, the notice shows its title and the computer, and no command. That is by design while Allow on
+  the notice is off (§ 4.1's table); what a passcode with "When Unlocked" changes was not tried apart.
+- **Open** lands in the conversation the notice is about, and its approval card shows the whole command. Allow from that
+  card works.
+- **Item 4, not proven.** One Deny reached the computer, but it was pressed inside the app, not on the notice. How we know:
+  answering from a notice always signs the phone in first (`/auth/device-session`), and that sets the phone's `lastUsed` on
+  the computer. `lastUsed` stayed at the pairing time through the Deny, so no background wake reached the computer. Item 4
+  and item 3 stay open for the next build; Allow on the notice stays off.
+- **Items 3, 5, 6, 7 and 8:** not tried. Item 7 cannot be seen while the notice carries no command.
+
+Found on the way and fixed apart: the collapse id named only the decision, and decision ids repeat across conversations, so
+one conversation's notice hid another's; a question answered before its notice went out still sent it; and the app's own
+Settings could not be reached while connected.
 
 Not answerable on any device: where iOS stores delivered notice text at rest. Apple does not say.
 
