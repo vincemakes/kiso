@@ -748,7 +748,12 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	const english = /const MORE = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../src/computer/risk.ts", import.meta.url), "utf8"))?.[1] ?? "";
 	const alternatives = english.split(/\|(?![^(]*\))/);
 	assert.ok(alternatives.length > 10, "the English list was read");
-	assert.deepEqual(alternatives, pairs.map(([alt]) => alt), "each English name in risk.ts has its row here, in order");
+	// the browser's words judge an app's names too (stakes, after 740): these are asked by them, and so are left out of risk.ts's own list;
+	// their rows below still prove each one asks, in English and Chinese
+	const browser = ["approve", "withdraw", "transfer", "deactivate", "purchase", "subscribe", "start subscription", "renew", "donate"];
+	const words = /const WORDS = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../src/browser/stakes.ts", import.meta.url), "utf8"))?.[1] ?? "";
+	for (const alt of browser) assert.ok(new RegExp(`^(?:${words})$`, "i").test(alt), `${alt}: in the browser's words`);
+	assert.deepEqual(alternatives, pairs.map(([alt]) => alt).filter((alt) => !browser.includes(alt)), "each English name in risk.ts has its row here, in order");
 	for (const item of ["Share\u2026", "Upload", "\u5206\u4eab"]) assert.match(risk({ action: "menu", path: ["File", item] }, undefined, true).ask ?? "", /its name says/, `${item}, on Kiso's copy`);
 	for (const [alt, en, zh] of pairs) {
 		assert.ok(zh.length > 0, `${alt}: its Chinese name`);
