@@ -277,15 +277,16 @@ const inTerminal = (flag) => async (dir) => {
 };
 const term = [await first(inTerminal(undefined)), await first(inTerminal("1"))];
 check(term[0] === term[1] && !term[0].includes('"browser"'), `the terminal sends the same request with the variable and without it, and no such tool (${Buffer.byteLength(term[0])} bytes)`);
-const off = await first(inApp({ KISO_DESKTOP_BROWSER: undefined }));
-const zero = await first(inApp({ KISO_DESKTOP_BROWSER: "0" }));
+const off = await first(inApp({ KISO_DESKTOP_BROWSER: "0" }));
+const unset = await first(inApp({ KISO_DESKTOP_BROWSER: undefined }));
 const on = await first(inApp({ KISO_DESKTOP_BROWSER: "1" }));
 const web = await first(inWeb);
 if (process.env.KISO_PROOF_SAVE) writeFileSync(process.env.KISO_PROOF_SAVE, JSON.stringify({ off, web }));
 const without = (raw) => { const body = JSON.parse(raw); body.tools = body.tools.filter((t) => t.function.name !== "browser"); return body; };
-check(!off.includes('"browser"') && off === zero, `off, by no variable or by 0: no such tool (${Buffer.byteLength(off)} bytes)`);
+check(!off.includes('"browser"'), `off, by 0: no such tool (${Buffer.byteLength(off)} bytes)`);
+check(unset === on, "on by default: with no variable the request is the one with 1, byte for byte");
 check(web === off, `\`kiso web\` sends the app's request byte for byte, whatever the variable says there (${Buffer.byteLength(web)} bytes)`);
-check(on !== off && JSON.stringify(without(on).tools) === JSON.stringify(JSON.parse(off).tools), `on: the tool, and no other changed (${Buffer.byteLength(on) - Buffer.byteLength(off)} bytes more)`);
+check(on !== off && JSON.stringify(without(on)) === JSON.stringify(JSON.parse(off)), `on: the tool, and no other byte of the request changed (${Buffer.byteLength(on) - Buffer.byteLength(off)} bytes more)`);
 
 for (const port of PORTS) await fetch(`http://127.0.0.1:${port}/end`).catch(() => undefined);
 stranger.close();

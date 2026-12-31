@@ -10,7 +10,7 @@
   PR 2 acts on outside sites (`click`, `type`, `press`), and asks first before a step that cannot be taken back (section 9).
 - **Layer:** `apps/desktop` (policy, tabs, pages, tool, a proxy), one card's words in `apps/web`, and one line of the Full access tier
   in `apps/cli/src/mode.ts` (§2). No kernel change, no new
-  dependency, no system prompt byte. The tool stays behind `KISO_DESKTOP_BROWSER=1`.
+  dependency, no system prompt byte. The tool stayed behind `KISO_DESKTOP_BROWSER=1`; since Amendment 2 it is on, and `KISO_DESKTOP_BROWSER=0` turns it off.
 - **Spike** ($0, on a spare Mac, Electron 45.7.0): a partition's `onBeforeRequest` sees only the URL. The address comes after the server
   has answered, which is too late. A proxy of Kiso's own, set with `session.setProxy`, looks the name up itself and refuses it, and the
   server sees nothing. TLS stays end to end through `CONNECT`.
@@ -254,3 +254,68 @@ owner saw the model drive another copy of Chrome instead. Owner-approved, the de
 it is likely, not proved; no paid run has measured the new ones.
 
 **Refunds.** "refund" and its Chinese form join the words of section 9 that are asked first.
+
+## Amendment 2 (2026-12-31): on by default
+
+**The ruling.** The owner approved, on 2026-12-31 (relayed), the tool on by default in the desktop app once the model is told when
+the person returns control after a sign-in. Until then it was on only for an app started with `KISO_DESKTOP_BROWSER=1`. The basis is
+the C round (kiso-doc `kit-browser-c-2026-12-30`): 0 of 12, of which 10 runs reached the page with the order and 2 did not; one model
+(V4.1 Flash on co).
+
+**The switch.** The app gives conversations the tool unless it is started with `KISO_DESKTOP_BROWSER=0`. That is the one way to turn
+it off: Settings has no switch for it, and none is added without a mock-up. Main still tells its host `1` or `0` (`host.ts`), and the
+host still takes the variable out of the environment the model's commands get. `kiso web` and the terminal never read it: their
+requests do not change.
+
+**What it costs.** The tool's entry is the only difference in the request (the proof `browser-tool.mjs` compares the whole request
+with the tool taken out, byte for byte). On the chat-completions wire the entry is 2,878 bytes, its comma included, and 718 tokens
+in `o200k_base` (709 in `cl100k_base`), counted offline. The served model's own tokenizer was not run. Every request of a desktop
+conversation carries it, the first one too, and a cached prefix holds it after that.
+
+## Amendment 3 (2026-12-31): a call that met a sign-in waits for the person
+
+**What the C round showed.** In C2-T-2 and C2-T-4 (kiso-doc `kit-browser-c-2026-12-30`, `results/ROUND-NOTES.md`) the tool handed the
+page over at a sign-in, and the person signed in 2 s later and pressed Return control. The model was busy with other tools meanwhile
+and was never told. It ended its turn asking for a sign-in that had already happened. The tool told the model only on its next call
+on that page.
+
+**The ruling** (the owner and the lead, 2026-12-31, relayed). The call that met the sign-in does not answer at once. It queues a look
+on the same page, through the same lease (`lease.ts`), and that look waits for Return control as any call on a held page does. The
+call answers with what that look sees. The model's turn waits meanwhile and sends nothing, as it does while an approval is open.
+
+- **An act** says first whether it was done, in the lease's existing words. A sign-in found before the act: "Nothing was done: the
+  person took over before it was sent." A sign-in shown after the act: "The person took over <page> as it ended: what it did
+  stands." (The last sentence the lease says there, to look again, is left out: the tool has looked.) An open or a look gives the
+  page alone.
+- **A sign-in that still shows** after Return control (a wrong password, a second step for a code) is handed over again, and the call
+  waits again. A new wait starts only after the person's own Return control.
+- **The bound.** 10 minutes from each hand-over (`HAND_BACK_MS`, `outside.ts`). With nobody there by then, the call answers with the
+  words it gave before this amendment, word for word, and the page stays the person's. Stop, a closed page and Kiso quitting end the
+  wait at once. Nothing cuts it first: the kernel sets no time on a tool's call, the host's call to main has no timer, and the stall
+  rules are about the model's replies.
+- **Other calls** of the same response run to their end as before; other pages, with their own leases, are untouched. Only the
+  model's next request waits.
+- **Only Kiso's own hand-over at a sign-in waits.** The person's own Take over, and a step that is the person's to do (section 9), do
+  not: the model's call is answered as before.
+
+**Why the tool waits, and not a notice.** A notice to the model that control came back (kiso-doc
+`plan-browser-returned-control-2026-12-31.md`, now replaced by this amendment) needs a new kind of runtime input in `packages/core` and
+`packages/runtime`, and a wake run for a conversation that has ended. A call that waits needs neither: no new input kind, no wake, no
+new words for the model. It is what an approval already does.
+
+**What it costs.** A wait can outlast the provider's prompt cache, so the next request may read the conversation cold.
+
+**What the person sees while it waits** (the owner, 2026-12-31, from pictures made with the real renderer). The conversation shows an
+approval's waiting state, unchanged: the amber dot and "Waiting for your answer" in the list, and under "Needs you" on the phone. No
+phone notice is sent. The line of what runs now reads "Waiting for you to sign in", in its place and style. Both last only while the
+page is the person's for that sign-in: Return control gives the normal line and dot at once, and a page the person took themselves
+(Take over) keeps the normal ones. These words are for the person's screen; the model reads none of them. Main marks the page as
+waiting while the call waits (`waits` in its news of the page, `live.ts`); the page reads that mark, and main tells the host per
+conversation (`waitsOn`, the `waits` message), which counts it as waiting in the list (`browserWaits`, `apps/web` `host.ts`).
+
+**Proved.** `scripts/proofs/signin.mjs` replays C2-T-4 and C2-T-2 with a scripted model, the real web host, tool, tabs and proxy. The
+person signs in 2 s after the hand-over and gives the page back. The call's answer is the page they left, no request goes to the
+model meanwhile, and a command of the same response runs to its end. `outside.mjs` covers the second hand-over, an act that met the
+sign-in first, the bound, Stop and a closed page. The waiting state: `signin.mjs` reads the row as waiting while the person has the
+page and not once it is given back; the web proof `sign-in-wait.mjs` checks the dot, the words, the line and the return; the unit
+check `outside.mjs` checks the mark and what the host is told, for a sign-in, a Take over and a closed page.

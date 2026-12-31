@@ -22,7 +22,7 @@ export const FIRST_LEASE = 1;
 
 export class Taken extends Error {}
 const STOPPED = "it was stopped before it was sent";
-const TAKEN = "the person took over before it was sent";
+export const TAKEN = "the person took over before it was sent";
 
 interface Job {
 	/** answers the caller; once */
