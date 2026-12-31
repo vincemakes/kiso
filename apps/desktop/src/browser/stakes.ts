@@ -31,35 +31,52 @@ export interface Facts {
 	readonly card: boolean;
 	/** the words of the row or item it is in, whatever its hover shows: a yes is bound to them */
 	readonly row?: string;
+	/** judged by the words under the click (a long box), not by all its words */
+	readonly pointed?: boolean;
+	/** a radio, a checkbox or a switch: a choice, which pays nothing by itself */
+	readonly choice?: boolean;
 }
 
 /** a card field, by its autocomplete, name, id or label; one definition for the field typed into and the form it is in */
 const CARD = /\bcc-|cvc|cvv|card.?num|security.?code/i;
 export const SECRET = new RegExp(`password|one.?time.?code|${CARD.source}`, "i");
 
+/** what a row says of time, which moves between the card and the yes: a clock (h:mm), a number and its unit, in English and in Chinese;
+ *  never plain digits, which tell one invoice from another */
+const TIMES = /\b\d+(?::\d\d)+\b|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|months?|years?)\b|\d+\s*(?:\u79d2|\u5206\u949f|\u5206|\u5c0f\u65f6|\u5929|\u5468|\u4e2a\u6708|\u6708|\u5e74)/gi;
+
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
  *  characters is judged by the words under the click (`point`) and by its first 40; with no point, or one that cannot be read, by all. */
 export const STAKES = `function (point) {
-	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i");
+	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i"), times = new RegExp(${JSON.stringify(TIMES.source)}, "gi");
 	const el = this.closest?.("button, a[href], input, select, textarea, [role=button], [role=link]") ?? this.closest?.("label")?.control ?? this;
 	const form = "form" in el && el.tagName !== "FORM" ? el.form : (el.closest?.("form") ?? null);
 	// a field is named by its labels, not by what is written in it; a button input by its value
 	const box = (e) => e.tagName === "TEXTAREA" || e.isContentEditable || (e.tagName === "INPUT" && !/^(submit|image|button|reset)$/i.test(e.type));
 	const labels = (e) => [...(e.labels ?? [])].map((l) => l.textContent).join(" ");
-	const named = (e) => (box(e) ? [at(e, "aria-label"), labels(e), at(e, "title")] : [at(e, "aria-label"), e.tagName === "INPUT" ? e.value : null, e.innerText ?? e.textContent, at(e, "title")]).filter(Boolean).join(" ").replace(/\\s+/g, " ").trim().slice(0, 300);
+	// a name as the engine gives it, in part: what aria-labelledby points to, a picture's alt, an SVG's title
+	const by = (e) => (at(e, "aria-labelledby") ?? "").split(/\\s+/).map((id) => (id && e.getRootNode().getElementById?.(id)?.textContent) || "").join(" ");
+	const drawn = (e) => [...(e.querySelectorAll?.("img[alt], svg title") ?? [])].map((p) => p.alt ?? p.textContent).join(" ");
+	const named = (e) => (box(e) ? [at(e, "aria-label"), by(e), labels(e), at(e, "title")] : [at(e, "aria-label"), by(e), e.tagName === "INPUT" ? e.value : null, e.innerText ?? e.textContent, drawn(e), at(e, "title")]).filter(Boolean).join(" ").replace(/\\s+/g, " ").trim().slice(0, 300);
 	const submit = (e) => (e.tagName === "BUTTON" && !/^(button|reset)$/i.test(at(e, "type") ?? "")) || (e.tagName === "INPUT" && /^(submit|image)$/i.test(e.type));
 	const filled = (e) => [e.type ?? "", at(e, "autocomplete") ?? "", at(e, "name") ?? "", e.id ?? "", at(e, "aria-label") ?? "", labels(e)].join(" ");
 	const submits = form !== null && submit(el), all = form === null ? [] : [...form.elements];
 	const sent = (n) => (submits ? at(el, "form" + n) : null) ?? at(form, n);
 	const search = el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null;
-	// a form with neither a method nor an address is sent by the page's script, which may do anything: it is no GET, a search's aside
-	const method = sent("method") ?? (sent("action") === null && !search ? "script" : "get");
+	// a form with neither a method nor an address ("" or "#" is none) is sent by the page's script, which may do anything: no GET, a search's aside
+	const method = sent("method") ?? (/^#?$/.test((sent("action") ?? "").trim()) && !search ? "script" : "get");
 	const field = el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
 	const whole = named(el), [x, y] = (point ?? "").split(" ").map(Number);
 	let hit = point && el === this && !this.hasAttribute("role") && whole.length > 40 ? (this.getRootNode().elementFromPoint?.(x, y) ?? null) : null;
 	while (hit !== null && hit !== this && this.contains(hit) && named(hit) === "") hit = hit.parentElement;
-	return { form: form === null ? null : { method: String(method).toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))), row: (this.closest?.("li, tr, article, [role=row], [role=listitem], [role=option]")?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 200) };
+	// the row a yes is bound to: a list's item, or the nearest box with more words than the target's own while it is short; less its times
+	const own = (this.textContent ?? "").trim();
+	let row = this.closest?.("li, tr, article, [role=row], [role=listitem], [role=option]") ?? null;
+	for (let p = this.parentElement; row === null && p !== null; p = p.parentElement) if ((p.textContent ?? "").trim().length > own.length) row = (p.textContent ?? "").trim().length <= 300 ? p : undefined;
+	let said = row?.textContent ?? "";
+	for (const t of row ? row.querySelectorAll("time, [role=timer]") : []) said = said.split(t.textContent).join(" ");
+	return { form: form === null ? null : { method: String(method).toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))), row: said.replace(times, " ").replace(/\\s+/g, " ").trim().slice(0, 200), pointed: hit !== null && this.contains(hit), choice: /^(radio|checkbox)$/i.test(el.type ?? "") || /^(radio|checkbox|switch|menuitemradio|menuitemcheckbox)$/.test(at(el, "role") ?? "") };
 }`;
 /** A key with no target goes to what has the focus, through open shadow roots; in a frame, or inside a custom element whose shadow
  *  root is closed (the focus stops at its host), it is not read (null). */
@@ -93,13 +110,16 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 	// Space on what is not a field presses it
 	if (space && !facts.field) return stakes({ act: "click" }, facts, host);
 	if (step.act !== "click" && !enter) return {};
+	// a click in a field only puts the caret there
+	if (step.act === "click" && facts.field) return {};
 	const form = facts.form;
 	// Enter in a form's field presses its submit, so it is judged by the submit's names
 	const inField = enter && facts.field;
 	const name = inField ? (form !== null ? facts.sends : "") : facts.words;
 	const pays = PAYS.exec(name)?.[0];
 	const plainLink = !inField && facts.link && !COMMAND.test(name.replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, ""));
-	if (pays !== undefined && !plainLink) return { never: `${inField ? "Enter here presses a submit that" : "its name"} says "${pays}", which pays or moves money` };
+	// a choice that says "pay" (Pay in store) chooses, it pays nothing: asked, not handed over
+	if (pays !== undefined && !plainLink && !facts.choice) return { never: `${inField ? "Enter here presses a submit that" : "its name"} says "${pays}", which pays or moves money` };
 	if (form !== null && (inField || facts.submits) && facts.card) return { never: "it sends a form with a card field, which may pay" };
 	if (enter && mods !== "") return { ask: `${step.key} may send what is written` };
 	const site = form !== null ? siteOf(form.action) : null, away = form !== null && site !== host;
@@ -127,8 +147,9 @@ async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnTyp
 	// the page left as the model last saw it, after a no as well; one whose hover words stay after the mouse left meets STALE once
 	if (hovered !== undefined && idle()) await mouseBack(tab.page, was);
 	const host = siteOf(tab.page.getURL()) ?? "";
-	const known = step.snapshot !== undefined && step.target !== undefined && facts !== null ? accessibleName(tab, step.snapshot, step.target) : undefined;
-	const [byWords, byName] = [stakes(step, facts, host), known ? stakes(step, { ...facts!, words: known }, host) : {}];
+	// not for a box judged where it is clicked: the engine names a focusable row from all its words
+	const known = step.snapshot !== undefined && step.target !== undefined && facts !== null && facts.pointed !== true ? accessibleName(tab, step.snapshot, step.target) : undefined;
+	const [byWords, byName] = [stakes(step, facts, host), known ? stakes(step, { ...facts!, words: known, filled: `${facts!.filled} ${known}` }, host) : {}];
 	const verdict = byWords.never !== undefined ? byWords : byName.never !== undefined ? byName : byWords.ask !== undefined ? byWords : byName;
 	return { ...verdict, facts, host, seal: JSON.stringify([host, URL.parse(tab.page.getURL())?.pathname, step.target, facts?.words, facts?.row, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
 }

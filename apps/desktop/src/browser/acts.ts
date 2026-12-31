@@ -101,7 +101,9 @@ export const FIRST_BOX = `([...this.getClientRects(), ...[...(this.labels ?? [])
 const STATE = `function (at) {
 	const r = ${FIRST_BOX}, [x, y] = at ? at.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2], s = getComputedStyle(this);
 	const root = this.getRootNode(), hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
-	const on = hit !== null && hit.tagName !== "IFRAME" && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
+	// in a label, a link or a button is no part of the control: it would open "Terms" instead of ticking the box
+	const act = hit?.closest?.("a[href], button, [role=link], [role=button]"), labelled = (l) => (l === hit || l.contains(hit)) && !(act && act !== this && l.contains(act));
+	const on = hit !== null && hit.tagName !== "IFRAME" && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some(labelled));
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
