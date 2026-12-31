@@ -160,7 +160,11 @@ test("main tells the helper a step was asked (its row is checked) and which butt
 	await w.step({ page: "a7", snapshot: "s-1", action: "click", target: "e3" });
 	assert.equal(w.helper.calls.at(-1).asked, undefined, "Bold was not");
 	await w.step({ page: "a7", snapshot: "s-1", action: "press", target: "e2", key: "Return" });
-	assert.equal("default_button" in w.helper.calls.at(-1), true, "Return: the button it was judged by");
+	assert.equal("default_button" in w.helper.calls.at(-1), false, "no button known: Return asked as unknown, and none sent (third reading, S3)");
+	const k = wired({ answers: { look: () => ({ ok: true, snapshot: "s-1", rows: ROWS, default_button: 7, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300] }) } });
+	await k.step({ action: "open", app: "Numbers" });
+	await k.step({ page: "a7", snapshot: "s-1", action: "press", target: "e2", key: "Return" });
+	assert.equal(k.helper.calls.at(-1).default_button, 7, "OK known: the button it was judged by");
 });
 
 test("a menu item not there: the menu's own names between the app's marks (should 15, words for the owner)", async () => {

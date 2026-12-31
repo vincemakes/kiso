@@ -335,10 +335,12 @@ final class Helper {
 		// checked again just before the engine: a close, revoke or stop that came meanwhile has cancelled the gate, or taken the page
 		guard locked({ pages[id] != nil && grants[conversation]?[page.bundleId] != nil }) else { return err("NOT_ALLOWED", ["why": "closed_meanwhile"]) }
 		if gate.isCancelled { return Act.notSent }
+		// the yes was for these rows' controls (a drag's two ends too): read in the worker, under the deadline
+		let stale: () -> [String: Any]? = { req["asked"] as? Bool == true && [target, req["from"] as? Int, req["to"] as? Int].contains { $0.map { Look.rowChanged(snap, $0) } ?? false } ? Act.fail("STALE_SNAPSHOT", ["why": "row_changed", "result": "not_sent"]) : nil }
 		// right and double click, a point, a drag (E3): Accessibility first, else events to the app's process
 		if call == "drag" || call == "at" || (call == "click" && (target == nil || req["button"] as? String == "right" || req["count"] as? Int == 2)) {
 			let cover = snap.elements.values.filter { $0.fields.masked }.map { $0.frame }
-			let out = engine(workers.run(page.pid, call, within: 6.0, gate: gate) { Point.act(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover) }) { $0 }
+			let out = engine(workers.run(page.pid, call, within: 6.0, gate: gate) { stale() ?? Point.act(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover) }) { $0 }
 			if out["error"] as? String == "UNCERTAIN" || out["error"] as? String == "APP_NOT_RESPONDING" { ContextMenu.cancelAll(page.pid) }   // a deadline: no menu left open
 			return out
 		}
@@ -347,7 +349,6 @@ final class Helper {
 			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, window: page.window, path: path, gate: gate, kiso: kiso, mine: mine) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
-		let stale: () -> [String: Any]? = { req["asked"] as? Bool == true && Look.rowChanged(snap, t) ? Act.fail("STALE_SNAPSHOT", ["why": "row_changed", "result": "not_sent"]) : nil }   // the yes was for this row's control: read in the worker, under the deadline
 		let began = ProcessInfo.processInfo.systemUptime, mine = Hand.mine(locked { pages[id] }, held.element)   // the element is Kiso's own focus on this page, read once for click, type, set and press
 		let mark = { (out: [String: Any]) -> [String: Any] in if out["effect"] as? String == "focused" || ["typed", "set"].contains(out["effect"] as? String ?? "") && (mine || out["focus"] != nil) { self.focus(id, held.element, Type.trace(held.element), began) }; return out }
 		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))

@@ -861,6 +861,13 @@ expect(Look.rowChanged(Snapshot(id: "s", elements: [1: rw("AXRow", 1), 2: tx("Re
 // a running time moves between the card and the yes, so the row is read without it, as the browser reads one: a clock, seconds,
 // minutes and hours, English and Chinese; never plain digits, days or months, which tell two rows apart
 expect(Look.sameRow(["Call 0:42", "End"], ["Call 0:43", "End"]) && Look.sameRow(["Sent 2 min ago"], ["Sent 3 min ago"]) && Look.sameRow(["3 s left"], ["1 s left"]) && Look.sameRow(["\u{5269}\u{4f59} 5 \u{79d2}"], ["\u{5269}\u{4f59} 4 \u{79d2}"]) && !Look.sameRow(["Invoice 12"], ["Invoice 13"]) && !Look.sameRow(["January bill"], ["February bill"]) && !Look.sameRow(["3 days ago"], ["4 days ago"]), "a running time left out; a number, a month or a day kept")
+// a percentage and a size run too ("45%", "12.3 MB of 40 MB"); and the texts read then need only still be there: a row read in part
+// at the 800 cut has more now (third reading, S1). A row given to another item has lost its own name, so it is still caught
+expect(Look.sameRow(["45%"], ["46%"]) && Look.sameRow(["12.3 MB of 40 MB"], ["14.1 MB of 40 MB"]) && Look.sameRow(["Report.pdf"], ["Report.pdf", "Today"]) && !Look.sameRow(["Report.pdf", "Today"], ["Other.pdf", "Today"]) && !Look.sameRow(["Plan 12 GB"], ["Plan 13"]), "running percentages and sizes left out; the old texts must all still be there")
+// a target that is the row itself is checked as its row (S2): Report.pdf then, nothing now
+expect(Look.rowChanged(Snapshot(id: "s", elements: [1: rw("AXRow", 1), 2: tx("Report.pdf", 2)], picture: false), 1), "the row itself")
+// "nan", "inf" and "0x10" are no numbers for set (third reading, later)
+expect(["nan", "inf", "-inf", "0x10", "1e3"].allSatisfy { Act.number(NSNumber(value: 5), $0) == nil } && Act.number(NSNumber(value: 5), "-2.5")?.doubleValue == -2.5, "only plain decimals")
 // Return presses the default button main judged (should 5): still that one, or still none; else refused (a stand-in window has none)
 expect(Look.defaultMoved(kw, Snapshot(id: "s", elements: [1: rw("AXButton", 1)], picture: false), judged: NSNull()) == nil && Look.defaultMoved(kw, Snapshot(id: "s", elements: [1: rw("AXButton", 1)], picture: false), judged: 1)?["why"] as? String == "default_button_changed", "none then and none now: pressed; one judged, none now: refused")
 // a slider's or a stepper's value is a number: written and read back as one (should 14); text stays text
@@ -940,7 +947,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 106 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 109 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1058,10 +1065,15 @@ exit(failed == 0 ? 0 : 1)
 	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
 	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
 	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
-	assert.match(calls, /let stale: \(\) -> \[String: Any\]\? = \{ req\["asked"\] as\? Bool == true && Look\.rowChanged\(snap, t\)/, "a step that was asked: its row checked");
+	assert.match(calls, /let stale: \(\) -> \[String: Any\]\? = \{ req\["asked"\] as\? Bool == true && /, "a step that was asked: its row checked");
+	assert.match(calls, /\[target, req\["from"\] as\? Int, req\["to"\] as\? Int\]\.contains \{ \$0\.map \{ Look\.rowChanged\(snap, \$0\) \}/, "every index a step names, a drag's two ends and a double click's target among them (S2)");
+	assert.ok(calls.includes("{ stale() ?? Point.act("), "a drag, a double click and a right click by index: the rows read in the worker too");
+	const look = readFileSync(join(helper, "Window.swift"), "utf8");
+	assert.match(look, /static func rowOf\(_ e: AXUIElement[^\n]*\n[^\n]*kAXParentAttribute/, "the row the control is in now, climbed to from the control (S2)");
+	assert.match(look, /depth > deepest \? \[\]/, "its texts read as deep as a look reads (S1)");
 	for (const act of ["Act.set(", "Type.type(", "Scroll.scroll(", "Act.click("]) assert.ok(calls.includes(`{ stale() ?? ${act}`), `${act}: the row read in the worker, under its deadline`);
 	assert.match(calls, /\{ stale\(\) \?\? \(key == "return"/, "press: the row, then Return's button, then the key, all in the worker");
-	assert.doesNotMatch(calls, /Look\.rowChanged\(snap, t\) \{ return/, "never before the worker, where a hung app has no deadline");
+	assert.doesNotMatch(calls, /Look\.rowChanged\([^\n]*\) \{ return/, "never before the worker, where a hung app has no deadline");
 	assert.match(calls, /Look\.defaultMoved\(page\.window, snap, judged: req\["default_button"\]\)[^\n]*\?\? Keys\.press\(/, "Return's button checked just before the key, in the worker");
 	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /let number = number\(AX\.get\(held\.element, kAXValueAttribute\)\.0, value\)/, "set writes a number for a number");
 	assert.match(readFileSync(join(helper, "main.swift"), "utf8"), /func finish\(_ code: Int32\) -> Never \{\n\thelper\.willSleep\(\)[^\n]*\n\tThread\.sleep\(forTimeInterval: 0\.1\)/, "an exit cancels the flights as a sleep does, and lets their last events land (should 7)");

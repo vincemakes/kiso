@@ -17,25 +17,26 @@ extension Look {
 		return out
 	}
 
-	/// The window's frontmost sheet or dialog and everything in it, as a range of the outline's indices (the walk reads a sheet's
-	/// contents right after it, deeper than it): so that "OK" is judged by the sheet's words. Nil when there is none. Of several,
-	/// the last one not inside another is taken, since a sheet comes after the window's own controls.
 	/// A list that reuses its views may give a held control to another item while the card waits (should 1): true when the texts of
-	/// the row it was in, as the look read them, are no longer that row's texts. False when it is in no row.
+	/// the row it was in (or that it is), as the look read them, are not all in the row it is in now. False when it was in no row.
 	static func rowChanged(_ snap: Snapshot, _ i: Int) -> Bool {
-		guard let h = snap.elements[i], let r = stride(from: i - 1, to: 0, by: -1).first(where: { snap.elements[$0].map { $0.fields.role == kAXRowRole && $0.depth < h.depth } ?? false }), let row = snap.elements[r] else { return false }
+		guard let h = snap.elements[i], let r = h.fields.role == kAXRowRole ? i : stride(from: i - 1, to: 0, by: -1).first(where: { snap.elements[$0].map { $0.fields.role == kAXRowRole && $0.depth < h.depth } ?? false }), let row = snap.elements[r] else { return false }
 		let then = ((r + 1)...).prefix { snap.elements[$0].map { $0.depth > row.depth } ?? false }.compactMap { snap.elements[$0] }.filter { $0.fields.role == kAXStaticTextRole }.map { $0.fields.value }
-		return !sameRow(then, texts(row.element))
+		return !sameRow(then, rowOf(h.element).map { texts($0) } ?? [])
 	}
-	/// the same row's texts, less what a running time says: it moves between the card and the yes ("0:42", "2 min ago", "3 s left")
-	static func sameRow(_ then: [String], _ now: [String]) -> Bool { Set(then.map(still)) == Set(now.map(still)) }
-	/// as the browser leaves them out (its stakes, TIMES): a clock, seconds, minutes and hours, in English and Chinese; never days,
-	/// months, years or plain digits, which tell one bill or invoice from another. A unit ends where a lower-case letter does not follow.
-	static let times = try! NSRegularExpression(pattern: #"\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![a-z])|\d+\s*(?:\x{79d2}|\x{5206}\x{949f}|\x{5c0f}\x{65f6})"#)
+	/// the row `e` is in now, or `e` if it is one, climbed to as far as a look reads deep
+	static func rowOf(_ e: AXUIElement, _ up: Int = 0) -> AXUIElement? {
+		up > deepest ? nil : AX.get(e, kAXRoleAttribute).0 as? String == kAXRowRole ? e : AX.element(AX.get(e, kAXParentAttribute).0).flatMap { rowOf($0, up + 1) }
+	}
+	/// the row's texts then all still there now (a row read in part at the cut has more), less what runs between the card and the yes
+	static func sameRow(_ then: [String], _ now: [String]) -> Bool { Set(then.map(still)).isSubset(of: Set(now.map(still))) }
+	/// a percentage and a size ("45%", "12.3 MB"); then as the browser leaves them out (its stakes, TIMES): a clock, seconds, minutes and
+	/// hours, in English and Chinese. Never days, months, years or plain digits, which tell one bill or invoice from another.
+	static let times = try! NSRegularExpression(pattern: #"\b\d+(?:[.,]\d+)?\s*(?:%|bytes?|[KMGT]i?B|KB)(?![A-Za-z])|\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![a-z])|\d+\s*(?:\x{79d2}|\x{5206}\x{949f}|\x{5c0f}\x{65f6})"#)
 	static func still(_ s: String) -> String { times.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "") }
 	/// the static texts under `e`, as a look reads them
 	static func texts(_ e: AXUIElement, _ depth: Int = 0) -> [String] {
-		depth > 12 ? [] : (AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] ?? []).flatMap { c in (AX.get(c, kAXRoleAttribute).0 as? String == kAXStaticTextRole ? [Fields(AX.batch(c, Fields.read).0).value] : []) + texts(c, depth + 1) }
+		depth > deepest ? [] : (AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] ?? []).flatMap { c in (AX.get(c, kAXRoleAttribute).0 as? String == kAXStaticTextRole ? [Fields(AX.batch(c, Fields.read).0).value] : []) + texts(c, depth + 1) }
 	}
 	/// Return presses the window's default button: still the one main judged it by (`judged`, its index, or none) (should 5); else refused
 	static func defaultMoved(_ window: AXUIElement, _ snap: Snapshot, judged: Any?) -> [String: Any]? {
@@ -44,6 +45,9 @@ extension Look {
 	}
 
 	/// A page whose own window is a dialog (`window`, its subrole) is judged by its whole outline, as the walk leaves the window out.
+	/// The window's frontmost sheet or dialog and everything in it, as a range of the outline's indices (the walk reads a sheet's
+	/// contents right after it, deeper than it): so that "OK" is judged by the sheet's words. Nil when there is none. Of several,
+	/// the last one not inside another is taken, since a sheet comes after the window's own controls.
 	static func dialog(_ elements: [Int: Held], window: String = "") -> ClosedRange<Int>? {
 		let keys = elements.keys.sorted(), dialogs = ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog"]   // the last two: a web-based app's own
 		if dialogs.contains(window), let a = keys.first, let b = keys.last { return a...b }

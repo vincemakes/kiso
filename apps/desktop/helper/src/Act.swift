@@ -29,7 +29,7 @@ enum Act {
 		}
 	}
 
-	static func number(_ current: Any?, _ value: String) -> NSNumber? { current is NSNumber ? Double(value).map { NSNumber(value: $0) } : nil }
+	static func number(_ current: Any?, _ value: String) -> NSNumber? { current is NSNumber && value.allSatisfy({ "0123456789.-".contains($0) }) ? Double(value).map { NSNumber(value: $0) } : nil }
 
 	/// One gate for click, type, set and press: in front the focus and the caret are the person's, paused (the lead, 2026-12-31), so they go only to Kiso's own focus (Hand.mine) that still has it (M5)
 	static func moves(front: Bool, mine: Bool, focused: Bool) -> [String: Any]? { front && !(mine && focused) ? Web.refused("front_focused") : nil }
