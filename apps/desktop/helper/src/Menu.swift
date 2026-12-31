@@ -54,19 +54,19 @@ enum ContextMenu {
 		if let gate, !gate.claim() { return Act.notSent }
 		return Act.sentAnswer(AXUIElementPerformAction(e, kAXPressAction as CFString), ["effect": "menu_item_chosen", "route": route, "item": item])
 	}
-	/// An observer of the app's menu-opened notification, on this thread's run loop, made before the menu is asked for.
-	static func observe(_ pid: pid_t) -> AXObserver? {
+	/// An observer of the app's menu-opened notification, on this thread's run loop or `loop`, made before the menu is asked for.
+	static func observe(_ pid: pid_t, _ loop: CFRunLoop = CFRunLoopGetCurrent()) -> AXObserver? {
 		var o: AXObserver?
 		guard AXObserverCreate(pid, { _, element, _, _ in
 			var p: pid_t = 0; AXUIElementGetPid(element, &p)
 			ContextMenu.lock.lock(); ContextMenu.opened[p] = element; ContextMenu.lock.unlock()
 		}, &o) == .success, let o else { return nil }
 		AXObserverAddNotification(o, AX.app(pid), kAXMenuOpenedNotification as CFString, nil)
-		CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(o), .defaultMode)
+		CFRunLoopAddSource(loop, AXObserverGetRunLoopSource(o), .defaultMode)
 		return o
 	}
-	static func unobserve(_ o: AXObserver?, _ pid: pid_t) {
-		if let o { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(o), .defaultMode) }
+	static func unobserve(_ o: AXObserver?, _ pid: pid_t, _ loop: CFRunLoop = CFRunLoopGetCurrent()) {
+		if let o { CFRunLoopRemoveSource(loop, AXObserverGetRunLoopSource(o), .defaultMode) }
 	}
 	/// The app's windows at the pop-up menu level, by number, as the window server lists them: the witness that a menu stands open.
 	static func windows(_ pid: pid_t) -> Set<Int> {
@@ -141,8 +141,9 @@ enum ContextMenu {
 			if req["item"] != nil, req["button"] == nil { return Act.fail("NO_TARGET", ["result": "not_sent"]) }
 			// a double click or a drag from a pop-up: its menu would open outside the rule
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
-			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date())
-			defer { if gate.sent, ["click", "press"].contains(call) { watch(page.pid, ask) } }
+			// heard on the main run loop: a pop-up's or a context menu's menu is no child of the app (computer-compare, step 12)
+			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date()), heard = observe(page.pid, CFRunLoopGetMain())
+			defer { if gate.sent, ["click", "press"].contains(call) { watch(page.pid, ask, heard: heard) } else { unobserve(heard, page.pid, CFRunLoopGetMain()) } }
 			return act()
 		}
 		let id = req["page"] as? Int ?? -1
@@ -191,7 +192,9 @@ enum ContextMenu {
 		found()
 		if standsOpen(pid, before: ask.before) { _ = AXUIElementPerformAction(control, kAXPressAction as CFString) }
 		_ = AX.reads(0.5) { !standsOpen(pid, before: ask.before) }
-		return Act.fail("NO_ROUTE", ["why": "events_not_proven", "menu_closed": close(pid, ask)])
+		let closed = close(pid, ask)
+		if acted(since: ask.since) { return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active", "menu_closed": closed]) }   // their key may have chosen
+		return Act.fail("NO_ROUTE", ["why": "events_not_proven", "menu_closed": closed])
 	}
 	/// The second opening's answer as it is, unless nothing was sent or no menu came and none stands: then the first reading, nothing chosen.
 	static func reread(_ again: [String: Any], _ first: [String: Any]?) -> [String: Any] {
@@ -202,8 +205,9 @@ enum ContextMenu {
 	/// Accessibility reads as a menu is closed, unless it may be the person's or an act holds the app; its items kept for the
 	/// conversation's next look, unless the person typed while it stood. Not after set, type or scroll, nor any other new window (a list
 	/// of completions): those are left. After an opening that saw no menu, for two seconds, and one it cannot read too.
-	static func watch(_ pid: pid_t, _ ask: Ask, within: TimeInterval = 0.5, unread: Bool = false) {
+	static func watch(_ pid: pid_t, _ ask: Ask, within: TimeInterval = 0.5, unread: Bool = false, heard: AXObserver? = nil) {
 		DispatchQueue.global().async {
+			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
 			guard AX.reads(within, { standsOpen(pid, before: ask.before) }), unread || find(pid) != nil, watching(pid, ask) else { return }
 			let names = find(pid).map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
@@ -247,7 +251,7 @@ enum ContextMenu {
 			menu = find(pid) ?? from.flatMap(shown(by:))
 		}
 		// perhaps theirs now, or they typed or clicked while it stood: nothing pressed, and never "nothing was chosen"
-		let touched = { theirs(pid, ask) || acted(since: ask.since) }, person = { Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active", "menu_closed": $0]) }
+		let touched = { theirs(pid, ask) || acted(since: ask.since) }, person = { Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active", "menu_closed": $0, "menu_window": standsOpen(pid)]) }
 		if touched() { return person(close(pid, ask)) }
 		guard let menu else {
 			// unseen by Accessibility: the window list witnesses it, and it is closed by an Escape to the app; never left open
