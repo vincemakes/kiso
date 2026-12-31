@@ -199,7 +199,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		const step = (act, start) => ({ act, target: new RegExp(`\\[(e\\d+)\\] clickable "${start}`).exec(said)?.[1] });
 		const snapshot = () => [...said.matchAll(/Snapshot (s\d+)/g)].at(-1)?.[1];
 		const judge = (s) => call({ op: "judge", page: at, act: true, step: { ...s, snapshot: snapshot() } }, w);
-		const run = async (s, allowed, seal) => { const r = await call({ op: "act", page: at, snapshot: snapshot(), allowed, ...(seal !== undefined ? { seal } : {}), ...s }, w); if (r.error === undefined) said = r.text; return r; };
+		const run = async (s, allowed, seal) => { const r = await call({ op: "act", page: at, snapshot: snapshot(), allowed, ...(seal !== undefined ? { seal } : {}), ...s }, w); if (r.error === undefined) said = (await look(at, w)).text; return r; };
 		const handed = async () => { const was = await waitUntil(() => tabs.get(at)?.lease.holder === "human", 3_000); tabs.get(at).lease.give(); said = (await look(at, w)).text; return was; };
 		check(step("click", "Invoice 12").target !== undefined && step("click", "Pay now").target !== undefined, `each row is an entry: ${said.slice(0, 300)}`);
 		const invoice = step("click", "Invoice 12");
