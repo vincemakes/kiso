@@ -136,10 +136,10 @@ export class ComputerUse {
 
 	/** Both permissions on, or the guide until they are; it shares this link and leaves it open. */
 	async #permit(work: string): Promise<boolean> {
-		const s = await this.#call({ call: "status" });
-		if (s["accessibility"] === true && s["screenRecording"] === true) return true;
-		this.#gone(work, s["accessibility"] !== true ? "accessibility" : "screenRecording");
-		return this.setup();
+		const s = await this.#call({ call: "status" }), on = s["accessibility"] === true && s["screenRecording"] === true;
+		if (!on) this.#gone(work, s["accessibility"] !== true ? "accessibility" : "screenRecording");
+		// a permission taken away while the helper runs stays latched in it until `recheck` finds both on again, either way to a yes
+		return (on || (await this.setup())) && (await this.#call({ call: "recheck" })).ok === true;
 	}
 
 	async #apps(work: string): Promise<App[]> {

@@ -685,6 +685,40 @@ test("without the two permissions the guide is shown, and nothing is sent until 
 	assert.ok(!w.helper.calls.some((c) => c.call === "grant" || c.call === "open"));
 });
 
+test("a permission given back while Kiso runs: the helper's latch is cleared with recheck before the next call, both ways to a yes", async () => {
+	// as Calls.swift: a call finding a permission off latches `gone`; it refuses every call but these until `recheck` finds both on
+	const run = async (way) => {
+		const on = { accessibility: true, screenRecording: true };
+		let gone = null, refused = 0, counting = false;
+		const latched = (answer) => (r) => {
+			if (gone === null && (on.accessibility !== true || on.screenRecording !== true)) gone = on.accessibility !== true ? "accessibility" : "screenRecording";
+			if (gone !== null) return (counting && refused++, { ok: false, error: "PERMISSION_GONE", permission: gone });
+			return answer(r);
+		};
+		const answers = {
+			status: () => ({ ok: true, ...on, gone }),
+			recheck: () => (on.accessibility && on.screenRecording && (gone = null), { ok: gone === null, permissions: { ...on } }),
+			grant: latched((r) => ({ ok: true, level: r.level })),
+			open: latched(() => ({ ok: true, page: 7, window_id: 41, document: null })),
+			look: latched(() => ({ ok: true, snapshot: "s-1", rows: ROWS, images: [{ data: Buffer.from("png").toString("base64"), width: 800, height: 600 }], window_size: [400, 300], document: null, default_button: null })),
+		};
+		// the guide turns the permission on again (after setup); with "status", it is on already when the next call comes
+		const w = wired({ answers, permit: async () => ((on.accessibility = true), true) });
+		assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Page a7/, "first, both on: the page");
+		on.accessibility = false;
+		await w.step({ action: "look", page: "a7" });
+		assert.equal(gone, "accessibility", "taken away while Kiso runs: the helper latched it");
+		if (way === "status") on.accessibility = true;
+		counting = true;
+		const r = (await w.step({ action: "open", app: "Numbers" })).result.content;
+		assert.equal(refused, 0, `${way}: given back, no call after the yes is refused as gone (${r.split("\n")[0]})`);
+		assert.match(r, /^Page a7/, `${way}: the page again`);
+		assert.ok(w.helper.calls.some((c) => c.call === "recheck"), `${way}: recheck asked`);
+	};
+	await run("status");
+	await run("setup");
+});
+
 test("Screen Recording turned on in the guide: the helper started before it is closed once, so the next call starts a fresh one", async () => {
 	const run = async (recording, done, { ends = false } = {}) => {
 		let end;
@@ -802,7 +836,7 @@ test("a page the helper could not number has no bar, so no Stop or Take over: it
 		const r = await w.step({ action: "click", page: "a7", snapshot: "s-1", ...s });
 		assert.equal(r.result?.content ?? r.verdict, words, JSON.stringify(s));
 	}
-	assert.deepEqual(w.helper.calls.filter((c) => !["status", "list", "judge", "grant", "open", "look"].includes(c.call)), [], "nothing was sent, not even an `at`");
+	assert.deepEqual(w.helper.calls.filter((c) => !["status", "recheck", "list", "judge", "grant", "open", "look"].includes(c.call)), [], "nothing was sent, not even an `at`");
 	assert.match((await w.step({ action: "look", page: "a7" })).result.content, /^Page a7 of Numbers/, "looking still works");
 	// later in a page's life its window may go, or lose its marks: the helper answers NO_WINDOW, said in the owner's words (2026-12-30)
 	const later = wired({ answers: { click: () => ({ ok: false, error: "NO_WINDOW" }) } });
