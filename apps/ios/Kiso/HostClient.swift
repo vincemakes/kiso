@@ -113,11 +113,7 @@ final class HostClient {
 	/// Best effort: the phone forgets the computer whatever the answer.
 	/// One file of a viewer ticket's folder (`GET /desk/viewer/<ticket>/<rel>`, ADR-0074 § 9): its bytes, status and type.
 	func viewerFile(origin: URL, cookie: HTTPCookie, ticket: String, rel: String) async throws -> (Data, Int, String) {
-		let escaped = rel.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? "" }
-		let base = origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-		guard let url = URL(string: "\(base)/desk/viewer/\(ticket)/\(escaped.joined(separator: "/"))") else { throw HostError.badAnswer }
-		var request = URLRequest(url: url)
-		request.setValue("\(cookie.name)=\(cookie.value)", forHTTPHeaderField: "cookie")
+		let request = try viewerRequest(origin: origin, cookie: cookie, ticket: ticket, rel: rel)
 		do {
 			let (data, response) = try await session.data(for: request)
 			guard let http = response as? HTTPURLResponse else { throw HostError.badAnswer }
@@ -125,6 +121,28 @@ final class HostClient {
 		} catch let error as URLError {
 			throw error.code == .cancelled ? error : HostError.unreachable
 		}
+	}
+
+	/// The same, written to `file` as it comes (a long video never sits in memory); the status. Only a 200 leaves the file.
+	func viewerDownload(origin: URL, cookie: HTTPCookie, ticket: String, rel: String, to file: URL) async throws -> Int {
+		let request = try viewerRequest(origin: origin, cookie: cookie, ticket: ticket, rel: rel)
+		do {
+			let (temporary, response) = try await session.download(for: request)
+			guard let http = response as? HTTPURLResponse else { throw HostError.badAnswer }
+			if http.statusCode == 200 { try FileManager.default.moveItem(at: temporary, to: file) } else { try? FileManager.default.removeItem(at: temporary) }
+			return http.statusCode
+		} catch let error as URLError {
+			throw error.code == .cancelled ? error : HostError.unreachable
+		}
+	}
+
+	private func viewerRequest(origin: URL, cookie: HTTPCookie, ticket: String, rel: String) throws -> URLRequest {
+		let escaped = rel.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? "" }
+		let base = origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+		guard let url = URL(string: "\(base)/desk/viewer/\(ticket)/\(escaped.joined(separator: "/"))") else { throw HostError.badAnswer }
+		var request = URLRequest(url: url)
+		request.setValue("\(cookie.name)=\(cookie.value)", forHTTPHeaderField: "cookie")
+		return request
 	}
 
 	func revoke(origin: URL, deviceId: String, deviceSecret: String) async {

@@ -58,8 +58,8 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, le
 	const writes = writesOf(state, root, path);
 	const picture = mode === "image" && !path.startsWith("log:");
 	const reads = modes.includes("source") || picture;
-	// in Kiso for iPhone a page, a PDF or a video opens in the app's own viewer, never on this page or at the computer's address
-	const viewer = inIphoneApp() && served !== undefined && served !== "audio" && mode !== "source" && mode !== "changes";
+	// in Kiso for iPhone a page, a PDF, a video or a sound opens in the app's own viewer, never on this page or at the computer's address
+	const viewer = inIphoneApp() && served !== undefined && mode !== "source" && mode !== "changes";
 	const preview = usePreview(wkey, path, !viewer && served !== undefined && mode !== "source" && mode !== "changes");
 	const logged = useImageSrc(path.startsWith("log:") ? path : "");
 	const src = picture ? (file.reply?.dataUrl ?? null) : logged;
@@ -147,8 +147,7 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, le
 function InViewer({ wkey, path, modes, onMode }: { readonly wkey: string | null; readonly path: string; readonly modes: readonly (readonly [string, string])[]; readonly onMode: (m: Mode) => void }): ReactNode {
 	const [why, setWhy] = useState<string | null>(null);
 	const open = (): void => void openIphoneViewer(wkey, path, modes).then(setWhy);
-	// "again": its ticket ended (a restart, ten minutes unused), so a fresh one
-	useEffect(() => (open(), onIphoneViewed((m) => (m === "again" ? open() : onMode(m as Mode)))), [path]);
+	useEffect(() => (open(), onIphoneViewed((m) => m !== "again" && onMode(m as Mode))), [path]);
 	return (
 		<div className="pnote" data-kind="in-viewer">
 			{why === null ? fmt(t.side.viewer, { name: path.split("/").pop() ?? path }) : fmt(t.previewFailed, { why })}{" "}

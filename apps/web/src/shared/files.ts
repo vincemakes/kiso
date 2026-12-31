@@ -53,5 +53,5 @@ export interface DirsReply {
 export interface ViewerReply {
 	readonly ticket: string;
 	readonly name: string;
-	readonly kind: "page" | "pdf" | "video";
+	readonly kind: "page" | "pdf" | "video" | "audio";
 }

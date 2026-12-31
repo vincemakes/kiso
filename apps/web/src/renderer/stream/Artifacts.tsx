@@ -203,13 +203,13 @@ const PLAY = <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true">
 function Media({ focus, near }: { readonly focus: string; readonly near: boolean }): ReactNode {
 	const [gone, setGone] = useState(false);
 	const [on, setOn] = useState(false);
-	const key = useContext(KeyContext), viewer = inIphoneApp() && !/\.(mp3|wav|m4a|ogg|flac)$/i.test(focus);
+	const key = useContext(KeyContext), viewer = inIphoneApp(), sound = /\.(mp3|wav|m4a|ogg|flac)$/i.test(focus);
 	const got = usePreview(key, focus, !viewer && (near || on)), { why } = got, url = near || on ? got.url : null;
 	const [length, setLength] = useState("");
-	// in Kiso for iPhone a video plays in the app's own viewer
-	if (viewer) return <button className="pl-vid" data-placed={focus} data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={() => void openIphoneViewer(key, focus, [["video", t.modePreview]])}><span className="pl-video" /><span className="pl-play">{PLAY}</span></button>;
+	// in Kiso for iPhone a video or a sound plays in the app's own viewer
+	if (viewer) return <button className="pl-vid" data-placed={focus} data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={() => void openIphoneViewer(key, focus, [[sound ? "audio" : "video", t.modePreview]])}><span className="pl-video" /><span className="pl-play">{PLAY}</span></button>;
 	if (gone || why !== null) return <span className="pl-media gone" data-placed={focus}>{t.imageGone}</span>;
-	if (/\.(mp3|wav|m4a|ogg|flac)$/i.test(focus)) return url === null ? <span className="pl-audio" /> : <audio className="pl-audio" data-placed={focus} src={url} controls preload="metadata" onError={() => setGone(true)} />;
+	if (sound) return url === null ? <span className="pl-audio" /> : <audio className="pl-audio" data-placed={focus} src={url} controls preload="metadata" onError={() => setGone(true)} />;
 	return (
 		<span className="pl-vid" data-placed={focus}>
 			{url === null ? <span className="pl-video" /> : <video className="pl-video" src={`${url}#t=0.001`} controls={on} preload="metadata" onError={() => setGone(true)} onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(clock(e.currentTarget.duration * 1000))} />}

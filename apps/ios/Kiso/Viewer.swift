@@ -56,7 +56,7 @@ final class ViewerFiles: NSObject, WKURLSchemeHandler {
 		self.policy = policy
 	}
 
-	static let sandbox = "sandbox allow-scripts allow-forms; default-src kiso-view: 'unsafe-inline' https: data: blob:; connect-src kiso-view: https:; form-action kiso-view:"
+	static let sandbox = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'"
 
 	func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
 		let id = ObjectIdentifier(task)
@@ -123,13 +123,16 @@ final class ViewerViewController: UIViewController {
 	struct Item { let ticket: String; let name: String; let kind: String; let modes: [(String, String)] }
 	private let item: Item
 	private let fetch: ViewerFiles.Fetch
+	/// a PDF's, a video's or a sound's file, written to the given place as it comes; its status
+	private let download: (String, URL) async throws -> Int
 	private let chose: (String) -> Void
 	private let navigation = ViewerNavigation()
-	private var video: URL?
+	private var cached: URL?
 
-	init(_ item: Item, fetch: @escaping ViewerFiles.Fetch, chose: @escaping (String) -> Void) {
+	init(_ item: Item, fetch: @escaping ViewerFiles.Fetch, download: @escaping (String, URL) async throws -> Int, chose: @escaping (String) -> Void) {
 		self.item = item
 		self.fetch = fetch
+		self.download = download
 		self.chose = chose
 		super.init(nibName: nil, bundle: nil)
 		modalPresentationStyle = .fullScreen
@@ -173,7 +176,7 @@ final class ViewerViewController: UIViewController {
 
 	override func viewDidDisappear(_ animated: Bool) {
 		super.viewDidDisappear(animated)
-		if let video { try? FileManager.default.removeItem(at: video) }
+		if let cached { try? FileManager.default.removeItem(at: cached) }
 	}
 
 	private func show(in body: UIView) {
@@ -187,17 +190,16 @@ final class ViewerViewController: UIViewController {
 			return
 		}
 		Task { @MainActor in
-			guard let (data, status, _) = try? await fetch(item.name), status == 200 else { return ended(in: body) }
-			if item.kind == "pdf", let pdf = PDFDocument(data: data) {
+			// a file of its own in the caches, written as it comes and deleted when the viewer closes
+			let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension((item.name as NSString).pathExtension)
+			guard (try? await download(item.name, file)) == 200 else { return ended(in: body) }
+			cached = file
+			if item.kind == "pdf", let pdf = PDFDocument(url: file) {
 				let view = PDFView()
 				view.autoScales = true
 				view.document = pdf
 				return Look.pin(view, in: body)
 			}
-			// a video plays from a file of its own in the caches, deleted when the viewer closes
-			let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension((item.name as NSString).pathExtension)
-			guard (try? data.write(to: file)) != nil else { return ended(in: body) }
-			video = file
 			let player = AVPlayerViewController()
 			player.player = AVPlayer(url: file)
 			addChild(player)

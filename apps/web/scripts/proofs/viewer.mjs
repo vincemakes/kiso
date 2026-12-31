@@ -1,6 +1,7 @@
 // Kiso for iPhone's viewer (ADR-0074 § 9): only a paired phone's session gets a ticket, for a page, a PDF or a video inside the Work's
 // folder; the ticket serves that file's folder to that session alone, with the previews' refusals and ranges, and never redirects.
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { launch, scratch, checker } from "./lib.mjs";
 
@@ -17,12 +18,18 @@ const page = cookieOf(await post("/auth/connect", { code }));
 const { pair } = await (await post("/desk/devices", { phone: true }, page)).json();
 const { c } = JSON.parse(Buffer.from(pair.split(" ")[1], "base64url").toString());
 const paired = await (await post("/auth/device", { name: "Test iPhone", keyId: "k".repeat(22), noticeKey: Buffer.alloc(32).toString("base64url"), code: c })).json();
+const pairPhone = async (name) => {
+	const { pair } = await (await post("/desk/devices", { phone: true }, page)).json();
+	const { c } = JSON.parse(Buffer.from(pair.split(" ")[1], "base64url").toString());
+	const p = await (await post("/auth/device", { name, keyId: randomBytes(16).toString("base64url"), noticeKey: Buffer.alloc(32).toString("base64url"), code: c })).json();
+	return { id: p.deviceId, cookie: cookieOf(await post("/auth/device-session", { deviceId: p.deviceId, deviceSecret: p.deviceSecret })) };
+};
 const phone = cookieOf(await post("/auth/device-session", { deviceId: paired.deviceId, deviceSecret: paired.deviceSecret }));
 
 const browser = await post("/desk/device-viewer", { path: "site/index.html" }, page);
 const got = await post("/desk/device-viewer", { path: "site/index.html" }, phone), { ticket, name, kind } = await got.json();
 const md = await post("/desk/device-viewer", { path: "notes.md" }, phone), out = await post("/desk/device-viewer", { path: join(outside, "secret.txt") }, phone);
-check(browser.status === 401 && got.status === 200 && ticket.length === 22 && name === "index.html" && kind === "page" && md.status === 400 && out.status >= 400, `a ticket only for a phone's session, for a page, a PDF or a video inside the folder (browser ${browser.status}, phone ${got.status} ${kind}, .md ${md.status}, outside ${out.status})`);
+check(browser.status === 401 && got.status === 200 && ticket.length === 22 && name === "index.html" && kind === "page" && md.status === 400 && out.status >= 400, `a ticket only for a phone's session, for a page, a PDF, a video or a sound inside the folder (browser ${browser.status}, phone ${got.status} ${kind}, .md ${md.status}, outside ${out.status})`);
 
 const get = (rel, headers = phone, t = ticket) => fetch(`${host.origin}/desk/viewer/${t}/${rel}`, { headers, redirect: "manual" });
 const [file, css, other, unknown] = [await get("index.html"), await get("css/a.css"), await get("index.html", page), await get("index.html", phone, "x".repeat(22))];
@@ -32,6 +39,13 @@ check(refused.join() === "403,403,403,403,403,404", `the previews' refusals hold
 const v = (await (await post("/desk/device-viewer", { path: "site/clip.mp4" }, phone)).json()).ticket;
 const part = await get("clip.mp4", { ...phone, range: "bytes=2-5" }, v);
 check(part.status === 206 && part.headers.get("content-range") === "bytes 2-5/10" && (await part.text()) === "2345", `a video is served by ranges (${part.status} ${part.headers.get("content-range")})`);
+// another phone never reads this one's ticket; a phone signed out on the computer reads none, its own included
+const second = await pairPhone("Second iPhone"), third = await pairPhone("Third iPhone");
+const thirds = (await (await post("/desk/device-viewer", { path: "site/index.html" }, third.cookie)).json()).ticket;
+const byOther = await get("index.html", second.cookie);
+const signedOut = await post("/desk/devices", { revoke: third.id }, page);
+const [revoked, revokedAsk] = [await get("index.html", third.cookie, thirds), await post("/desk/device-viewer", { path: "site/index.html" }, third.cookie)];
+check(byOther.status === 404 && signedOut.status === 200 && [401, 404].includes(revoked.status) && revokedAsk.status === 401, `a second phone's session gets 404 for the first one's ticket (${byOther.status}); a revoked phone's ticket gives ${revoked.status}, and a new one ${revokedAsk.status}`);
 const all = [file, css, other, unknown, part];
 check(all.every((r) => r.headers.get("location") === null && r.status < 300 || r.status >= 400), "nothing redirects");
 host.child.kill();

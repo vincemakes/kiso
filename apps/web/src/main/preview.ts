@@ -130,7 +130,7 @@ function serveFile(req: IncomingMessage, res: ServerResponse, root: string, rel:
 	createReadStream(real, { start: first, end: last }).pipe(res);
 }
 
-const VIEWED: Readonly<Record<string, ViewerReply["kind"]>> = { ".html": "page", ".htm": "page", ".pdf": "pdf", ".mp4": "video", ".mov": "video", ".m4v": "video" };
+const VIEWED: Readonly<Record<string, ViewerReply["kind"]>> = { ".html": "page", ".htm": "page", ".pdf": "pdf", ".mp4": "video", ".mov": "video", ".m4v": "video", ".mp3": "audio", ".wav": "audio", ".m4a": "audio" };
 
 /** A phone's viewer ticket (ADR-0074 § 9): one previewed folder, for the device session that asked, until ten minutes unused. */
 interface Ticket {
@@ -170,7 +170,7 @@ export class Previews {
 			return { status: e instanceof Refusal ? e.status : 404, body: { error: e instanceof Refusal ? e.message : "no such file" } };
 		}
 		const kind = VIEWED[extname(entry).toLowerCase()];
-		if (kind === undefined || !statSync(entry).isFile()) return { status: 400, body: { error: "not a page, a PDF or a video" } };
+		if (kind === undefined || !statSync(entry).isFile()) return { status: 400, body: { error: "not a page, a PDF, a video or a sound" } };
 		const now = Date.now();
 		for (const [id, t] of this.#tickets) if (now - t.at > IDLE_MS) this.#tickets.delete(id);
 		const ticket = randomBytes(16).toString("base64url");

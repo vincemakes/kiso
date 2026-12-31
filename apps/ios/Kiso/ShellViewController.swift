@@ -208,11 +208,12 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	/// this phone's session; the mode chosen there to leave it goes back to the page as a `kiso-viewed` event.
 	private func view(_ body: [String: Any]) {
 		guard let ticket = body["ticket"] as? String, ticket.count == 22, let name = body["name"] as? String, let kind = body["kind"] as? String,
-		      ["page", "pdf", "video"].contains(kind), let origin, let cookie, presentedViewController == nil else { return }
+		      ["page", "pdf", "video", "audio"].contains(kind), let origin, let cookie, presentedViewController == nil else { return }
 		let modes = (body["modes"] as? [[String]] ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
 		let item = ViewerViewController.Item(ticket: ticket, name: name, kind: kind, modes: modes.isEmpty ? [(kind, name)] : modes)
 		let host = Phone.shared.host
-		present(ViewerViewController(item, fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: ticket, rel: rel) }) { [weak self] mode in
+		present(ViewerViewController(item, fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: ticket, rel: rel) },
+		                             download: { rel, file in try await host.viewerDownload(origin: origin, cookie: cookie, ticket: ticket, rel: rel, to: file) }) { [weak self] mode in
 			let quoted = String(data: (try? JSONEncoder().encode(mode)) ?? Data(), encoding: .utf8) ?? "\"\""
 			self?.web.evaluateJavaScript("dispatchEvent(new CustomEvent('kiso-viewed', { detail: \(quoted) }))")
 		}, animated: true)

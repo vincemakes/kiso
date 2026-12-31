@@ -137,6 +137,30 @@ final class ViewerTests: XCTestCase {
 		}
 	}
 
+	/// The policy is the desktop preview's own, word for word, and under it a page still loads its own files: a style, a picture, a
+	/// script and a fetch.
+	func testUnderTheDesktopPreviewsPolicyAPageLoadsItsOwnFiles() async throws {
+		XCTAssertEqual(ViewerFiles.sandbox, "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' https: data: blob:; connect-src 'self' https:; form-action 'self'")
+		let asked = Locked()
+		let page = "<link rel=stylesheet href='css/a.css'><img src='b.png'><script src='c.js'></script><script>fetch('d.json')</script>"
+		let files = ViewerFiles { rel in
+			asked.add(rel)
+			return rel == "index.html" ? (Data(page.utf8), 200, "text/html") : (Data(), 200, rel.hasSuffix(".css") ? "text/css" : rel.hasSuffix(".js") ? "text/javascript" : "application/octet-stream")
+		}
+		let navigation = ViewerNavigation()
+		let web = Viewer.pageView(files: files, navigation: navigation)
+		web.load(URLRequest(url: URL(string: "kiso-view://file/index.html")!))
+		try await settle(web)
+		XCTAssertEqual(Set(asked.all), ["index.html", "css/a.css", "b.png", "c.js", "d.json"])
+	}
+
+	final class Locked: @unchecked Sendable {
+		private let lock = NSLock()
+		private var items: [String] = []
+		func add(_ s: String) { lock.withLock { items.append(s) } }
+		var all: [String] { lock.withLock { items } }
+	}
+
 	func testTheViewerKeepsAPageToItsOwnFiles() {
 		XCTAssertEqual(Viewer.decide(URL(string: "kiso-view://file/b.html"), mainFrame: true, tapped: true), .allow)
 		XCTAssertEqual(Viewer.decide(URL(string: "https://example.com/"), mainFrame: true, tapped: true), .safari)
