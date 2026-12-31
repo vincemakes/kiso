@@ -163,6 +163,14 @@ test("main tells the helper a step was asked (its row is checked) and which butt
 	assert.equal("default_button" in w.helper.calls.at(-1), true, "Return: the button it was judged by");
 });
 
+test("a menu item not there: the menu's own names between the app's marks (should 15, words for the owner)", async () => {
+	const w = wired({ answers: { menu: () => ({ ok: false, error: "NO_TARGET", why: "no_menu_item", item: "Export", menu_items: [{ name: "Export\u2026", enabled: true }, { name: "Print\u2026", enabled: false }] }) } });
+	await w.step({ action: "open", app: "Numbers" });
+	const r = (await w.step({ page: "a7", snapshot: "s-1", action: "menu", path: ["File", "Export"] })).result.content;
+	assert.match(r, /^Nothing was done: the menu has no such item\.\nThe menu:\n/);
+	assert.ok(r.includes('"Export\u2026"') && r.includes('"Print\u2026" (off)'), r);
+});
+
 test("a stop or an end while an open is under way ends it: no look puts the marks back, an ended conversation is granted nothing (fresh review, should 10)", async () => {
 	const calls = (w) => w.helper.calls.map((c) => c.call);
 	let w = wired({ answers: { grant: (r) => (w.use.end("w"), { ok: true, level: r.level }) } });
@@ -330,6 +338,18 @@ test("an app that does not run is judged from its bundle before it is asked or s
 	assert.deepEqual(w.helper.calls.find((c) => c.call === "judge"), { call: "judge", name: "Safari" }, "the helper's keys only: no `proof`");
 	assert.match(said({ ok: true, effect: "opened", came_up: { apps: [{ name: "Preview\n" }], windows: 1, followed: false } }).text, /It brought up Preview, which Kiso uses only once allowed/);
 	assert.equal(said({ ok: false, error: "NOT_BUILT", why: "events_not_proven" }).text, "Nothing was done: Kiso does not send that yet.");
+	// in front, the person's focus (critique 4, S12, the owner's words to approve): its own words, never "not yet", which invites a retry;
+	// only that cause: by index, a refusal's cause is the one it must not say (use_element), so the rest keep the why's words
+	assert.equal(said({ ok: false, error: "REFUSED", why: "events_not_proven", cause: "front_focused", result: "not_sent" }).text, "Nothing was done: the person is using this app now. Wait until they switch away, or ask them to do this step.");
+	assert.equal(said({ ok: false, error: "REFUSED", why: "events_not_proven", cause: "use_element", element_index: 3 }).text, "Nothing was done: Kiso does not send that yet (e3).");
+	// a menu whose command would go to another of the app's windows (must 1): said as it is, and what helps
+	assert.equal(said({ ok: false, error: "REFUSED", why: "LOOK_FIRST", cause: "other_window", result: "not_sent" }).text, "Nothing was done: the app's menus act on another of its windows now. Click into this window first.");
+	// a text typed in part (should 9): never "Nothing was done", which a model believes and types it all again
+	const part = said({ ok: false, error: "STOPPED", result: "partial", why: "stopped", confirmed: 64, maybe_in: 0, of: 500, message: "64 of 500 characters went in before the typing stopped." });
+	assert.equal(part.text, "64 of 500 characters went in before the typing stopped. Look at the field, then type only what is missing.");
+	assert.equal(part.error, "failed");
+	// no such item (should 15): the menu's own names, 30 at most, between the app's marks, so the model names one rather than guesses
+	assert.equal(said({ ok: false, error: "NO_TARGET", why: "no_menu_item", item: "Export" }).text, "Nothing was done: the menu has no such item.");
 	assert.equal(said({ ok: false, error: "REFUSED", why: "menu_open" }).text, "Nothing was done: the app already shows a menu, perhaps the person's: nothing was sent.");
 });
 

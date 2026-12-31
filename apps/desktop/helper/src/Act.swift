@@ -123,7 +123,7 @@ enum Act {
 				opened.append(here)
 				items = children(here)
 			}
-			guard let at = items.firstIndex(where: { name($0) == title }) else { return fail("NO_TARGET", ["why": "no_menu_item", "item": title]) }
+			guard let at = items.firstIndex(where: { name($0) == title }) else { return fail("NO_TARGET", ["why": "no_menu_item", "item": title, "menu_items": items.prefix(30).map { ["name": name($0), "enabled": AX.get($0, kAXEnabledAttribute).0 as? Bool != false] }]) }
 			if depth == 0 { barIndex = at }
 			if let why = menuRefusal(barIndex: barIndex, depth: depth, hasMenu: hasMenu(items[at])) { return fail("REFUSED", ["why": why]) }
 			here = items[at]

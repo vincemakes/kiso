@@ -267,7 +267,7 @@ final class Helper {
 			if let e, e != .cannotComplete || elements.isEmpty { return err(e == .cannotComplete ? "APP_NOT_RESPONDING" : AX.code(e)) }
 			if elements.isEmpty { return permissionGone() ?? err("CANNOT_READ", ["message": "The window has no readable controls."]) }
 			var out: [String: Any] = ["ok": true, "page": id, "elements": elements.count, "rows": Look.rows(elements), "partial": e != nil, "truncated": truncated]
-			if truncated { out["truncated_why"] = "The window has more than \(Look.most) controls: those on screen were read first." }
+			if truncated { out["truncated_why"] = "The window has more than \(Look.most) controls: the first \(Look.most) in the window's own order were read, so some on screen may be missing." }
 			if picture && e != nil { out["picture"] = ["error": "CANNOT_CAPTURE", "why": "partial_look"] }
 			else if picture {
 				switch pictured(page, elements, budget) {

@@ -1072,6 +1072,9 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(point, /if call != "at", !pause\(\) \{[^\n]*person_active[^\n]*\}\n\t\tlet window = frame\(page\.window\)/, "the wait before the window's frame, what covers it and the pixels");
 	assert.match(point, /static func post\([^\n]*\n\t\tif personActive\(\) \{ return Act\.fail\("REFUSED", \["why": "person_active"/, "in post, a plain refusal");
 	assert.equal((point.match(/pause\(\)/g) ?? []).length, 1, "one wait only");
+	// the menu's names when an item is not there, 30 at most (should 15); a long window says what was read, not "on screen first" (should 13)
+	assert.match(act, /"why": "no_menu_item", "item": title, "menu_items": items\.prefix\(30\)\.map \{ \["name": name\(\$0\), "enabled": AX\.get\(\$0, kAXEnabledAttribute\)\.0 as\? Bool != false\] \}/, "the menu's own names");
+	assert.match(calls, /controls: the first \\\(Look\.most\) in the window's own order were read, so some on screen may be missing\./, "what a long window's look read");
 	assert.match(calls, /Keys\.press\(held, key: key, mods: mods, window: page\.window, pid: page\.pid, gate: gate, mine: mine\)/, "and for press");
 	// a set marks the field only if Kiso took the focus or it was Kiso's already: behind, the person's own focus stays theirs, so a later
 	// type puts their selection back (N4; critique 5)
