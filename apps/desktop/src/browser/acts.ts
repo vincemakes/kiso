@@ -91,9 +91,9 @@ export async function kinds(page: WebContents, targets: ReadonlyMap<number, Targ
 	return new Map([...targets].map(([id, t]) => [id, { ...t, kind: found.get(id) ?? "" }] as const));
 }
 
-/** In the page's own terms, of the target: where its centre is, and whether a person could use it there. */
-const STATE = `function () {
-	const r = this.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, s = getComputedStyle(this);
+/** In the page's own terms, of the target: where its centre is (or the point `at`, "x y"), and whether a person could use it there. */
+const STATE = `function (at) {
+	const r = this.getBoundingClientRect(), [x, y] = at ? at.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2], s = getComputedStyle(this);
 	const root = this.getRootNode(), hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
 	const on = hit !== null && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
@@ -121,6 +121,7 @@ const SELECT = `function () { this.focus(); if (this.select) this.select(); else
 const SET = `function (v) { this.focus(); if (this.tagName === "SELECT") v = [...this.options].find((o) => o.label.trim() === v.trim() || o.value === v).value; Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), "value").set.call(this, v); for (const t of ["input", "change"]) this.dispatchEvent(new Event(t, { bubbles: true })); }`;
 const VALUE = `function () { return this.isContentEditable ? this.innerText : this.tagName === "SELECT" ? [this.selectedOptions[0]?.label ?? "", this.value] : this.value; }`;
 
+type Point = { readonly x: number; readonly y: number };
 type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string, boolean?])[] };
 
 const stale = (why: string): BrowserReply => ({ text: `STALE_SNAPSHOT: ${why} Nothing was done. Look again, and act on the new snapshot.`, error: "refused" });
@@ -205,10 +206,12 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const hovering = call.act === "click" && node !== undefined && where !== undefined;
 	const barred = hovering ? undefined : await judge?.(where === undefined ? undefined : `${where.x} ${where.y}`);
 	if (barred !== undefined) return barred;
-	const hovered = async (): Promise<BrowserReply | undefined> => {
-		const now = await on<Where>(page, node!, STATE);
-		if (now === undefined || !now.on || Math.abs(now.x - point.x) >= 1 || Math.abs(now.y - point.y) >= 1) return notActionable(`${call.target} is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again.`);
-		return judge?.(`${point.x} ${point.y}`);
+	// what is under the point pressed must be the target, whatever the hover did to it (a lift, a growth); one that left the point is
+	// placed once more, at its new centre, and hovered and judged there: the point to go to next is the answer
+	const hovered = async (at: Point, first: boolean): Promise<BrowserReply | Point | undefined> => {
+		if ((await on<Where>(page, node!, STATE, `${at.x} ${at.y}`))?.on === true) return judge?.(`${at.x} ${at.y}`);
+		const again = first ? await placed(page, node!, true) : undefined;
+		return again !== undefined && !again.moving && again.shown && again.on ? { x: again.x, y: again.y } : notActionable(`${call.target} is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again.`);
 	};
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
@@ -264,10 +267,10 @@ export async function on<T>(page: WebContents, node: number, fn: string, arg?: s
 }
 
 /** The input, each part only while the model still has the page (`still`); a button or a key that went down always comes up. */
-async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>, hovered?: () => Promise<BrowserReply | undefined>): Promise<BrowserReply | undefined> {
+async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>, hovered?: (at: Point, first: boolean) => Promise<BrowserReply | Point | undefined>): Promise<BrowserReply | undefined> {
 	// at the size the page is drawn now, read at each input: it may be moved between the windows in the middle of an action (live.ts)
-	const input = (method: string, params: object): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, "x" in params ? { ...params, x: at.x * size.scale, y: at.y * size.scale } : params));
-	const { x, y } = at;
+	const input = (method: string, params: { readonly [k: string]: unknown; readonly x?: number; readonly y?: number }): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, params.x !== undefined && params.y !== undefined ? { ...params, x: params.x * size.scale, y: params.y * size.scale } : params));
+	let { x, y } = at;
 	const pair = async (down: () => Promise<unknown>, up: () => Promise<unknown>): Promise<void> => {
 		still();
 		try {
@@ -278,9 +281,13 @@ async function send(page: WebContents, action: Act, at: { x: number; y: number }
 	};
 	if (action === "click") {
 		still();
-		await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
-		const no = await hovered?.();
-		if (no !== undefined) return no;
+		for (let first = true; ; first = false) {
+			await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+			const next = await hovered?.({ x, y }, first);
+			if (next === undefined) break;
+			if ("text" in next) return next;
+			({ x, y } = next);
+		}
 		const mouse = (type: string) => () => input("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
 		await pair(mouse("mousePressed"), mouse("mouseReleased"));
 	} else if (action === "scroll") (still(), await input("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: call.by }));
