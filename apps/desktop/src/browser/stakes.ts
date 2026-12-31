@@ -90,8 +90,11 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 	if (pays !== undefined && !plainLink) return { never: `${inField ? "Enter here presses a submit that" : "its name"} says "${pays}", which pays or moves money` };
 	if (form !== null && (inField || facts.submits) && facts.card) return { never: "it sends a form with a card field, which may pay" };
 	if (enter && mods !== "") return { ask: `${step.key} may send what is written` };
-	const away = form !== null && siteOf(form.action) !== host;
-	if (form !== null && (inField || facts.submits) && (form.method !== "get" || away)) return { ask: away ? `it sends a form to ${siteOf(form.action) ?? form.action}, another host` : "it sends a form" };
+	const site = form !== null ? siteOf(form.action) : null, away = form !== null && site !== host;
+	// an address that is no site's (mailto:, data:) is the page's to write: only its kind is said
+	const kind = /^[a-z][a-z0-9+.-]*:/i.exec(form?.action ?? "")?.[0].toLowerCase();
+	const to = site !== null ? `${site}, another host` : `${kind !== undefined ? `a ${kind}` : "an"} address, which is no site`;
+	if (form !== null && (inField || facts.submits) && (form.method !== "get" || away)) return { ask: away ? `it sends a form to ${to}` : "it sends a form" };
 	if (inField && !facts.search && (form === null || facts.multi || facts.sends === "")) return { ask: form === null ? "Enter in a field outside a form may send what is written" : facts.multi ? "Enter in a box of several lines may send what is written" : "Enter here may send its form, which has no named button" };
 	const word = (pays !== undefined ? [pays] : WORDS.exec(name))?.[0];
 	return word !== undefined ? { ask: `${inField ? "Enter here presses a submit that" : "its name"} says "${word}"` } : {};
