@@ -762,6 +762,16 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font", "Manage Subscription", "Subscription", "Subscribed", "Renewal Date", "\u7ba1\u7406\u8ba2\u9605", "\u8ba2\u9605\u8be6\u60c5"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
+test("set on a checkbox or a radio button is judged as a click on it, which is what it does (third reading, S4)", () => {
+	const box = (role, label) => ({ element_index: 1, role, label, value: "0", password: false, enabled: true });
+	for (const role of ["AXCheckBox", "AXRadioButton"]) {
+		assert.match(risk({ action: "set", target: "e1", text: "1" }, box(role, "Share with everyone"), true).ask ?? "", /its name says "Share"/, `${role}: as a click asks`);
+		assert.deepEqual(risk({ action: "set", target: "e1", text: "1" }, box(role, "Bold"), true), {}, `${role}: as a click does not`);
+		assert.match(risk({ action: "set", target: "e1", text: "1" }, box(role, "Remember"), true, undefined, "Delete the sheet Drafts?").ask ?? "", /^the sheet it is in/, `${role}: a sheet's words count as for a click`);
+	}
+	assert.deepEqual(risk({ action: "set", target: "e1", text: "Share with everyone" }, box("AXTextField", "Note"), true), {}, "a field's text is still typing");
+});
+
 test("an app that shows neither English nor Chinese: every step judged by a name asks, and says why; the app's own language decides", async () => {
 	const why = "Kiso reads only English and Chinese names, and this app shows another language";
 	const french = wired({ answers: { open: () => ({ ok: true, page: 7, window_id: 41, language: "fr" }) } });

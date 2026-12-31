@@ -27,6 +27,7 @@ const HARMLESS = /^(tab|shift\+tab|escape|up|down|left|right|home|end|pageup|pag
 export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefined, copy: boolean, button?: Row, dialog?: string | null, foreign = false): { ask?: string; never?: string } {
 	const action = String(input["action"]);
 	if (action === "scroll") return {};
+	if (action === "set" && /^AX(CheckBox|RadioButton)$/.test(row?.role ?? "")) return risk({ action: "click" }, row, copy, button, dialog, foreign); // it switches as a click does (S4)
 	if (action === "press") {
 		const key = keyName(String(input["key"] ?? "")), field = FIELD.test(row?.role ?? "");
 		// Space presses what has the focus, except in a field; Return the window's default button, except in a box of lines
