@@ -109,8 +109,14 @@ enum ContextMenu {
 		return top?[kCGWindowOwnerPID as String] as? Int32 == pid
 	}
 	/// The person pressed a key or a button since then.
-	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown]) -> Bool {
-		types.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < Date().timeIntervalSince(since) }
+	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown], last: (CGEventType) -> Double = { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }) -> Bool {
+		types.contains { last($0) < Date().timeIntervalSince(since) }
+	}
+	/// After the closing: the person's key or button since the ask may have gone where the menu was (the lab: a letter landed in a
+	/// Numbers cell as the menu closed), so an answer that was sent never reads as plain done, nor as nothing chosen.
+	static func after(_ out: [String: Any], since: Date, sent: Bool, last: (CGEventType) -> Double = { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }) -> [String: Any] {
+		guard sent, out["result"] as? String != "uncertain", acted(since: since, last: last) else { return out }
+		return out.merging(["ok": false, "error": "UNCERTAIN", "result": "uncertain", "why": "person_active"]) { $1 }
 	}
 
 	/// The menu `ask` was for, closed by its owner, read back closed by its window: true when none stands. One that may be the person's
@@ -173,10 +179,10 @@ enum ContextMenu {
 		// whatever the act answered, once anything was sent: a menu may come all the same, and is read and closed (nothing pressed)
 		let menu = gate.sent ? settle(pid: pid, ask: ask, item: ok ? item : nil, route: out["route"] as? String ?? "event_to_pid", gate: gate, opened: since, from: from, stand: stand, keep: ok ? keep : nil) : nil
 		// its items died with the menu: once more under the same check, the item pressed while the menu stands
-		if menu?["why"] as? String == "item_dead" { return reread(opening(pid, conversation: conversation, item: item, gate: gate, from: from, act), menu) }
+		if menu?["why"] as? String == "item_dead" { return after(reread(opening(pid, conversation: conversation, item: item, gate: gate, from: from, act), menu), since: ask.since, sent: gate.sent) }
 		if menu == nil { close(pid, ask) }
 		if menu?["menu_window"] as? Bool == false { watch(pid, ask, within: 2, unread: true) }   // no menu yet: one that comes late is closed
-		return menu.map { $0["why"] as? String == "menu_unseen" && $0["menu_window"] as? Bool != true && item == nil && !right || !ok && $0["menu_closed"] as? Bool != false ? out : $0 } ?? out
+		return after(menu.map { $0["why"] as? String == "menu_unseen" && $0["menu_window"] as? Bool != true && item == nil && !right || !ok && $0["menu_closed"] as? Bool != false ? out : $0 } ?? out, since: ask.since, sent: gate.sent)
 	}
 	/// A pop-up in a web page, under the same check: no menu window within a moment, it was the page's own menu, and the act's answer
 	/// stands. A window is a <select>'s: pressed once more while it stands (it opens again otherwise), which closes it where a cancel
@@ -188,14 +194,13 @@ enum ContextMenu {
 		guard gate.sent, AX.reads(0.3, { standsOpen(pid, before: ask.before) }) else {
 			close(pid, ask)
 			if gate.sent { watch(pid, ask, within: 2, unread: true) }   // one that comes late is closed
-			return out
+			return after(out, since: ask.since, sent: gate.sent)
 		}
 		found()
 		if standsOpen(pid, before: ask.before) { _ = AXUIElementPerformAction(control, kAXPressAction as CFString) }
 		_ = AX.reads(0.5) { !standsOpen(pid, before: ask.before) }
 		let closed = close(pid, ask)
-		if acted(since: ask.since) { return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active", "menu_closed": closed]) }   // their key may have chosen
-		return Act.fail("NO_ROUTE", ["why": "events_not_proven", "menu_closed": closed])
+		return after(Act.fail("NO_ROUTE", ["why": "events_not_proven", "menu_closed": closed]), since: ask.since, sent: true)   // their key may have chosen
 	}
 	/// The second opening's answer as it is, unless nothing was sent or no menu came and none stands: then the first reading, nothing chosen.
 	static func reread(_ again: [String: Any], _ first: [String: Any]?) -> [String: Any] {

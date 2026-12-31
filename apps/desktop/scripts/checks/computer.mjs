@@ -890,6 +890,14 @@ let firstRead: [String: Any] = ["why": "item_dead", "route": "ax_press", "menu_i
 let reread = { (a: [String: Any]) -> String in let o = ContextMenu.reread(a, firstRead); return "\\(o["effect"] ?? o["error"] ?? "")/\\(o["why"] ?? "")" }
 expect(reread(Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"])) == "menu_read/person_active" && reread(ContextMenu.busy(-1) ?? Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent"])).hasPrefix("menu_read") && reread(Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_unseen", "menu_window": false, "menu_closed": true])) == "menu_read/menu_unseen", "refused before anything was sent, or no menu came: read, nothing chosen")
 expect(reread(Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_unseen", "menu_window": true, "menu_closed": false])) == "UNCERTAIN/menu_unseen" && reread(Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_open", "menu_closed": false])) == "UNCERTAIN/menu_open" && reread(Act.fail("UNCERTAIN", ["result": "uncertain", "cause": "APP_NOT_RESPONDING"])) == "UNCERTAIN/" && reread(Act.fail("CANCELLED", ["result": "uncertain"])) == "CANCELLED/" && reread(Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active"])) == "UNCERTAIN/person_active" && reread(["ok": true, "effect": "menu_item_chosen"]) == "menu_item_chosen/", "a menu that stands, a press that timed out, a stop, one perhaps the person's, a choice: passed as they are")
+// after the closing, a key by the person since the ask, by an injected time (the lab, 2027-01-01: a letter landed in a Numbers cell as
+// the menu closed, and the answer was plain ok): never plain done, nor nothing chosen; uncertain, with what was chosen
+let ago = Date().addingTimeInterval(-1), chose: [String: Any] = ["ok": true, "effect": "menu_item_chosen", "item": "Large", "menu_closed": true]
+expect(ContextMenu.acted(since: ago, last: { _ in 0.5 }) && !ContextMenu.acted(since: ago, last: { _ in 2 }), "a key half a second ago is since the ask a second ago; one two seconds ago is not")
+let keyed = ContextMenu.after(chose, since: ago, sent: true, last: { _ in 0.5 })
+expect(keyed["ok"] as? Bool == false && keyed["result"] as? String == "uncertain" && keyed["why"] as? String == "person_active" && keyed["item"] as? String == "Large" && keyed["effect"] as? String == "menu_item_chosen", "the item pressed and the menu closed, then their key: uncertain, with what was chosen")
+expect(ContextMenu.after(chose, since: ago, sent: true, last: { _ in 2 })["ok"] as? Bool == true && ContextMenu.after(chose, since: ago, sent: false, last: { _ in 0.5 })["ok"] as? Bool == true, "no key since, or nothing sent: as it was")
+expect(ContextMenu.after(["ok": true, "effect": "menu_read"], since: ago, sent: true, last: { _ in 0.5 })["result"] as? String == "uncertain" && ContextMenu.after(Act.fail("NO_ROUTE", ["why": "events_not_proven", "menu_closed": true]), since: ago, sent: true, last: { _ in 0.1 })["why"] as? String == "person_active", "nothing chosen, or a <select> closed again: uncertain too")
 // a watch never takes over an app another act holds (S1): it registers only where none is
 let watchAsk = ContextMenu.Ask(conversation: "b", before: [], front: false, since: Date())
 ContextMenu.asked(99, conversation: "a")
@@ -1001,7 +1009,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 128 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 132 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1140,7 +1148,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(point, /guard let back = borrow \? Behind\.borrow\(pid: pid\) : \{\} else \{/, "borrowed only where asked");
 	assert.match(menus, /if stand, !gate\.isCancelled, let item, let hit \{\n\t\t\tvar out = press\(hit\.element, item: item, route: route, gate: nil\)\n\t\t\tout\["menu_open_ms"\] = ms; out\["menu_closed"\] = close\(pid, ask\)/, "pressed while the menu stands, as soon as it is read, then closed");
 	assert.match(menus, /keep\?\(\[\]\)[^\n]*\n\t\t\treturn \["ok": false, "why": "item_dead"/, "items that die with the menu: kept as such, and opened once more");
-	assert.match(menus, /if menu\?\["why"\] as\? String == "item_dead" \{ return reread\(opening\(pid, conversation: conversation, item: item, gate: gate, from: from, act\), menu\) \}/, "once more, under the same check, pressed while it stands");
+	assert.match(menus, /if menu\?\["why"\] as\? String == "item_dead" \{ return after\(reread\(opening\(pid, conversation: conversation, item: item, gate: gate, from: from, act\), menu\), since: ask\.since, sent: gate\.sent\) \}/, "once more, under the same check, pressed while it stands");
 	assert.match(menus, /if kept\.items\.isEmpty \{ return opening\(/, "a control whose items died: its next choice opens once, pressed while it stands");
 	assert.match(menus, /stand: false, gate: gate, from: held\.element, keep:/, "a pop-up the first time: read, closed, then pressed");
 	assert.match(menus, /&& item == nil && !right \|\| !ok && \$0\["menu_closed"\] as\? Bool != false \? out : \$0/, "no menu after a right click is said (menu_unseen); after a pop-up, or an act that failed, the act's own answer unless a menu stands");
@@ -1152,7 +1160,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /AX\.reads\(within, \{ gate\?\.sent != false && standsOpen\(pid, before: ask\.before\) \}\)/, "it acts only once the gate was sent and a new menu window stands");
 	assert.match(menus, /DispatchQueue\.global\(\)\.async \{\n\t\t\tdefer \{ unobserve\(heard, pid, CFRunLoopGetMain\(\)\) \}/, "and stops hearing when the watch ends, on every path");
 	assert.match(menus, /"menu_closed": \$0, "menu_window": standsOpen\(pid\)\]\)/, "the person's answer says whether a menu window stands, so a late one is still watched for (S1)");
-	assert.match(menus, /let closed = close\(pid, ask\)\n\t\tif acted\(since: ask\.since\) \{ return Act\.fail\("UNCERTAIN", \["result": "uncertain", "why": "person_active", "menu_closed": closed\]\) \}[^\n]*\n\t\treturn Act\.fail\("NO_ROUTE"/, "a <select>: the person's key or button since the opening, never nothing done (S2)");
+	assert.match(menus, /return after\(menu\.map \{[^\n]*\} \?\? out, since: ask\.since, sent: gate\.sent\)\n\t\}/, "every opening's answer, both forms, goes through after()");
+	assert.match(menus, /item_dead" \{ return after\(reread\(/, "the second opening's too");
 	assert.match(menus, /clicked: acted\(since: a\.since, \[\.leftMouseDown, \.rightMouseDown\]\) && under\(pid\)/, "a click counts as the person's only in this app: the topmost window under the pointer is its");
 	assert.match(menus, /guard standsOpen\(pid, before: ask\.before\) \|\| ask\.before\.isEmpty && find\(pid\) != nil else \{ return true \}\n\t\tguard mine else \{ return false \}/, "a menu left as the person's is never said closed");
 	assert.match(menus, /return AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \} \|\| escape\(pid, before: ask\.before\)/, "closed is read from its window alone, not from an element that may outlive it (S1)");
@@ -1189,8 +1198,10 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /if web\(held\.element\) \{\n[^\n]*\n\t\t\tif req\["item"\] != nil \|\| page\.kept\.contains\(where: \{ CFEqual\(\$0\.control, held\.element\) \}\) \{ return Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "result": "not_sent"\]\) \}\n\t\t\treturn select\(page\.pid, held\.element, conversation: page\.conversation, gate: gate, found: \{ keep\(id, held\.element, \[\]\) \}, act\)/, "a pop-up in a web page: an item, or a <select> found before, refused unsent; else the window tells (S7)");
 	const select = menus.slice(menus.indexOf("static func select("), menus.indexOf("/// The second opening's answer"));
 	assert.match(select, /if let open = busy\(pid\) \{ return open \}\n\t\tif Point\.personActive\(quiet: 2\)[^\n]*\n\t\tlet ask = asked\(pid, conversation: conversation\), out = act\(\)/, "the same check: no menu standing, 2 s of quiet, registered");
-	assert.match(select, /guard gate\.sent, AX\.reads\(0\.3, \{ standsOpen\(pid, before: ask\.before\) \}\) else \{\n\t\t\tclose\(pid, ask\)\n[^\n]*watch\(pid, ask, within: 2, unread: true\)[^\n]*\n\t\t\treturn out/, "no window within a moment: the page's own menu, the act's answer; one that comes late is closed");
-	assert.match(select, /found\(\)\n\t\tif standsOpen\(pid, before: ask\.before\) \{ _ = AXUIElementPerformAction\(control, kAXPressAction as CFString\) \}\n\t\t_ = AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \}\n\t\tlet closed = close\(pid, ask\)\n[^\n]*\n\t\treturn Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "menu_closed": closed\]\)/, "a <select>: remembered, pressed again only while its window stands, Escape only after, refused with nothing chosen");
+	assert.match(select, /guard gate\.sent, AX\.reads\(0\.3, \{ standsOpen\(pid, before: ask\.before\) \}\) else \{\n\t\t\tclose\(pid, ask\)\n[^\n]*watch\(pid, ask, within: 2, unread: true\)[^\n]*\n\t\t\treturn after\(out, since: ask\.since, sent: gate\.sent\)/, "no window within a moment: the page's own menu, the act's answer; one that comes late is closed");
+	assert.match(select, /found\(\)\n\t\tif standsOpen\(pid, before: ask\.before\) \{ _ = AXUIElementPerformAction\(control, kAXPressAction as CFString\) \}\n\t\t_ = AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \}\n\t\tlet closed = close\(pid, ask\)\n\t\treturn after\(Act\.fail\("NO_ROUTE"/, "a <select>: remembered, pressed again only while its window stands, Escape only after, refused with nothing chosen");
+	assert.match(select, /return after\(out, since: ask\.since, sent: gate\.sent\)/, "a page's own menu: the act's answer through after()");
+	assert.match(select, /return after\(Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "menu_closed": closed\]\), since: ask\.since, sent: true\)/, "a <select> closed again: through after()");
 	assert.match(menus, /isMenu\(got\), AX\.get\(got, kAXRoleAttribute\)\.1 == \.success, standsOpen\(pid\) \{ return got \}/, "a notification's element counts only while a menu window stands (S1)");
 	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation\)/, "an opening asks for 2 s without input");
 	assert.match(calls, /ContextMenu\.keep = \{ \[weak self\] p, control, items in/, "kept on the page: gone with it, however it goes");
