@@ -2,74 +2,130 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <title>Kiso Computer Use</title>
-<!-- The permission guide's page (guide.ts): the card, or the step card beside System Settings, by its address. No preload. -->
+<!-- The permission guide's page (guide.ts): the card, or the step card beside System Settings, by its address. No preload.
+     Look A (the owner's choice, 2026-12-31): one header on every card, a two-part bar, the lit step on Kiso's gradient with a drawing. -->
 <style>
 *{box-sizing:border-box;margin:0}html,body{height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
-body{font:13px/1.45 -apple-system,"SF Pro Text",sans-serif;color:#1b1c20;--card:#fff;--soft:#f0f1f4;--mute:#62656f;--next:linear-gradient(#3b3d45,#1b1c20);--on-next:#fff;--dot:#d3d5dc;--now:#1b1c20}
-@media (prefers-color-scheme:dark){body{color:#f2f2f5;--card:#232428;--soft:#34353a;--mute:#a3a5ad;--next:linear-gradient(#fafafc,#dcdde2);--on-next:#1b1c20;--dot:#4a4c53;--now:#f2f2f5}}
+/* greys measured on their card: later steps and the note 4.5:1 at least, passed steps 3:1 at least, in both themes */
+body{font:13px/1.42 -apple-system,"SF Pro Text",sans-serif;-webkit-font-smoothing:antialiased;color:var(--ink);--c:#fcfcfe;--ink:#1b1c20;--later:#62656f;--passed:#868993;--line:rgba(22,26,38,.09);--tint:linear-gradient(100deg,rgba(106,155,246,.15),rgba(165,147,223,.13) 50%,rgba(247,154,108,.12));--draw:#fff;--bar:#e4e6ec;--row:#eceef3;--soft:#eef0f4;--next:linear-gradient(#3b3d45,#1b1c20);--on-next:#fff;--sh:0 0 0 .5px rgba(22,26,38,.12),0 10px 26px rgba(40,44,80,.16),0 2px 6px rgba(22,26,38,.07)}
+@media (prefers-color-scheme:dark){body{--c:#24252b;--ink:#f3f3f6;--later:#a3a6b0;--passed:#7e818b;--line:rgba(255,255,255,.09);--tint:linear-gradient(100deg,rgba(106,155,246,.20),rgba(165,147,223,.18) 50%,rgba(247,154,108,.15));--draw:#2f3037;--bar:#3b3d45;--row:#3d3e46;--soft:#34353b;--next:linear-gradient(#fafafc,#dcdde2);--on-next:#1b1c20;--sh:0 0 0 .5px rgba(255,255,255,.14),0 10px 26px rgba(0,0,0,.45)}}
 section{display:none;position:absolute;inset:0}body.card #card,body.steps #steps{display:block}
-#card .c{position:absolute;left:30px;top:30px;width:400px;min-height:330px;border-radius:24px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.12),0 8px 20px rgba(22,26,38,.16);text-align:center;padding:30px 34px}
-#card img{width:92px;height:92px}#card h2{font-size:19px;font-weight:600;margin:10px 0 8px}#card p{color:var(--mute);font-size:13.5px;line-height:1.55;white-space:pre-line}
-.btns{display:flex;gap:10px;justify-content:center;margin-top:24px}button{font:inherit;font-size:13.5px;border:0;padding:9px 20px;border-radius:12px;color:inherit;background:var(--soft);cursor:default}
+.k{border-radius:22px;background:var(--c);box-shadow:var(--sh)}
+.t{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:12px;color:var(--later)}.t img{width:18px;height:18px}.t span{margin-left:auto;font-variant-numeric:tabular-nums}
+h2{font-size:17px;font-weight:600;letter-spacing:-.01em;line-height:1.25;padding:12px 6px 0;overflow-wrap:anywhere;text-wrap:balance}
+#card .c{position:absolute;left:30px;right:30px;top:50%;transform:translateY(-50%);padding:18px 16px 16px}
+#card p{color:var(--later);font-size:13.5px;line-height:1.5;white-space:pre-line;padding:8px 6px 0}
+.go{display:flex;gap:10px;justify-content:flex-end;margin-top:22px}button{font:inherit;font-size:13.5px;border:0;padding:8px 18px;border-radius:12px;color:inherit;background:var(--soft);cursor:default}
 button.next{color:var(--on-next);background:var(--next)}button:focus-visible{outline:2px solid #2f6bff;outline-offset:2px}
-#steps .s{position:absolute;left:16px;right:16px;top:12px;border-radius:20px;background:var(--card);box-shadow:0 0 0 .5px rgba(22,26,38,.14),0 5px 14px rgba(22,26,38,.16);padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px}
-.top{display:flex;align-items:center;gap:9px}.top img{width:26px;height:26px}.top b{flex:1;font-size:13px;font-weight:600}.top span{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
-#page{font-size:15.5px;font-weight:600;line-height:1.3}.perms{display:flex;gap:6px;flex-wrap:wrap}.perms span{font-size:11.5px;padding:3px 9px 3px 7px;border-radius:20px;background:var(--soft);color:var(--mute);display:inline-flex;gap:5px;align-items:center}
-.perms span::before{content:"";width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--dot)}.perms span.ok{color:inherit}.perms span.ok::before{box-shadow:none;background:#22a45d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2 5.1 8.3 9 3.9' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
-ol{list-style:none;padding:0;display:flex;flex-direction:column;gap:2px}ol li{display:flex;gap:10px;padding:7px 8px;border-radius:11px;font-size:13px;line-height:1.4;text-wrap:pretty;transition:background .3s}
-ol li i{flex:none;width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--dot);display:grid;place-items:center;font:600 11px/1 -apple-system,sans-serif;font-style:normal;color:var(--mute)}
-ol li.now{background:var(--soft);font-weight:600}ol li.now i{box-shadow:none;background:var(--now);color:var(--card)}
-ol li.ok{color:var(--mute)}ol li.ok i{box-shadow:none;background:#22a45d;color:transparent;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2 5.1 8.3 9 3.9' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:13px;background-position:center;background-repeat:no-repeat}
-#hint{font-size:11.5px;color:var(--mute);line-height:1.4;padding:0 8px}#hint:empty,#aside[hidden]{display:none}
-#aside{border-radius:12px;padding:9px 11px;background:var(--soft);font-size:12.5px;line-height:1.4}#aside b{display:block;font-size:13px}#aside small{color:var(--mute)}
-.done ol,.done #hint{opacity:.55}.end ol,.end #hint{display:none}
+#steps .s{position:absolute;left:16px;right:16px;top:12px;overflow:hidden;transition:height .25s ease}#steps .in{padding:18px 16px 14px}
+.seg{display:flex;gap:5px;padding:12px 6px}.seg i{flex:1;height:3px;border-radius:3px;background:var(--bar);overflow:hidden}.seg b{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#6a9bf6,#a593df,#f79a6c);transition:width .4s ease}
+ol{list-style:none;padding:0}ol li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 11px;padding:7px 10px;border-radius:14px;text-wrap:pretty;overflow-wrap:anywhere}
+ol li>s{width:18px;height:18px;display:grid;place-items:center;margin-top:.5px}ol li>s::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--bar)}
+.known li{color:var(--later)}ol li.now{color:var(--ink);background:var(--tint);padding:11px 10px 12px;margin:3px 0;font-weight:500}
+ol li.now>s::before{width:10px;height:10px;background:linear-gradient(135deg,#6a9bf6,#a593df 50%,#f79a6c);box-shadow:0 0 0 4px rgba(165,147,223,.22)}
+ol li.ok{color:var(--passed);padding:5px 10px}ol li.ok .w{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ol li.ok>s::before{width:14px;height:14px;border-radius:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.4 5.9 10.2 11.2 4.2' fill='none' stroke='%2328a468' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+/* the drawing under the lit step: what Settings shows there, the control to press ringed; no word Settings does not have */
+.p{grid-column:2;margin-top:9px;border-radius:10px;background:var(--draw);box-shadow:0 0 0 .5px var(--line);padding:9px;font-size:11px;font-weight:400;color:var(--ink)}
+.x{height:14px;border-radius:5px;background:var(--row);margin-bottom:5px}.x+.x{width:72%}
+.keys{display:flex;gap:4px}.key{display:inline-grid;place-items:center;width:20px;height:18px;border-radius:5px;background:var(--row);font-size:14px;line-height:1}
+.hot{outline:1.5px solid #a593df;outline-offset:2px}
+.app{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;background:var(--row);min-width:0}.app img{width:16px;height:16px;flex:none}.app span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app .sw{flex:none;width:26px;height:15px;border-radius:9px;background:var(--bar);position:relative}.sw::after{content:"";position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff;box-shadow:0 0 1px rgba(0,0,0,.3)}
+.btns{display:flex;gap:10px;justify-content:space-between;align-items:center}.btns.stack{flex-direction:column;align-items:stretch;gap:6px}
+.b{padding:4px 7px;border-radius:7px;background:var(--row);font-size:10.5px;text-align:center;overflow-wrap:anywhere;min-height:22px}.b.off{color:var(--later)}.b.off:empty{min-width:64px}.b.red{background:#d93f45;color:#fff;flex:1}
+.touch svg{display:block;margin:auto}
+#hint{font-size:11.5px;color:var(--later);line-height:1.4;padding:9px 10px 0}#hint:empty,#aside[hidden]{display:none}
+#aside{margin:0 0 8px;border-radius:12px;padding:9px 11px;background:var(--soft);font-size:12.5px;line-height:1.4}#aside b{display:block;font-size:13px;font-weight:600}#aside small{color:var(--later);font-size:12.5px}
+.end ol,.end #hint{display:none}.end #page{display:none}
+.end #aside{order:-1;background:none;padding:12px 6px 0;margin:0}.end #aside b{font-size:17px;letter-spacing:-.01em;line-height:1.25}.end #aside small{display:block;font-size:13.5px;padding-top:6px}
+.end .in{display:flex;flex-direction:column}.end .t{order:-2}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <body>
-<section id="card" role="dialog" aria-labelledby="h" aria-describedby="p"><div class="c">
-	<img alt="Kiso" data-logo>
+<section id="card" role="dialog" aria-labelledby="h" aria-describedby="p"><div class="c k">
+	<div class="t"><img data-logo alt=""><b id="cname"></b></div>
 	<h2 id="h"></h2><p id="p"></p>
-	<div class="btns"><button id="later">Not now</button><button id="go" class="next">Continue</button></div>
+	<div class="go"><button id="later">Not now</button><button id="go" class="next">Continue</button></div>
 </div></section>
-<section id="steps" role="status" aria-live="polite"><div class="s">
-	<div class="top"><img data-logo alt=""><b id="name"></b><span id="count"></span></div>
-	<div id="page"></div>
-	<div class="perms"><span id="p-accessibility">Click and type</span><span id="p-screenRecording">See windows</span></div>
+<section id="steps" role="status" aria-live="polite"><div class="s k"><div class="in">
+	<div class="t"><img data-logo alt=""><b id="name"></b><span id="count"></span></div>
+	<h2 id="page"></h2>
+	<div class="seg" aria-hidden="true"><i id="part-accessibility"><b></b></i><i id="part-screenRecording"><b></b></i></div>
 	<div id="aside" hidden><b></b><small></small></div>
 	<ol id="list"></ol>
 	<div id="hint"></div>
-</div></section>
+</div></div></section>
 <script>
 const view = location.hash.slice(1), $ = (i) => document.getElementById(i);
 document.body.className = view;
 // what the person chose, said by the address alone, then the address set back
 const tell = (what) => { location.hash = what; location.hash = view; };
+let logo = "";
+const el = (tag, cls = "", text = null) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== null) e.textContent = text; return e; };
+const icon = () => { const i = el("img"); i.alt = ""; i.dataset.logo = ""; if (logo) i.src = logo; return i; };
+// Touch ID: a plain glyph of Kiso's own
+const FINGER = '<svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#e5636b" stroke-width="1.7" stroke-linecap="round"><path d="M8 13a10 10 0 0 1 18 0M6.5 20c0-7 3-11 10.5-11S27.5 13 27.5 20M11 25c-1-8 1-12 6-12s6 4 6 9M17 17c1 6 .5 9-1.5 12M14 18c.5 5 0 7-1 9M20 18c.5 5 0 8-1 10"/></svg>';
+// a step's drawing, from main's data (place.ts): its words are main's, set as text
+function drawing(d, name) {
+	const p = el("div", "p"), bars = (n) => { for (let i = 0; i < n; i++) p.append(el("div", "x")); };
+	p.setAttribute("aria-hidden", "true");
+	if (d.plus) {
+		bars(2);
+		const k = el("div", "keys");
+		k.append(el("span", "key hot", "+"), el("span", "key", "\u2212"));
+		p.append(k);
+	} else if (d.app) {
+		const r = el("div", d.app === "choose" ? "app hot" : "app");
+		r.append(icon(), el("span", "", name));
+		if (d.app === "switch") r.append(el("i", "sw hot"));
+		else bars(1);
+		p.append(r);
+	} else if (d.touch) (p.classList.add("touch"), (p.innerHTML = FINGER));
+	else if (d.press) {
+		if (d.red) bars(2);
+		const r = el("div", d.stack ? "btns stack" : "btns");
+		r.append(el("span", d.red ? "b red hot" : "b hot", d.press));
+		if (typeof d.beside === "string") r.append(el("span", "b off", d.beside));
+		p.append(r);
+	}
+	return p;
+}
+// the card's height follows its words, smoothly unless the person asked for less motion (the window is sized by guide.ts)
+const box = document.querySelector("#steps .s"), settle = () => { box.style.height = `${box.firstElementChild.offsetHeight}px`; };
+new ResizeObserver(settle).observe(box.firstElementChild);
 window.kiso = {
 	// the words are main's (place.ts), set as text
-	logo(data) { for (const i of document.querySelectorAll("[data-logo]")) i.src = data; },
-	card(h, p) { $("h").textContent = h; $("p").textContent = p; },
-	// the step card beside System Settings (place.ts): every step numbered, the one lit when it is known, those before it ticked; set as text
-	steps({ name, count, page, steps, note = "", now = null, done = 0, perms = {}, aside = null }) {
+	logo(data) { logo = data; for (const i of document.querySelectorAll("[data-logo]")) i.src = data; },
+	card(h, p, name = "") { $("h").textContent = h; $("p").textContent = p; $("cname").textContent = name; },
+	// the step card beside System Settings (place.ts): the lit step when it is known, with its drawing, those before it ticked; set as text.
+	// With none known, none is lit and every step reads as plain text
+	steps({ name, count, page, steps, draws = [], note = "", now = null, done = 0, perms = {}, aside = null }) {
 		$("name").textContent = name;
 		$("count").textContent = count;
 		$("page").textContent = page;
 		$("hint").textContent = note;
+		$("list").classList.toggle("known", now !== null || done > 0);
 		$("list").replaceChildren(...steps.map((t, i) => {
-			const li = document.createElement("li"), n = document.createElement("i");
-			n.textContent = String(i + 1);
-			li.className = i < done ? "ok" : i === now ? "now" : "";
+			const li = el("li", i < done ? "ok" : i === now ? "now" : ""), dot = el("s");
+			dot.setAttribute("aria-hidden", "true");
+			li.append(dot, el("span", "w", t));
 			if (i === now) li.setAttribute("aria-current", "step");
-			li.append(n, t);
+			if (i === now && i >= done && draws[i]) li.append(drawing(draws[i], name));
 			return li;
 		}));
-		for (const p of ["accessibility", "screenRecording"]) $(`p-${p}`).classList.toggle("ok", perms[p] === true);
+		// the bar: its first part Accessibility's steps passed, its second Screen Recording's
+		const part = steps.length === 0 ? 1 : Math.min(1, done / steps.length), a = perms.accessibility === true;
+		$("part-accessibility").firstChild.style.width = `${(a ? 1 : part) * 100}%`;
+		$("part-screenRecording").firstChild.style.width = `${(!a ? 0 : perms.screenRecording === true ? 1 : part) * 100}%`;
 		$("aside").hidden = aside === null;
 		$("aside").querySelector("b").textContent = aside?.[0] ?? "";
 		$("aside").querySelector("small").textContent = aside?.[1] ?? "";
 		$("steps").classList.toggle("done", done >= steps.length);
-		// the end (both allowed, or the last Allow): the message alone, no done steps under it
+		// the end (both allowed, or the last Allow): the message alone under the header and the bar, no done steps under it
 		$("steps").classList.toggle("end", done >= steps.length && aside !== null);
-		$("steps").setAttribute("aria-label", `${page}: ${now === null ? "" : steps[now]}`);
+		$("steps").setAttribute("aria-label", `${page}: ${now === null ? "" : steps[now] ?? ""}`);
+		settle();
 	},
 };
 $("go").onclick = () => tell("continue");

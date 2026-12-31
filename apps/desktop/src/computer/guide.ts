@@ -30,7 +30,7 @@ export interface GuideOptions {
 const PANE: Record<Exclude<Step, "done">, string> = { accessibility: "Privacy_Accessibility", screenRecording: "Privacy_ScreenCapture" };
 const page = fileURLToPath(new URL("./guide.html", import.meta.url));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const STEPS = { width: 332, height: 420 };
+const STEPS = { width: 380, height: 420 };
 
 function view(name: "card" | "steps", width: number, height: number): BrowserWindow {
 	const card = name === "card";
@@ -84,7 +84,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	const n = left(perms), era = eraOf(process.getSystemVersion());
 	const ask = async (mode: "first" | "updated" | "closed"): Promise<boolean> => {
 		windows.steps.hide();
-		await say(windows.card, `card(...${JSON.stringify(cardWords(mode, left(perms)))})`);
+		await say(windows.card, `card(...${JSON.stringify([...cardWords(mode, left(perms)), NAME])})`);
 		windows.card.center();
 		windows.card.show();
 		await shown(`card-${mode}`);
@@ -101,7 +101,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	// `done` and `now` count from the permission's first step; the page is given the steps from `from` on
 	const draw = async (step: Exclude<Step, "done">, aside: [string, string] | null, done = 0, pending = false, from = 0, now: number | null = null): Promise<void> => {
 		const s = stepsFor(step, era), at = Math.min(n, n - left(perms) + 1);
-		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} / ${n}`, page: s.page, steps: s.steps.slice(from), note: s.note ?? "", now: now === null ? null : now - from, done: Math.max(0, done - from), perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !pending }, aside })})`);
+		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} of ${n}`, page: s.page, steps: s.steps.slice(from), draws: s.draws.slice(from), note: now !== null && now === s.noteAt ? s.note : "", now: now === null ? null : now - from, done: Math.max(0, done - from), perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !pending }, aside })})`);
 	};
 	// the hold: a given permission's steps all ticked this long, unless macOS asks meanwhile
 	const hold = async (base: number): Promise<void> => {
@@ -109,10 +109,14 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	};
 	const fit = async (win: Settings["window"] | undefined): Promise<void> => {
 		if (win == null) return;
-		const tall = Number(await windows.steps.webContents.executeJavaScript(`document.querySelector("#steps .s").getBoundingClientRect().height`).catch(() => 0));
-		const size = { width: STEPS.width, height: Math.max(120, Math.ceil(tall) + 32) };
-		windows.steps.setBounds(cardPlace(win, screen.getDisplayMatching(win).workArea, size));
+		// the card's words, not its height on the way there: a card that grows has room at once, one that shrinks keeps it a moment
+		const tall = Number(await windows.steps.webContents.executeJavaScript(`document.querySelector("#steps .in").getBoundingClientRect().height`).catch(() => 0));
+		const at = (h: number): Rect => cardPlace(win, screen.getDisplayMatching(win).workArea, { width: STEPS.width, height: Math.max(120, Math.ceil(h) + 32) });
+		clearTimeout(shrink);
+		windows.steps.setBounds(at(Math.max(tall, windows.steps.getBounds().height - 32)));
+		shrink = setTimeout(() => !windows.steps.isDestroyed() && windows.steps.setBounds(at(tall)), 300);
 	};
+	let shrink: ReturnType<typeof setTimeout> | undefined;
 	const asked = new Set<Step>();
 	let last: Settings["window"] = null;
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
@@ -125,7 +129,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 		if (kind === "question") {
 			// macOS's own question, beside which the card stands, waited for to come and go however long it is read; then the page
 			// is opened here, whatever was answered: after a Deny the row is there all the same, and the list's step holds
-			await draw(step, null);
+			await draw(step, null, 0, false, 0, 0);
 			let said: "wait" | "asked" | "none" = "wait";
 			for (let w = { seen: false, ticks: 0 }; said === "wait"; ) {
 				const q = questionOf((await call({ call: "settings" })) as Settings);

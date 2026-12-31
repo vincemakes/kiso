@@ -216,9 +216,9 @@ const GUIDE = `(globalThis.gl = [], globalThis.go = undefined, (async () => {
 	globalThis.go = await ${AT("guide.js")}.guide({ connect, app: m.helperHome(), icon: process.resourcesPath + "/icon.icns", shown: async (state) => void globalThis.gl.push([Date.now(), state]) });
 })().catch((e) => { globalThis.go = "threw: " + e.message; }), 0)`;
 const settingsWindow = async () => (await call({ call: "settings" })).window ?? undefined;
-// the step card: Kiso's one visible window 332 points wide; what it says, read from its page
-const CARD = `electron.BrowserWindow.getAllWindows().find((w) => w.isVisible() && w.getBounds().width === 332)`;
-const cardSays = () => k.main(`(async () => { const w = ${CARD}; return w ? { bounds: w.getBounds(), page: await w.webContents.executeJavaScript('document.getElementById("page").textContent'), steps: await w.webContents.executeJavaScript('[...document.querySelectorAll("#list li")].map((l) => l.textContent)'), tall: await w.webContents.executeJavaScript('document.querySelector("#steps .s").getBoundingClientRect().height') } : null; })()`).catch(() => null);
+// the step card: Kiso's one visible window 380 points wide; what it says, read from its page
+const CARD = `electron.BrowserWindow.getAllWindows().find((w) => w.isVisible() && w.getBounds().width === 380)`;
+const cardSays = () => k.main(`(async () => { const w = ${CARD}; return w ? { bounds: w.getBounds(), page: await w.webContents.executeJavaScript('document.getElementById("page").textContent'), steps: await w.webContents.executeJavaScript('[...document.querySelectorAll("#list li .w")].map((l) => l.textContent)'), tall: await w.webContents.executeJavaScript('document.querySelector("#steps .in").getBoundingClientRect().height') } : null; })()`).catch(() => null);
 /** The guide, through to its ticks: Continue pressed, the window moved once (move), and each permission's page and steps as the card
  *  shows them on this system, against place.ts; macOS's question recorded when it came, another page when the card said so. */
 const guided = async (n, move) => {
@@ -257,7 +257,7 @@ const guided = async (n, move) => {
 				if (moved) {
 					await sleep(1_000);
 					const w = await settingsWindow(), c = await cardSays();
-					const r = c && (await k.main(`(() => { const w = ${JSON.stringify(w)}; return ${AT("place.js")}.cardPlace(w, electron.screen.getDisplayMatching(w).workArea, ${JSON.stringify({ width: 332, height: 0 })}); })()`));
+					const r = c && (await k.main(`(() => { const w = ${JSON.stringify(w)}; return ${AT("place.js")}.cardPlace(w, electron.screen.getDisplayMatching(w).workArea, ${JSON.stringify({ width: 380, height: 0 })}); })()`));
 					check(c !== null && r !== null && Math.abs(c.bounds.x - r.x) <= 1, `the card followed the moved window to its place (${JSON.stringify({ card: c?.bounds, want: r })})`);
 					records.moved = { card: c?.bounds, want: r };
 				} else skip("the card follows a moved window", "no move seen");

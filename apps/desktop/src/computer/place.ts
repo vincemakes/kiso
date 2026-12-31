@@ -88,21 +88,27 @@ const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
 // the owner's words for 27.3 (2026-12-31): no Touch ID came for Screen Recording on the mini, macOS's Quit & Reopen did
 const REOPEN = "If macOS asks, click Quit\u00a0&\u00a0Reopen";
 const QUESTION = "In macOS's question, click Open System Settings, not Deny";
-export type Steps = { page: string; steps: readonly string[]; note?: string };
+/** A step's drawing on the card (look A, 2026-12-31): what Settings shows there, the control to press ringed, in Settings' own words;
+ *  on 27.3 every step with a control, elsewhere only where it holds there (+, the switch, the question). null: words alone. */
+export type Draw = { plus: true } | { app: "choose" | "switch" } | { touch: true } | { press: string; beside?: string; red?: boolean; stack?: boolean } | null;
+export type Steps = { page: string; steps: readonly string[]; draws: readonly Draw[]; note?: string; noteAt?: number };
+const ASKED: Draw = { press: "Open System Settings", beside: "Deny", stack: true }, PLUS: Draw = { plus: true }, ON: Draw = { app: "switch" };
 /** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */
 export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
 	// asked, macOS shows its own question first and keeps it until answered (27.3, measured), and the row is in the list even after
 	// a Deny (measured). Its button names are Apple's as shown on 15 and later, not yet seen on a Mac of ours
-	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: era === "override" ? [QUESTION, SWITCH[0] as string, REOPEN] : [QUESTION, ...SWITCH] };
+	if (p === "screenRecording") return { page: "Screen & System Audio Recording", ...(era === "override" ? { steps: [QUESTION, SWITCH[0] as string, REOPEN], draws: [ASKED, ON, { press: "Quit\u00a0&\u00a0Reopen", beside: "" }] } : { steps: [QUESTION, ...SWITCH], draws: [ASKED, ON, null] }) };
 	// up to 26 the ask is macOS's own question, which puts the row in the list (reported, not tried by us); 27.0 to 27.2 is not asked
-	if (era === "list") return { page: "Accessibility", steps: [QUESTION, ...SWITCH] };
-	if (era === "control") return { page: "Device Control and Data Access", steps: ["Click + below the list", `Find ${ME} in Applications in the window that opens`, "Use Touch ID or your password"] };
+	if (era === "list") return { page: "Accessibility", steps: [QUESTION, ...SWITCH], draws: [ASKED, ON, null] };
+	if (era === "control") return { page: "Device Control and Data Access", steps: ["Click + below the list", `Find ${ME} in Applications in the window that opens`, "Use Touch ID or your password"], draws: [PLUS, null, null] };
 	// 27.3: + shows a menu with Recently Requested only shortly after the app asked (reported, not documented; on the mini, 12 minutes
 	// after one ask, + went straight to the chooser), so the step holds either way. A drag into the chooser is not promised until seen
 	return {
 		page: "System & App Protection Override",
 		steps: ["Click + below the list", `Choose ${ME} in Applications, then use Touch ID or your password`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
+		draws: [PLUS, { app: "choose" }, { press: "Override System Protections", beside: "Choose Apps" }, { press: "Allow System & App Protection Override", red: true }, { touch: true }],
 		note: "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.",
+		noteAt: 2,
 	};
 }
 /** What the guide's one ask of a permission does on this system (ADR-0071 §3a): macOS's own question (Screen Recording everywhere;

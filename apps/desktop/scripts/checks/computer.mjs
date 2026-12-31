@@ -184,9 +184,14 @@ test("the permission guide's steps follow the macOS version, in the words the ow
 	assert.deepEqual([pageOf("\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", zh), pageOf("\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3", zh), pageOf("\u8f85\u52a9\u529f\u80fd", zh), pageOf("\u8bbe\u5907\u63a7\u5236\u4e0e\u6570\u636e\u8bbf\u95ee", zh)], ["accessibility", "screenRecording", "other", "other"], "a Chinese Mac");
 	assert.deepEqual([pageOf("Screen & System Audio Recording", { screenRecording: "Screen & System Audio Recording" }), pageOf("Accessibility", { accessibility: "System & App Protection Override" })], ["screenRecording", "other"], "27.3 in English: the Screen Recording page counts, Accessibility is another page");
 	assert.deepEqual(["Accessibility", "System & App Protection Override", "Screen & System Audio Recording"].map((t) => pageOf(t)), ["other", "other", "other"], "nothing learned: no English title is taken for a page");
-	// the two ticks say what each permission gives, the same on every system: a page's name would send people to the wrong page
+	// look A (2026-12-31): the two pills gave way to a bar in two parts, one a permission; the page holds no words of its own
 	const html = readFileSync(new URL("../../dist/computer/guide.html", import.meta.url), "utf8");
-	assert.ok(html.includes('<span id="p-accessibility">Click and type</span><span id="p-screenRecording">See windows</span>'));
+	assert.ok(html.includes('<i id="part-accessibility"><b></b></i><i id="part-screenRecording"><b></b></i>') && !/Click and type|See windows/.test(html));
+	// every step has a drawing or none; Choose Apps is told while its own step is lit
+	for (const e of ["list", "control", "override"]) for (const p of ["accessibility", "screenRecording"]) assert.equal(stepsFor(p, e).draws.length, stepsFor(p, e).steps.length, `${e} ${p}`);
+	assert.deepEqual(["list", "control"].flatMap((e) => ["accessibility", "screenRecording"].map((p) => stepsFor(p, e).draws.filter(Boolean).map((d) => Object.keys(d)[0]))), [["press", "app"], ["press", "app"], ["plus"], ["press", "app"]], "elsewhere only the question, the switch and +");
+	assert.equal(stepsFor("accessibility", "override").noteAt, 2);
+	assert.match(readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8"), /note: now !== null && now === s\.noteAt \? s\.note : ""/);
 	assert.match(html, /ol li\{[^}]*text-wrap:pretty/, "no word alone on a step's last line");
 	assert.match(html, /\.end ol,\.end #hint\{display:none\}/, "at the end, the message alone: no done steps under it");
 	// the app is named by its one constant wherever the person reads it
