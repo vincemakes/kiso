@@ -16,7 +16,7 @@ struct Page { let conversation: String; let bundleId: String; let pid: pid_t; le
 final class Helper {
 	let kiso: String, own: String
 	private var grants: [String: [String: Grant]] = [:]   // by conversation, then bundle id
-	private var pages: [Int: Page] = [:]
+	var pages: [Int: Page] = [:]   // not private: a check puts a page in, to run the hooks set below on it
 	private var nextPage = 1
 	private var gone: String?   // the permission found gone, until main asks again and it is back
 	private var asleep = false
@@ -29,7 +29,7 @@ final class Helper {
 	init(kiso: String, own: String, allowed: Allowed = Allowed()) {
 		self.kiso = kiso; self.own = own; self.allowed = allowed
 		ContextMenu.keep = { [weak self] p, control, items in   // one control's items replace its last, nil drops them
-			self?.locked { self?.pages[p]?.kept = (self?.pages[p]?.kept ?? []).filter { !CFEqual($0.control, control) } + (items.map { [(control, $0)] } ?? []) }
+			self?.locked { self?.pages[p]?.keep(control, items) }   // a mutating call: its right side never reads the pages (exclusivity)
 		}
 		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let (pid, c) = self?.locked({ () -> (pid_t, String)? in self?.pages[p]?.focused = nil; return self?.pages[p].map { ($0.pid, $0.conversation) } }) { ContextMenu.cancelAll(pid, conversation: c) } }
 	}

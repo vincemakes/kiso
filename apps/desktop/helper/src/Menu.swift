@@ -141,9 +141,10 @@ enum ContextMenu {
 			if req["item"] != nil, req["button"] == nil { return Act.fail("NO_TARGET", ["result": "not_sent"]) }
 			// a double click or a drag from a pop-up: its menu would open outside the rule
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
-			// heard on the main run loop: a pop-up's or a context menu's menu is no child of the app (computer-compare, step 12)
-			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date()), heard = observe(page.pid, CFRunLoopGetMain())
-			defer { if gate.sent, ["click", "press"].contains(call) { watch(page.pid, ask, heard: heard) } else { unobserve(heard, page.pid, CFRunLoopGetMain()) } }
+			// started before the act, as long as its deadline: a press is held while AppKit tracks the menu it opened (the mini, 954 to
+			// 993 ms); heard on the main run loop, as a pop-up's or a context menu's menu is no child of the app (computer-compare, step 12)
+			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date())
+			if ["click", "press"].contains(call) { watch(page.pid, ask, within: 2.5, heard: observe(page.pid, CFRunLoopGetMain()), gate: gate) }
 			return act()
 		}
 		let id = req["page"] as? Int ?? -1
@@ -201,14 +202,14 @@ enum ContextMenu {
 		guard again["result"] as? String == "not_sent" || again["why"] as? String == "menu_unseen" && again["menu_window"] as? Bool != true else { return again }
 		return ["ok": true, "effect": "menu_read", "route": first?["route"] ?? "", "menu_items": first?["menu_items"] ?? [], "why": again["why"] ?? NSNull()]
 	}
-	/// After a click or a key that expects no menu, off the worker: a menu that comes within half a second, did not stand before and
+	/// Around a click or a key that expects no menu, off the worker: a menu that comes once it was sent, did not stand before and
 	/// Accessibility reads as a menu is closed, unless it may be the person's or an act holds the app; its items kept for the
 	/// conversation's next look, unless the person typed while it stood. Not after set, type or scroll, nor any other new window (a list
 	/// of completions): those are left. After an opening that saw no menu, for two seconds, and one it cannot read too.
-	static func watch(_ pid: pid_t, _ ask: Ask, within: TimeInterval = 0.5, unread: Bool = false, heard: AXObserver? = nil) {
+	static func watch(_ pid: pid_t, _ ask: Ask, within: TimeInterval = 0.5, unread: Bool = false, heard: AXObserver? = nil, gate: Gate? = nil) {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
-			guard AX.reads(within, { standsOpen(pid, before: ask.before) }), unread || find(pid) != nil, watching(pid, ask) else { return }
+			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) }), unread || find(pid) != nil, watching(pid, ask) else { return }
 			let names = find(pid).map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
 			guard close(pid, ask), !left else { return }
@@ -288,4 +289,8 @@ enum ContextMenu {
 		out["menu_open_ms"] = ms; out["menu_closed"] = closed
 		return out
 	}
+}
+extension Page {
+	/// One control's items replace its last; nil drops them. Written inside the page itself, so no read of the pages overlaps the write.
+	mutating func keep(_ control: AXUIElement, _ items: [AXUIElement]?) { kept = kept.filter { !CFEqual($0.control, control) } + (items.map { [(control, $0)] } ?? []) }
 }
