@@ -122,22 +122,18 @@ enum Apps {
 	static let secretKeepers = ["com.1password.", "com.agilebits.", "com.bitwarden.", "com.lastpass.", "org.keepassxc.", "com.dashlane.", "in.sinew.Enpass",
 		"com.keepersecurity.", "me.proton.pass", "com.nordpass.", "com.ledger.live", "io.trezor.", "org.electrum.", "com.exodus."]
 	/// Work chat and meeting apps, look only like mail and chat (the owner's ruling): they say business and claim no chat scheme. Each
-	/// id as its vendor declares it (Apple's App Store lookup, the app itself, or the vendor's help); Zoom and classic Teams are not here.
+	/// id as its vendor declares it (Apple's App Store lookup, the app itself, or the vendor's help), but the last three: Zoom, classic
+	/// Teams and DingTalk's direct download come from preference domains and packagers, not the vendor (the lead, 2026-12-31: this list
+	/// only protects, so a wrong id costs nothing and a missing one lets the model act in a chat app).
 	static let chat = ["com.tinyspeck.slackmacgap", "com.microsoft.teams2", "com.tencent.WeWorkMac", "5ZSL2CJU2T.com.dingtalk.mac",
-		"com.bytedance.macos.feishu", "com.larksuite.macos.lark", "com.tencent.meeting", "com.tencent.tencentmeeting"]
+		"com.bytedance.macos.feishu", "com.larksuite.macos.lark", "com.tencent.meeting", "com.tencent.tencentmeeting",
+		"us.zoom.xos", "com.microsoft.teams", "com.alibaba.DingTalkMac"]
 }
 
 // Helper's own small rules, kept apart so that Calls.swift holds the calls
 extension Helper {
 	/// Waits, at most `within`, for an app to finish launching: true once it has.
-	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool {
-		let end = Date().addingTimeInterval(within)
-		while !finished() {
-			if Date() >= end { return false }
-			Thread.sleep(forTimeInterval: 0.05)
-		}
-		return true
-	}
+	static func launched(_ finished: () -> Bool, within: Double = 1.5) -> Bool { AX.reads(within, finished) }
 
 	/// An app built on Electron: its tree is empty to Accessibility until AXManualAccessibility is set.
 	static func electron(_ app: NSRunningApplication) -> Bool {

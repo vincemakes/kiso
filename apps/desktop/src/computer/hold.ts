@@ -17,7 +17,7 @@ export interface Holds {
 	/** the person holds a window of this app, from any conversation (the helper's holder is the window's): use.ts refuses to open it
 	 *  again until they give it back */
 	taken(bundle: string): boolean;
-	/** the Mac is going to sleep: the helper drops every page, and so every hold, with no bar event */
+	/** the Mac is going to sleep: the helper drops the model's pages with no bar event; the person's holds stay */
 	forget(): void;
 	/** some conversation holds an app: the key to go beside it is offered */
 	holding(): boolean;
@@ -56,7 +56,8 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		const pairs = await Promise.all(bundles.map(async (b) => [b, await icons.get(b)] as const));
 		send({ ...event, icons: Object.fromEntries(pairs.filter((p): p is readonly [string, string] => p[1] !== undefined)), held: held.get(event.work) ?? {}, stops: stops.get(event.work) ?? 0, apps: appsOf(event.work) });
 	}
-	/** the pages the helper dropped with no event (revoke, sleep, a permission gone): their holders go, and the cards are told */
+	/** the pages the helper dropped with no event (revoke, sleep, a permission gone): their holders go, and the cards are told; on a
+	 *  sleep or a permission gone the person's stay, as the helper keeps them (Overlay.swift) */
 	const drop = (which: (work: string, page: string) => boolean): void => {
 		for (const [work, of] of held) {
 			const left = Object.fromEntries(Object.entries(of).filter(([page]) => !which(work, page)));
@@ -66,6 +67,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 			again(work);
 		}
 	};
+	const models = (work: string, page: string): boolean => held.get(work)?.[page] !== "human";
 	const heard = (e: Record<string, unknown>): void => {
 		const work = String(e["conversation"] ?? ""), page = `a${String(e["page"])}`;
 		const of = { ...held.get(work) };
@@ -85,7 +87,8 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 				// who holds a page is the helper's: it refuses an action itself; main only draws what it hears
 				const a = await call(request), work = String(request["conversation"] ?? "");
 				if (request["call"] === "revoke") drop((w, page) => w === work && apps.get(`${w}\n${page}`) === request["bundle_id"]);
-				if (a.error === "ASLEEP" || a.error === "PERMISSION_GONE") drop(() => true);
+				if (a.error === "ASLEEP" || a.error === "PERMISSION_GONE") drop(models);
+				if (a.ok && request["call"] === "close" && a["kept"] !== true) drop((w, page) => w === work && page === `a${String(request["page"])}`);
 				if (a.ok && request["call"] === "open") held.set(work, { ...held.get(work), [`a${String(a["page"])}`]: "agent" }), apps.set(`${work}\na${String(a["page"])}`, String(request["bundle_id"]));
 				return a;
 			};
@@ -99,7 +102,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 			const allowed = await Promise.all((grants() ?? []).map(async (g) => ({ ...g, ...((i) => (i === undefined ? {} : { icon: i }))(await icons.get(g.bundle)) })));
 			return { on, next: next(), ...(s !== undefined ? { permitted: s["accessibility"] === true && s["screenRecording"] === true } : {}), ...(on ? { allowed } : {}) };
 		},
-		forget: () => drop(() => true),
+		forget: () => drop(models),
 		taken: (bundle) => [...held].some(([work, of]) => Object.entries(of).some(([page, h]) => h === "human" && apps.get(`${work}\n${page}`) === bundle)),
 		// the person asked for it: the app's window comes to the front
 		show: async (work, page) => void (await helper?.call({ call: "overlay", conversation: work, page: Number(page.slice(1)), show: true })),

@@ -52,7 +52,7 @@ enum Act {
 		return nil
 	}
 
-	static func set(_ held: Held, value: String, replaceWhole: Bool, window: AXUIElement, gate: Gate) -> [String: Any] {
+	static func set(_ held: Held, value: String, replaceWhole: Bool, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
 		if let why = setRefusal(held.fields, replaceWhole: replaceWhole) {
 			return fail("REFUSED", ["why": why, "message": why == "password_field" ? "Kiso Computer Use never writes into a password field." :
 				"This field holds \(held.fields.length) characters and only the first \(Fields.shownMost) were shown: writing it back would cut the rest. Say replace_whole to replace all of it."])
@@ -63,6 +63,7 @@ enum Act {
 		if let web = Web.put(held, names: names, text: value, whole: true, gate: gate) { return web }
 		if Web.presentSetRefused(chromium: names?.contains("ChromeAXNodeId") ?? true, editable: names?.contains("AXEditableAncestor") ?? true, atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
+		if let why = Type.paused(held.element, mine: mine) { return Web.refused(why) }
 		guard gate.claim() else { return notSent }
 		let focus = Type.focus(held.element)   // not taken: written as before, and never done (an unfocused SwiftUI field's own value may not change)
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)

@@ -627,6 +627,10 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	// so that "Clear Formatting" or a search field's "Clear Search" does not ask at every step
 	for (const label of ["Archive", "Archive Mailbox", "Clear", " clear ", "\u5f52\u6863", "\u6e05\u9664"]) assert.ok(risk({ action: "click" }, row(label), true).ask, label);
 	assert.ok(risk({ action: "menu", path: ["Message", "Archive"] }, undefined, true).ask, "a menu item too");
+	// names that cannot be undone, which the English list missed (critique 2, N6, the lead): asked; forward, restore and disable are
+	// too often harmless navigation or view controls, so they are not
+	for (const label of ["Approve", "Accept", "Decline", "Reject", "Withdraw", "Transfer", "Deactivate", "Deactivate Account"]) assert.ok(risk({ action: "click" }, row(label), true).ask, label);
+	for (const label of ["Forward", "Restore", "Disable"]) assert.equal(risk({ action: "click" }, row(label), true).ask, undefined, label);
 	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
@@ -644,7 +648,8 @@ test("an app that shows neither English nor Chinese: every step judged by a name
 	await unasked.step({ action: "open", app: "Numbers" });
 	const r = await unasked.use.answer("w", { op: "run", input: { action: "click", page: "a7", snapshot: "s-1", target: "e3" }, tier: "default" });
 	assert.equal(r.text, `Nothing was done: ${why}, and nobody was asked. Look again: it is asked then.`, "what the model reads");
-	for (const [app, mac, asks] of [["en", ["de-DE"], false], ["English", ["de-DE"], false], ["en_GB", ["de-DE"], false], ["zh_TW", ["de-DE"], false], ["ja", ["en-US"], true], [null, ["de-DE"], true], [null, ["en-US"], false], ["zh-Hans", ["fr-FR"], false], [undefined, ["de-DE"], true], [undefined, ["en-GB"], false], [undefined, ["zh-Hans-CN"], false], [undefined, undefined, false], ["pt-BR", ["en-US"], true]]) {
+	// Traditional Chinese counts as another language: the Chinese names Kiso reads are Simplified only (critique 2, N5)
+	for (const [app, mac, asks] of [["en", ["de-DE"], false], ["English", ["de-DE"], false], ["en_GB", ["de-DE"], false], ["zh_TW", ["de-DE"], true], ["zh-Hant", ["en-US"], true], ["zh-HK", ["en-US"], true], ["zh_MO", ["en-US"], true], [undefined, ["zh-Hant-TW"], true], ["zh", ["de-DE"], false], ["zh_CN", ["de-DE"], false], ["ja", ["en-US"], true], [null, ["de-DE"], true], [null, ["en-US"], false], ["zh-Hans", ["fr-FR"], false], [undefined, ["de-DE"], true], [undefined, ["en-GB"], false], [undefined, ["zh-Hans-CN"], false], [undefined, undefined, false], ["pt-BR", ["en-US"], true]]) {
 		const w = wired({ languages: mac && (() => mac), answers: { open: () => ({ ok: true, page: 7, window_id: 41, ...(app !== undefined ? { language: app } : {}) }) } });
 		await w.step({ action: "open", app: "Numbers" });
 		assert.equal((await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e3" })).verdict, asks ? "ask" : "allow", `${app} on ${mac}`);

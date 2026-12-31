@@ -152,7 +152,8 @@ test("a helper another Kiso runs from the copy is waited for about 2 s, then lef
 	let opened = 0;
 	try {
 		await new Promise((r) => setTimeout(r, 150));
-		assert.equal(await held(ending.exe), false, "one that ends within the wait is not in the way");
+		// 5 s, not the product's 2: macOS scans a new ad hoc program before it runs, and under a full run that delayed its end (2026-12-31)
+		assert.equal(await held(ending.exe, 5_000), false, "one that ends within the wait is not in the way");
 		const t0 = Date.now(), said = await startHelper(kiso, 500, home, running.exe, () => (opened++, spawn("/usr/bin/false")));
 		assert.ok(Date.now() - t0 >= 1_800, `it waited about 2 s first (${Date.now() - t0} ms)`);
 		assert.deepEqual(said, { failed: "Kiso Computer Use is in use by another Kiso. Quit that Kiso, then try again." });
@@ -492,14 +493,17 @@ test("a refusal the helper writes at accept reaches main whole, whenever main as
 	const { connect } = await import("../../dist/computer/helper.js");
 	// the helper refuses at accept, unasked, as PEER_REFUSED or ONE_CONNECTION, and keeps reading until main lets go (half closed):
 	// a helper of its own process, so that main can be held before it reads (the CI run where the hello was answered HELPER_GONE)
-	for (const error of ["PEER_REFUSED", "ONE_CONNECTION"]) for (const order of ["at once", "helper ends first", "read before asked"]) {
+	// "closed before asked": the helper's 5 s of reading are over, or it ended, so main's first write meets a closed socket
+	// (the CI run where the rewritten archive was refused HELPER_GONE, not pins, 2026-12-31)
+	for (const error of ["PEER_REFUSED", "ONE_CONNECTION"]) for (const order of ["at once", "helper ends first", "read before asked", "closed before asked"]) {
 		const dir = mkdtempSync(join(tmpdir(), "kiso-refuse-")), path = join(dir, "h.sock");
 		const line = JSON.stringify({ ok: false, error, ...(error === "PEER_REFUSED" ? { why: "pins" } : {}) });
-		const helper = spawn(process.execPath, ["-e", `require("net").createServer((s) => { s.on("data", () => {}); s.end(${JSON.stringify(line)} + "\\n"); }).listen(${JSON.stringify(path)})`], { stdio: "ignore" });
+		const serve = order === "closed before asked" ? `s.end(${JSON.stringify(line)} + "\\n", () => s.destroy());` : `s.on("data", () => {}); s.end(${JSON.stringify(line)} + "\\n");`;
+		const helper = spawn(process.execPath, ["-e", `require("net").createServer((s) => { ${serve} }).listen(${JSON.stringify(path)})`], { stdio: "ignore" });
 		try {
 			for (let i = 0; i < 200 && !existsSync(path); i++) await new Promise((r) => setTimeout(r, 20));
 			const link = await connect(path, dir);
-			if (order === "helper ends first") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // main held, not reading
+			if (order === "helper ends first" || order === "closed before asked") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // main held, not reading
 			if (order === "read before asked") await new Promise((r) => setTimeout(r, 200));
 			const answer = await link.call({ call: "hello" });
 			link.close();
@@ -748,6 +752,12 @@ expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: fr
 let useIt = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .use(4))
 expect(why(useIt) == "use_element" && useIt?["element_index"] as? Int == 4, "a control there is used by its index instead")
 expect(Point.hit(role: "AXButton", subrole: "", actions: [kAXPressAction], settable: false, index: 2) == .use(2) && Point.hit(role: "AXGroup", subrole: "", actions: [kAXShowMenuAction], settable: false, index: nil) == .nothing && Point.hit(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1) == .password, "what counts as a control to use")
+// editable text at a point: a single click goes to its index; a double, a drag or a right click gets the by-index words, never "use its index" (circle, 2026-12-31)
+let textOnce = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .text(5))
+let textTwice = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .text(5), single: false)
+let textUnread = Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .text(nil), single: false)
+expect(why(textOnce) == "use_element" && textOnce?["element_index"] as? Int == 5 && why(textTwice) == "events_not_proven" && textTwice?["element_index"] as? Int == 5 && textTwice?["message"] as? String == "Kiso Computer Use does not send that to editable text." && why(textUnread) == "events_not_proven", "editable text at a point: a single click is sent to its index, anything else is refused in the by-index words")
+expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .use(4), single: false)) == "use_element", "a control there is still used by its index for a double")
 let dbl = Point.events(.left, count: 2, at: CGPoint(x: 150, y: 60), window: 42, origin: CGPoint(x: 100, y: 20))
 expect(dbl.map { $0.type } == [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp] && dbl.map { $0.getIntegerValueField(.mouseEventClickState) } == [1, 1, 2, 2] && dbl.allSatisfy { $0.getIntegerValueField(.mouseEventWindowUnderMousePointer) == 42 && $0.flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl]).isEmpty && $0.location == CGPoint(x: 150, y: 60) }, "a double click: two clicks, counted, for the page's window, no modifier")
 // built as AppKit builds them: the window's number where AppKit routes by it, and the place in the window beside the place on screen
@@ -756,6 +766,7 @@ let rc = Point.events(.right, count: 1, at: .zero, window: 1, origin: .zero)
 expect(rc.map { $0.type } == [.rightMouseDown, .rightMouseUp], "a right click")
 let dr = Point.events(.left, count: 1, at: CGPoint(x: 0, y: 0), to: CGPoint(x: 100, y: 50), window: 1, origin: .zero)
 expect(dr.first?.type == .leftMouseDown && dr.last?.type == .leftMouseUp && dr.last?.location == CGPoint(x: 100, y: 50) && dr.dropFirst().dropLast().allSatisfy { $0.type == .leftMouseDragged } && dr.count == 12, "a drag: down, ten steps, up at the end")
+expect(dr.allSatisfy { abs(Double($0.timestamp) / 1e9 - ProcessInfo.processInfo.systemUptime) < 1 }, "built stamps are the uptime in nanoseconds, the clock post stamps each event with as it goes")
 
 // E3 as the lead asked: a point in the picture's own pixels; its surroundings checked against the picture; events only for a proof
 let p2 = Point.points(["x": 200, "y": 90], scale: 2)
@@ -851,21 +862,21 @@ expect(Apps.running("com.apple.dock")?.processIdentifier ?? 0 > 0 && Apps.runnin
 let f = { (role: String, actions: [String], settable: Bool, i: Int?) in Point.Facts(role: role, subrole: "", actions: actions, settable: settable, index: i) }
 expect(Point.hit([f("AXGroup", [kAXPressAction], true, 11)]) == .nothing && Point.hit([f("AXWebArea", [kAXPressAction], true, 8)]) == .nothing && Point.hit([f("AXImage", [kAXPressAction], false, 4), f("AXScrollArea", [], true, 3), f("AXUnknown", [kAXPressAction], false, 2)]) == .nothing, "a container or a picture lets the point through, whatever it claims")
 expect(Point.hit([f("AXImage", [], false, nil), f("AXButton", [kAXPressAction], false, 5)]) == .use(5) && Point.hit([f("AXLink", [kAXPressAction], false, 6)]) == .use(6) && Point.hit([f("AXRow", [kAXPressAction], false, 7)]) == .use(7) && Point.hit([f("AXSlider", [kAXIncrementAction], true, 9)]) == .use(9), "a real control with a route, or a picture inside one, is used by its index")
-expect(Point.hit([f("AXTextArea", [], true, 2), f("AXGroup", [], false, 1)]) == .use(2) && Point.hit([f("AXTextField", [], true, 3)]) == .use(3) && Point.hit([Point.Facts(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1), f("AXGroup", [kAXPressAction], true, 0)]) == .password, "editable text and a password stay refused, also inside a container")
+expect(Point.hit([f("AXTextArea", [], true, 2), f("AXGroup", [], false, 1)]) == .text(2) && Point.hit([f("AXTextField", [], true, 3)]) == .text(3) && Point.hit([Point.Facts(role: "AXTextField", subrole: kAXSecureTextFieldSubrole, actions: [], settable: true, index: 1), f("AXGroup", [kAXPressAction], true, 0)]) == .password, "editable text and a password stay refused, also inside a container")
 expect(Point.hit([f("AXButton", [], false, 4)]) == .nothing, "a control with no route for the act lets the point through, as before")
 expect(Point.hit([label, window, pressable]) == .nothing && Point.hit([label, label, label, label, label, pressable]) == .nothing, "the parents stop at the window, and after four")
 expect(Point.probed(.success) == nil && Point.probed(.noValue) == .nothing && Point.probed(.cannotComplete) == .unchecked && Point.probed(.apiDisabled) == .unchecked, "the hit test: no value is nothing there, an error is unchecked")
 expect(why(Point.refusal(point: CGPoint(x: 10, y: 10), window: frame, looked: frame, pictured: true, top: 9, page: 9, hit: .unchecked)) == "unchecked", "and a point that could not be checked is refused")
 // one rule for editable text, whichever way it is named (the lead, 2026-12-30): a web text field or an editable group (its selected
 // text can be set) is a control at a point; by index it is focused through Accessibility only, and double, right and drag refused
-expect(Point.hit([Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 6, text: true)]) == .use(6) && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 2, text: true), f("AXGroup", [], false, 1)]) == .use(2), "editable text at a point is a control, whatever its role says (a web field, an editable group)")
+expect(Point.hit([Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 6, text: true)]) == .text(6) && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 2, text: true), f("AXGroup", [], false, 1)]) == .text(2), "editable text at a point is a control, whatever its role says (a web field, an editable group)")
 // E's pad at a point, as the mini read it (2026-12-30): the pad, its web area, a scroll area, then the window's outer groups, which
 // claim selected text; past the web area that claim is the window's, not the point's, so the pad is no text and the point goes on
 let padChain = [Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 11), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 8), Point.Facts(role: "AXScrollArea", subrole: "", actions: [], settable: false, index: 7), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: true, index: 6, text: true), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: true, index: 5, text: true)]
-expect(Point.hit(padChain) == .nothing && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 3), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 2, text: true), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 1)]) == .use(2), "past a web area the window's own groups are no text; an editable group inside the page still is")
+expect(Point.hit(padChain) == .nothing && Point.hit([Point.Facts(role: "AXStaticText", subrole: "", actions: [], settable: false, index: 3), Point.Facts(role: "AXGroup", subrole: "", actions: [], settable: false, index: 2, text: true), Point.Facts(role: "AXWebArea", subrole: "", actions: [], settable: false, index: 1)]) == .text(2), "past a web area the window's own groups are no text; an editable group inside the page still is")
 // a text area whose selected text cannot be set (read only, CMP AppKit's Rows on the mini, 2026-12-30) is editable text at a point
 // as it is by index: the same rule both ways, so a click there was refused at a point only once the role was read too
-expect(Point.hit([f("AXTextArea", [], false, 5), f("AXScrollArea", [], false, 4)]) == .use(5) && Point.hit([f("AXComboBox", [], false, 7)]) == .use(7) && Point.hit([f("AXStaticText", [], false, 2), f("AXGroup", [], false, 1)]) == .nothing, "at a point a text role is editable text whatever its selected text says, as it is by index")
+expect(Point.hit([f("AXTextArea", [], false, 5), f("AXScrollArea", [], false, 4)]) == .text(5) && Point.hit([f("AXComboBox", [], false, 7)]) == .text(7) && Point.hit([f("AXStaticText", [], false, 2), f("AXGroup", [], false, 1)]) == .nothing, "at a point a text role is editable text whatever its selected text says, as it is by index")
 expect(Point.editable(role: "AXTextField", text: false) && Point.editable(role: "AXTextArea", text: false) && Point.editable(role: "AXComboBox", text: false) && Point.editable(role: "AXGroup", text: true) && !Point.editable(role: "AXStaticText", text: false) && !Point.editable(role: "AXButton", text: false) && !Point.editable(role: "AXCell", text: false), "editable text: the text roles, and anything whose selected text can be set (a cell in edit, a web field)")
 expect(why(Point.textByIndex(4)) == "events_not_proven" && (Point.textByIndex(4)["element_index"] as? Int) == 4 && why(Point.useElement(4)) == "use_element", "by index on editable text: refused as what Kiso does not send; at a point it is still use the entry")
 expect(["focus_refused", "behind_unavailable", "use_element"].allSatisfy { w in let o = Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": w, "message": "use the app's controls by their index instead"]), ["target": 3]); return why(o) == "events_not_proven" && o["cause"] as? String == w && !((o["message"] as? String ?? "").contains("index")) } && why(Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": "focus_refused"]), ["x": 3, "y": 4])) == "focus_refused", "by index, a refusal that would say use the index says what Kiso does not send; at a point it is unchanged")
@@ -901,10 +912,12 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 94 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 97 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
+	// a drag goes 20 ms an event: stamped as built, all its events would carry one time, so each is stamped as it is sent (critique 2)
+	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /let sent = Date\(\)\n\t\t\te\.timestamp = CGEventTimestamp\(ProcessInfo\.processInfo\.systemUptime \* 1e9\)[^\n]*\n\t\t\te\.postToPid\(pid\)/, "each event stamped as it goes");
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
@@ -966,6 +979,37 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(status, 0, out);
 	assert.equal(out.trim().split("\n").length, 26, out);
 });
+// a native type never writes at a paused person's caret (the lead, 2026-12-31): in front with the field focused, the caret may be the
+// person's, so it is refused as Web.before refuses, unless Kiso gave that field its focus on this page itself (its click, or its type);
+// an app the person only left in front still types once the model has clicked the field
+test("the engine's type in front: a focused field is the person's unless Kiso focused it on this page", () => {
+	const { out, status } = compiled(`${expectations}
+expect(Type.paused(front: true, focused: true, mine: false) == "front_focused", "in front, focused, not Kiso's focus: refused")
+expect(Type.paused(front: true, focused: true, mine: true) == nil, "in front, focused by Kiso's own click or type: types")
+expect(Type.paused(front: false, focused: true, mine: false) == nil, "behind: the person is not at it")
+expect(Type.paused(front: true, focused: false, mine: false) == nil, "in front, not focused: the focus rule decides (never moved)")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 4, out);
+	const type = readFileSync(join(helper, "Type.swift"), "utf8"), calls = readFileSync(join(helper, "Calls.swift"), "utf8");
+	assert.match(type, /if let why = paused\(e, mine: mine\) \{ return Web\.refused\(why\) \}\n\t\tguard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)/, "type: refused before the gate, as the web route is");
+	// a native set replaces the whole field, the worse of the two (the lead, 2026-12-31): the same rule
+	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /if let why = Type\.paused\(held\.element, mine: mine\) \{ return Web\.refused\(why\) \}\n\t\tguard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: refused the same way, before the gate");
+	assert.match(calls, /Act\.set\(held, value: value, replaceWhole: whole, window: page\.window, gate: gate, mine: mine\)/, "Calls says it for set too");
+	assert.match(calls, /Type\.type\(held, text: text, window: page\.window, gate: gate, mine: mine\)/, "Calls says whether the field is Kiso's own focus");
+	assert.match(calls, /\["focused", "typed"\]\.contains\(out\["effect"\] as\? String \?\? ""\)/, "a click that focused it, or a type into it, makes it Kiso's");
+	// taken over and given back, nothing is Kiso's own focus: the person may have moved the caret in it (critique 2, N3)
+	assert.match(calls, /Seam\.cancel = \{[^\n]*pages\[p\]\?\.focused = nil/, "a take over clears Kiso's own focus");
+	// behind, a field focused not by Kiso takes the text at its end, never at the caret or over a selection there, and that
+	// selection is put back after, read back once (critique 2, N4, the lead's ruling)
+	assert.match(type, /let focus = focus\(e\), end = focus\.took \|\| !mine/, "at the end when Kiso focused it, or when the focus is not Kiso's");
+	assert.match(type, /typed\(e, text, gate, atEnd: end\)/, "typed checks the caret is at the end then");
+	assert.match(type, /let was = end && !focus\.took \? cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\) : nil/, "the person's selection read before");
+	assert.match(type, /out\["selection"\] = [^\n]*== \.success && cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\)/, "and put back, read back once");
+});
+
 // a native field not focused gets the focus first (the lead, 2026-12-31): an unfocused SwiftUI field takes a value write into its view
 // and not the app's own value (Kiso Proof N, slot 5: "set" answered, the app unchanged); focused, set and type hold. Only while the app
 // is behind; the focus put back after, said "moved" when the earlier element does not take it; nothing claimed where none was focused
@@ -1002,9 +1046,9 @@ exit(failed == 0 ? 0 : 1)
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), type = readFileSync(join(helper, "Type.swift"), "utf8");
 	assert.match(act, /guard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: the gate first (the person's hand), then the focus");
 	assert.match(act, /let back = focus\.back\(\)[\s\S]*focus\.taken && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
-	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)\n\t\tguard focus\.taken else/, "type: the gate first, then the focus; not taken, nothing typed");
+	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)[^\n]*\n\t\tguard focus\.taken else/, "type: the gate first, then the focus; not taken, nothing typed");
 	assert.match(type, /value_changed_on_leaving/, "type: read again after the focus went back, as a field may commit or correct on leaving (N Commit, slot 6)");
-	assert.match(type, /if focus\.took/, "type: a field focused for it types at its end, whatever focusing selected");
+	assert.match(type, /if end, let n = /, "type: a field focused for it, or focused not by Kiso, types at its end, whatever was selected");
 });
 
 test("the engine's Chromium fields: only a real input or textarea is written, the text spliced in, done only once it holds", () => {
@@ -1252,12 +1296,16 @@ expect(look("com.bytedance.macos.feishu"), "Feishu (com.bytedance.macos.feishu) 
 expect(look("com.larksuite.macos.lark"), "Lark (com.larksuite.macos.lark) is look only")
 expect(look("com.tencent.meeting"), "Tencent Meeting (com.tencent.meeting) is look only")
 expect(look("com.tencent.tencentmeeting"), "VooV Meeting (com.tencent.tencentmeeting) is look only")
+// from preference domains and packagers, not the vendor (the lead, 2026-12-31): a wrong id costs nothing, a missing one lets the model act
+expect(look("us.zoom.xos"), "Zoom (us.zoom.xos) is look only")
+expect(look("com.microsoft.teams"), "classic Teams (com.microsoft.teams) is look only")
+expect(look("com.alibaba.DingTalkMac"), "DingTalk's direct download (com.alibaba.DingTalkMac) is look only")
 expect(!look("com.example.notes") && Apps.ceiling(id: "com.example.notes", url: nowhere, kiso: "/no-kiso").0 == .use, "an app on no list is still Use")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 9, out);
+	assert.equal(out.trim().split("\n").length, 12, out);
 });
 
 // the app's language (the lead, 2026-12-30): the localization macOS picks for it, so main can ask before a named click in an app that

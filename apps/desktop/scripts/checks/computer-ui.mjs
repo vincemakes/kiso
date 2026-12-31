@@ -55,8 +55,17 @@ Seam.looked(1) { false }
 expect(at(1) == "acts marked", "and back at it")
 o.set(1, .human); Seam.droppedAll("w"); Seam.dropped(1)
 expect(at(1) == "NO_WINDOW unmarked", "taken over, settled, the window closes: nothing left behind")
-Seam.held(2, 1, 102, "w"); Seam.held(3, 1, 103, "x"); Seam.droppedAll(nil)
-expect(at(2) == "NO_WINDOW unmarked" && at(3) == "NO_WINDOW unmarked", "asleep or a permission gone: every page goes")
+Seam.held(2, 1, 102, "w"); Seam.held(3, 1, 103, "x"); o.set(3, .human); Seam.droppedAll(nil)
+expect(at(2) == "NO_WINDOW unmarked", "asleep or a permission gone: the model's pages go")
+expect(at(3) == "TAKEN_OVER marked", "the person's stays, bar and all")
+Seam.held(5, 1, 103, "x")
+expect(at(5) == "TAKEN_OVER marked", "awake, the window opened again is still the person's")
+o.set(5, .agent); Seam.looked(5) { false }
+expect(at(3) == "NO_WINDOW unmarked" && at(5) == "acts marked", "Return control: the kept hold ends, and the new page acts")
+Seam.held(7, 1, 107, "x"); o.set(7, .human); Seam.droppedAll(nil); Seam.revoked("x", [2])
+expect(at(7) == "TAKEN_OVER marked", "a revoke of another app leaves it")
+Seam.revoked("x", [1])
+expect(at(7) == "NO_WINDOW unmarked", "a revoke of its app ends it")
 Seam.held(4, 1, 104, "w")
 expect(Seam.overlay?(["page": 4, "conversation": "x", "show": true])["error"] as? String == "NOT_ALLOWED" && Seam.overlay?(["page": 4, "conversation": "w", "show": true])["ok"] as? Bool == true, "Show: only the conversation that opened it")
 expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
@@ -104,6 +113,13 @@ Seam.held(22, 1, 200, "w")
 expect(at(20) == "NO_WINDOW unmarked" && at(22) == "acts marked", "Return control on the kept bar ends the hold: the next page of the window is Kiso's")
 Seam.held(23, 1, 201, "w"); o.set(23, .human); Seam.dropped(23); Seam.held(24, 1, 201, "w")
 expect(at(24) == "acts marked", "a revoke takes the page and the hold with it")
+// Return control on a page kept only for the hold is told with its conversation, so main hands the app back (critique 2, N1)
+var named: [String] = []; let barPush = Seam.push
+Seam.push = { l in named.append(l["conversation"] as? String ?? "?") }
+Seam.held(25, 1, 205, "v"); o.set(25, .human); Seam.closed(25); o.pressed(25, "give")
+Seam.held(26, 1, 206, "v"); o.set(26, .human); Seam.droppedAll(nil); o.pressed(26, "give")
+Seam.push = barPush
+expect(named == ["v", "v"], "Return control on a page kept for the hold, closed by the model or after a sleep, names its conversation")
 // the person's hand (D, 2026-12-30): before every send of a write, and between the chunks of a long one, their input in the held
 // window, the one in front, refuses it and makes the window theirs, bar and all; at work in another window or app, it goes
 // what counts (the lead, 2026-12-30): a key, or a button pressed with the pointer inside the held window, newer than the app's coming
@@ -173,12 +189,16 @@ RunLoop.main.run()
 		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
 		assert.doesNotMatch(run.stdout, /FAIL/, run.stdout);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
-		assert.equal(run.stdout.trim().split("\n").length, 57, run.stdout);
+		assert.equal(run.stdout.trim().split("\n").length, 63, run.stdout);
 		// one check for every write, in the gate every send claims; an AX write waits for no one working elsewhere
 		assert.match(readFileSync(join(helper, "Workers.swift"), "utf8"), /func claim\(\) -> Bool \{[^\n]*Seam\.hand\(page\)/, "the gate asks the person's hand before each send");
 		assert.doesNotMatch(readFileSync(join(helper, "Web.swift"), "utf8"), /Point\.pause\(\)/, "a web field's write waits for no one");
-		// a close is the model's, so it keeps the person's hold, in the order of arrival and when handled; a revoke does not
-		assert.equal(readFileSync(join(helper, "Calls.swift"), "utf8").match(/Seam\.closed\(p\)/g)?.length, 2, "both of close's places keep the hold");
+		// asleep on arrival, nothing was sent: not "uncertain" (critique 2, N7); an act in flight at the sleep keeps its own answer
+		assert.match(readFileSync(join(helper, "Calls.swift"), "utf8"), /if sleeping && [^\n]*return err\("ASLEEP", \["result": "not_sent"\]\)/, "asleep on arrival: not sent");
+		// the close's answer says whether the overlay kept the page for the person's hold, so main forgets it only when not (N2)
+		assert.match(readFileSync(join(helper, "Calls.swift"), "utf8"), /return \["ok": true, "kept": Seam\.blocked\(req\["page"\] as\? Int \?\? -1\) == "TAKEN_OVER"\]/, "close answers kept");
+		// a close is the model's, so it keeps the person's hold; it is taken away in its one place, on arrival; a revoke does not keep it
+		assert.equal(readFileSync(join(helper, "Calls.swift"), "utf8").match(/Seam\.closed\(p\)/g)?.length, 1, "close's one place keeps the hold");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -266,7 +286,7 @@ test("main adds each app's icon and who holds each page; the bar's Stop stops th
 });
 
 test("an app the person took a window of is theirs until they give it back or the window goes, whatever the model closes", async () => {
-	const w = wired({ open: (r) => ({ ok: true, page: r.bundle_id === "com.apple.iWork.Numbers" ? 3 : 4 }) });
+	const w = wired({ open: (r) => ({ ok: true, page: r.bundle_id === "com.apple.iWork.Numbers" ? 3 : 4 }), close: () => ({ ok: true, kept: true }) });
 	const N = "com.apple.iWork.Numbers";
 	await w.link.call({ call: "open", conversation: "w", bundle_id: N });
 	await w.link.call({ call: "open", conversation: "w", bundle_id: "com.apple.TextEdit" });
@@ -287,10 +307,27 @@ test("an app the person took a window of is theirs until they give it back or th
 	assert.equal(w.h.taken(N), false, "and so does the window going");
 });
 
+test("a closed page is forgotten unless the helper says it kept it for the person's hold (critique 2, N2)", async () => {
+	const kept = new Set([3]);
+	const w = wired({ open: (r) => ({ ok: true, page: r.bundle_id === "com.apple.iWork.Numbers" ? 3 : 4 }), close: (r) => ({ ok: true, kept: kept.has(r.page) }) });
+	const N = "com.apple.iWork.Numbers";
+	await w.link.call({ call: "open", conversation: "w", bundle_id: N });
+	await w.link.call({ call: "open", conversation: "w", bundle_id: "com.apple.TextEdit" });
+	await w.link.call({ call: "close", conversation: "w", page: 4 });
+	assert.equal(w.h.holding(), true, "the Numbers page is still open");
+	w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" });
+	await w.link.call({ call: "close", conversation: "w", page: 3 });
+	assert.equal(w.h.taken(N), true, "kept by the helper: still the person's");
+	kept.delete(3);
+	await w.link.call({ call: "close", conversation: "w", page: 3 });
+	assert.equal(w.h.taken(N), false, "not kept (another page of the window carries the hold): forgotten here");
+	assert.equal(w.h.holding(), false, "both closed: nothing held, so no shortcut offered");
+});
+
 test("a hold the helper ends without a bar event ends here too: revoke, sleep, a permission gone, the helper's end", async () => {
 	const N = "com.apple.iWork.Numbers";
 	let end;
-	const w = wired({ open: () => ({ ok: true, page: 3 }), look: () => ({ ok: false, error: "ASLEEP", result: "uncertain" }), click: () => ({ ok: false, error: "PERMISSION_GONE", permission: "accessibility" }) });
+	const w = wired({ open: () => ({ ok: true, page: 3 }), look: () => ({ ok: false, error: "ASLEEP", result: "not_sent" }), click: () => ({ ok: false, error: "PERMISSION_GONE", permission: "accessibility" }) });
 	const take = async () => (await w.link.call({ call: "open", conversation: "w", bundle_id: N }), w.link.heard({ event: "bar", page: 3, conversation: "w", press: "take" }), assert.equal(w.h.taken(N), true));
 	await take();
 	w.h.tell({ type: "computer", work: "w", named: w.named });
@@ -302,15 +339,22 @@ test("a hold the helper ends without a bar event ends here too: revoke, sleep, a
 	assert.equal(w.h.taken(N), false, "revoke (Stop using, the conversation's end) drops the helper's pages and their holder");
 	await w.settle();
 	assert.deepEqual(w.sent.at(-1)?.held, {}, "and the card no longer shows the person holding it");
+	// the person's hold outlives a sleep and a permission gone (the lead, 2026-12-31): the helper keeps it, so main does; the model's go
 	await take();
+	await w.link.call({ call: "open", conversation: "v", bundle_id: "com.apple.TextEdit" });
 	await w.link.call({ call: "look", conversation: "w", page: 3 });
-	assert.equal(w.h.taken(N), false, "the Mac slept: the helper dropped every page");
-	await take();
+	assert.equal(w.h.taken(N), true, "the Mac slept: the person still holds it");
+	await w.settle();
+	assert.deepEqual(w.sent.at(-1)?.held, { a3: "human" }, "and the card still shows it");
+	assert.equal(w.h.holding(), true);
+	await w.link.call({ call: "open", conversation: "v", bundle_id: "com.apple.TextEdit" });
 	await w.link.call({ call: "click", conversation: "w", page: 3 });
-	assert.equal(w.h.taken(N), false, "a permission went: the helper dropped every page");
-	await take();
+	assert.equal(w.h.taken(N), true, "a permission went: the person still holds it");
+	w.h.tell({ type: "computer", work: "v", named: w.named });
+	await w.settle();
+	assert.deepEqual(w.sent.at(-1)?.held, {}, "the model's page went");
 	w.h.forget();
-	assert.equal(w.h.taken(N), false, "the Mac is going to sleep (main.ts hears it)");
+	assert.equal(w.h.taken(N), true, "the Mac is going to sleep (main.ts hears it): the person's hold stays");
 	await take();
 	const link = { call: async () => ({ ok: true, page: 5 }), close: () => undefined, closed: new Promise((r) => (end = r)) };
 	w.h.link(link);

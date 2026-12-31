@@ -127,9 +127,7 @@ enum Web {
 			default: return refused(p.cause ?? "no_value")
 			}
 		}
-		var pid: pid_t = 0
-		AXUIElementGetPid(e, &pid)
-		let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+		let front = AX.front(e)
 		if let why = before(front: front, focused: front && AX.get(e, kAXFocusedAttribute).0 as? Bool == true, same: AX.get(e, kAXValueAttribute).0 as? String == old) {
 			return why == "value_changed" ? Act.fail("STALE_SNAPSHOT", ["changed": true, "why": why]) : refused(why)
 		}

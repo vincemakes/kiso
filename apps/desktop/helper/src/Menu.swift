@@ -55,12 +55,7 @@ enum ContextMenu {
 	static func escape(_ pid: pid_t) -> Bool {
 		guard standsOpen(pid) else { return true }
 		for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.postToPid(pid) }
-		let end = Date().addingTimeInterval(0.5)
-		while Date() < end {
-			if !standsOpen(pid) { return true }
-			Thread.sleep(forTimeInterval: 0.05)
-		}
-		return false
+		return AX.reads(0.5) { !standsOpen(pid) }
 	}
 
 	/// Kept just before the menu is asked for, so that a deadline or a stop that comes while the app is inside its tracking closes it.
@@ -78,12 +73,7 @@ enum ContextMenu {
 		guard ours else { return true }
 		guard let menu = find(pid) else { return escape(pid) }
 		_ = AXUIElementPerformAction(menu, kAXCancelAction as CFString)
-		let end = Date().addingTimeInterval(0.5)
-		while Date() < end {
-			if find(pid) == nil { return escape(pid) }
-			Thread.sleep(forTimeInterval: 0.05)
-		}
-		return false
+		return AX.reads(0.5) { find(pid) == nil } && escape(pid)
 	}
 
 	/// The menus we left open, of one app, of one conversation, or all, cancelled off the caller's thread (a stop, a take over, sleep).

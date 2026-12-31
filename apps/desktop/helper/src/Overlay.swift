@@ -22,7 +22,8 @@ final class Overlay {
 		Seam.acting = { page, at in if let at { o.act(page: page, at: at) } }
 		Seam.dropped = { page in o.drop { p, _ in p == page } }
 		Seam.closed = { o.close(page: $0) }
-		Seam.droppedAll = { c in if let c { o.settle(conversation: c) } else { o.drop { _, _ in true } } }
+		Seam.droppedAll = { c in if let c { o.settle(conversation: c) } else { o.slept() } }
+		Seam.revoked = { c, pids in o.revoked(conversation: c, pids: pids) }
 		Seam.overlay = { o.call($0, conversation: $0["conversation"] as? String ?? "") }
 		Seam.blocked = { o.refusal(page: $0) }
 		Seam.looked = { o.looked(page: $0, stopped: $1) }
@@ -121,8 +122,21 @@ final class Overlay {
 		else { pages.forEach(Hand.stamp); lock.lock(); let ended = pages.filter { states[$0]?.kept == true }; lock.unlock(); drop { p, _ in ended.contains(p) } }
 	}
 
+	/// asleep or a permission gone (the lead, 2026-12-31): the model's pages go; the person's stay, kept as a closed one is, so the
+	/// window opened again is still theirs, until Return control, the window going or a revoke
+	func slept() {
+		lock.lock(); let all = Array(states.keys)
+		for p in all { if states[p]?.holder == .human { states[p]?.kept = true } else { states[p] = nil } }
+		lock.unlock(); all.forEach(sync)
+	}
+	/// the conversation's grant of an app taken back: its pages of the app's processes go, those kept for the person's hold too
+	func revoked(conversation: String, pids: [pid_t]) {
+		lock.lock(); let gone = states.filter { $0.value.conversation == conversation && pids.contains($0.value.pid) }.map(\.key); lock.unlock()
+		drop { p, _ in gone.contains(p) }
+	}
+
 	/// the model closed the page: it goes, unless the person holds its window and it is the window's last page; then it stays, bar
-	/// and all, so the next page of that window is the person's too, until Return control, the window going, a revoke or a sleep
+	/// and all, so the next page of that window is the person's too, until Return control, the window going or a revoke
 	func close(page: Int) {
 		lock.lock(); let keep = states[page]?.holder == .human && window(of: page) == [page]; if keep { states[page]?.kept = true }; lock.unlock()
 		if keep { sync(page) } else { drop { p, _ in p == page } }
@@ -136,10 +150,10 @@ final class Overlay {
 		return true
 	}
 
-	/// a press on the window's bar, told to main for each of its pages
+	/// a press on the window's bar, told to main for each of its pages, read before the press: a give drops a kept page (N1)
 	func pressed(_ page: Int, _ what: String) {
-		if what == "take" { set(page, .human) } else if what == "give" { set(page, .agent) }
 		lock.lock(); let told = window(of: page).map { ($0, states[$0]?.conversation ?? "") }; lock.unlock()
+		if what == "take" { set(page, .human) } else if what == "give" { set(page, .agent) }
 		for (p, c) in told { Seam.push(["event": "bar", "page": p, "conversation": c, "press": what]) }
 	}
 

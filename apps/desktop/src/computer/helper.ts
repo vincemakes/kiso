@@ -177,11 +177,17 @@ export function connect(path: string, dir: string): Promise<HelperLink | undefin
 		const link: HelperLink = {
 			call: (request) =>
 				new Promise((done) => {
-					if (refused !== undefined) return done(refused);
-					if (socket.destroyed) return done({ ok: false, error: "HELPER_GONE" });
-					const id = ++next;
-					waiting.set(id, done);
-					socket.write(`${JSON.stringify({ ...request, id })}\n`);
+					const send = (): void => {
+						if (refused !== undefined) return done(refused);
+						if (socket.destroyed) return done({ ok: false, error: "HELPER_GONE" });
+						const id = ++next;
+						waiting.set(id, done);
+						socket.write(`${JSON.stringify({ ...request, id })}\n`);
+					};
+					// before any answer, what the helper wrote is read first (a turn with a poll in it): a write that meets a socket it has closed
+					// ends ours before its refusal is read, and the refusal's reason is lost (the CI run answered HELPER_GONE for pins, 2026-12-31)
+					if (answered) send();
+					else setImmediate(() => setImmediate(send));
 				}),
 			close: () => socket.destroy(),
 			closed,

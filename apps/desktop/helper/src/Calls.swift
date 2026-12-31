@@ -10,7 +10,8 @@ import ApplicationServices
 import Foundation
 
 struct Grant { let level: Apps.Level; let identity: Identity }
-struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let window: AXUIElement; let windowId: Int?; var snapshot: Snapshot? }
+/// `focused`: the field Kiso itself last gave the focus to on this page (its click) or typed into: a type in front may go there (Type.paused).
+struct Page { let conversation: String; let bundleId: String; let pid: pid_t; let window: AXUIElement; let windowId: Int?; var snapshot: Snapshot?; var focused: AXUIElement? = nil }
 
 final class Helper {
 	let kiso: String, own: String
@@ -27,7 +28,7 @@ final class Helper {
 
 	init(kiso: String, own: String, allowed: Allowed = Allowed()) {
 		self.kiso = kiso; self.own = own; self.allowed = allowed
-		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let pid = self?.locked({ self?.pages[p]?.pid }) { ContextMenu.cancelAll(pid) } }
+		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let pid = self?.locked({ self?.pages[p]?.focused = nil; return self?.pages[p]?.pid }) { ContextMenu.cancelAll(pid) } }
 	}
 
 	private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
@@ -121,6 +122,7 @@ final class Helper {
 					grants[conversation]?[b] = nil
 					for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil; Seam.dropped(k) }
 				}
+				Seam.revoked(conversation, NSRunningApplication.runningApplications(withBundleIdentifier: b).map(\.processIdentifier))
 				flights.cancel(conversation: conversation, bundleId: b)
 			}
 		// a look or an open has a gate too: one that arrived before a stop puts up no marks when it ends after it (Overlay.swift)
@@ -138,7 +140,7 @@ final class Helper {
 		let gate = given ?? (Helper.actions.contains(call) ? arrive(req) : nil)
 		defer { if let gate { flights.end(gate) } }
 		let (sleeping, lost) = locked { (asleep, gone) }
-		if sleeping && !["hello", "status", "settings", "guide"].contains(call) { return err("ASLEEP", ["result": "uncertain"]) }
+		if sleeping && !["hello", "status", "settings", "guide"].contains(call) { return err("ASLEEP", ["result": "not_sent"]) }
 		if let g = lost, !["hello", "status", "recheck", "list", "revoke", "settings", "guide"].contains(call) { return err("PERMISSION_GONE", ["permission": g]) }
 		let conversation = req["conversation"] as? String ?? ""
 		if conversation.isEmpty && !["hello", "status", "recheck", "settings", "judge", "guide"].contains(call) { return err("BAD_REQUEST", ["why": "no_conversation"]) }
@@ -173,12 +175,8 @@ final class Helper {
 					"refused": why?.rawValue ?? NSNull(), "macos": macos, "signed": granted[b]?.identity.signed ?? NSNull()]
 			}]
 		case "grant": return grant(req, conversation)
-		case "revoke":
-			guard let b = req["bundle_id"] as? String else { return err("BAD_REQUEST") }
-			locked {
-				grants[conversation]?[b] = nil
-				for (k, p) in pages where p.bundleId == b && p.conversation == conversation { pages[k] = nil; Seam.dropped(k) }
-			}
+		case "revoke":   // the grant and its pages were taken away on arrival
+			guard req["bundle_id"] is String else { return err("BAD_REQUEST") }
 			restoreManual()
 			return ["ok": true]
 		case "stop":
@@ -188,12 +186,9 @@ final class Helper {
 		case "look":
 			guard let p = req["page"] as? Int else { return err("BAD_REQUEST") }
 			return look(p, conversation, picture: req["picture"] as? Bool ?? true, budget: Picture.Budget(req["budget"]), gate)
-		case "close":
-			if let p = req["page"] as? Int, locked({ pages[p]?.conversation == conversation }) {
-				locked { pages[p] = nil }; Seam.closed(p)
-				restoreManual()
-			}
-			return ["ok": true]
+		case "close":   // the page was taken away on arrival; kept: the overlay keeps it for the person's hold, so main keeps it too
+			restoreManual()
+			return ["ok": true, "kept": Seam.blocked(req["page"] as? Int ?? -1) == "TAKEN_OVER"]
 		case "click", "type", "press", "scroll", "menu", "set", "drag", "at": return act(call, req, conversation, gate ?? Gate())
 		case "overlay": return Seam.overlay?(req) ?? err("UNKNOWN_CALL")
 		default: return err("UNKNOWN_CALL")
@@ -351,14 +346,15 @@ final class Helper {
 			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, path: path, gate: gate) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
+		let mark = { (out: [String: Any]) -> [String: Any] in if ["focused", "typed"].contains(out["effect"] as? String ?? "") { self.locked { self.pages[id]?.focused = held.element } }; return out }
 		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))
 		switch call {
 		case "set":
-			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false
-			return engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate) }) { $0 }
+			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false, mine = locked { pages[id]?.focused.map { CFEqual($0, held.element) } ?? false }
+			return engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate, mine: mine) }) { $0 }
 		case "type":
-			let text = req["text"] as? String ?? ""
-			return engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate) }) { $0 }
+			let text = req["text"] as? String ?? "", mine = locked { pages[id]?.focused.map { CFEqual($0, held.element) } ?? false }
+			return mark(engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate, mine: mine) }) { $0 })
 		case "press":
 			let key = (req["key"] as? String ?? "").lowercased(), mods = (req["modifiers"] as? [String] ?? []).map { $0.lowercased() }
 			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate) }) { $0 }
@@ -369,7 +365,7 @@ final class Helper {
 			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, windowId: page.windowId, pid: page.pid, gate: gate) }) { $0 }
 		default: break
 		}
-		return engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 }
+		return mark(engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate) }) { $0 })
 	}
 
 	/// Each Electron app this helper switched on and no page holds any more is switched back off.

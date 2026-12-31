@@ -12,8 +12,10 @@ enum Seam {
 	nonisolated(unsafe) static var closed: (_ page: Int) -> Void = { _ in }
 	/// A page revoked or taken away.
 	nonisolated(unsafe) static var dropped: (_ page: Int) -> Void = { _ in }
-	/// Every page of a conversation (stop), or of all (nil: sleep, a permission gone).
+	/// Every page of a conversation (stop), or of all but those the person holds (nil: sleep, a permission gone).
 	nonisolated(unsafe) static var droppedAll: (_ conversation: String?) -> Void = { _ in }
+	/// A conversation's grant of an app taken back: the holds of the person's kept for it, by the app's processes, end.
+	nonisolated(unsafe) static var revoked: (_ conversation: String, _ pids: [pid_t]) -> Void = { _, _ in }
 	/// Before an action, right after its page is checked: a refusal (TAKEN_OVER, LOOK_FIRST) or nil.
 	nonisolated(unsafe) static var blocked: (_ page: Int) -> String? = { _ in nil }
 	/// At a write's gate, on a worker thread: the person's hand on the page's window (Hand.swift); true when it took the window.

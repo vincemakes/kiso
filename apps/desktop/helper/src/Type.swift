@@ -33,22 +33,30 @@ enum Type {
 	/// How long a type may take before its deadline: a chunk can take a tenth of a second in a slow app.
 	static func within(_ text: String) -> Double { 2.5 + Double(pieces(String(text.prefix(most))).count) * 0.25 }
 
-	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate) -> [String: Any] {
+	/// In front with the field focused, the caret may be the person's, paused (the lead, 2026-12-31): refused with Web.before's cause,
+	/// unless Kiso gave the field its focus on this page itself (`mine`: its click, or its type). Not focused, the focus rule decides.
+	static func paused(front: Bool, focused: Bool, mine: Bool) -> String? { mine ? nil : Web.before(front: front, focused: focused, same: true) }
+	static func paused(_ e: AXUIElement, mine: Bool) -> String? { paused(front: AX.front(e), focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true, mine: mine) }
+
+	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
 		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer Use never types into a password field."]) }
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
 		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }
 		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate) { return web }
 		let e = held.element
+		if let why = paused(e, mine: mine) { return Web.refused(why) }
 		guard gate.claim() else { return Act.notSent }
-		let focus = focus(e)
+		let focus = focus(e), end = focus.took || !mine   // not Kiso's focus here means behind: the person's caret is left alone (N4)
 		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"].merging(focus.back().map { ["focus": $0] } ?? [:]) { x, _ in x }) }
-		// a field focused for this types at its end, whatever focusing selected (an AppKit field selects all of it)
-		if focus.took, let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) {
+		let was = end && !focus.took ? cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0) : nil   // the person's selection, put back after
+		// a field focused for this, or left focused by the person, types at its end, whatever was selected (an AppKit field selects all)
+		if end, let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) {
 			var end = CFRange(location: n, length: 0)
 			if let v = AXValueCreate(.cfRange, &end) { _ = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
 		}
-		var out = typed(e, text, gate, atEnd: focus.took), held = AX.get(e, kAXValueAttribute).0 as? String   // read again once the focus is back: a field may commit or correct on leaving
+		var out = typed(e, text, gate, atEnd: end), held = AX.get(e, kAXValueAttribute).0 as? String   // read again once the focus is back: a field may commit or correct on leaving
+		if var r = was, let v = AXValueCreate(.cfRange, &r) { out["selection"] = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success && cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0).map { $0.location == r.location && $0.length == r.length } == true ? "restored" : "moved" }
 		if let b = focus.back() { out["focus"] = b; if out["ok"] as? Bool == true && AX.get(e, kAXValueAttribute).0 as? String != held { out = Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_changed_on_leaving", "focus": b]) } }
 		return out
 	}
