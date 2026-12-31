@@ -717,11 +717,15 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 		["start subscription", ["Start Subscription"], ["\u5f00\u59cb\u8ba2\u9605"]],
 		["renew", ["Renew"], ["\u7eed\u8ba2", "\u7eed\u8d39"]],
 		["donate", ["Donate"], ["\u6350\u8d60", "\u6350\u6b3e"]],
+		// on Kiso's copy too (the owner, 2027-01-01; ADR-0073's amendment): the copy holds the person's content, so sharing it is as final
+		["share", ["Share", "Share\u2026"], ["\u5171\u4eab", "\u5206\u4eab"]],
+		["upload", ["Upload"], ["\u4e0a\u4f20"]],
 	];
 	const english = /const MORE = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../src/computer/risk.ts", import.meta.url), "utf8"))?.[1] ?? "";
 	const alternatives = english.split(/\|(?![^(]*\))/);
 	assert.ok(alternatives.length > 10, "the English list was read");
 	assert.deepEqual(alternatives, pairs.map(([alt]) => alt), "each English name in risk.ts has its row here, in order");
+	for (const item of ["Share\u2026", "Upload", "\u5206\u4eab"]) assert.match(risk({ action: "menu", path: ["File", item] }, undefined, true).ask ?? "", /its name says/, `${item}, on Kiso's copy`);
 	for (const [alt, en, zh] of pairs) {
 		assert.ok(zh.length > 0, `${alt}: its Chinese name`);
 		for (const label of [...en, ...zh]) assert.ok(risk({ action: "click" }, row(label), true).ask, `${alt}: ${label}`);

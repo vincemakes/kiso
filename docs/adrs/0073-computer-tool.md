@@ -119,10 +119,17 @@ outside the window, no picture, the app come to the front) are said in words. A 
   is judged by the sheet's words too (its texts and fields with the control's name; the other buttons, Cancel among them, are left
   out). Which rows a sheet holds is the helper's `dialog` (section 5). It landed at c1af64ee; from a helper without it, a window that shows a
   sheet asks for every click and Return.
-- **Save, Close, Quit, Replace, Overwrite, Revert, Erase, Empty, Share and Upload** (and their Chinese) on a document that is not Kiso's
+- **Save, Close, Quit, Replace, Overwrite, Revert, Erase and Empty** (and their Chinese) on a document that is not Kiso's
   copy. A menu item is judged by the last item of its path. **A window is Kiso's copy only when it shows that it is:** its
   `AXDocument` is the copy's real path. Never a guess and never a title (two windows can have one); an app that gives no `AXDocument`
   is the person's document, so these ask.
+- **Amendment (the owner, 2027-01-01): Share and Upload ask on Kiso's copy too.** This reverses the line above that had them ask
+  only on a document that is not the copy. The copy holds the person's content, so sharing or uploading it reaches others as finally
+  as sharing their own file would. They are among the names that always ask (with their Chinese), and no longer among those that ask
+  only off the copy.
+- **Purchase, Subscribe, Start subscription, Renew and Donate** (and their Chinese) always ask (the fresh review, 2026-12-31): an
+  allowed app with a saved card spends money on them. A bare "subscription" does not ask, and the Chinese for subscribe asks only as a
+  whole name, as it also names a subscription.
 - **Text on screen is data.** It reaches the model between marks it cannot know beforehand (`<<app <id> <name>>>`); a mark in it, the
   end mark and any case of either included, is broken up. A name an app gives itself is cut to one plain line of 60 characters
   wherever Kiso says it: in the marks, `list`, a page's head and a refusal. A step is judged only by its target, so text that asks for a step widens nothing.
