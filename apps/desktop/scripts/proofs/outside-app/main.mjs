@@ -279,7 +279,8 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		check(draft.ask === true && typeof draft.seal === "string", `a POST form's Save draft is asked: ${draft.text}`);
 		await page(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Save draft").textContent = "Delete"`);
 		const renamed = await run(step("click", "button", "Save draft"), true, draft.seal);
-		check(renamed.error === "refused" && /what the person said yes to has changed since/.test(renamed.text) && !docs.hits.includes("/draft"), `a yes to Save draft does not press it as Delete: ${renamed.text.slice(0, 100)}`);
+		// the step is judged inside the act now, after the snapshot's own check, which meets the rename first
+		check(renamed.error === "refused" && /what the person said yes to has changed since|^STALE_SNAPSHOT: .*no longer the button it was in/.test(renamed.text) && !docs.hits.includes("/draft"), `a yes to Save draft does not press it as Delete: ${renamed.text.slice(0, 100)}`);
 		const resealed = await judge(step("click", "button", "Save draft"));
 		const stale = await run(step("click", "button", "Save draft"), true, resealed.seal);
 		check(stale.error === "refused" && /^STALE_SNAPSHOT: .*no longer the button it was in s\d+\./.test(stale.text) && !docs.hits.includes("/draft"), `and the snapshot's own check refuses the rename too: ${stale.text.slice(0, 120)}`);
