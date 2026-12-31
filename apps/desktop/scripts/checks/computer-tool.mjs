@@ -623,7 +623,11 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	for (const label of ["Discard", "Don't Save", "Don\u2019t Save", "Move to Trash", "Empty Trash", "Erase", "Reset", "Clear History", "Clear All", "Clear Data", "Uninstall", "Revoke", "Block", "Leave", "End Meeting", "End Call", "End for All"]) assert.match(risk({ action: "click" }, row(label), true).ask ?? "", /^its name says "/, label);
 	for (const label of ["\u653e\u5f03", "\u4e0d\u4fdd\u5b58", "\u79fb\u5230\u5e9f\u7eb8\u7bd3", "\u6e05\u5012\u5e9f\u7eb8\u7bd3", "\u62b9\u6389", "\u91cd\u7f6e", "\u6e05\u9664\u5386\u53f2", "\u6e05\u9664\u5168\u90e8", "\u5168\u90e8\u6e05\u9664", "\u6e05\u9664\u6570\u636e", "\u5378\u8f7d", "\u540a\u9500", "\u5c4f\u853d", "\u62c9\u9ed1", "\u79bb\u5f00", "\u7ed3\u675f\u4f1a\u8bae", "\u7ed3\u675f\u901a\u8bdd"]) assert.match(risk({ action: "click" }, row(label), true).ask ?? "", /^its name says "/, label);
 	assert.match(risk({ action: "menu", path: ["File", "Move to Trash"] }, undefined, true).ask ?? "", /Move to Trash/, "a menu item too");
-	for (const label of ["Clear", "Archive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
+	// Archive asks wherever it is a word (the owner, 2026-12-31: before, it was taken as one that can be undone); Clear only as the whole name,
+	// so that "Clear Formatting" or a search field's "Clear Search" does not ask at every step
+	for (const label of ["Archive", "Archive Mailbox", "Clear", " clear ", "\u5f52\u6863", "\u6e05\u9664"]) assert.ok(risk({ action: "click" }, row(label), true).ask, label);
+	assert.ok(risk({ action: "menu", path: ["Message", "Archive"] }, undefined, true).ask, "a menu item too");
+	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
 test("an app that shows neither English nor Chinese: every step judged by a name asks, and says why; the app's own language decides", async () => {
