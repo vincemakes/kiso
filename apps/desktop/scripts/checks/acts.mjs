@@ -474,6 +474,12 @@ test("a target that moves is waited for until it stands still; one still moving 
 	const bounced = await r.run({ act: "click", target: "e4" });
 	assert.equal(bounced.text, "NOT_ACTIONABLE: e4 is still moving after a second. Look again once it stands still. Nothing was done.", "an even bounce is not still");
 	assert.equal(r.state.input.length, 0);
+	// a page that answers slowly (half a second a read) and never moved: two reads by the limit, both alike, is no "moving"
+	const slow = page();
+	const answer = slow.state.where;
+	slow.state.where = (id, at) => { if (at === undefined) for (const until = Date.now() + 500; Date.now() < until; ); return answer(id, at); };
+	const slowly = await slow.run({ act: "click", target: "e4" });
+	assert.equal(slowly.error, undefined, `a slow page that never moved is not refused: ${slowly.text}`);
 });
 
 test("a target covered at first (a sticky header, a banner that fades) is scrolled to the middle and tried once more", async () => {
