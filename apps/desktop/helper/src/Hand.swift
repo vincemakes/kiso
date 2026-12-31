@@ -6,7 +6,7 @@
 // modifiers alone are not work. An app in front since before the helper started came there at the helper's start. A press on Kiso's
 // own bar is not work either: giving back stamps the last check of each page of the window (Overlay.set).
 // Work in another app, or another window of the same app, does not count: an AX write takes no letter of theirs. Kiso's own events
-// never count: they go to the app's process (postToPid), not through the HID system, whose state alone is read.
+// never count: they go to the app's process (postToPid), not through the HID system, whose state alone is read; a tool posting at the HID tap counts as the person, which only refuses more.
 import AppKit
 import CoreGraphics
 
@@ -18,6 +18,9 @@ enum Hand {
 		return (key ?? -.infinity) > since || (inside && (click ?? -.infinity) > since)
 	}
 
+	/// Kiso's own focus on page `p` for `e` (M7): with the app in front, only while the person has pressed no key or button since Kiso left the field and it reads as Kiso left it (dictation and Voice Control type with no key); behind, as before
+	static func mine(_ p: Page?, _ e: AXUIElement) -> Bool { p?.focused.map { f in CFEqual(f.element, e) && mine(front: AX.front(e), pressed: [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].map { ProcessInfo.processInfo.systemUptime - CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.max() ?? 0, since: f.since, left: f.left, now: Type.trace(e)) } ?? false }
+	static func mine(front: Bool, pressed: Double, since: Double, left: String, now: String) -> Bool { !front || (pressed < since && left == now) }
 	private static let lock = NSLock()
 	nonisolated(unsafe) private static var fronted: [pid_t: Double] = [:], checked: [Int: Double] = [:]
 	private static func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }

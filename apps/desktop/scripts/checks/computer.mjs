@@ -985,10 +985,14 @@ exit(failed == 0 ? 0 : 1)
 // an app the person only left in front still types once the model has clicked the field
 test("the engine's type in front: a focused field is the person's unless Kiso focused it on this page", () => {
 	const { out, status } = compiled(`${expectations}
-expect(Type.paused(front: true, focused: true, mine: false) == "front_focused", "in front, focused, not Kiso's focus: refused")
-expect(Type.paused(front: true, focused: true, mine: true) == nil, "in front, focused by Kiso's own click or type: types")
-expect(Type.paused(front: false, focused: true, mine: false) == nil, "behind: the person is not at it")
-expect(Type.paused(front: true, focused: false, mine: false) == nil, "in front, not focused: the focus rule decides (never moved)")
+// one gate for click, type, set and press (critique 4): in front, only Kiso's own focus that still has it; behind, as before
+// M7: Kiso's own focus, with the app in front, ends at the person's first key or button (left, right, middle) on the hardware since
+// Kiso left the field, the click that brings the app forward among them, or once the field no longer reads as Kiso left it
+expect(!Hand.mine(front: true, pressed: 10.5, since: 10, left: "a", now: "a"), "an activating click in the field after Kiso's focus, then type, set or press: not Kiso's")
+expect(!Hand.mine(front: true, pressed: 12, since: 10, left: "a", now: "a"), "a click in the field while in front, then type: not Kiso's")
+expect(Hand.mine(front: true, pressed: 9, since: 10, left: "a", now: "a"), "nothing pressed since the focus, the field as Kiso left it: still Kiso's")
+expect(!Hand.mine(front: true, pressed: 9, since: 10, left: "a", now: "ab"), "text put in with no key (dictation, Voice Control): not Kiso's")
+expect(Hand.mine(front: false, pressed: 12, since: 10, left: "a", now: "b"), "behind: as before, so a key in Kiso's own composer does not end it")
 // in front, a click that would focus editable text and a press never move the person's focus nor send a key at their caret, unless
 // the element is Kiso's own focus; behind, nothing changes (critique 3, M5, the lead's ruling): one rule for click, press and a point
 expect(Act.moves(front: true, mine: false, focused: true)?["cause"] as? String == "front_focused" && Act.moves(front: true, mine: false, focused: true)?["result"] as? String == "not_sent", "click on text and press, in front, not Kiso's own focus: refused, nothing sent")
@@ -1002,24 +1006,32 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 9, out);
+	assert.equal(out.trim().split("\n").length, 10, out);
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), keys = readFileSync(join(helper, "Keys.swift"), "utf8"), point = readFileSync(join(helper, "Point.swift"), "utf8");
-	assert.match(act, /if Point\.editable\(held\) \{\n\t\t\tif let no = moves\(front: AX\.front\(held\.element\), mine: mine, focused: AX\.get\(held\.element, kAXFocusedAttribute\)\.0 as\? Bool == true\) \{ return no \}/, "click on text: the rule first, before the claim");
+	assert.match(act, /if Point\.editable\(held\) \{\n\t\t\tif let no = moves\(held\.element, mine: mine\) \{ return no \}/, "click on text: the rule first, before the claim");
 	assert.match(keys, /if let no = Act\.moves\(front: AX\.front\(held\.element\), mine: mine, focused: focused\(held, window, pid: pid\)\) \{ return no \}\n\t\tif !focused\(/, "press: Kiso's own focus and focused now, before any focus is set");
-	assert.match(point, /moves: \{ i in Act\.moves\(front: AX\.front\(AX\.app\(page\.pid\)\), mine: [^\n]*, focused: [^\n]*kAXFocusedAttribute/, "the point asks the same rule of the element there");
+	assert.match(point, /moves: \{ i in Act\.moves\(front: AX\.front\(AX\.app\(page\.pid\)\), mine: i\.flatMap \{ snap\.elements\[\$0\] \}\.map \{ Hand\.mine\(page, \$0\.element\) \} \?\? false, focused: [^\n]*kAXFocusedAttribute/, "the point asks the same rule of the element there");
 	// a click then a type adds to the field, never replaces it: AppKit selects all of a field it focuses, so Kiso's click puts the
 	// caret at the end once the focus reads back, as Type's own focus does (critique 3, S11)
 	assert.match(act, /guard AX\.reads\(0\.5, \{ AX\.get\(held\.element, kAXFocusedAttribute\)\.0 as\? Bool == true \}\) else \{ return fail\("UNCERTAIN"[^\n]*\n\t\t\tType\.toEnd\(held\.element\)[^\n]*\n\t\t\treturn \["ok": true, "effect": "focused"/, "click: the caret to the end once focused");
 	assert.match(readFileSync(join(helper, "Type.swift"), "utf8"), /if end \{ toEnd\(e\) \}/, "type: the same caret to the end");
 	const type = readFileSync(join(helper, "Type.swift"), "utf8"), calls = readFileSync(join(helper, "Calls.swift"), "utf8");
-	assert.match(type, /if let why = paused\(e, mine: mine\) \{ return Web\.refused\(why\) \}\n\t\tguard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)/, "type: refused before the gate, as the web route is");
+	assert.match(type, /if let no = Act\.moves\(e, mine: mine\) \{ return no \}\n\t\tguard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)/, "type: refused before the gate, as the web route is");
 	// a native set replaces the whole field, the worse of the two (the lead, 2026-12-31): the same rule
-	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /if let why = Type\.paused\(held\.element, mine: mine\) \{ return Web\.refused\(why\) \}\n\t\tguard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: refused the same way, before the gate");
+	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /if let no = moves\(held\.element, mine: mine\) \{ return no \}\n\t\tguard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: refused the same way, before the gate");
 	assert.match(calls, /Act\.set\(held, value: value, replaceWhole: whole, window: page\.window, gate: gate, mine: mine\)/, "Calls says it for set too");
 	assert.match(calls, /Type\.type\(held, text: text, window: page\.window, gate: gate, mine: mine\)/, "Calls says whether the field is Kiso's own focus");
 	assert.match(calls, /Act\.click\(held, window: page\.window, gate: gate, mine: mine\)/, "and for click");
+	// one mine, read once for click, type, set and press (M7): no other reading of Kiso's own focus in Calls
+	assert.match(calls, /let mine = Hand\.mine\(locked \{ pages\[id\] \}, held\.element\)/, "the one mine");
+	assert.equal(calls.match(/focused\.map \{ CFEqual/g), null, "and no other");
+	assert.match(calls, /self\.focus\(id, held\.element, Type\.trace\(held\.element\)\)/, "stored with the field as Kiso left it");
+	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
+	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
+	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
 	assert.match(calls, /Keys\.press\(held, key: key, mods: mods, window: page\.window, pid: page\.pid, gate: gate, mine: mine\)/, "and for press");
-	assert.match(calls, /\["focused", "typed"\]\.contains\(out\["effect"\] as\? String \?\? ""\)/, "a click that focused it, or a type into it, makes it Kiso's");
+	assert.match(calls, /\["focused", "typed", "set"\]\.contains\(out\["effect"\] as\? String \?\? ""\)/, "a click that focused it, a type or a set into it, makes it Kiso's, as Kiso left it");
+	assert.match(calls, /return mark\(engine\(workers\.run\(page\.pid, "set"/, "a set stores what it left, so Kiso's own set never reads as the person's text");
 	// taken over and given back, nothing is Kiso's own focus: the person may have moved the caret in it (critique 2, N3)
 	assert.match(calls, /Seam\.cancel = \{[^\n]*pages\[p\]\?\.focused = nil/, "a take over clears Kiso's own focus");
 	// behind, a field focused not by Kiso takes the text at its end, never at the caret or over a selection there, and that

@@ -33,10 +33,7 @@ enum Type {
 	/// How long a type may take before its deadline: a chunk can take a tenth of a second in a slow app.
 	static func within(_ text: String) -> Double { 2.5 + Double(pieces(String(text.prefix(most))).count) * 0.25 }
 
-	/// In front with the field focused, the caret may be the person's, paused (the lead, 2026-12-31): refused with Web.before's cause,
-	/// unless Kiso gave the field its focus on this page itself (`mine`: its click, or its type). Not focused, the focus rule decides.
-	static func paused(front: Bool, focused: Bool, mine: Bool) -> String? { mine ? nil : Web.before(front: front, focused: focused, same: true) }
-	static func paused(_ e: AXUIElement, mine: Bool) -> String? { paused(front: AX.front(e), focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true, mine: mine) }
+	static func trace(_ e: AXUIElement) -> String { "\(AX.get(e, kAXValueAttribute).0 as? String ?? "")\u{0}\(cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0).map { "\($0.location),\($0.length)" } ?? "")" }   // the field's value and selection, as Kiso left it: text put in with no key changes it (Hand.mine)
 
 	/// The caret to the field's end, with nothing selected: what is typed next is added, never put over a selection.
 	static func toEnd(_ e: AXUIElement) {
@@ -52,7 +49,7 @@ enum Type {
 		if let f = Act.fresh(held, window) { return f }
 		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate) { return web }
 		let e = held.element
-		if let why = paused(e, mine: mine) { return Web.refused(why) }
+		if let no = Act.moves(e, mine: mine) { return no }
 		guard gate.claim() else { return Act.notSent }
 		let focus = focus(e), end = focus.took || !mine   // not Kiso's focus here means behind: the person's caret is left alone (N4)
 		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"].merging(focus.back().map { ["focus": $0] } ?? [:]) { x, _ in x }) }

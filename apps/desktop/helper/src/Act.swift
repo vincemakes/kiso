@@ -29,14 +29,15 @@ enum Act {
 		}
 	}
 
-	/// In front, the focus is the person's: a click that would focus editable text, or a press, goes only to Kiso's own focus that still has it (M5)
+	/// One gate for click, type, set and press: in front the focus and the caret are the person's, paused (the lead, 2026-12-31), so they go only to Kiso's own focus (Hand.mine) that still has it (M5)
 	static func moves(front: Bool, mine: Bool, focused: Bool) -> [String: Any]? { front && !(mine && focused) ? Web.refused("front_focused") : nil }
+	static func moves(_ e: AXUIElement, mine: Bool) -> [String: Any]? { moves(front: AX.front(e), mine: mine, focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true) }
 
 	static func click(_ held: Held, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
 		if let f = fresh(held, window) { return f }
 		// editable text is never pressed and never sent events: a click only gives it the focus, read back (the lead, 2026-12-30)
 		if Point.editable(held) {
-			if let no = moves(front: AX.front(held.element), mine: mine, focused: AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true) { return no }
+			if let no = moves(held.element, mine: mine) { return no }
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 			guard gate.claim() else { return notSent }
 			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
@@ -68,7 +69,7 @@ enum Act {
 		if let web = Web.put(held, names: names, text: value, whole: true, gate: gate) { return web }
 		if Web.presentSetRefused(chromium: names?.contains("ChromeAXNodeId") ?? true, editable: names?.contains("AXEditableAncestor") ?? true, atomic: Web.atomic(held.element)) { return Web.refused("not_atomic") }
 		guard AX.settable(held.element, kAXValueAttribute) else { return fail("NO_ROUTE", ["why": "value_not_settable"]) }
-		if let why = Type.paused(held.element, mine: mine) { return Web.refused(why) }
+		if let no = moves(held.element, mine: mine) { return no }
 		guard gate.claim() else { return notSent }
 		let focus = Type.focus(held.element)   // not taken: written as before, and never done (an unfocused SwiftUI field's own value may not change)
 		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)

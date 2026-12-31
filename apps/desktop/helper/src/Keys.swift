@@ -74,9 +74,8 @@ enum Keys {
 		let name = (mods + [key]).joined(separator: "+")
 		// a key says ok only when something it reaches changed: the field's text, its selection or caret, or which element has focus
 		// (an End in a one-line field moves no caret in AppKit, computer-compare 2026-12-29); nothing changed is uncertain, never done
-		let end = Date().addingTimeInterval(0.3)
 		var after = state(held.element, pid)
-		while after == before, Date() < end { Thread.sleep(forTimeInterval: 0.03); after = state(held.element, pid) }
+		_ = AX.reads(0.3) { after = state(held.element, pid); return after != before }
 		if after == before { return Act.fail("UNCERTAIN", ["result": "uncertain", "route": "event_to_pid", "key": name, "why": "nothing_changed", "message": "The key was sent and nothing in the field changed: look before going on."]) }
 		return ["ok": true, "effect": "key_sent", "route": "event_to_pid", "key": name, "focus": "proven", "changed": zip(["text", "selection", "focus"], zip(before, after)).filter { $0.1.0 != $0.1.1 }.map { $0.0 }]
 	}
