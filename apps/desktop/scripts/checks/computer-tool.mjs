@@ -655,6 +655,12 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 		["transfer", ["Transfer"], ["\u8f6c\u8ba9"]],
 		["deactivate", ["Deactivate"], ["\u505c\u7528"]],
 		["end (meeting|call|for all)", ["End Meeting", "End Call", "End for All"], ["\u7ed3\u675f\u4f1a\u8bae", "\u7ed3\u675f\u901a\u8bdd"]],
+		// money an allowed app spends with a saved card (fresh review, must 3); never a bare "subscription", which is no purchase
+		["purchase", ["Purchase", "Purchase for $9.99"], ["\u8d2d\u4e70"]],
+		["subscribe", ["Subscribe"], ["\u7acb\u5373\u8ba2\u9605", "\u8ba2\u9605"]],
+		["start subscription", ["Start Subscription"], ["\u5f00\u59cb\u8ba2\u9605"]],
+		["renew", ["Renew"], ["\u7eed\u8ba2", "\u7eed\u8d39"]],
+		["donate", ["Donate"], ["\u6350\u8d60", "\u6350\u6b3e"]],
 	];
 	const english = /const MORE = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../src/computer/risk.ts", import.meta.url), "utf8"))?.[1] ?? "";
 	const alternatives = english.split(/\|(?![^(]*\))/);
@@ -664,7 +670,7 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 		assert.ok(zh.length > 0, `${alt}: its Chinese name`);
 		for (const label of [...en, ...zh]) assert.ok(risk({ action: "click" }, row(label), true).ask, `${alt}: ${label}`);
 	}
-	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
+	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font", "Manage Subscription", "Subscription", "Subscribed", "Renewal Date", "\u7ba1\u7406\u8ba2\u9605", "\u8ba2\u9605\u8be6\u60c5"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
 test("an app that shows neither English nor Chinese: every step judged by a name asks, and says why; the app's own language decides", async () => {

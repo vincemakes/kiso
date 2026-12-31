@@ -91,16 +91,21 @@ enum Act {
 
 	/// `path` from the menu bar to an item ("File", "Save"). An item is pressed without opening its menus when AX lists them already;
 	/// a menu that is built only when opened is opened, and closed again after.
-	static func menu(_ pid: pid_t, path: [String], gate: Gate) -> [String: Any] {
+	static func menu(_ pid: pid_t, window: AXUIElement, path: [String], gate: Gate, kiso: AXUIElement?, mine: Bool) -> [String: Any] {
+		if let no = kiso.map({ moves($0, mine: mine) }) ?? moves(front: AX.front(AX.app(pid)), mine: false, focused: false) { return no }
 		var opened: [AXUIElement] = []
-		var out = choose(pid, path, gate, &opened)
+		var out = choose(pid, window, path, gate, &opened)
 		out["menus_opened"] = opened.count
 		out["menus_closed"] = close(opened)
 		return out
 	}
 
-	private static func choose(_ pid: pid_t, _ path: [String], _ gate: Gate, _ opened: inout [AXUIElement]) -> [String: Any] {
-		let app = AX.app(pid)
+	/// A menu's command goes to the app's focused window, else its main one (Apple): only when that is the page's window (must 1)
+	static func keyed(focused: AXUIElement?, main: AXUIElement?, window: AXUIElement) -> Bool { (focused ?? main).map { CFEqual($0, window) } ?? false }
+
+	private static func choose(_ pid: pid_t, _ window: AXUIElement, _ path: [String], _ gate: Gate, _ opened: inout [AXUIElement]) -> [String: Any] {
+		let app = AX.app(pid), other = fail("REFUSED", ["why": "LOOK_FIRST", "cause": "other_window", "result": "not_sent"])
+		let away = { !keyed(focused: AX.element(AX.get(app, kAXFocusedWindowAttribute).0), main: AX.element(AX.get(app, kAXMainWindowAttribute).0), window: window) }
 		let (bar, r) = AX.get(app, kAXMenuBarAttribute)
 		if r != .success { return fail(AX.code(r) == "NOT_RESPONDING" ? "APP_NOT_RESPONDING" : AX.code(r), ["result": "not_sent"]) }
 		guard var here = AX.element(bar) else { return fail("NO_ROUTE", ["why": "no_menu_bar"]) }
@@ -108,6 +113,7 @@ enum Act {
 		for (depth, title) in path.enumerated() {
 			var items = children(here)
 			if items.isEmpty, depth > 0 {
+				if away() { return other }
 				guard gate.claim() else { return gate.sent ? fail("UNCERTAIN", ["result": "uncertain", "why": "cancelled_after_opening"]) : notSent }
 				_ = AXUIElementPerformAction(here, kAXPressAction as CFString)
 				opened.append(here)
@@ -120,6 +126,7 @@ enum Act {
 		}
 		let (enabled, _) = AX.get(here, kAXEnabledAttribute)
 		if (enabled as? Bool) == false { return fail("REFUSED", ["why": "menu_item_disabled"]) }
+		if away() { return other }
 		guard gate.claim() else { return gate.sent ? fail("UNCERTAIN", ["result": "uncertain", "why": "cancelled_after_opening"]) : notSent }
 		return sentAnswer(AXUIElementPerformAction(here, kAXPressAction as CFString), ["effect": "chosen", "route": "ax_menu"])
 	}

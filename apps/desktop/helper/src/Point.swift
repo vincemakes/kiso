@@ -163,7 +163,7 @@ enum Point {
 
 	/// Posts the events to the app's process, each with the pointer and the front app read after it.
 	static func post(_ events: [CGEvent], pid: pid_t, gate: Gate, effect: String) -> [String: Any] {
-		if !pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
+		if personActive() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person is using the keyboard or mouse: try again later."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
 		// without macOS's leave to post events they are dropped without a word (a per-app Accessibility grant, the lab 2026-12-29)
 		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send clicks: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
@@ -282,6 +282,8 @@ enum Point {
 		#endif
 		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer Use will not send it events again."]) }
 		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer Use could not tell this window from the app's others, so it sends no event."]) }
+		// the person's pause waited for before anything is read: a list they scroll meanwhile is read as it then stands (must 2)
+		if call != "at", !pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
 		let window = frame(page.window)
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 		// a place in window points: an element's centre (still where it was looked at), or a point against the picture's look, whose

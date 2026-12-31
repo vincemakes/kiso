@@ -343,8 +343,8 @@ final class Helper {
 			return out
 		}
 		if call == "menu" {
-			let path = req["path"] as? [String] ?? []
-			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, path: path, gate: gate) }) { $0 }
+			let path = req["path"] as? [String] ?? [], kiso = locked { pages[id]?.focused?.element }, mine = kiso.map { Hand.mine(locked { pages[id] }, $0) } ?? false   // in front a menu acts on the person's selection too
+			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, window: page.window, path: path, gate: gate, kiso: kiso, mine: mine) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
 		let began = ProcessInfo.processInfo.systemUptime, mine = Hand.mine(locked { pages[id] }, held.element)   // the element is Kiso's own focus on this page, read once for click, type, set and press

@@ -838,6 +838,13 @@ expect(Point.act("click", ["target": 1, "button": "right", "proof": ["events"]],
 let at = { (role: String, sub: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: role, subrole: sub, name: "", value: "", enabled: true), frame: .zero, depth: d) }
 let withSheet = [1: at("AXButton", "", 1), 2: at("AXSheet", "", 1), 3: at("AXStaticText", "", 2), 4: at("AXButton", "", 3), 5: at("AXButton", "", 1)]
 expect(Look.dialog(withSheet) == 2...4 && Look.dialog([1: at("AXButton", "", 1), 2: at("AXWindow", "AXDialog", 1)]) == 2...2 && Look.dialog([1: at("AXButton", "", 1)]) == nil, "the sheet and what it holds; a dialog alone; none")
+// a web-based app's own dialog is a dialog too, and a page whose own window is a dialog is judged by all of it (fresh review, must 4)
+expect(Look.dialog([1: at("AXButton", "", 1), 2: at("AXGroup", "AXApplicationDialog", 1), 3: at("AXButton", "", 2)]) == 2...3 && Look.dialog([1: at("AXGroup", "AXApplicationAlertDialog", 1)]) == 1...1, "an HTML dialog and an HTML alert")
+expect(Look.dialog([1: at("AXStaticText", "", 1), 2: at("AXButton", "", 1)], window: "AXDialog") == 1...2 && Look.dialog([1: at("AXButton", "", 1)], window: "AXStandardWindow") == nil, "a window that is a dialog: all of it; a standard one: as before")
+// a menu's command goes to the app's focused window, else its main one (Apple): only when that is the page's window (must 1)
+let kw = AXUIElementCreateApplication(1), ow = AXUIElementCreateApplication(2)
+expect(Act.keyed(focused: kw, main: ow, window: kw) && Act.keyed(focused: nil, main: kw, window: kw), "the page's window focused, or main with none focused: the menu goes")
+expect(!Act.keyed(focused: ow, main: kw, window: kw) && !Act.keyed(focused: nil, main: nil, window: kw), "another of its windows focused, even with the page's own main: refused; neither known: refused")
 // an app judged from its bundle on disk, before Kiso starts it
 expect(Helper.judge(["bundle_id": "com.apple.Terminal"], kiso: "/nowhere")["refused"] as? String == "developer_tools" && Helper.judge(["name": "Safari"], kiso: "/nowhere")["refused"] as? String == "browser", "Terminal and a browser are refused before they are started")
 expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND" && Helper.judge(["name": "../Safari"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND", "an app not found, and a name that is a path, are not judged")
@@ -913,7 +920,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 97 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 101 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1031,6 +1038,16 @@ exit(failed == 0 ? 0 : 1)
 	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
 	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
 	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
+	// a menu: refused before every claim unless its command goes to the page's window, and in front only on Kiso's own focus (must 1)
+	const menu = /private static func choose[\s\S]*?\n\t\}\n/.exec(act)[0];
+	assert.equal((menu.match(/if away\(\) \{ return other \}\n\t+guard gate\.claim\(\)/g) ?? []).length, 2, "before the first claim and before the last");
+	assert.equal((menu.match(/gate\.claim\(\)/g) ?? []).length, 2, "and no other claim");
+	assert.match(act, /static func menu\([^\n]*\n\t\tif let no = kiso\.map\(\{ moves\(\$0, mine: mine\) \}\) \?\? moves\(front: AX\.front\(AX\.app\(pid\)\), mine: false, focused: false\) \{ return no \}/, "in front, the gate of click, type, set and press");
+	assert.match(calls, /Act\.menu\(page\.pid, window: page\.window, path: path, gate: gate, kiso: kiso, mine: mine\)/, "with the page's window and Kiso's own focus");
+	// a point or a drag waits for the person to pause before its reads, and posts with no second wait (must 2); `at` does not wait
+	assert.match(point, /if call != "at", !pause\(\) \{[^\n]*person_active[^\n]*\}\n\t\tlet window = frame\(page\.window\)/, "the wait before the window's frame, what covers it and the pixels");
+	assert.match(point, /static func post\([^\n]*\n\t\tif personActive\(\) \{ return Act\.fail\("REFUSED", \["why": "person_active"/, "in post, a plain refusal");
+	assert.equal((point.match(/pause\(\)/g) ?? []).length, 1, "one wait only");
 	assert.match(calls, /Keys\.press\(held, key: key, mods: mods, window: page\.window, pid: page\.pid, gate: gate, mine: mine\)/, "and for press");
 	// a set marks the field only if Kiso took the focus or it was Kiso's already: behind, the person's own focus stays theirs, so a later
 	// type puts their selection back (N4; critique 5)

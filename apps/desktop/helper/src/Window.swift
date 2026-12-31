@@ -9,10 +9,10 @@ extension Look {
 	/// The window's default button (the one Return presses) as its index in this outline, or null when there is none or it is not in
 	/// the outline; and the window's size in points, when this look carried a picture.
 	static func facts(_ window: AXUIElement, _ elements: [Int: Held], pictured: Bool) -> [String: Any] {
-		let (got, _) = AX.batch(window, [kAXDefaultButtonAttribute, kAXSizeAttribute])
+		let (got, _) = AX.batch(window, [kAXDefaultButtonAttribute, kAXSizeAttribute, kAXSubroleAttribute])
 		var out = facts(elements, default: AX.element(got[kAXDefaultButtonAttribute]), size: pictured ? AX.size(got[kAXSizeAttribute]) : nil)
 		out["document"] = document(window)
-		out["dialog"] = dialog(elements).map { [$0.lowerBound, $0.upperBound] } ?? NSNull()
+		out["dialog"] = dialog(elements, window: got[kAXSubroleAttribute] as? String ?? "").map { [$0.lowerBound, $0.upperBound] } ?? NSNull()
 		out["hidden"] = hidden(window)
 		return out
 	}
@@ -20,9 +20,11 @@ extension Look {
 	/// The window's frontmost sheet or dialog and everything in it, as a range of the outline's indices (the walk reads a sheet's
 	/// contents right after it, deeper than it): so that "OK" is judged by the sheet's words. Nil when there is none. Of several,
 	/// the last one not inside another is taken, since a sheet comes after the window's own controls.
-	static func dialog(_ elements: [Int: Held]) -> ClosedRange<Int>? {
-		let keys = elements.keys.sorted()
-		let isDialog = { (h: Held) in h.fields.role == kAXSheetRole || ["AXDialog", "AXSystemDialog"].contains(h.fields.subrole) }
+	/// A page whose own window is a dialog (`window`, its subrole) is judged by its whole outline, as the walk leaves the window out.
+	static func dialog(_ elements: [Int: Held], window: String = "") -> ClosedRange<Int>? {
+		let keys = elements.keys.sorted(), dialogs = ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog"]   // the last two: a web-based app's own
+		if dialogs.contains(window), let a = keys.first, let b = keys.last { return a...b }
+		let isDialog = { (h: Held) in h.fields.role == kAXSheetRole || dialogs.contains(h.fields.subrole) }
 		var ranges: [ClosedRange<Int>] = []
 		for (i, k) in keys.enumerated() where isDialog(elements[k]!) && !ranges.contains(where: { $0.contains(k) }) {
 			let depth = elements[k]!.depth

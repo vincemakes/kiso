@@ -6,8 +6,8 @@ export type Row = { element_index: number; role: string; label: string; value: s
 const FIELD = /^AX(TextField|TextArea|ComboBox|SearchField)$/;
 /** on a document that is not our copy: steps that may write over it or share it, the Chinese as escapes */
 const DOCUMENT = /\b(save|close|quit|replace|overwrite|revert|erase|empty|share|upload)\b|\u4fdd\u5b58|\u5173\u95ed|\u66ff\u6362|\u8986\u76d6|\u8fd8\u539f|\u6e05\u7a7a|\u5171\u4eab|\u5206\u4eab|\u4e0a\u4f20/i;
-/** names that may lose work or cannot be undone, which stakes.ts (the browser's too) does not hold: for apps only, the Chinese as escapes */
-const MORE = /\b(discard|don['\u2019]t save|do not save|move to trash|empty trash|erase|reset|clear (history|all|data)|uninstall|revoke|block|leave|archive|approve|accept|decline|reject|withdraw|transfer|deactivate|end (meeting|call|for all))\b|\u653e\u5f03|\u4e0d\u4fdd\u5b58|\u5e9f\u7eb8\u7bd3|\u62b9\u6389|\u91cd\u7f6e|\u6e05\u9664\u5386\u53f2|\u6e05\u9664\u5168\u90e8|\u5168\u90e8\u6e05\u9664|\u6e05\u9664\u6570\u636e|\u5378\u8f7d|\u540a\u9500|\u5c4f\u853d|\u62c9\u9ed1|\u79bb\u5f00|\u5f52\u6863|\u6279\u51c6|\u540c\u610f|\u63a5\u53d7|\u62d2\u7edd|\u64a4\u56de|\u63d0\u73b0|\u8f6c\u8ba9|\u505c\u7528|\u7ed3\u675f\u4f1a\u8bae|\u7ed3\u675f\u901a\u8bdd/i;
+/** names that may lose work, cannot be undone or spend money, which stakes.ts (the browser's too) does not hold: for apps only, the Chinese as escapes */
+const MORE = /\b(discard|don['\u2019]t save|do not save|move to trash|empty trash|erase|reset|clear (history|all|data)|uninstall|revoke|block|leave|archive|approve|accept|decline|reject|withdraw|transfer|deactivate|end (meeting|call|for all)|purchase|subscribe|start subscription|renew|donate)\b|\u653e\u5f03|\u4e0d\u4fdd\u5b58|\u5e9f\u7eb8\u7bd3|\u62b9\u6389|\u91cd\u7f6e|\u6e05\u9664\u5386\u53f2|\u6e05\u9664\u5168\u90e8|\u5168\u90e8\u6e05\u9664|\u6e05\u9664\u6570\u636e|\u5378\u8f7d|\u540a\u9500|\u5c4f\u853d|\u62c9\u9ed1|\u79bb\u5f00|\u5f52\u6863|\u6279\u51c6|\u540c\u610f|\u63a5\u53d7|\u62d2\u7edd|\u64a4\u56de|\u63d0\u73b0|\u8f6c\u8ba9|\u505c\u7528|\u7ed3\u675f\u4f1a\u8bae|\u7ed3\u675f\u901a\u8bdd|\u8d2d\u4e70|\u7acb\u5373\u8ba2\u9605|\u5f00\u59cb\u8ba2\u9605|\u7eed\u8ba2|\u7eed\u8d39|\u6350\u8d60|\u6350\u6b3e/i;
 /** an app that shows a language whose names Kiso cannot judge (the helper's `language`, the bundle's own spelling as "en_GB",
  *  "English" or "zh-Hans"; else the Mac's first); Traditional Chinese among them, as the Chinese names are Simplified only */
 export const foreign = (language: string | undefined): boolean => language !== undefined && (!/^(en|english|zh|chinese)([-_]|$)/i.test(language) || /^zh[-_](hant|tw|hk|mo)([-_]|$)/i.test(language));
@@ -45,7 +45,7 @@ export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefi
 	const words = action === "menu" ? (path.at(-1) ?? "") : (row?.label ?? "");
 	const said = stakes({ act: action === "set" || action === "type" ? "type" : "click" }, factsOf(row, words), "");
 	if (said.never !== undefined || said.ask !== undefined) return said;
-	const more = action === "click" || action === "menu" ? (MORE.exec(words) ?? /^\s*(clear|\u6e05\u9664)\s*$/i.exec(words)) : null; // Clear only as the whole name
+	const more = action === "click" || action === "menu" ? (MORE.exec(words) ?? /^\s*(clear|\u6e05\u9664|\u8ba2\u9605)\s*$/i.exec(words)) : null; // Clear, and the Chinese for subscribe, only as the whole name
 	if (more !== null) return { ask: `its name says "${more[0]}"` };
 	if (foreign && (action === "click" || action === "menu")) return { ask: FOREIGN };
 	if ((action === "click" || action === "menu") && words.trim() === "") return { ask: "it has no name to judge it by" };
