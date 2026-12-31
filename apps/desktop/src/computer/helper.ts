@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
@@ -65,9 +65,20 @@ export function helperRefusal(hello: Answer, version: string): string | undefine
 }
 const versionOf = (app: string): string => /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]*)<\/string>/.exec(readFileSync(join(app, "Contents/Info.plist"), "utf8"))?.[1] ?? "";
 
-export async function startHelper(kiso: string, within = 10_000, home = helperHome()): Promise<HelperLink | { failed: string }> {
+/** A process running `exe` (the copy's own program), as this user, still after `ms` (one ending gets that long): its exact path, never a pattern. */
+export async function held(exe: string, ms = 2_000): Promise<boolean> {
+	const uid = String(process.getuid?.());
+	const runs = (): boolean => (spawnSync("/bin/ps", ["-axww", "-o", "uid=,comm="], { encoding: "utf8" }).stdout ?? "").split("\n").some((l) => /^\s*(\d+) (.+)$/.exec(l)?.slice(1).join(" ") === `${uid} ${exe}`);
+	for (const until = Date.now() + ms; runs(); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > until) return true;
+	return false;
+}
+
+/** `program` and `open` are the checks' to replace, so that no check runs a program in an app of its own or opens one (macOS calls it damaged) */
+export async function startHelper(kiso: string, within = 10_000, home = helperHome(), program = join(home, "Contents/MacOS/Kiso Computer Use"), open = (args: string[]) => spawn("/usr/bin/open", args, { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } })): Promise<HelperLink | { failed: string }> {
 	const bundled = helperApp(kiso);
 	if (!existsSync(bundled)) return { failed: "Kiso Computer Use is not in this Kiso" };
+	// another Kiso's helper runs from the copy: replacing the copy under it would take its permissions away, and a second one cannot start
+	if (await held(program)) return { failed: "Kiso Computer Use is in use by another Kiso. Quit that Kiso, then try again." };
 	const app = home;
 	try {
 		placeHelper(bundled, home);
@@ -78,9 +89,9 @@ export async function startHelper(kiso: string, within = 10_000, home = helperHo
 	const socket = join(dir, "h.sock");
 	const gone = (why: string): { failed: string } => (rmSync(dir, { recursive: true, force: true }), { failed: why });
 	const opened = await new Promise<number | null>((done) => {
-		const open = spawn("/usr/bin/open", ["-g", "-n", "-a", app, "--args", "--dir", dir, "--kiso", kiso], { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } });
-		open.once("error", () => done(null));
-		open.once("exit", (code) => done(code));
+		const opening = open(["-g", "-n", "-a", app, "--args", "--dir", dir, "--kiso", kiso]);
+		opening.once("error", () => done(null));
+		opening.once("exit", (code) => done(code));
 	});
 	if (opened !== 0) return gone("Kiso Computer Use could not start");
 	const until = Date.now() + within;

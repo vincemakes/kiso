@@ -5,7 +5,7 @@
 // Nothing here asks macOS for a permission or opens a window: the helper's files are compiled with a test program of their own.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -126,6 +126,42 @@ test("main keeps its copy of Kiso Computer Use, outside Kiso.app, file for file 
 		assert.ok(lstatSync(join(home, "Contents/Info.plist")).isFile());
 		assert.deepEqual(readdirSync(dirname(home)), ["Kiso Computer Use.app"], "no half-made copy is left beside it");
 	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// a stand-in for a running helper: /bin/sleep copied to a plain folder and signed again ad hoc, run from there. macOS kills a copy of
+// an Apple program still signed as Apple's (exit 137), and inside a made-up .app it showed the owner its "damaged, move to the Trash"
+// dialog for each run (2026-12-31): never a .app here. startHelper is given the stand-in's path to look for and an `open` that only
+// counts, so it can never open an app here.
+const standIn = (dir, seconds) => {
+	const exe = join(dir, "stand-in");
+	mkdirSync(dir, { recursive: true });
+	copyFileSync("/bin/sleep", exe);
+	chmodSync(exe, 0o755);
+	execFileSync("/usr/bin/codesign", ["-s", "-", "-f", exe], { stdio: "ignore" });
+	return { exe, child: spawn(exe, [String(seconds)], { stdio: "ignore" }) };
+};
+test("a helper another Kiso runs from the copy is waited for about 2 s, then left alone: its copy is not replaced and nothing is opened", async () => {
+	const { held, startHelper } = await import("../../dist/computer/helper.js");
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "kiso-held-"))); // as ps names it: /private/var, not /var
+	const kiso = join(root, "Kiso"), home = join(root, "copy");
+	mkdirSync(join(kiso, "Contents/Helpers/Kiso Computer Use.app"), { recursive: true }); // only looked for, never run
+	mkdirSync(home), writeFileSync(join(home, "bytes"), "the running helper's");
+	const running = standIn(join(root, "running"), 30), ending = standIn(join(root, "ending"), 0.3);
+	let opened = 0;
+	try {
+		await new Promise((r) => setTimeout(r, 150));
+		assert.equal(await held(ending.exe), false, "one that ends within the wait is not in the way");
+		const t0 = Date.now(), said = await startHelper(kiso, 500, home, running.exe, () => (opened++, spawn("/usr/bin/false")));
+		assert.ok(Date.now() - t0 >= 1_800, `it waited about 2 s first (${Date.now() - t0} ms)`);
+		assert.deepEqual(said, { failed: "Kiso Computer Use is in use by another Kiso. Quit that Kiso, then try again." });
+		assert.deepEqual(readdirSync(home), ["bytes"], "the running helper's copy is not replaced");
+		assert.equal(readFileSync(join(home, "bytes"), "utf8"), "the running helper's");
+		assert.equal(opened, 0, "nothing is opened");
+		assert.equal(running.child.exitCode, null, "and the running one is left as it is");
+	} finally {
+		running.child.kill(), ending.child.kill();
 		rmSync(root, { recursive: true, force: true });
 	}
 });

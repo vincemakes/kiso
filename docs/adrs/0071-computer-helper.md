@@ -159,6 +159,9 @@ on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Record
   - And root can do anything.
   - **Each new Kiso build asks for both permissions again:** the pins change the helper's cdhash, which an ad hoc grant is keyed to.
     `tccutil reset Accessibility work.kiso.desktop.computer` (and `ScreenCapture`) clears an old row.
+- **Two Kisos, one copy:** main replaces nothing while a helper of this user runs from the copy (it waits about 2 s, then says the
+  helper is in use by another Kiso). Two different builds starting their first helper in the same moment can still swap the copy under
+  the other's new helper, which then reads its permissions as gone once; accepted, no lock between Kisos.
 - **A fake Kiso Computer Use.** A process of the same user can bind a socket in main's folder first, or answer as the helper does. It
   gains no permission, but it sees what the model asks for, the text it wants to type included, and can answer with false pictures and
   outlines. Accepted for PR 2. Closing it needs main to check the helper's code through a signed bridge over pipes.
