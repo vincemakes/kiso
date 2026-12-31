@@ -453,10 +453,8 @@ if (from === 1) {
 			const was = front();
 			look = await lookA(true);
 			const px = (l) => (l.images?.[0]?.width ?? 0) / Math.max(1, l.window_size?.[0] ?? 1);
+			const first = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right" });
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right" });
-			check(r.error === "NOT_BUILT" && r.why === "menus_not_proven", `a right click from the model's tool: not yet (${r.error} ${r.why})`);
-			const first = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", proof: ["menu"] });
-			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", proof: ["menu"] });
 			// a closed menu's element answers its role for seconds: the second right click is not refused for a menu that stands
 			check(first.why !== "menu_open" && r.why !== "menu_open", `a right click just after one: not refused as a menu standing (${first.why ?? first.effect}, ${r.why ?? r.effect})`);
 			records["right click, A's name field"] = { route: r.route, effect: r.effect ?? r.error, menu_open_ms: r.menu_open_ms, menu_closed: r.menu_closed, items: (r.menu_items ?? []).length };
@@ -464,7 +462,7 @@ if (from === 1) {
 			check(r.ok === true && (r.menu_items ?? []).length > 0 && r.menu_closed === true && front() === was, `a right click on the name field reads its menu and closes it again, read back closed (${r.route} ${r.error ?? r.effect}, ${(r.menu_items ?? []).length} items)`);
 			const sub = (r.menu_items ?? []).find((x) => x.refused === "has_submenu");
 			if (sub) {
-				r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", item: sub.name, proof: ["menu"] });
+				r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", item: sub.name });
 				check(r.why === "has_submenu" && r.menu_closed === true, `an item with a menu of its own (${sub.name}) is refused by place, and the menu closed (${r.why ?? r.error})`);
 			} else skip("an item with a menu of its own", "the field's menu has none");
 			look = await lookA(true);

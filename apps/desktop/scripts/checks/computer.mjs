@@ -839,7 +839,7 @@ expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gat
 expect(Point.act("click", ["x": 10, "y": 10, "proof": ["events", "typist", "selftest"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["typist"] == nil && Point.act("click", ["x": 10, "y": 10, "proof": ["events", "selftest"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String != "selftest", "the helper that ships has no typist and no self-test: a proof that names them is a point like any other")
 let atAnswer = Point.act("at", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: []), clickAnswer = Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])
 expect(atAnswer["effect"] == nil && atAnswer["error"] as? String == clickAnswer["error"] as? String && atAnswer["why"] as? String == clickAnswer["why"] as? String, "at asks only: it answers as a click at that point would be refused, and sends nothing")
-expect(Point.act("click", ["target": 1, "button": "right", "proof": ["events"]], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["why"] as? String == "menus_not_proven", "and a right click, even with events proven, until menus are")
+expect(Point.textByIndex(3)["why"] as? String == "events_not_proven", "a right click into editable text stays refused, by index (the right click on, the lab 2027-01-01)")
 // the window's frontmost sheet, by the outline's indices: the sheet and everything deeper after it
 let at = { (role: String, sub: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: role, subrole: sub, name: "", value: "", enabled: true), frame: .zero, depth: d) }
 let withSheet = [1: at("AXButton", "", 1), 2: at("AXSheet", "", 1), 3: at("AXStaticText", "", 2), 4: at("AXButton", "", 3), 5: at("AXButton", "", 1)]
@@ -1156,6 +1156,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)\n\t\tlet o = observe/, "the one call: refused while the person types, quiet for 2 s, then registered");
 	// the lab, 2027-01-01 (step 11): the right click by events, no key borrowed, the item pressed as soon as it is read, the menu standing
 	assert.doesNotMatch(menus, /static func show\(/, "no AXShowMenu: the right click goes as the lab ran it");
+	assert.doesNotMatch(point, /noMenus|proof\.contains\("menu"\)/, "the right click on: no proof flag for menus");
+	assert.match(point, /if editable\(held\) \{ return textByIndex\(t\) \}/, "editable text: refused before any right click is sent");
 	assert.doesNotMatch(point, /ContextMenu\.show\(/, "by events only");
 	assert.match(point, /borrow: button != \.right\)/, "no key borrowed for the right button: giving it back closed Numbers' menu");
 	assert.match(point, /guard let back = borrow \? Behind\.borrow\(pid: pid\) : \{\} else \{/, "borrowed only where asked");

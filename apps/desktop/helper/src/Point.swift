@@ -250,9 +250,6 @@ enum Point {
 		return CGPoint(x: x / scale, y: y / scale)
 	}
 
-	/// A context menu holds the app's main thread while it is open (the mini, 2026-12-29): right click waits for its own proof.
-	static let noMenus = Act.fail("NOT_BUILT", ["why": "menus_not_proven", "message": "Kiso Computer Use does not yet right click: that waits for a proof."])
-
 	/// A click (right, double, at a point) or a drag that Accessibility cannot do, as events to the app's process.
 	static func act(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
 		byIndex(acted(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover), req)
@@ -269,7 +266,6 @@ enum Point {
 		let button = Button(rawValue: req["button"] as? String ?? "left") ?? .left, count = req["count"] as? Int ?? 1, item = req["item"] as? String
 		// only a proof names these (its list of what it measures); the model's tool never sends the key
 		let proof = Set(req["proof"] as? [String] ?? [])
-		if button == .right && !proof.contains("menu") { return noMenus }
 		if call == "click", let t = req["target"] as? Int, let held = snap.elements[t] {
 			if editable(held) { return textByIndex(t) }   // a double or a right click into editable text, refused as at a point
 			if count == 2, let done = open(held, window: page.window, pid: page.pid, gate: gate) { return done }
