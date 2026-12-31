@@ -24,7 +24,12 @@ const pages = {
 <button onclick="out.textContent = 'header'">Under the header</button><div style="height:300px"></div>
 <div style="position:relative;display:inline-block"><button onclick="out.textContent = 'boxed'">Behind a box</button><div style="position:absolute;inset:0;background:#fff8"></div></div>
 <button onclick="out.textContent = 'faded'">Under a banner</button><button style="animation:slide .4s linear infinite alternate" onclick="out.textContent = 'slid'">Sliding</button>
-<button style="width:0;height:0;padding:0;border:0;overflow:hidden" onclick="out.textContent = 'folded'">Folded</button><div style="height:2000px"></div>
+<button style="width:0;height:0;padding:0;border:0;overflow:hidden" onclick="out.textContent = 'folded'">Folded</button>
+<style>.lift:hover, .lifts:hover { transform: translateY(-4px) } .lifts { transition: transform 150ms } .grow:hover { transform: scale(1.15) }</style>
+<p><button class="lift" onclick="c('lift')">Lifts</button></p><p><button class="lifts" onclick="c('lifts')">Lifts slowly</button></p><p><button class="grow" onclick="c('grow')">Grows</button></p>
+<p><button onmouseenter="this.style.transform = 'translateX(200px)'" onclick="c('jump')">Jumps</button></p>
+<p><span style="position:relative;display:inline-block"><button onmouseenter="this.nextElementSibling.style.display = 'block'" onclick="c('veiled')">Veiled</button><span style="display:none;position:absolute;inset:-4px;background:#fff8"></span></span></p>
+<script>window.n = {}; window.c = (k) => { out.textContent = k; n[k] = (n[k] ?? 0) + 1; };</script><div style="height:2000px"></div>
 <div id="banner" style="position:fixed;inset:0;background:#f00a;z-index:9;display:none"></div>
 <script>window.banner = () => { const b = document.getElementById("banner"); b.style.display = "block"; setTimeout(() => b.remove(), 500); };</script>`,
 	"/phone": `<title>Phone</title><meta name="viewport" content="width=device-width"><h1 id="w"></h1><script>const say = () => (w.textContent = "wide " + innerWidth); addEventListener("resize", say); say()</script>`,

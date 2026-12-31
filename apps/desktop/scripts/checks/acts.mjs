@@ -46,7 +46,7 @@ function page(extra = []) {
 	const fn = ({ objectId, functionDeclaration: f, arguments: args }) => {
 		const id = Number(objectId.slice(1));
 		if (f.includes("scrollIntoView")) return void (state.centred = (state.centred ?? 0) + 1);
-		if (f.includes("getBoundingClientRect")) return state.where(id);
+		if (f.includes("getBoundingClientRect")) return state.where(id, args?.[0]?.value);
 		if (f.includes("dispatchEvent")) return void (state.set.push([id, args[0].value]), state.values.set(id, state.keep(id, args[0].value)));
 		if (f.includes("innerText")) return node(id).options ? [state.values.get(id) ?? "", state.values.get(id) ?? ""] : state.values.get(id) ?? "";
 		state.focus = id;
@@ -533,4 +533,47 @@ test("a click moves the mouse first, then reads what stands under the point agai
 	assert.match(yes.text, /^Clicked e4\./);
 	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 1, "and once judged plain, pressed once");
 	assert.equal(judged[1][1].split(" ").at(-1), "mouseMoved", "with nothing between the judgement and the press");
+});
+
+test("after the hover, what counts is what stands under the point pressed: a lift or a growth is clicked there; one that jumps clear is placed again once", async () => {
+	/** a button 40 wide and 20 high, centred where `centre` says; with `veiled` nothing is under any point */
+	const button = (p, centre) => (p.state.where = (id, at) => {
+		const [cx, cy] = id === 4 ? centre() : [10 * id, 20];
+		const [x, y] = at === undefined ? [cx, cy] : at.split(" ").map(Number);
+		return { x, y, shown: true, off: false, on: p.state.veiled !== true && Math.abs(x - cx) <= 20 && Math.abs(y - cy) <= 10, tag: "BUTTON", type: "submit", ro: false, filled: "", options: [] };
+	});
+	const presses = (p) => p.state.input.filter(([, { type }]) => type === "mousePressed").map(([, { x, y }]) => [x, y]);
+	for (const outside of [false, true]) {
+		// lifts 4 pixels on hover, or grows: its centre moves, the point is still on it
+		const lift = page();
+		let hovered = false;
+		lift.state.onInput = (what) => what === "mouseMoved" && (hovered = true);
+		button(lift, () => [40, hovered ? 16 : 20]);
+		const judged = [];
+		if (outside) lift.control.judge = async (at) => void judged.push(at);
+		const lifted = await lift.run({ act: "click", target: "e4" });
+		assert.match(lifted.text, /^Clicked e4\./, lifted.text);
+		assert.deepEqual(presses(lift), [[40, 20]], "pressed where the mouse is, once");
+		if (outside) assert.deepEqual(judged, ["40 20"]);
+		// jumps clear of the point when hovered: placed again once at its new centre, hovered and judged there, pressed there
+		const jump = page();
+		let jumped = false;
+		jump.state.onInput = (what) => what === "mouseMoved" && (jumped = true);
+		button(jump, () => (jumped ? [240, 20] : [40, 20]));
+		const where = [];
+		if (outside) jump.control.judge = async (at) => void where.push(at);
+		const clicked = await jump.run({ act: "click", target: "e4" });
+		assert.match(clicked.text, /^Clicked e4\./, clicked.text);
+		assert.deepEqual(jump.state.input.map(([, { type, x }]) => `${type} ${x}`), ["mouseMoved 40", "mouseMoved 240", "mousePressed 240", "mouseReleased 240"]);
+		if (outside) assert.deepEqual(where, ["240 20"], "judged where it is pressed");
+		// covered on hover, also once placed again: refused, nothing pressed, no third try
+		const veil = page();
+		veil.state.onInput = (what) => what === "mouseMoved" && (veil.state.veiled = true);
+		button(veil, () => [40, 20]);
+		if (outside) veil.control.judge = async () => undefined;
+		const veiled = await veil.run({ act: "click", target: "e4" });
+		assert.match(veiled.text, /^NOT_ACTIONABLE: e4 is covered by something else at its centre/);
+		assert.deepEqual(presses(veil), []);
+		assert.ok(veil.state.input.filter(([, { type }]) => type === "mouseMoved").length <= 2);
+	}
 });

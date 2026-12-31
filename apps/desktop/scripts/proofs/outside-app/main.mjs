@@ -107,6 +107,10 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <style>.p { position: relative } .p .h { display: none; position: absolute; left: 250px; top: 0; width: 100px } .p:hover .h { display: block }</style>
 <div class="r p" onclick="fetch('/card-open')"><span style="width: 600px">Oak chair, solid wood</span><button class="h" onclick="event.stopPropagation(); fetch('/cart-add')">Add to cart</button></div>
 <div class="r p" onclick="fetch('/desk-open')"><span style="width: 600px">Walnut desk, two drawers</span><button class="h" onclick="event.stopPropagation(); fetch('/pay-hover')">Pay now</button></div>
+<style>.lift:hover, .lifts:hover { transform: translateY(-4px) } .lifts { transition: transform 150ms } .grow:hover { transform: scale(1.15) }</style>
+<p><button class="lift" onclick="fetch('/lift')">Lifts</button></p><p><button class="lifts" onclick="fetch('/lifts')">Lifts slowly</button></p><p><button class="grow" onclick="fetch('/grow')">Grows</button></p>
+<p><button onmouseenter="this.style.transform = 'translateX(200px)'" onclick="fetch('/jump')">Jumps</button></p>
+<p><span style="position:relative;display:inline-block"><button onmouseenter="this.nextElementSibling.style.display = 'block'" onclick="fetch('/veiled')">Veiled</button><span style="display:none;position:absolute;inset:-4px;background:#fff8"></span></span></p>
 <div class="r" style="margin-top: 1500px" onclick="fetch('/far')"><span style="width: 250px">Chairs 1043, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Sunday</span></div>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/later-login": { body: `<title>Find</title><input type="search" aria-label="Find">` },
@@ -217,6 +221,13 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		check(added.error === undefined && (await waitUntil(() => docs.hits.includes("/cart-add"), 3_000)) && docs.hits.filter((h) => h === "/cart-add").length === 1, `and after the yes it is pressed once (${added.text.slice(0, 120)})`);
 		const desk = await run(step("click", "Walnut desk"), true, "any");
 		check(desk.error === "refused" && /says "Pay now", which pays or moves money/.test(desk.text) && (await handed()) && !docs.hits.includes("/pay-hover") && !docs.hits.includes("/desk-open"), `a "Pay now" shown on hover is never pressed (${desk.text.slice(0, 140)})`);
+		// a hover that moves the button: what counts is what is under the point pressed, judged there
+		for (const [name, path] of [["Lifts", "/lift"], ["Lifts slowly", "/lifts"], ["Grows", "/grow"], ["Jumps", "/jump"]]) {
+			const moved = await run({ act: "click", target: new RegExp(`\\[(e\\d+)\\] button "${name}"`).exec(said)?.[1] }, false);
+			check(moved.error === undefined && (await waitUntil(() => docs.hits.includes(path), 3_000)) && docs.hits.filter((h) => h === path).length === 1, `${name} on hover: clicked once (${moved.text.slice(0, 120)})`);
+		}
+		const veiled = await run({ act: "click", target: /\[(e\d+)\] button "Veiled"/.exec(said)?.[1] }, false);
+		check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(veiled.text) && !docs.hits.includes("/veiled"), `one a hover covers is refused, nothing pressed: ${veiled.text.slice(0, 160)}`);
 		// a long row below the fold is judged where it will be clicked, so the yes holds when the act runs
 		const far = step("click", "Chairs 1043");
 		const farCard = await judge(far);

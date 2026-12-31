@@ -383,6 +383,13 @@ async function proof() {
 	check(boxed.text === "NOT_ACTIONABLE: e" + /e(\d+)/.exec(boxed.text)?.[1] + " is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again. Nothing was done." && (await shownOf(coversId)) === "faded", `one covered for good says what to do: ${boxed.text}`);
 	const slid = await tryOn("Sliding");
 	check(/^NOT_ACTIONABLE: e\d+ is still moving after a second\. Look again once it stands still\. Nothing was done\.$/.test(slid.text), `one that keeps moving says so: ${slid.text}`);
+	// a hover that moves the button: what counts is what is under the point pressed (T2 of 2026-12-31)
+	for (const [name, key] of [["Lifts", "lift"], ["Lifts slowly", "lifts"], ["Grows", "grow"], ["Jumps", "jump"]]) {
+		const moved = await tryOn(name);
+		check(moved.error === undefined && (await covering.executeJavaScript(`n.${key}`)) === 1, `${name} on hover: clicked once (${moved.text.split("\n")[0]})`);
+	}
+	const veiled = await tryOn("Veiled");
+	check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(veiled.text) && (await covering.executeJavaScript("n.veiled")) === undefined, `one a hover covers is refused, nothing pressed: ${veiled.text}`);
 	const folded = await tryOn("Folded");
 	check(/^NOT_ACTIONABLE: e\d+ is not shown\. It may be in a menu or tab that is closed: open that first, then look again\. Nothing was done\.$/.test(folded.text), `one of no size says what to do: ${folded.text}`);
 	for (const id of [rowsId, idOf(appPage), coversId]) await close("one", id);
