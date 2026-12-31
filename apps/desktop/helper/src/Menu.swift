@@ -23,7 +23,8 @@ enum ContextMenu {
 	/// neither the app's children nor the control's (macOS 27, the lab 2026-12-29), and is then only witnessed by its window.
 	static func find(_ pid: pid_t) -> AXUIElement? {
 		lock.lock(); let got = opened[pid]; lock.unlock()
-		if let got, isMenu(got), AX.get(got, kAXRoleAttribute).1 == .success { return got }
+		// only while a menu window stands: a closed menu's element answers its role for seconds (computer-compare, 2027-01-01)
+		if let got, isMenu(got), AX.get(got, kAXRoleAttribute).1 == .success, standsOpen(pid) { return got }
 		return AX.elements(AX.get(AX.app(pid), kAXChildrenAttribute).0).first(where: isMenu)
 	}
 	/// The menu a control says it shows, of it or of a parent.
@@ -38,7 +39,7 @@ enum ContextMenu {
 		return nil
 	}
 	private static func parent(_ e: AXUIElement) -> AXUIElement? { AX.get(e, kAXParentAttribute).0.flatMap { CFGetTypeID($0 as CFTypeRef) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
-	/// A pop-up in a web page (a <select>): its open menu's items are out of Accessibility's reach (the lab, 2027-01-01).
+	/// In a web page: a <select> and a page's own menu button read alike, and a <select>'s open menu's items are out of reach.
 	static func web(_ e: AXUIElement?, _ depth: Int = Look.deepest) -> Bool {
 		guard let e, depth > 0 else { return false }
 		return AX.get(e, kAXRoleAttribute).0 as? String == "AXWebArea" || web(parent(e), depth - 1)
@@ -138,7 +139,11 @@ enum ContextMenu {
 			return act()
 		}
 		let id = req["page"] as? Int ?? -1
-		if web(held.element) { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
+		if web(held.element) {
+			// a <select> found before, or an item: refused unsent; else the window tells (computer-compare, 2027-01-01)
+			if req["item"] != nil || page.kept.contains(where: { CFEqual($0.control, held.element) }) { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
+			return select(page.pid, held.element, conversation: page.conversation, gate: gate, found: { keep(id, held.element, []) }, act)
+		}
 		if let item = req["item"] as? String, let kept = page.kept.first(where: { CFEqual($0.control, held.element) }) {
 			if let f = Act.ready(held, page.window) { return f }
 			if kept.items.isEmpty { return opening(page.pid, conversation: page.conversation, item: item, right: false, gate: gate, from: held.element, act) }
@@ -163,6 +168,23 @@ enum ContextMenu {
 		if menu == nil { close(pid, ask) }
 		if menu?["menu_window"] as? Bool == false { watch(pid, ask, within: 2, unread: true) }   // no menu yet: one that comes late is closed
 		return menu.map { $0["why"] as? String == "menu_unseen" && $0["menu_window"] as? Bool != true && item == nil && !right || !ok && $0["menu_closed"] as? Bool != false ? out : $0 } ?? out
+	}
+	/// A pop-up in a web page, under the same check: no menu window within a moment, it was the page's own menu, and the act's answer
+	/// stands. A window is a <select>'s: pressed once more while it stands (it opens again otherwise), which closes it where a cancel
+	/// cannot, Escape only after that; refused, with nothing chosen, and remembered with the page.
+	static func select(_ pid: pid_t, _ control: AXUIElement, conversation: String, gate: Gate, found: () -> Void, _ act: () -> [String: Any]) -> [String: Any] {
+		if let open = busy(pid) { return open }
+		if Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		let ask = asked(pid, conversation: conversation), out = act()
+		guard gate.sent, AX.reads(0.3, { standsOpen(pid, before: ask.before) }) else {
+			close(pid, ask)
+			if gate.sent { watch(pid, ask, within: 2, unread: true) }   // one that comes late is closed
+			return out
+		}
+		found()
+		if standsOpen(pid, before: ask.before) { _ = AXUIElementPerformAction(control, kAXPressAction as CFString) }
+		_ = AX.reads(0.5) { !standsOpen(pid, before: ask.before) }
+		return Act.fail("NO_ROUTE", ["why": "events_not_proven", "menu_closed": close(pid, ask)])
 	}
 	/// The second opening's answer as it is, unless nothing was sent or no menu came and none stands: then the first reading, nothing chosen.
 	static func reread(_ again: [String: Any], _ first: [String: Any]?) -> [String: Any] {

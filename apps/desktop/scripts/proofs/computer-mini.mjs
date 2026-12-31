@@ -55,7 +55,8 @@ if (process.argv[2] === "setup" || process.argv[2] === "pads") {
 		writeFileSync(join(E.app, "Contents/Resources/app/package.json"), `{"name":"kiso-proof-e","main":"main.js"}\n`);
 		writeFileSync(join(E.app, "Contents/Resources/app/main.js"), `const { app, BrowserWindow } = require("electron");\napp.whenReady().then(() => new BrowserWindow({ width: 360, height: 260, title: "Kiso Proof E" }).loadFile(require("path").join(__dirname, "index.html")));\n`);
 		// a plain block, no role, that says its mouse downs, its last click count and where it was dragged
-		writeFileSync(join(E.app, "Contents/Resources/app/index.html"), `<!doctype html><title>Kiso Proof E</title><body style="margin:0"><p id="n" style="margin:4px;height:22px">pad downs 0 clicks 0 dragged none</p><div id="pad" style="background:#ddd;height:200px"></div><script>
+		writeFileSync(join(E.app, "Contents/Resources/app/index.html"), `<!doctype html><title>Kiso Proof E</title><body style="margin:0"><p id="n" style="margin:4px;height:22px">pad downs 0 clicks 0 dragged none</p><p style="margin:4px;height:24px"><select id="s"><option>Alpha</option><option>Beta</option></select> <button id="more" aria-haspopup="menu" aria-expanded="false">More</button> <span id="pm" hidden>page menu open</span></p><div id="pad" style="background:#ddd;height:170px"></div><script>
+more.addEventListener("click", () => { pm.hidden = !pm.hidden; more.setAttribute("aria-expanded", String(!pm.hidden)); });
 let downs = 0, clicks = 0, from = null, dragged = "none";
 const show = () => { n.textContent = \`pad downs \${downs} clicks \${clicks} dragged \${dragged}\`; };
 pad.addEventListener("mousedown", (e) => { downs++; clicks = e.detail; from = [e.offsetX, e.offsetY]; show(); });
@@ -451,7 +452,10 @@ if (from === 1) {
 			const px = (l) => (l.images?.[0]?.width ?? 0) / Math.max(1, l.window_size?.[0] ?? 1);
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right" });
 			check(r.error === "NOT_BUILT" && r.why === "menus_not_proven", `a right click from the model's tool: not yet (${r.error} ${r.why})`);
+			const first = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", proof: ["menu"] });
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Name")?.element_index, button: "right", proof: ["menu"] });
+			// a closed menu's element answers its role for seconds: the second right click is not refused for a menu that stands
+			check(first.why !== "menu_open" && r.why !== "menu_open", `a right click just after one: not refused as a menu standing (${first.why ?? first.effect}, ${r.why ?? r.effect})`);
 			records["right click, A's name field"] = { route: r.route, effect: r.effect ?? r.error, menu_open_ms: r.menu_open_ms, menu_closed: r.menu_closed, items: (r.menu_items ?? []).length };
 			console.log(`MEASURE the right click by events (${r.route}): the menu was open ${r.menu_open_ms} ms`);
 			check(r.ok === true && (r.menu_items ?? []).length > 0 && r.menu_closed === true && front() === was, `a right click on the name field reads its menu and closes it again, read back closed (${r.route} ${r.error ?? r.effect}, ${(r.menu_items ?? []).length} items)`);
@@ -605,6 +609,36 @@ if (from === 1) {
 			});
 			await call({ call: "revoke", bundle_id: id });
 		}
+		// pop-ups in a web page read alike (computer-compare, 2027-01-01): the window tells a <select> from the page's own menu
+		await part("pop-ups in a web page, Electron", async () => {
+			await clear();
+			sh("open", ["-g", E.app]);
+			await sleep(4_000);
+			if (front() === E.id) { sh("open", ["-a", "Finder"]); await sleep(1_000); }
+			await call({ call: "grant", bundle_id: E.id, level: "use", adhoc: true });
+			let p = { ok: false };
+			for (let i = 0; i < 5 && p.ok !== true; i++) { p = await call({ call: "open", bundle_id: E.id }); if (p.ok !== true) await sleep(1_000); }
+			if (p.ok !== true) return skip("pop-ups in a web page", `open: ${p.error} ${p.why ?? ""}`);
+			let l = await call({ call: "look", page: p.page });
+			const pops = (l.rows ?? []).filter((x) => x.role === "AXPopUpButton"), sel = pops.find((x) => x.value === "Alpha"), more = pops.find((x) => x.label === "More");
+			if (!sel || !more) return skip("pop-ups in a web page", `the look has no <select> or More (${JSON.stringify(pops.map((x) => [x.label, x.value]))})`);
+			r = await call({ call: "click", page: p.page, snapshot: l.snapshot, target: sel.element_index });
+			await sleep(500);
+			const left = windowsOf(pidsOf(`${E.app}/Contents/MacOS/Electron`)[0]);
+			records["web <select>, a click"] = { error: r.error, why: r.why, menu_closed: r.menu_closed, windows_after: left };
+			check(r.error === "NO_ROUTE" && r.why === "events_not_proven" && r.menu_closed === true && r.result === undefined, `a <select>: refused once its window showed, closed again by a second press (${r.error ?? r.effect} ${r.why ?? ""}, closed ${r.menu_closed}; windows after: ${left})`);
+			l = await call({ call: "look", page: p.page });
+			check(has(l, "Alpha") && !has(l, "Beta"), "and nothing was chosen: it still says Alpha");
+			const again = await call({ call: "click", page: p.page, snapshot: l.snapshot, target: (l.rows ?? []).find((x) => x.role === "AXPopUpButton" && x.value === "Alpha")?.element_index });
+			check(again.error === "NO_ROUTE" && again.result === "not_sent", `the next step on it: refused without opening (${again.error ?? again.effect} ${again.result ?? ""})`);
+			r = await call({ call: "click", page: p.page, snapshot: l.snapshot, target: (l.rows ?? []).find((x) => x.role === "AXPopUpButton" && x.label === "More")?.element_index });
+			await sleep(500);
+			l = await call({ call: "look", page: p.page });
+			records["web menu button, a click"] = { ok: r.ok, effect: r.effect ?? r.error, why: r.why, page_menu: has(l, "page menu open") };
+			check(r.ok === true && has(l, "page menu open"), `a page's own menu button (aria-haspopup): the click's own answer, its menu open in the page (${r.error ?? r.effect} ${r.why ?? ""})`);
+			await call({ call: "close", page: p.page });
+			await call({ call: "revoke", bundle_id: E.id });
+		});
 		for (const pid of BINS.flatMap((b) => pidsOf(b))) if (!had.includes(pid)) quit(pid);
 		// The overlay over a held page, drawn by the real Kiso Computer Use, hands-off (the lead's ruling, 2026-12-29): the window list
 		// (read with no permission) shows its panels; the look's picture is saved for review; Show brings the held app forward and
