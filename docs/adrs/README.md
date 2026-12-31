@@ -237,6 +237,8 @@ not another recalibration)
   sign-ins live in memory. PR 1 only looks — PROPOSED, 2026-12-25.
   Amendment 2 (2026-12-31): on by default in the desktop app; `KISO_DESKTOP_BROWSER=0`
   turns it off
+  Amendment 3 (2026-12-31): a call that met a sign-in waits for the person to
+  give the page back, and answers with the page then
 - 0070 — Kiso.app is hard to borrow: Electron's run-as-Node, NODE_OPTIONS
   and inspector fuses off, the hardened runtime, the code in one archive
   checked as it is read, debugging and launcher switches refused, background

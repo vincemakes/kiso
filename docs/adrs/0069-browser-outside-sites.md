@@ -271,3 +271,41 @@ requests do not change.
 with the tool taken out, byte for byte). On the chat-completions wire the entry is 2,878 bytes, its comma included, and 718 tokens
 in `o200k_base` (709 in `cl100k_base`), counted offline. The served model's own tokenizer was not run. Every request of a desktop
 conversation carries it, the first one too, and a cached prefix holds it after that.
+
+## Amendment 3 (2026-12-31): a call that met a sign-in waits for the person
+
+**What the C round showed.** In C2-T-2 and C2-T-4 (kiso-doc `kit-browser-c-2026-12-30`, `results/ROUND-NOTES.md`) the tool handed the
+page over at a sign-in, and the person signed in 2 s later and pressed Return control. The model was busy with other tools meanwhile
+and was never told. It ended its turn asking for a sign-in that had already happened. The tool told the model only on its next call
+on that page.
+
+**The ruling** (the owner and the lead, 2026-12-31, relayed). The call that met the sign-in does not answer at once. It queues a look
+on the same page, through the same lease (`lease.ts`), and that look waits for Return control as any call on a held page does. The
+call answers with what that look sees. The model's turn waits meanwhile and sends nothing, as it does while an approval is open.
+
+- **An act** says first whether it was done, in the lease's existing words. A sign-in found before the act: "Nothing was done: the
+  person took over before it was sent." A sign-in shown after the act: "The person took over <page> as it ended: what it did
+  stands." (The last sentence the lease says there, to look again, is left out: the tool has looked.) An open or a look gives the
+  page alone.
+- **A sign-in that still shows** after Return control (a wrong password, a second step for a code) is handed over again, and the call
+  waits again. A new wait starts only after the person's own Return control.
+- **The bound.** 10 minutes from each hand-over (`HAND_BACK_MS`, `outside.ts`). With nobody there by then, the call answers with the
+  words it gave before this amendment, word for word, and the page stays the person's. Stop, a closed page and Kiso quitting end the
+  wait at once. Nothing cuts it first: the kernel sets no time on a tool's call, the host's call to main has no timer, and the stall
+  rules are about the model's replies.
+- **Other calls** of the same response run to their end as before; other pages, with their own leases, are untouched. Only the
+  model's next request waits.
+- **Only Kiso's own hand-over at a sign-in waits.** The person's own Take over, and a step that is the person's to do (section 9), do
+  not: the model's call is answered as before.
+
+**Why the tool waits, and not a notice.** A notice to the model that control came back (kiso-doc
+`plan-browser-returned-control-2026-12-31.md`, now replaced by this amendment) needs a new kind of runtime input in `packages/core` and
+`packages/runtime`, and a wake run for a conversation that has ended. A call that waits needs neither: no new input kind, no wake, no
+new words for the model. It is what an approval already does.
+
+**What it costs.** A wait can outlast the provider's prompt cache, so the next request may read the conversation cold.
+
+**Proved.** `scripts/proofs/signin.mjs` replays C2-T-4 and C2-T-2 with a scripted model, the real web host, tool, tabs and proxy. The
+person signs in 2 s after the hand-over and gives the page back. The call's answer is the page they left, no request goes to the
+model meanwhile, and a command of the same response runs to its end. `outside.mjs` covers the second hand-over, an act that met the
+sign-in first, the bound, Stop and a closed page.
