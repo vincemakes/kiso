@@ -10,6 +10,9 @@ enum Pixels {
 		return r.intersection(CGRect(origin: .zero, size: size)).integral
 	}
 
+	/// The square's pixels in a picture of the whole window at `scale` pixels a point: the look's and the one taken again, on one grid.
+	static func cut(_ image: CGImage, _ square: CGRect, scale s: CGFloat) -> CGImage? { image.cropping(to: CGRect(x: square.minX * s, y: square.minY * s, width: square.width * s, height: square.height * s).integral) }
+
 	/// The share of pixels that differ by more than `tolerance` in any channel; 1 when the two cannot be compared.
 	static func changed(_ a: CGImage, _ b: CGImage, tolerance: Int = 32) -> Double {
 		let w = a.width, h = a.height

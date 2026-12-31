@@ -257,6 +257,7 @@ function compiled(probe) {
 const expectations = `
 import AppKit
 import ApplicationServices
+import CoreText
 import Foundation
 var failed = 0
 func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what); if !ok { failed += 1 } }
@@ -663,6 +664,50 @@ let plain = paint([])
 expect(Pixels.changed(plain, paint([])) == 0, "the same square: nothing changed")
 expect(Pixels.changed(plain, paint([CGRect(x: 30, y: 16, width: 2, height: 32)])) <= Pixels.most, "a caret blinking in it (2 by 32 pixels at 2x) passes as noise")
 expect(Pixels.changed(plain, paint([CGRect(x: 8, y: 8, width: 48, height: 24)])) > Pixels.most && Pixels.changed(plain, paint([]).cropping(to: CGRect(x: 0, y: 0, width: 32, height: 32))!) == 1, "a changed control is not, and squares that do not match in size cannot be compared")
+// a window larger than the picture's budget (the mini's Numbers, 1260 x 960 at 1x, 2026-12-31: every point on a cell's text was refused,
+// changed 0.2): the square is cut from a picture of the whole window taken again at the look's own size, on the look's own grid
+let sheet = { (w: Int, h: Int, pps: CGFloat, marks: [(CGRect, CGFloat)], text: String?) -> CGImage in
+	let ctx = CGContext(data: nil, width: Int(CGFloat(w) * pps), height: Int(CGFloat(h) * pps), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+	ctx.scaleBy(x: pps, y: pps); ctx.setFillColor(gray: 1, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+	let font = CTFontCreateWithName("Helvetica" as CFString, 13, nil)
+	for r in 0..<(h / 25) { for k in 0..<((w - 40) / 85) {
+		ctx.setStrokeColor(gray: 0.6, alpha: 1); ctx.stroke(CGRect(x: 40 + k * 85, y: h - 25 - r * 25, width: 85, height: 25))
+		ctx.textPosition = CGPoint(x: 48 + k * 85, y: h - 17 - r * 25)
+		CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: r == 3 && k == 2 && text != nil ? text! : "r\\(r)c\\(k)", attributes: [.font: font])), ctx) } }
+	// marks in window points from the top left, black, or the selection ring's green when its width is not 0
+	for (m, ring) in marks { let f = CGRect(x: m.minX, y: CGFloat(h) - m.maxY, width: m.width, height: m.height)
+		if ring > 0 { ctx.setStrokeColor(CGColor(srgbRed: 0.2, green: 0.7, blue: 0.4, alpha: 1)); ctx.setLineWidth(ring); ctx.stroke(f) } else { ctx.setFillColor(gray: 0, alpha: 1); ctx.fill(f) } }
+	return ctx.makeImage()!
+}
+// as ScreenCaptureKit takes it: the whole window into the picture's pixels
+let taken = { (source: CGImage, w: Int, h: Int) -> CGImage in
+	let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+	ctx.interpolationQuality = .high; ctx.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h)); return ctx.makeImage()!
+}
+var still = [Double](), moved = [Double](), carets = [Double](), kept = [Double](), rings = [Double](), retexted = [Double](), sizes = 0
+for (w, h, pps) in [(1260, 960, CGFloat(1)), (1800, 1100, 1), (2560, 1400, 1), (1260, 960, 2), (900, 600, 2), (480, 320, 2)] {
+	let plainSheet = sheet(w, h, pps, [], nil), (pw, ph) = Picture.Budget().fit(CGFloat(plainSheet.width), CGFloat(plainSheet.height)), s = CGFloat(pw) / CGFloat(w)
+	if pw < plainSheet.width { sizes += 1 }
+	let look = taken(plainSheet, pw, ph), cut = { (c: CGPoint, again: CGImage) -> Double in
+		let sq = Pixels.around(c, in: CGSize(width: w, height: h))
+		guard let was = Pixels.cut(look, sq, scale: s), let now = Pixels.cut(again, sq, scale: s) else { return 1 }
+		return Pixels.changed(was, now) }
+	for r in 1..<min(h / 25, 9) { for k in 0..<min((w - 40) / 85, 7) {
+		let c = CGPoint(x: 62 + k * 85, y: 12 + r * 25), lookAgain = taken(plainSheet, pw, ph)
+		still.append(cut(c, lookAgain))
+		moved.append(cut(c, taken(sheet(w, h, pps, [(CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8), 0)], nil), pw, ph)))
+		if s >= 0.75 { carets.append(cut(c, taken(sheet(w, h, pps, [(CGRect(x: c.x, y: c.y - 8, width: 1, height: 16), 0)], nil), pw, ph))) }
+		let ringed = [(CGRect(x: CGFloat(40 + k * 85), y: CGFloat(r * 25), width: 85, height: 25), CGFloat(2))]
+		kept.append(Pixels.changed(Pixels.cut(taken(sheet(w, h, pps, ringed, nil), pw, ph), Pixels.around(c, in: CGSize(width: w, height: h)), scale: s)!, Pixels.cut(taken(sheet(w, h, pps, ringed, nil), pw, ph), Pixels.around(c, in: CGSize(width: w, height: h)), scale: s)!))
+		rings.append(cut(c, taken(sheet(w, h, pps, ringed, nil), pw, ph)))
+	} }
+	retexted.append(cut(CGPoint(x: 62 + 2 * 85, y: 12 + 3 * 25), taken(sheet(w, h, pps, [], "w8q"), pw, ph)))
+}
+expect(sizes >= 4 && still.count > 200 && still.allSatisfy { $0 <= Pixels.most }, "text on a window above the picture's budget, at 1x and 2x, nothing moved: never changed (worst \\(still.max() ?? 1))")
+expect(moved.allSatisfy { $0 > Pixels.most } && retexted.allSatisfy { $0 > Pixels.most }, "a change of the guard's size at the point (8 by 8 points), or other text in the cell: still changed (least \\(min(moved.min() ?? 0, retexted.min() ?? 0)))")
+expect(carets.allSatisfy { $0 <= Pixels.most }, "a caret that blinks in the square passes, where the picture is at least 3/4 of the window (worst \\(carets.max() ?? 1)); below, its 1 point spreads past the guard: a look again, never a wrong click")
+expect(kept.allSatisfy { $0 <= Pixels.most } && rings.allSatisfy { $0 > Pixels.most }, "a selection ring that was there passes; one that comes, the cell newly selected, is a change (least \\(rings.min() ?? 0))")
+let _: (Int, Int, Int, [CGRect], Double) -> CGImage? = Picture.region
 let page = Page(conversation: "c", bundleId: "b", pid: getpid(), window: AXUIElementCreateApplication(getpid()), windowId: 1, snapshot: nil)
 let snap = Snapshot(id: "s", elements: [:], picture: true, pictured: true, window: .zero)
 expect(Point.act("click", ["x": 10, "y": 10], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT" && Point.act("drag", ["from": 1, "to": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT" && Point.act("click", ["target": 1, "count": 2], id: 1, page: page, snap: snap, gate: Gate(), cover: [])["error"] as? String != "NOT_BUILT", "a point, a drag and a double click by events are on, with no proof named: they go on to their checks (the sitting's rows, 2026-12-29)")
@@ -749,7 +794,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 88 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 92 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");

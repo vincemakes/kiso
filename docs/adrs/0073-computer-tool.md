@@ -189,6 +189,11 @@ with a picture), lets the card ring the control; without it no ring is drawn. Al
   where the focus ends cannot be known; if it then selects all its text, as an AppKit field does on taking the focus, a later type
   writes over that selection. Measured on a field made for it (Kiso Proof N's N Slow, which takes the focus 0.7 s after refusing it,
   slot 7, 2026-12-31).
+- **A point's square is judged at the picture's scale.** The square around a point is cut from the look's picture and from the whole
+  window taken again at that picture's size, on one grid (before 2026-12-31 it was taken alone, and every point on text in a window
+  larger than the picture budget was refused as changed: the mini's Numbers, 1260 by 960, changed 0.2). Where the picture is much
+  smaller than the window (under 3/4 of it), a blinking caret of 1 point spreads past the 4 % guard and the point is refused: a look
+  again, never a wrong click. A selection ring that comes around the cell under the point is a change, and is refused as one.
 - **Another Space is untried.** A window on another Space is not on screen and is said `hidden`; no row has tried it.
 
 ## 7. What the card is drawn from

@@ -309,8 +309,8 @@ enum Point {
 			let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
 			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
-			guard let was = snap.image?.cropping(to: CGRect(x: square.minX * s, y: square.minY * s, width: square.width * s, height: square.height * s).integral),
-				let now = Picture.region(window: windowId, square, scale: s, cover: cover) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer Use could not check what lies at that point now."]))) }
+			guard let shown = snap.image, let was = Pixels.cut(shown, square, scale: s),
+				let now = Picture.region(window: windowId, width: shown.width, height: shown.height, cover: cover).flatMap({ Pixels.cut($0, square, scale: s) }) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer Use could not check what lies at that point now."]))) }
 			let changed = Pixels.changed(was, now)
 			if changed > Pixels.most { return .failure(Refusal(Act.fail("STALE_SNAPSHOT", ["why": "content_changed", "changed": (changed * 100).rounded() / 100, "message": "What lies at that point is not what the picture showed: look again."]))) }
 			return .success(c)

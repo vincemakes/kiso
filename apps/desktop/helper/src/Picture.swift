@@ -60,21 +60,18 @@ enum Picture {
 
 	private final class Shot { var image: CGImage? }
 
-	/// A part of the window (window points), at `scale` pixels per point, covered as the look's picture was: to compare a point's
-	/// surroundings with what the model was shown. Nil when it cannot be taken.
-	static func region(window id: Int, _ rect: CGRect, scale: CGFloat, cover: [CGRect], within seconds: Double = 1.0) -> CGImage? {
+	/// The whole window again at the look's picture's size, covered as it was: a point's square is cut from both on one grid (a square
+	/// taken alone is drawn on another, and text at any scale but 1 then differs at every edge). Nil when it cannot be taken.
+	static func region(window id: Int, width: Int, height: Int, cover: [CGRect], within seconds: Double = 1.0) -> CGImage? {
 		let shot = Shot(), done = DispatchSemaphore(value: 0)
 		Task.detached {
 			defer { done.signal() }
 			guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
 				let w = content.windows.first(where: { $0.windowID == CGWindowID(id) }) else { return }
-			let config = SCStreamConfiguration()
-			config.sourceRect = rect
-			config.width = max(1, Int((rect.width * scale).rounded()))
-			config.height = max(1, Int((rect.height * scale).rounded()))
-			config.showsCursor = false
-			guard let taken = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: config) else { return }
-			shot.image = covered(taken, cover.map { $0.offsetBy(dx: -rect.minX, dy: -rect.minY) }, scale: scale)
+			let config = SCStreamConfiguration(), filter = SCContentFilter(desktopIndependentWindow: w)
+			(config.width, config.height, config.showsCursor) = (width, height, false)
+			guard let taken = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return }
+			shot.image = covered(taken, cover, scale: CGFloat(taken.width) / max(1, filter.contentRect.width))
 		}
 		return done.wait(timeout: .now() + seconds) == .timedOut ? nil : shot.image
 	}
