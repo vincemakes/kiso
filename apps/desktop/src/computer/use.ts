@@ -10,6 +10,7 @@ import { foreign, keyName, risk, type Row } from "./risk.js";
 import { said } from "./said.js";
 import { opening, type App, type Need, type Opening } from "./opening.js";
 import { budgetFor, type Budget } from "./fit.js";
+import { type Halted, Halts } from "./halts.js";
 import { HIDDEN, line, marked, named, notCopy, notCopyHere, noWindow, rebuilt, REFUSED, unmarked } from "./lines.js";
 import type { Answer, HelperLink } from "./helper.js";
 
@@ -114,9 +115,7 @@ export class ComputerUse {
 	/** the open calls the person is being asked about, and the level they chose on the card */
 	readonly #asked = new Set<string>();
 	readonly #chosen = new Map<string, "look" | "use">();
-	/** each conversation's stops and ends so far (`halts`, both raise it) and its ends alone: an open under way reads them after each
-	 *  wait. Counts only, never a state: a conversation archived (its end) and taken up again opens again */
-	readonly #halts = new Map<string, { halts: number; ends: number }>();
+	readonly #halts = new Halts(); // each conversation's stops and ends so far, for an open under way
 
 	constructor(options: UseOptions) {
 		this.#o = options;
@@ -210,7 +209,7 @@ export class ComputerUse {
 	/** One call of the tool, from the host. */
 	async answer(work: string, call: ComputerCall): Promise<BrowserReply> {
 		// the stops and ends so far, read before the need and the guide, which may stand for minutes: an open stops on any after (S1)
-		const halts = this.#halts.get(work) ?? { halts: 0, ends: 0 };
+		const halts = this.#halts.at(work);
 		const need = await this.#need(work, call);
 		if (call.op === "judge") {
 			if (need.named !== undefined && call.call !== undefined) this.#say(work, { call: call.call, ...need.named });
@@ -270,17 +269,17 @@ export class ComputerUse {
 	}
 
 	/** The app, started in the background after the person's yes when it does not run; its refusal read from it; a copy; its window. */
-	async #open(work: string, call: ComputerCall, need: Need, at: { halts: number; ends: number }): Promise<BrowserReply> {
+	async #open(work: string, call: ComputerCall, need: Need, at: Halted): Promise<BrowserReply> {
 		const name = named(String(call.input["app"]));
 		if (name.includes("/")) return no("Name the app, not a path.");
 		const open = this.#o.open ?? run;
 		const find = async (): Promise<App | undefined> => (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
 		// a stop or an end meanwhile ends the open (should 10): nothing is looked at, so no marks come back with no run going; a window
 		// it opened is let go, and an ended conversation keeps no grant made after its end
-		const halted = (): boolean => (this.#halts.get(work)?.halts ?? 0) !== at.halts;
+		const halted = (): boolean => this.#halts.at(work).halts !== at.halts;
 		const halt = async (page?: unknown): Promise<BrowserReply> => {
 			if (page !== undefined) await this.#call({ call: "close", conversation: work, page });
-			if ((this.#halts.get(work)?.ends ?? 0) !== at.ends) this.end(work);
+			if (this.#halts.at(work).ends !== at.ends) this.end(work);
 			return no("Stopped.");
 		};
 		if (halted()) return halt();
@@ -355,8 +354,7 @@ export class ComputerUse {
 
 	/** The conversation's steps not yet sent are not sent. */
 	stop(work: string): void {
-		const h = this.#halts.get(work) ?? { halts: 0, ends: 0 };
-		this.#halts.set(work, { ...h, halts: h.halts + 1 });
+		this.#halts.raise(work, false);
 		void this.#link?.then((l) => void ("call" in l && l.call({ call: "stop", conversation: work })));
 	}
 
@@ -392,8 +390,7 @@ export class ComputerUse {
 
 	/** The conversation is over: its grants and pages go. */
 	end(work: string): void {
-		const h = this.#halts.get(work) ?? { halts: 0, ends: 0 };
-		this.#halts.set(work, { halts: h.halts + 1, ends: h.ends + 1 });
+		this.#halts.raise(work, true);
 		for (const [id, p] of this.#pages) if (p.work === work) this.#pages.delete(id);
 		const grants = this.#grants.get(work);
 		this.#grants.delete(work);
