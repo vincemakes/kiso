@@ -154,6 +154,44 @@ describe("the second review of the computer's side", () => {
 		expect(got.map((g) => g.body.kind).sort()).toEqual(["answered", "answered", "answered", "approval", "approval", "approval"]);
 		for (const r of ["r1", "r2", "r3"]) expect(new Set(got.filter((g) => g.path.includes(`/${r}/`)).map((g) => g.body.collapse)).size).toBe(1);
 	});
+	it("two conversations waiting on the same decision id keep two notices, and answering one replaces only its own", async () => {
+		const got: { kind: string; collapse: string }[] = [];
+		const relay = createServer((req, res) => {
+			let body = "";
+			req.on("data", (d) => (body += d)).on("end", () => (got.push(JSON.parse(body)), res.end("{}")));
+		});
+		await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
+		const dir = home(), auth = new Auth(dir, 1, undefined), phones = new Phones(dir, auth, null, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
+		await pair(dir, auth, phones);
+		// "d-2" is the first approval of nearly every conversation
+		const first = { seq: 1, kind: "approval" as const, key: "w1", sessionId: "s1", decisionId: "d-2", tool: "shell", folder: "garden" };
+		const second = { ...first, sessionId: "s2" };
+		const otherWork = { ...first, key: "w2" };
+		await phones.send(first, undefined, "/w/garden");
+		await phones.send(second, undefined, "/w/garden");
+		await phones.send(otherWork, undefined, "/w/garden");
+		await phones.answered({ ...first, kind: "answered" });
+		await phones.send({ seq: 4, kind: "done", key: "w1", sessionId: "s1", folder: "garden" }, undefined, "/w/garden");
+		await phones.send({ seq: 4, kind: "done", key: "w1", sessionId: "s2", folder: "garden" }, undefined, "/w/garden");
+		await new Promise<void>((r) => relay.close(() => r()));
+		const [a1, a2, a3, answered, d1, d2] = got.map((g) => g.collapse);
+		expect(new Set([a1, a2, a3]).size).toBe(3);
+		expect(answered).toBe(a1);
+		expect(d1).not.toBe(d2);
+		expect([a1, a2, a3]).not.toContain(d1);
+	});
+	it("a question answered before its notice goes out sends no notice", async () => {
+		let requests = 0;
+		const relay = createServer((_req, res) => (requests++, res.end("{}")));
+		await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
+		const dir = home(), auth = new Auth(dir, 1, undefined), phones = new Phones(dir, auth, null, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
+		await pair(dir, auth, phones);
+		const space = { key: "w1", workspace: "/w/garden", service: { pendingApprovals: async () => [] } };
+		await phones.tell({ seq: 1, kind: "approval", key: "w1", sessionId: "s1", decisionId: "d-2", tool: "shell", folder: "garden" }, space as never);
+		await phones.tell({ seq: 2, kind: "done", key: "w1", sessionId: "s1", folder: "garden" }, space as never);
+		await new Promise<void>((r) => relay.close(() => r()));
+		expect(requests).toBe(1);
+	});
 	it("with a relay named but no phone paired, nothing reaches the relay", async () => {
 		let requests = 0;
 		const relay = createServer((_req, res) => (requests++, res.end("{}")));

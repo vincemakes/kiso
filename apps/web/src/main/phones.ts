@@ -180,10 +180,14 @@ export class Phones {
 		return { status: 200, body: { ok: true } };
 	}
 
-	/** A notice of the host's (approvals.ts), for the phones: with the decision it is about, while it still waits. Never throws. */
+	/** A notice of the host's (approvals.ts), for the phones: with the decision it is about, while it still waits. A question no longer
+	 * waiting is not sent at all: answered between the poll and here (as a run restored by a restart can be), its notice would come
+	 * after its own "answered" and stand on the lock screen asking what nobody asks. Never throws. */
 	async tell(notice: Notice, space: Space | undefined): Promise<void> {
 		const pending = notice.decisionId === undefined || space === undefined ? [] : await space.service.pendingApprovals(notice.sessionId).catch(() => []);
-		await this.send(notice, pending.find((p) => p.decisionId === notice.decisionId), space?.workspace ?? "").catch(() => undefined);
+		const approval = pending.find((p) => p.decisionId === notice.decisionId);
+		if (notice.kind === "approval" && approval === undefined) return;
+		await this.send(notice, approval, space?.workspace ?? "").catch(() => undefined);
 	}
 
 	/** A question that no longer waits: the notice that asked it is replaced (same collapse id), quietly. Never throws. */
@@ -197,10 +201,13 @@ export class Phones {
 		const shows = approval === undefined ? null : showsOf(approval, cwd);
 		const plain = JSON.stringify({ v: 1, kind: notice.kind, computer: COMPUTER, folder: notice.folder, key: notice.key, session: notice.sessionId, decision: notice.decisionId, issued: Date.now(), tool: notice.tool, ...shows });
 		const asked = notice.kind === "answered" ? "approval" : notice.kind, which = notice.decisionId ?? ("seq" in notice ? notice.seq : 0);
+		// one id per question of one conversation: decision ids repeat across conversations ("d-2" starts nearly every one), and an
+		// id of the decision alone let one conversation's notice hide another's, and its "answered" clear the other's question
+		const named = JSON.stringify([asked, notice.key, notice.sessionId, String(which)]);
 		await Promise.all(this.rows().map(async (row) => {
 			if (row.relay === undefined || row[asked] === false) return;
 			const key = Buffer.from(row.noticeKey, "base64url");
-			const collapse = createHmac("sha256", key).update(`collapse/${which}`).digest().subarray(0, 16).toString("base64url");
+			const collapse = createHmac("sha256", key).update(`collapse/${named}`).digest().subarray(0, 16).toString("base64url");
 			const k = seal(plain, row.keyId, key);
 			await fetch(`${this.#relay}/v1/phones/${row.relay.id}/notices`, { method: "POST", headers: { authorization: `Bearer ${row.relay.sendSecret}`, "content-type": "application/json" }, body: JSON.stringify({ kind: notice.kind, collapse, k }), signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
 		}));
