@@ -727,10 +727,12 @@ test("a form that a script handles (no method, no action) sends a form; money an
 	assert.equal(stakes(click, script, "bank.example").ask, "it sends a form");
 	assert.equal(stakes({ act: "press", key: "Enter", target: "e8" }, { ...script, submits: false, field: true }, "bank.example").ask, "it sends a form");
 	// the pairs the computer tool got: an English word without its Chinese one fails here
-	for (const [en, zh] of [["Transfer", "\u8f6c\u8ba9"], ["Donate", "\u6350\u6b3e"], ["Donate", "\u6350\u8d60"], ["Withdraw", "\u63d0\u73b0"], ["Withdraw", "\u64a4\u56de"], ["Place bid", "\u51fa\u4ef7"], ["Approve", "\u6279\u51c6"], ["Deactivate", "\u505c\u7528"]]) {
+	for (const [en, zh] of [["Transfer", "\u8f6c\u8ba9"], ["Donate", "\u6350\u6b3e"], ["Donate", "\u6350\u8d60"], ["Withdraw", "\u63d0\u73b0"], ["Withdraw", "\u64a4\u56de"], ["Place bid", "\u51fa\u4ef7"], ["Approve", "\u6279\u51c6"], ["Deactivate", "\u505c\u7528"], ["Purchase", "\u8d2d\u4e70"], ["Purchase for $9.99", "\u8d2d\u4e70"], ["Subscribe", "\u8ba2\u9605"], ["Start subscription", "\u5f00\u59cb\u8ba2\u9605"], ["Renew", "\u7eed\u8ba2"], ["Renew", "\u7eed\u8d39"]]) {
 		for (const words of [en, zh]) assert.ok(stakes(click, { ...plainFacts, words }, "bank.example").ask !== undefined, words);
 	}
 	// a consent banner's buttons are left plain: accept, decline and reject would ask on every page
+	// a subscription that is only named is no step: a bare "subscription" asks nothing
+	assert.deepEqual(stakes(click, { ...plainFacts, words: "Your subscription" }, "news.example"), {});
 	for (const words of ["Accept all", "Reject all", "Decline"]) assert.deepEqual(stakes(click, { ...plainFacts, words }, "news.example"), {}, words);
 });
 
