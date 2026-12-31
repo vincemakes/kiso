@@ -126,7 +126,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{/* the one live indicator of a run sits on its last group line: the mark moves beside what is done now; with every step shown, the label shimmers */}
 				{quiet ? <span className="s-ic"><Busy seed={turn.id} /></span> : null}
 				<span key={live ? "live" : "done"} ref={live && every ? light : null} className={`lab${quiet ? " now" : live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
-					{quiet ? (signIn ? t.waitingSignIn : now1 === undefined ? t.thinking : `${doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed, ended: t.didEnded, endedOne: t.didEndedOne }, items.filter((i) => i.kind === "notice"))}
+					{quiet ? (signIn ? t.waitingSignIn : now1 === undefined ? t.thinking : `${doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed, ended: t.didEnded, endedOne: t.didEndedOne, denied: t.didDenied, interrupted: t.didInterrupted, none: t.didNone }, items.filter((i) => i.kind === "notice"))}
 				</span>
 				<Delta d={groupDelta(steps)} />
 				{quiet ? null : <Chevron />}

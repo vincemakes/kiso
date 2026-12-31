@@ -101,6 +101,9 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	const [prDraft, setPrDraft] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// the Work just archived, for a few seconds: the list says so and offers it back
+	const [archivedNow, setArchivedNow] = useState<WorkRow | null>(null);
+	useEffect(() => (archivedNow === null ? undefined : ((id) => () => clearTimeout(id))(setTimeout(() => setArchivedNow(null), 8000))), [archivedNow]);
 	const [showArchived, setShowArchived] = useState(false);
 	const [folds, setFolds] = useState<readonly string[]>(foldsRead);
 	const fold = (label: string): void => {
@@ -142,7 +145,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 	const [allFolders, setAllFolders] = useState(false);
 	const box = useRef<HTMLInputElement>(null);
 	const same = (a: WorkRow | null, b: WorkRow): boolean => a !== null && a.key === b.key && a.id === b.id;
-	const act = (row: WorkRow, what: WorkAct): void => void onAct(row, what).then(() => setError(null), (e: Error) => setError(e.message));
+	const act = (row: WorkRow, what: WorkAct): void => void onAct(row, what).then(() => (setError(null), setArchivedNow(what === "archive" ? row : null)), (e: Error) => setError(e.message));
 	const pick = (row: WorkRow, what: Pick, pr?: string): void => {
 		setMenu(null);
 		if (what === "rename") {
@@ -289,6 +292,12 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 			</button>
 			<div className="hlist" {...rowTip.list} onScroll={() => (rowTip.off(), prCard.hide())}>
 				{error !== null && deleting === null && linking === null ? <div className="side-err" data-kind="work-error">{error}</div> : null}
+				{archivedNow !== null && error === null ? (
+					<div className="side-done" role="status" data-kind="archived-now">
+						{t.archivedOne}
+						<button onClick={() => act(archivedNow, "unarchive")} data-act="undo-archive">{t.undo}</button>
+					</div>
+				) : null}
 				{phone ? nowSections(works, rowsOf) : null}
 				{groupWorks(phone ? later(listed) : listed).map((group) => (
 					<section key={group.label} className={folds.includes(group.label) ? "shut" : ""}>

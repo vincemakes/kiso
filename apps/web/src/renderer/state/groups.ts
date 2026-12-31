@@ -78,9 +78,24 @@ const verbOf = (step: Step): string => (step.name === "write_file" && step.outpu
  * The group line: counts by verb in the order of first use ("Ran 3 commands, read a file, created a file"), past three verbs
  * "and N more actions", then the background tasks that ended (`ended`), then "(N failed)", theirs with the steps'. `phrases` holds each verb's one and many form; `{tool}` names a tool it has no words for.
  */
-export function groupLabel(steps: readonly Step[], phrases: Phrases, words: { readonly more: string; readonly moreOne: string; readonly failed: string; readonly ended: string; readonly endedOne: string }, ended: readonly Notice[] = []): string {
+export interface GroupWords {
+	readonly more: string;
+	readonly moreOne: string;
+	readonly failed: string;
+	readonly ended: string;
+	readonly endedOne: string;
+	readonly denied: string;
+	readonly interrupted: string;
+	readonly none: Readonly<Record<"denied" | "interrupted", Phrases>>;
+}
+
+/** A step refused, or stopped before it finished, is never counted under a done word ("ran", "edited"): it is named beside. */
+const notDone = (step: Step): "denied" | "interrupted" | null => (step.status === "denied" || step.status === "interrupted" ? step.status : null);
+
+export function groupLabel(steps: readonly Step[], phrases: Phrases, words: GroupWords, ended: readonly Notice[] = []): string {
 	const counts = new Map<string, number>();
-	for (const step of steps) counts.set(verbOf(step), (counts.get(verbOf(step)) ?? 0) + 1);
+	const ran = steps.filter((s) => notDone(s) === null), denied = steps.filter((s) => notDone(s) === "denied"), stopped = steps.filter((s) => notDone(s) === "interrupted");
+	for (const step of ran) counts.set(verbOf(step), (counts.get(verbOf(step)) ?? 0) + 1);
 	const said = [...counts].slice(0, 3).map(([verb, n]) => {
 		const [one, many] = phrases[verb] ?? phrases["*"]!;
 		return (n === 1 ? one : many).replace("{n}", String(n)).replace("{tool}", pretty(verb));
@@ -91,5 +106,13 @@ export function groupLabel(steps: readonly Step[], phrases: Phrases, words: { re
 	if (ended.length > 0) text += `, ${(ended.length === 1 ? words.endedOne : words.ended).replace("{n}", String(ended.length))}`;
 	const failed = steps.filter((s) => s.status === "failed").length + ended.filter((n) => n.tone === "fail").length;
 	if (failed > 0) text += ` ${words.failed.replace("{n}", String(failed))}`;
+	// nothing ran: the line leads with what was refused (else what stopped), in one phrase; the other is named beside
+	const lead = ran.length > 0 || ended.length > 0 ? null : denied.length > 0 ? "denied" : stopped.length > 0 ? "interrupted" : null;
+	if (lead !== null) {
+		const these = lead === "denied" ? denied : stopped, [one, many] = these.every((s) => s.name === "shell") ? words.none[lead]["shell"]! : words.none[lead]["*"]!;
+		text = (these.length === 1 ? one : many).replace("{n}", String(these.length)) + text;
+	}
+	if (denied.length > 0 && lead !== "denied") text += ` ${words.denied.replace("{n}", String(denied.length))}`;
+	if (stopped.length > 0 && lead !== "interrupted") text += ` ${words.interrupted.replace("{n}", String(stopped.length))}`;
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
