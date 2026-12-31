@@ -17,6 +17,9 @@ import { BrowserTabs } from "../../../dist/browser/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
 
 const { check, verdict } = checker("outside");
+/** a call's bound, and the proof's own end, before the runner's 300 s cut it short without a verdict */
+const [CALL_MS, PROOF_MS] = [40_000, 280_000];
+setTimeout(() => (console.log(`FAIL the proof did not reach its end in ${PROOF_MS / 1_000} s`), verdict(), app.exit(1)), PROOF_MS).unref();
 process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));
 app.commandLine.appendSwitch("use-mock-keychain");
 // the proof's own certificate: the sites here are this proof's, and a service worker registers only where TLS is trusted
@@ -137,7 +140,8 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	const system = async () => ({ listeners: new Map([[localServer.address().port, new Set([4_000_000])]]), processes: new Map() });
 	const pages = new ModelPages(tabs, () => new Set(), () => undefined, system);
 	const VIEW = { width: 1280, scroll: 0, picture: true };
-	const call = (c, work = "w1") => pages.answer(work, c, [], true);
+	// a call that never answers is a failed line, not the end of the proof: the lines after it still run
+	const call = (c, work = "w1") => Promise.race([pages.answer(work, c, [], true), sleep(CALL_MS).then(() => ({ text: `the proof's call had no answer in ${CALL_MS / 1_000} s`, error: "failed" }))]);
 	const open = (url, allowed, work) => call({ op: "open", url, file: false, allowed, ...VIEW }, work);
 	const look = (page, work) => call({ op: "look", page, allowed: false, ...VIEW }, work);
 	const idOf = (reply) => /^Page (t\w+):/.exec(reply.text)?.[1];
@@ -180,8 +184,8 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 
 	// ── a script stays refused on an outside site ──
 	check((await call({ op: "eval", page: id, expression: "document.title" })).error === "refused", "eval is refused on an outside page");
-	await actOn();
-	await rowsOn();
+	await actOn().catch((error) => check(false, `the act section ended early: ${error?.stack ?? error}`));
+	await rowsOn().catch((error) => check(false, `the rows section ended early: ${error?.stack ?? error}`));
 	const snap = /Snapshot (\S+)\./.exec(again.text)?.[1];
 	const scrolled = await call({ op: "act", act: "scroll", page: id, snapshot: snap, by: 200, allowed: false });
 	check(scrolled.error === undefined && /<<page [0-9a-f]{6}>>/.test(scrolled.text), `scroll works, and its words are marked: ${scrolled.text.slice(0, 100)}`);
@@ -280,7 +284,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		await page(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Save draft").textContent = "Delete"`);
 		const renamed = await run(step("click", "button", "Save draft"), true, draft.seal);
 		// the step is judged inside the act now, after the snapshot's own check, which meets the rename first
-		check(renamed.error === "refused" && /what the person said yes to has changed since|^STALE_SNAPSHOT: .*no longer the button it was in/.test(renamed.text) && !docs.hits.includes("/draft"), `a yes to Save draft does not press it as Delete: ${renamed.text.slice(0, 100)}`);
+		check(renamed.error === "refused" && /^Nothing was done: what the person said yes to has changed since|^STALE_SNAPSHOT: e\d+ is gone, or is no longer the button it was in s\d+\./.test(renamed.text) && !docs.hits.includes("/draft"), `a yes to Save draft does not press it as Delete: ${renamed.text.slice(0, 100)}`);
 		const resealed = await judge(step("click", "button", "Save draft"));
 		const stale = await run(step("click", "button", "Save draft"), true, resealed.seal);
 		check(stale.error === "refused" && /^STALE_SNAPSHOT: .*no longer the button it was in s\d+\./.test(stale.text) && !docs.hits.includes("/draft"), `and the snapshot's own check refuses the rename too: ${stale.text.slice(0, 120)}`);

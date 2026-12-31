@@ -592,3 +592,21 @@ test("a hand-over made during a call takes the page once that call has ended: th
 	await new Promise((ok) => setTimeout(ok, 60));
 	assert.equal(lease.holder, "human", "and then the person has the page");
 });
+
+test("a hand-over waiting for its call ends by itself when that call is stopped, its page is closed, or it fails, and never waits for ever", async () => {
+	let fail;
+	for (const [how, end] of [["stopped", (lease, stop) => stop.abort()], ["closed", (lease) => lease.end("the page was closed")], ["failed", () => fail(new Error("the page crashed"))]]) {
+		const lease = new Lease();
+		const { tab } = liveTab({ getURL: () => "https://shop.example/a" }, lease);
+		const stop = new AbortController();
+		let handed = false;
+		// a call that hands the page over and then never ends of itself
+		const ended = lease.run(async () => (void tab.hand().then(() => (handed = true)), new Promise((_, no) => (fail = no))), stop.signal);
+		await new Promise((ok) => setTimeout(ok, 30));
+		assert.equal(handed, false, `${how}: the hand-over waits while its call runs`);
+		end(lease, stop);
+		assert.equal((await ended).kind, "refused", how);
+		await new Promise((ok) => setTimeout(ok, 60));
+		assert.equal(handed, true, `${how}: and then it ends`);
+	}
+});

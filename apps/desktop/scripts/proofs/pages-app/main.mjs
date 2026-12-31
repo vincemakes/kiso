@@ -381,8 +381,15 @@ async function proof() {
 	check(faded.error === undefined && (await shownOf(coversId)) === "faded", `one under a banner that fades out is clicked once it has (${faded.text.split("\n")[0]})`);
 	const boxed = await tryOn("Behind a box");
 	check(boxed.text === "NOT_ACTIONABLE: e" + /e(\d+)/.exec(boxed.text)?.[1] + " is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again. Nothing was done." && (await shownOf(coversId)) === "faded", `one covered for good says what to do: ${boxed.text}`);
-	const slid = await tryOn("Sliding");
-	check(/^NOT_ACTIONABLE: e\d+ is still moving after a second\. Look again once it stands still\. Nothing was done\.$/.test(slid.text), `one that keeps moving says so: ${slid.text}`);
+	// what the page saw of itself while the act read it: its clock, the button's centre and its animation's time, every 50 ms
+	const SAMPLE = `window.trace = []; window.tracer = setInterval(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent === "Sliding"); const r = b.getBoundingClientRect(); trace.push([Math.round(performance.now()), Math.round(r.left + r.width / 2), Math.round(b.getAnimations()[0]?.currentTime ?? -1)]); }, 50)`;
+	const slide = async () => { const said = await tryOn("Sliding", () => covering.executeJavaScript(SAMPLE)); return { said, trace: await covering.executeJavaScript("clearInterval(tracer); trace") }; };
+	let slid = await slide();
+	// a page whose animation stood still (its frames held back) is not ours to judge: once more; one that moved and was clicked is ours
+	const stood = ({ trace }) => trace.length < 2 || new Set(trace.map(([, x]) => x)).size === 1;
+	if (/^Clicked/.test(slid.said.text) && stood(slid)) (console.log(`the page stood still: ${JSON.stringify(slid.trace)}`), (slid = await slide()));
+	console.log(`Sliding as the page saw itself during the act ([clock ms, centre x, animation ms]): ${JSON.stringify(slid.trace.slice(0, 40))}`);
+	check(/^NOT_ACTIONABLE: e\d+ is still moving after a second\. Look again once it stands still\. Nothing was done\.$/.test(slid.said.text), `one that keeps moving says so: ${slid.said.text}${stood(slid) ? " (the page stood still)" : ""}`);
 	// a hover that moves the button: what counts is what is under the point pressed (T2 of 2026-12-31)
 	for (const [name, key] of [["Lifts", "lift"], ["Lifts slowly", "lifts"], ["Grows", "grow"], ["Jumps", "jump"]]) {
 		const moved = await tryOn(name);
