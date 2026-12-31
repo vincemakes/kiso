@@ -75,6 +75,9 @@ part. Signed ad hoc, each new build of Kiso asks for the two permissions again. 
 - **The host crashes:** it is started again at the same address and the page reconnects. After five times in a minute you are asked.
 - **Environment:** opened from Finder, the app asks your login shell for its environment once (five seconds at most), so that commands
   see the `PATH` and the keys your terminal has. The values are never logged.
+- **Notices on an iPhone:** the app names Kiso's relay (`https://relay.kiso.work`) to its host, so a phone paired with this Mac
+  gets notices (ADR-0074). `KISO_PUSH_RELAY` in your environment names another one; set to nothing, it turns them off. `kiso web`
+  and the terminal send none unless `KISO_PUSH_RELAY` is set.
 - **Notifications** are on from the first launch; Settings turns them off. macOS asks once whether to allow them.
 - **Light and dark** follow the Mac, or the choice in the page's Settings. The app reads that choice from a cookie of the page's, the one
   thing it learns from it.
