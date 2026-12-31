@@ -10,6 +10,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	private var web: WKWebView!
 	private let down = DownView()
 	private var signedInAt: Date?
+	private var cookie: HTTPCookie?
 	private var retriedSignIn = false
 	private var downloads: [ObjectIdentifier: URL] = [:]
 
@@ -85,6 +86,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	private func signIn(_ computer: Computer) async throws {
 		let cookie = try await Phone.shared.signIn(computer)
 		await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+		self.cookie = cookie
 		signedInAt = Date()
 	}
 
@@ -200,8 +202,8 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
 	// MARK: what the page may ask of the app
 
-	/// `window.webkit.messageHandlers.kiso.postMessage(…)` from the page's main frame: `{ open: "settings" }`, `{ link: "down" }` when
-	/// the page's link to its computer has dropped, and `{ link: "signedout" }`; nothing else is read.
+	/// `window.webkit.messageHandlers.kiso.postMessage(…)` from the page's main frame: `{ open: "settings" }`, `{ open: "preview", … }`,
+	/// `{ link: "down" }` when the page's link to its computer has dropped, and `{ link: "signedout" }`; nothing else is read.
 	func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
 		guard Navigation.decide(message.frameInfo.request.url, origin: origin, mainFrame: true, tapped: false) == .allow,
 		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
@@ -211,6 +213,25 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 			pageSaysSignedOut = true
 			lost()
 		}
+		if body["open"] as? String == "preview" { view(body) }
+	}
+
+	/// `{ open: "preview", key, path, modes }` (ADR-0066 § 4): the item in the app's own viewer, which asks the computer for a ticket with
+	/// this phone's session and alone reads its files. Another mode chosen there presses that mode's button on the page's panel.
+	private func view(_ body: [String: Any]) {
+		guard let path = body["path"] as? String, !path.isEmpty, let origin, let cookie, presentedViewController == nil else { return }
+		let key = body["key"] as? String
+		let modes = (body["modes"] as? [[String]] ?? []).compactMap { $0.count == 2 && $0[0].allSatisfy(\.isLetter) ? ($0[0], $0[1]) : nil }
+		let host = Phone.shared.host
+		let ask = { () async throws -> ViewerViewController.Opened in
+			let t = try await host.viewerTicket(origin: origin, cookie: cookie, key: key, path: path)
+			return .init(name: t.name, kind: t.kind,
+			             fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: t.ticket, rel: rel) },
+			             download: { rel, file in try await host.viewerDownload(origin: origin, cookie: cookie, ticket: t.ticket, rel: rel, to: file) })
+		}
+		present(ViewerViewController(name: (path as NSString).lastPathComponent, computer: Phone.shared.computer?.name ?? "the computer", modes: modes, ask: ask) { [weak self] mode in
+			self?.web.evaluateJavaScript("document.querySelector('button[data-mode=\"\(mode)\"]')?.click()")
+		}, animated: true)
 	}
 
 	/// The page lost its computer, or its sign-in, while the app is open: ask the computer once, and go where its answer says

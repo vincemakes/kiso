@@ -2,6 +2,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isNewer, type UpdateReply } from "../shared/update.js";
 
+/** The release in this package's folder now: an upgrade replaces it under a running host, which goes on as the one it read when it was loaded. */
+export const versionOnDisk = (): string | null => {
+	try {
+		const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version?: unknown };
+		return typeof version === "string" ? version : null;
+	} catch {
+		return null; // half way through an install
+	}
+};
+
 /**
  * kiso web's check for a newer release of itself: one GET of the npm dist-tags document of `@vincemakes/kiso-web`, no identity, no
  * usage, no session data. It is the second thing kiso sends that is not to the model endpoint the person configured (the terminal's
