@@ -22,6 +22,10 @@ export const program = (app) => join(app, "Contents/MacOS/Kiso Computer Use");
  * required, since code evaluated in main cannot import. */
 export async function kiso(app, home) {
 	const k = await start({ home: mkdtempSync(join(home, "h")), workspace: mkdtempSync(join(home, "w")), page: false, packed: app });
+	// start() waits for Electron's module; Kiso's own modules are evaluated after it, and a require of one of them before then meets
+	// main's import still running (Node: "may be caused by a race condition", Desktop 2026-12-31). The last line of main.js takes the
+	// single-instance lock: once it holds, every module main imports has run. Only this question is asked again: it changes nothing
+	if (!(await waitUntil(() => k.main("electron.app.hasSingleInstanceLock()").catch(() => false), 30_000))) throw new Error(`Kiso's main never finished loading:\n${k.said()}`);
 	k.helper = (within = 10_000) => k.main(`(async () => { const m = process.getBuiltinModule("module").createRequire("/")(process.resourcesPath + "/app.asar/dist/computer/helper.js"); globalThis.kc = await m.startHelper(m.kisoApp(process.execPath), ${within}); return "failed" in globalThis.kc ? globalThis.kc.failed : "connected"; })()`);
 	// every call names a conversation (ADR-0071); the proofs speak for one, unless a row names another
 	k.call = (req) => k.main(`globalThis.kc.call(${JSON.stringify({ conversation: "proof", ...req })})`);
