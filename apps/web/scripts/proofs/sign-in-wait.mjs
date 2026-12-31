@@ -23,8 +23,12 @@ const q = app.evaluate;
 const page = (more) => q(`window.__emit(${JSON.stringify({ type: "model", tab: "t00000000000000b1", work: "x/sw", url: "https://shop.example/login", title: "Sign in", holder: "agent", step: 1, width: 1280, pointer: null, named: [], handed: 0, ...more })})`);
 const line = () => q(`document.querySelector("[data-kind=live]")?.textContent ?? null`);
 const row = () => q(`(() => { const r = document.querySelector('[data-work="sw"]'); const d = r?.querySelector(".dot"); return [r?.dataset.state ?? null, d?.className ?? null, d?.title ?? null].join("|"); })()`);
+// every state the row is drawn with, from its first: a row drawn without one would be a blank dot to the person
+await q(`(() => { window.__states = []; const seen = () => { const r = document.querySelector('[data-work="sw"]'); const now = r === null ? null : (r.dataset.state ?? "") + "|" + (r.querySelector(".dot")?.className ?? ""); if (now !== null && window.__states.at(-1) !== now) window.__states.push(now); }; new MutationObserver(seen).observe(document.body, { subtree: true, childList: true, attributes: true }); return 0; })()`);
 await q(`window.__kiso.send("Find my last order")`);
 check(await waitUntil(async () => /^Running/.test((await line()) ?? ""), 20_000), `the shell runs: the line says so (${await line()})`);
+// the row is there once the list has been read (its first read can take a while on a slow machine)
+await waitUntil(async () => (await row()).startsWith("running|"), 15_000);
 await page({});
 await sleep(300);
 const normal = await line();
@@ -43,5 +47,7 @@ await page({ holder: "human", handed: 1, step: 3 });
 await sleep(600);
 check(/^Running/.test((await line()) ?? "") && (await row()).startsWith("running|"), `the person took the page themselves (no sign-in): the normal line and row (${await line()}; ${await row()})`);
 
+const states = await q("window.__states");
+check(states.length > 0 && states.every((s) => /^(running|waiting)\|dot (run|amber)/.test(s)), `the row was never drawn without its state: ${states.join(" → ")}`);
 await app.close();
 verdict();
