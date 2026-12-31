@@ -1,5 +1,5 @@
 // ADR-0062 PR 7 (§ 10c): ask_user in kiso web. A waiting call is a card in the stream (the question, "1 of 2", one row per
-// option with "(Recommended)", Other, Skip and Next/Submit ⌘↩), the stream ends on "Needs your input" and the sidebar shows the
+// option with "(Recommended)", Other, Skip and Next/Submit ⌘↩\uFE0E), the stream ends on "Needs your input" and the sidebar shows the
 // Work waiting; the answer reaches the model as the terminal's shapes; a line typed in the box is the question's Other (S2);
 // skipping every question declines. Screenshots go outside the repository.
 import { readFileSync } from "node:fs";
@@ -38,7 +38,7 @@ check((await q(`getComputedStyle(document.querySelector(".q-opt input")).accentC
 await app.shot("pr7-ask-1-of-2");
 await q(`document.querySelectorAll(".q-opt input")[1].click()`);
 await app.click("[data-act=q-next]");
-check(await waitUntil(async () => (await app.text("[data-act=q-next]")) === "Submit ⌘↩" && (await q(`document.querySelector(".q-opt input").type`)) === "checkbox", 10_000), "the last question: Submit, and boxes for a multi-select");
+check(await waitUntil(async () => (await app.text("[data-act=q-next]")) === "Submit ⌘↩\uFE0E" && (await q(`document.querySelector(".q-opt input").type`)) === "checkbox", 10_000), "the last question: Submit, and boxes for a multi-select");
 await q(`document.querySelectorAll(".q-opt input")[0].click(); document.querySelectorAll(".q-opt input")[2].click()`);
 check((await q(`document.querySelector("[data-act=q-other] input").click(); true`).then(() => waitUntil(async () => (await app.count(".q-text")) === 1, 10_000)).then(() => q(`(() => { const el = document.querySelector(".q-text"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "Runtime"); el.dispatchEvent(new Event("input", { bubbles: true })); return [...document.querySelectorAll(".q-opt input:not(.q-text)")].map((x) => x.checked).join(); })()`))) === "true,false,true,true", "a multi-select keeps its picks when Other is ticked too");
 check(await waitUntil(async () => (await app.count(".item.on .dot.amber")) === 1, 10_000), "still waiting on the second question: the amber dot");

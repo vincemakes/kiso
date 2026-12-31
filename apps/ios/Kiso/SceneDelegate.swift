@@ -27,9 +27,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		#endif
 	}
 
-	func showRoot() {
+	/// `signedOutBy`: the computer that has just signed this phone out, named on the pairing screen if no other computer is left.
+	func showRoot(signedOutBy: String? = nil) {
 		guard let window else { return }
-		let root: UIViewController = Phone.shared.computer == nil ? PairViewController() : ShellViewController()
+		let root: UIViewController = Phone.shared.computer == nil ? PairViewController(signedOutBy: signedOutBy) : ShellViewController()
 		window.rootViewController = root
 		if let cover { window.bringSubviewToFront(cover) }
 		UIView.transition(with: window, duration: 0.25, options: .transitionCrossDissolve, animations: nil)

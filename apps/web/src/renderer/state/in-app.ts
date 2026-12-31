@@ -9,3 +9,7 @@ export const inIphoneApp = (): boolean => iphone() !== undefined;
 
 /** Ask Kiso for iPhone to open its own Settings: notices, Face ID, pairing and signing out live there, not on the computer. */
 export const openIphoneSettings = (): void => iphone()?.postMessage({ open: "settings" });
+
+/** Tell Kiso for iPhone the link to the computer has not come back for 30 s: the app asks the computer itself, and if nobody answers it shows
+ * its own screen for that, by the computer's name, with its retries and the way to another computer. */
+export const tellIphoneDown = (): void => iphone()?.postMessage({ link: "down" });

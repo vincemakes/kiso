@@ -130,6 +130,9 @@ final class Phone {
 
 	// MARK: signing in (ADR-0074 § 3)
 
+	/// the computers whose last sign-in found nobody there, so Settings never calls one Connected that does not answer
+	private(set) var unanswered: Set<String> = []
+
 	func signIn(_ computer: Computer) async throws -> HTTPCookie {
 		if let cookie = devCookies[computer.deviceId] { return cookie }
 		let secret: String
@@ -144,10 +147,14 @@ final class Phone {
 		}
 		do {
 			let cookie = try await host.signIn(origin: computer.origin, deviceId: computer.deviceId, deviceSecret: secret)
+			unanswered.remove(computer.deviceId)
 			var reached = computers.first { $0.deviceId == computer.deviceId } ?? computer
 			reached.reached = Date()
 			save(reached)
 			return cookie
+		} catch HostError.unreachable {
+			unanswered.insert(computer.deviceId)
+			throw HostError.unreachable
 		} catch HostError.signedOut {
 			await forget(computer)
 			throw HostError.signedOut
