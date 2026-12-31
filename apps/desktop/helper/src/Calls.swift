@@ -347,27 +347,27 @@ final class Helper {
 			return engine(workers.run(page.pid, "menu", within: 2.5, gate: gate) { Act.menu(page.pid, window: page.window, path: path, gate: gate, kiso: kiso, mine: mine) }) { $0 }
 		}
 		guard let t = target, let held = snap.elements[t] else { return err("NO_TARGET", ["message": noTarget]) }
-		if req["asked"] as? Bool == true, Look.rowChanged(snap, t) { return err("STALE_SNAPSHOT", ["why": "row_changed"]) }   // the yes was for this row's control
+		let stale: () -> [String: Any]? = { req["asked"] as? Bool == true && Look.rowChanged(snap, t) ? Act.fail("STALE_SNAPSHOT", ["why": "row_changed", "result": "not_sent"]) : nil }   // the yes was for this row's control: read in the worker, under the deadline
 		let began = ProcessInfo.processInfo.systemUptime, mine = Hand.mine(locked { pages[id] }, held.element)   // the element is Kiso's own focus on this page, read once for click, type, set and press
 		let mark = { (out: [String: Any]) -> [String: Any] in if out["effect"] as? String == "focused" || ["typed", "set"].contains(out["effect"] as? String ?? "") && (mine || out["focus"] != nil) { self.focus(id, held.element, Type.trace(held.element), began) }; return out }
 		Seam.acting(id, ["press", "scroll"].contains(call) ? nil : Point.frame(page.window).origin.applying(CGAffineTransform(translationX: held.frame.midX, y: held.frame.midY)))
 		switch call {
 		case "set":
 			let value = req["value"] as? String ?? "", whole = req["replace_whole"] as? Bool ?? false
-			return mark(engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate, mine: mine) }) { $0 })
+			return mark(engine(workers.run(page.pid, "set", within: 2.5, gate: gate) { stale() ?? Act.set(held, value: value, replaceWhole: whole, window: page.window, gate: gate, mine: mine) }) { $0 })
 		case "type":
 			let text = req["text"] as? String ?? ""
-			return mark(engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { Type.type(held, text: text, window: page.window, gate: gate, mine: mine) }) { $0 })
+			return mark(engine(workers.run(page.pid, "type", within: Type.within(text), gate: gate) { stale() ?? Type.type(held, text: text, window: page.window, gate: gate, mine: mine) }) { $0 })
 		case "press":
-			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { (key == "return" && mods.isEmpty && req.keys.contains("default_button") ? Look.defaultMoved(page.window, snap, judged: req["default_button"]) : nil) ?? Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate, mine: mine) }) { $0 }
+			var pressed = engine(workers.run(page.pid, "press", within: 2.5, gate: gate) { stale() ?? (key == "return" && mods.isEmpty && req.keys.contains("default_button") ? Look.defaultMoved(page.window, snap, judged: req["default_button"]) : nil) ?? Keys.press(held, key: key, mods: mods, window: page.window, pid: page.pid, gate: gate, mine: mine) }) { $0 }
 			if !unknownApps.isEmpty { pressed["apps_unknown"] = unknownApps }   // for main to log
 			return pressed
 		case "scroll":
 			guard let way = (req["direction"] as? String).flatMap(Scroll.Way.init) else { return err("BAD_REQUEST", ["why": "direction"]) }
-			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { Scroll.scroll(held, way: way, window: page.window, windowId: page.windowId, pid: page.pid, gate: gate) }) { $0 }
+			return engine(workers.run(page.pid, "scroll", within: 2.5, gate: gate) { stale() ?? Scroll.scroll(held, way: way, window: page.window, windowId: page.windowId, pid: page.pid, gate: gate) }) { $0 }
 		default: break
 		}
-		return mark(engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { Act.click(held, window: page.window, gate: gate, mine: mine) }) { $0 })
+		return mark(engine(workers.run(page.pid, "click", within: 2.5, gate: gate) { stale() ?? Act.click(held, window: page.window, gate: gate, mine: mine) }) { $0 })
 	}
 
 	/// Each Electron app this helper switched on and no page holds any more is switched back off.
