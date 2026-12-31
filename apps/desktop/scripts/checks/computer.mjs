@@ -268,11 +268,12 @@ test("asking whether macOS allows an app never waits on one that does not answer
 // an app whose Accessibility does not answer for 2 s
 let slow = Allowed(probe: { pid in Thread.sleep(forTimeInterval: pid == 1 ? 2 : 0); return true })
 var t = Date()
-expect(slow.known(1) == nil && Date().timeIntervalSince(t) < 0.05, "what is known of an app not yet answered is unknown, at once")
+// wall times here are upper bounds far below the 2 s an answer takes, never tight: a loaded runner stretches every sleep (PR 716, 4b1d10d2)
+expect(slow.known(1) == nil && Date().timeIntervalSince(t) < 1, "what is known of an app not yet answered is unknown, without waiting on its 2 s")
 t = Date()
-expect(slow.now(1, within: 0.3) == nil && Date().timeIntervalSince(t) < 0.5, "asked afresh, an app that does not answer in time is unknown at the deadline")
+expect(slow.now(1, within: 0.3) == nil && Date().timeIntervalSince(t) >= 0.3 && Date().timeIntervalSince(t) < 1.5, "asked afresh, an app that does not answer in time is unknown at the deadline, before its answer")
 t = Date()
-expect(slow.now(2) == true && Date().timeIntervalSince(t) < 0.3, "another app is answered meanwhile")
+expect(slow.now(2) == true && Date().timeIntervalSince(t) < 1.5, "another app is answered meanwhile, before the slow one's answer")
 // it answers 2 s after it was first asked: wait for that, up to 5 s, so that a slow machine does not decide the row
 var answered: Bool? = nil
 let until = Date().addingTimeInterval(5)
@@ -383,7 +384,8 @@ test("main's client reads a line split anywhere, Chinese included, and a 5 MB li
 	const took = performance.now() - started;
 	assert.equal(got.length, 1);
 	assert.equal(got[0].length, 5 * 1024 * 1024);
-	assert.ok(took < 500, `a 5 MB line in 1 KB pieces took ${Math.round(took)} ms`);
+	// the time is the promise (no copy of all that came before at every piece: that would take minutes), so far above the noise
+	assert.ok(took < 5_000, `a 5 MB line in 1 KB pieces took ${Math.round(took)} ms`);
 });
 
 test("a refusal the helper writes at accept reaches main whole, whenever main asks or reads", async () => {
@@ -432,11 +434,11 @@ test("the engine: deadlines, the send gate, what is answered after a send, menus
 // a hung app: its call ends late, its next one answers at once, and another app's call goes on
 let w = Workers(maxHung: 2)
 var t = Date()
-if case .late = w.run(1, within: 0.2, { Thread.sleep(forTimeInterval: 1.5); return 1 }) { expect(Date().timeIntervalSince(t) < 0.5, "a call past its deadline ends at the deadline") } else { expect(false, "a call past its deadline ends late") }
+if case .late = w.run(1, within: 0.2, { Thread.sleep(forTimeInterval: 1.5); return 1 }) { expect(Date().timeIntervalSince(t) >= 0.2 && Date().timeIntervalSince(t) < 1.2, "a call past its deadline ends at the deadline, before its work") } else { expect(false, "a call past its deadline ends late") }
 t = Date()
-if case .hung = w.run(1, within: 1, { 2 }) { expect(Date().timeIntervalSince(t) < 0.05, "the hung app's next call answers at once") } else { expect(false, "the hung app's next call answers hung") }
+if case .hung = w.run(1, within: 1, { 2 }) { expect(Date().timeIntervalSince(t) < 1, "the hung app's next call answers at once, never waiting on it") } else { expect(false, "the hung app's next call answers hung") }
 t = Date()
-if case .done(let v) = w.run(2, within: 1, { 3 }) { expect(v == 3 && Date().timeIntervalSince(t) < 0.3, "another app's call goes on") } else { expect(false, "another app's call goes on") }
+if case .done(let v) = w.run(2, within: 1, { 3 }) { expect(v == 3 && Date().timeIntervalSince(t) < 1.2, "another app's call goes on, before the hung one ends") } else { expect(false, "another app's call goes on") }
 _ = w.run(3, within: 0.1, { Thread.sleep(forTimeInterval: 1.5); return 4 })
 if case .busy = w.run(4, within: 1, { 5 }) { expect(true, "past the most hung apps, a new app is refused") } else { expect(false, "past the most hung apps, a new app is refused") }
 w.forget(3)
@@ -578,11 +580,11 @@ let slowApp = Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allow
 var t = Date()
 let hungOther = slowApp.keysCheck([1, 2], target: 1, within: 0.5)
 // the mini (2026-12-29): an app left out of the grant and stopped answers unknown, not no, so an unknown app may be one left out
-expect(hungOther.refusal == "keys_unprovable" && hungOther.unknown == [2] && Date().timeIntervalSince(t) < 0.8, "another app that does not answer in time refuses keys, and is named")
+expect(hungOther.refusal == "keys_unprovable" && hungOther.unknown == [2] && Date().timeIntervalSince(t) < 1.8, "another app that does not answer in time refuses keys, and is named, before its 2 s answer")
 t = Date()
 expect(slowApp.keysCheck([1, 2], target: 2, within: 0.5).refusal == "keys_unprovable", "the app the key goes to, not answering: refused")
 t = Date()
-expect(slowApp.keysCheck([1, 3, 4, 5], target: 1, within: 0.5).refusal == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 0.3, "an app turned away, never asked before, refuses keys at its first press")
+expect(slowApp.keysCheck([1, 3, 4, 5], target: 1, within: 0.5).refusal == "keys_under_per_app_grant" && Date().timeIntervalSince(t) < 1.8, "an app turned away, never asked before, refuses keys at its first press, before the slow app's answer")
 expect(slowApp.keysCheck([1, 2, 3], target: 1, within: 0.5).refusal == "keys_under_per_app_grant", "a no refuses even with another app unknown")
 expect(Helper(kiso: "/nonexistent", own: "/usr/bin/false", allowed: Allowed(probe: { _ in true })).keysCheck([1, 4, 5], target: 4).refusal == nil, "every app allowed: keys may go")
 
@@ -1005,7 +1007,7 @@ expect(Web.before(front: true, focused: false, same: true) == nil, "in front, an
 let focusFrom = Date()
 expect(AX.reads(0.5) { Date().timeIntervalSince(focusFrom) > 0.2 }, "a focus that reads back 200 ms later: proven")
 let neverFrom = Date()
-expect(!AX.reads(0.5) { false } && Date().timeIntervalSince(neverFrom) < 0.7, "a focus that never reads back: not proven, within about 0.5 s")
+expect(!AX.reads(0.5) { false } && Date().timeIntervalSince(neverFrom) >= 0.5 && Date().timeIntervalSince(neverFrom) < 5, "a focus that never reads back: not proven, at its 0.5 s deadline and not long after")
 // 4. a web password field: type and set refused before this route
 let secret = Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXTextField", subrole: "AXSecureTextField", name: "", value: "", enabled: true), frame: .zero)
 expect(Type.type(secret, text: "pw", window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field" && Act.set(secret, value: "pw", replaceWhole: true, window: AXUIElementCreateApplication(1), gate: Gate())["why"] as? String == "password_field", "a password field: type and set refused, nothing read")
