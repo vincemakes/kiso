@@ -2,7 +2,7 @@ import { on, targetName } from "./acts.js";
 import { apart } from "./script.js";
 import { secretField } from "./redact.js";
 import { handOver, name } from "./live.js";
-import { onOutside, siteOf } from "./outside.js";
+import { allowedHere, onOutside, siteOf } from "./outside.js";
 import type { Act, BrowserCall, BrowserReply, Step } from "./steps.js";
 import type { ModelTab } from "./tabs.js";
 
@@ -111,18 +111,20 @@ async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnTyp
 	const read = async (point?: string): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES, point) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
 	// a card is judged where the act will click, in view and hovered as the act will (acts.ts), but only on a page the model holds with
 	// nothing running on it: the person's page is not moved, nor one an act is between its hover and its press on; else by all its words
-	const point = node !== undefined && at === undefined && tab.lease.holder === "agent" && tab.use.calls === 0 ? await hoverAt(tab, Number(node)) : at;
+	const idle = (): boolean => tab.lease.holder === "agent" && tab.use.calls === 0 && allowedHere(tab.page);
+	const point = node !== undefined && at === undefined && idle() ? await hoverAt(tab, Number(node), idle) : at;
 	const facts = (await read(point).catch(() => undefined)) ?? null;
 	const host = siteOf(tab.page.getURL()) ?? "";
 	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
 }
 
 /** The target brought into view and the mouse moved to its centre, as an act does before it presses: that point, "x y". */
-async function hoverAt(tab: ModelTab, node: number): Promise<string | undefined> {
+async function hoverAt(tab: ModelTab, node: number, idle: () => boolean): Promise<string | undefined> {
 	const send = (method: string, params: object): Promise<unknown> => Promise.resolve().then(() => tab.page.debugger.sendCommand(method, params)).catch(() => undefined);
 	await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
 	const [x, y] = await on<unknown>(tab.page, node, MIDDLE).then((at) => (Array.isArray(at) ? (at as number[]) : []), () => []);
-	if (typeof x !== "number" || typeof y !== "number") return undefined;
+	// still the model's, with nothing else running, after the scroll: else the mouse stays where it is
+	if (typeof x !== "number" || typeof y !== "number" || !idle()) return undefined;
 	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x * tab.size.scale, y: y * tab.size.scale, button: "none" });
 	return `${x} ${y}`;
 }

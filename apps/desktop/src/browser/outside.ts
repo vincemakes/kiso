@@ -166,7 +166,7 @@ export const shownAt = (page: { readonly session: Session; getURL(): string }, c
 	!isOutside(page) ? clean(page.getURL()) : allowedHere(page) ? originOf(clean(page.getURL())) : `${siteOf(page.getURL()) ?? "an address"} (not allowed in this conversation)`;
 
 export const originOf = (url: string): string => URL.parse(url)?.origin ?? "an address";
-const allowedHere = (page: { readonly session: Session; getURL(): string }): boolean => sites.get(page.session)?.allowed.has(siteOf(page.getURL()) ?? "") === true;
+export const allowedHere = (page: { readonly session: Session; getURL(): string }): boolean => sites.get(page.session)?.allowed.has(siteOf(page.getURL()) ?? "") === true;
 
 /** What was kept of a page while it was not the model's to read: dropped unread. */
 function drop(tab: Watched): void {

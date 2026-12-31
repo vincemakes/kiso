@@ -143,10 +143,8 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	const card = await outsideCall(tab, { op: "judge", page: "t1", act: true, step, call: "c7" });
 	assert.equal(card.ask, true);
 	assert.equal(card.text, "it sends a form");
-	// judged where the act would click: the target is brought into view first, as the act brings it
-	const methods = sent.map(([m]) => m);
-	assert.ok(methods.indexOf("DOM.scrollIntoViewIfNeeded") >= 0 && methods.indexOf("DOM.scrollIntoViewIfNeeded") < methods.indexOf("Runtime.callFunctionOn"), methods.join(" "));
-	assert.equal(sent.find(([m]) => m === "DOM.scrollIntoViewIfNeeded")[1].backendNodeId, 5);
+	// its page stands on no site the conversation allows, so the card touches it not (where it is brought into view: the test below)
+	assert.ok(!sent.some(([m]) => m === "DOM.scrollIntoViewIfNeeded"));
 	// what the card shows (finding W1): the host and the name the seal binds, and that it may not be undone; never the target's id
 	assert.deepEqual(real.named, [{ call: "c7", site: "shop.example", name: "Save draft", undo: true }]);
 	const run = (over, call = {}) => ((facts = { ...draft, ...over }), beforeAct(tab, { ...step, allowed: true, seal: card.seal, ...call }));
