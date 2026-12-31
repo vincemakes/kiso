@@ -1,4 +1,4 @@
-/** The wait for the model's next response, and the card of a run that is held for the person. */
+/** The wait for the model's next response, the card of a run that is held for the person, and what a phone says in place of a key. */
 export const waiting = {
 	waitModel: "Waiting for model",
 	waitContext: "~{n} context",
@@ -14,6 +14,11 @@ export const waiting = {
 	stallTwice: "twice",
 	stallTimes: "{n} times",
 	stallBody: "Nothing has been added to the conversation. Choose what happens next, or press Esc to stop.",
+	stallBodyTap: "Nothing has been added to the conversation. Choose what happens next.",
+	inputRunningTap: "Add a line, or tap Stop…",
+	qSubmit: "Submit",
+	qNextTap: "Next",
+	rewindBusyTap: "Rewind is unavailable while the Work is running; stop it first",
 	stallRetry: "Retry",
 	stallExtend: "Give it 5 minutes and retry",
 	stallExtendNote: "Each choice sends a new request, which may cost again.",

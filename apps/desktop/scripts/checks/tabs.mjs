@@ -85,3 +85,18 @@ test("a page that opens a new tab, or tries a download, says so at its next read
 	assert.ok(prevented >= 1, "and the download is refused");
 	assert.deepEqual(tab.said.slice(1), ["It tried to download invoice.pdf, which is refused"]);
 });
+
+test("a new tab the page asks for and Kiso refuses is said at the next read, so the act that asked for it does not read as nothing", async () => {
+	const { tabs, tab } = await opened();
+	const page = tabs.get(tab.id).view.webContents;
+	assert.deepEqual(page.opens({ url: "http://127.0.0.1:9/elsewhere" }), { action: "deny" });
+	await new Promise((done) => setTimeout(done, 20));
+	assert.equal(tabs.modelTabs("w1").length, 1, "no tab is made");
+	assert.equal(tab.said.length, 1, JSON.stringify(tab.said));
+	assert.match(tab.said[0], /^It asked for a new tab, which was refused: .*127\.0\.0\.1:9.* is not granted$/);
+	// one refused for the number of tabs is said too
+	for (let n = 1; n < 6; n++) assert.ok("tab" in (await tabs.openModel("w1", "http://127.0.0.1:5173/")));
+	page.opens({ url: "http://127.0.0.1:5173/c" });
+	await new Promise((done) => setTimeout(done, 20));
+	assert.equal(tab.said.at(-1), "It asked for a new tab, which was refused: at most 6 tabs");
+});

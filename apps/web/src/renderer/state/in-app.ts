@@ -10,6 +10,9 @@ export const inIphoneApp = (): boolean => iphone() !== undefined;
 /** Ask Kiso for iPhone to open its own Settings: notices, Face ID, pairing and signing out live there, not on the computer. */
 export const openIphoneSettings = (): void => iphone()?.postMessage({ open: "settings" });
 
+/** Tell Kiso for iPhone the link to the computer has not come back for 30 s: the app asks the computer itself, and if nobody answers it shows
+ * its own screen for that, by the computer's name, with its retries and the way to another computer. */
+export const tellIphoneDown = (): void => iphone()?.postMessage({ link: "down" });
 /** Open `path` (a page, a PDF, a video or a sound) in Kiso for iPhone's own viewer, which asks the computer for it with the phone's session,
  *  with the panel's modes (`[mode, label]`) for its switch; another mode chosen there, the app presses that mode's button on the panel. */
 export const openIphoneViewer = (key: string | null, path: string, modes: readonly (readonly [string, string])[]): void => iphone()?.postMessage({ open: "preview", key, path, modes });

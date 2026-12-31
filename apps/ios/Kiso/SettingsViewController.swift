@@ -79,7 +79,9 @@ final class SettingsViewController: UIViewController {
 		var computers: [UIView] = phone.computers.map { computer in
 			let inUse = computer.deviceId == current?.deviceId
 			let status: String
-			if inUse {
+			if inUse, Phone.shared.unanswered.contains(computer.deviceId) {
+				status = ["Can't reach it", computer.reached.map { "last answered \(RelativeDateTimeFormatter().localizedString(for: $0, relativeTo: Date()))" }].compactMap { $0 }.joined(separator: " · ")
+			} else if inUse {
 				status = ["Connected", computer.version.map { "kiso \($0)" }].compactMap { $0 }.joined(separator: " · ")
 			} else if let reached = computer.reached {
 				status = "Last answered \(RelativeDateTimeFormatter().localizedString(for: reached, relativeTo: Date()))"
@@ -87,7 +89,7 @@ final class SettingsViewController: UIViewController {
 				status = computer.origin.host ?? ""
 			}
 			let trailing = inUse ? Look.label("In use", size: 15, color: Look.accent) : Look.label("›", size: 20, color: Look.mute)
-			return row(tile: true, computer.name, status, trailing: trailing, dot: inUse) { [weak self] in self?.choose(computer) }
+			return row(tile: true, computer.name, status, trailing: trailing, dot: inUse && !Phone.shared.unanswered.contains(computer.deviceId)) { [weak self] in self?.choose(computer) }
 		}
 		computers.append(row("Pair another computer", color: Look.accent) { [weak self] in
 			self?.present(PairViewController(adding: true), animated: true)

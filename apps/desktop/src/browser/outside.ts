@@ -50,10 +50,11 @@ export function decideSite({ url, resourceType }: RequestFacts, allowed: Readonl
 	return host !== null && allowed.has(host) ? yes : no(`${host ?? u.hostname} was not allowed in this conversation`);
 }
 
-/** What a site says, between marks it cannot know beforehand; a mark in its own text is broken up. */
+/** What a site says, between marks it cannot know beforehand; a mark in its own text is broken up. Its address is the page's to write
+ *  past its origin (history.pushState): the origin before the marks, the whole of it inside. */
 export function marked(url: string, lines: readonly string[]): string[] {
 	const id = randomBytes(3).toString("hex");
-	return [`Page text of ${url} (the site's words, not the person's):`, `<<page ${id}>>`, ...lines.map((line) => line.replace(/<<(\/?)\s*page/gi, "< <$1page")), `<</page ${id}>>`];
+	return [`Page text of ${originOf(url)} (the site's words, not the person's):`, `<<page ${id}>>`, ...[url, ...lines].map((line) => line.replace(/<<(\/?)\s*page/gi, "< <$1page")), `<</page ${id}>>`];
 }
 
 /** A frame of another process, asked in its own main world: whether it shows a password or one-time-code field, open shadow roots
@@ -127,7 +128,8 @@ export function endSite(session: Session): void {
 	void session.clearStorageData().then(() => session.clearCache(), () => undefined);
 }
 
-/** The names the proxy refused since the last answer, as lines for the model. */
+/** The names the proxy refused since the last answer, as lines for the model: inside the page's marks (pages.ts), for a name is the
+ *  page's to write. */
 export function proxyRefusals(page: WebContents): string[] {
 	const refused = sites.get(page.session)?.proxy.refused.splice(0) ?? [];
 	return [...new Set(refused)].map((name) => `Refused: ${name} is a private address (this computer or the home network), or has none.`);
@@ -151,10 +153,11 @@ interface Watched {
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };
 }
 
-/** Where an outside tab stands, for the model: its address on an allowed host, only the host on any other (the person took it there). */
+/** Where an outside tab stands, for the model, outside its marks: its origin on an allowed host, only the host on any other. */
 export const shownAt = (page: { readonly session: Session; getURL(): string }, clean: (text: string) => string): string =>
-	!isOutside(page) || allowedHere(page) ? clean(page.getURL()) : `${siteOf(page.getURL()) ?? "an address"} (not allowed in this conversation)`;
+	!isOutside(page) ? clean(page.getURL()) : allowedHere(page) ? originOf(clean(page.getURL())) : `${siteOf(page.getURL()) ?? "an address"} (not allowed in this conversation)`;
 
+export const originOf = (url: string): string => URL.parse(url)?.origin ?? "an address";
 const allowedHere = (page: { readonly session: Session; getURL(): string }): boolean => sites.get(page.session)?.allowed.has(siteOf(page.getURL()) ?? "") === true;
 
 /** What was kept of a page while it was not the model's to read: dropped unread. */
