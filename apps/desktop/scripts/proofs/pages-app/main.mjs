@@ -396,7 +396,7 @@ async function proof() {
 		check(moved.error === undefined && (await covering.executeJavaScript(`n.${key}`)) === 1, `${name} on hover: clicked once (${moved.text.split("\n")[0]})`);
 	}
 	const veiled = await tryOn("Veiled");
-	check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(veiled.text) && (await covering.executeJavaScript("n.veiled")) === undefined, `one a hover covers is refused, nothing pressed: ${veiled.text}`);
+	check(/^NOT_ACTIONABLE: The pointer moved onto e\d+ and the page changed under it\. Nothing was pressed\. Look again\.$/.test(veiled.text) && (await covering.executeJavaScript("n.veiled")) === undefined, `one a hover covers is refused, nothing pressed: ${veiled.text}`);
 	const folded = await tryOn("Folded");
 	check(/^NOT_ACTIONABLE: e\d+ is not shown\. It may be in a menu or tab that is closed: open that first, then look again\. Nothing was done\.$/.test(folded.text), `one of no size says what to do: ${folded.text}`);
 	// a link that wraps over two lines: its first box is clicked, not the middle of the box around both, which is other text

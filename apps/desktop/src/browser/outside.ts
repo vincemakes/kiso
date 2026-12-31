@@ -252,3 +252,11 @@ export const noCertificate =
 		event.preventDefault();
 		give();
 	};
+
+/** Why a page could not be opened, for the model: an outside page whose address went on to a host not allowed (a redirect) says where
+ *  it went, which the model may open to ask the person; else what the load said. */
+export function failedWhy(tab: { readonly page: { readonly session: Session; getURL(): string }; readonly refused: readonly RefusedRequest[] }, failed: string): string {
+	const away = sites.has(tab.page.session) ? tab.refused.map((r) => siteOf(r.url)).filter((host) => host !== null).at(-1) : undefined;
+	if (away != null) return `it goes to ${away}, which was not allowed in this conversation. Open that address to ask the person`;
+	return /^ERR_(ABORTED|FAILED)$/.test(failed) ? "it answered with no page (a download is refused)" : failed;
+}

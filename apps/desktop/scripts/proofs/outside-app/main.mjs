@@ -248,7 +248,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 			check(moved.error === undefined && (await waitUntil(() => docs.hits.includes(path), 3_000)) && docs.hits.filter((h) => h === path).length === 1, `${name} on hover: clicked once (${moved.text.slice(0, 120)})`);
 		}
 		const veiled = await run({ act: "click", target: /\[(e\d+)\] button "Veiled"/.exec(said)?.[1] }, false);
-		check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(veiled.text) && !docs.hits.includes("/veiled"), `one a hover covers is refused, nothing pressed: ${veiled.text.slice(0, 160)}`);
+		check(/^NOT_ACTIONABLE: The pointer moved onto e\d+ and the page changed under it\. Nothing was pressed\. Look again\.$/.test(veiled.text) && !docs.hits.includes("/veiled"), `one a hover covers is refused, nothing pressed: ${veiled.text.slice(0, 160)}`);
 		// a long row below the fold is judged where it will be clicked, so the yes holds when the act runs
 		const far = step("click", "Chairs 1043");
 		const farCard = await judge(far);

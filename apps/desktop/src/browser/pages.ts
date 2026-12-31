@@ -9,7 +9,7 @@ import { beforeAct, namedHere, outsideCall } from "./stakes.js";
 import { queued, Taken } from "./lease.js";
 import { ANSWER_MS, Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
 import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
-import { elsewhere, handedBack, isOutside, privateLiteral, marked, proxyRefusals, refusedHere, shownAt, signInFirst, siteOf, undone } from "./outside.js";
+import { elsewhere, failedWhy, handedBack, isOutside, privateLiteral, marked, proxyRefusals, refusedHere, shownAt, signInFirst, siteOf, undone } from "./outside.js";
 import { ALL_MODEL_TABS, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
@@ -273,8 +273,8 @@ export class ModelPages {
 
 	#failed(tab: ModelTab, failed: string): BrowserReply {
 		const words = refusedHere(tab, cleaner());
+		const why = failedWhy(tab, failed);
 		this.#tabs.close(tab.id);
-		const why = /^ERR_(ABORTED|FAILED)$/.test(failed) ? "it answered with no page (a download is refused)" : failed;
 		return refuse([`The page could not be opened: ${why}.`, ...words].join("\n"), "failed");
 	}
 

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, elsewhere, endSite, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
+import { decideSite, elsewhere, endSite, failedWhy, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
 import { mouseAt, remember } from "../../dist/browser/acts.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
@@ -154,6 +154,7 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	assert.match((await run({}, { target: "e6" }))?.text ?? "", /has changed since/, "another target");
 	// a yes main bound nothing to is no yes for a step that asks
 	assert.match((await run({}, { seal: undefined }))?.text ?? "", /has changed since/);
+	assert.equal((await run({}, { seal: undefined }))?.text, "Nothing was done: what the person said yes to has changed since (the host, the page, the target, its name, its row or where its form goes). Look again: it is asked again.", "the words name all that a yes is bound to");
 	assert.match((await run({}, { allowed: false }))?.text ?? "", /^Nothing was done: it sends a form/);
 	// a step that pays is the person's, a yes or not
 	assert.match((await run({ words: "Pay now" }))?.text ?? "", /says "Pay now", which pays or moves money/);
@@ -762,4 +763,15 @@ test("second read: a click in a field is plain, a radio or checkbox asks; a row 
 	// should 6: a field named for a card only by its placeholder or aria-labelledby (its accessible name) is never typed into
 	facts.now = { ...plainFacts, field: true, filled: "text f1" };
 	assert.match((await beforeAct(tab, { act: "type", target: "e9", snapshot: id, allowed: true, seal: "any", text: "4111" }))?.text ?? "", /card field, and that is the person's to do/);
+});
+
+test("a page whose address went on to a host not allowed says where it went, and how to ask for it (S8)", async (t) => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["short.example"]));
+	t.after(() => endSite(session));
+	const tab = { page: { session, getURL: () => "about:blank" }, refused: [{ url: "https://www.real.example/", at: 0 }] };
+	assert.equal(failedWhy(tab, "ERR_ABORTED"), "it goes to real.example, which was not allowed in this conversation. Open that address to ask the person");
+	// a page of this computer, or one that refused nothing, says what it said before
+	assert.equal(failedWhy({ page: { session: {}, getURL: () => "about:blank" }, refused: [] }, "ERR_ABORTED"), "it answered with no page (a download is refused)");
+	assert.equal(failedWhy({ ...tab, refused: [] }, "no answer in 10 seconds"), "no answer in 10 seconds");
 });

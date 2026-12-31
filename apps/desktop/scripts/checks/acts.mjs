@@ -49,6 +49,10 @@ function page(extra = []) {
 		if (f.includes("getBoundingClientRect")) return state.where(id, args?.[0]?.value);
 		if (f.includes("dispatchEvent")) return void (state.set.push([id, args[0].value]), state.values.set(id, state.keep(id, args[0].value)));
 		if (f.includes("innerText")) return node(id).options ? [state.values.get(id) ?? "", state.values.get(id) ?? ""] : state.values.get(id) ?? "";
+		// whether the focus is in the target: an element that cannot take it leaves it where it was
+		// `within`: the node that holds the focused one, as a combobox box holds its input; a walk upwards would meet it
+		if (f.includes("activeElement")) return state.focus === id || (f.includes("parentNode") && state.within?.get(state.focus) === id);
+		if (state.unfocusable?.has(id)) return;
 		state.focus = id;
 		state.onInput(f.includes("createRange") ? "select" : "focus");
 	};
@@ -533,7 +537,7 @@ test("a click moves the mouse first, then reads what stands under the point agai
 	// a hover that puts something over the target: the existing answer, and no press
 	p.state.onInput = (what) => what === "mouseMoved" && (p.state.where = (id) => ({ x: 10 * id, y: 20, shown: true, off: false, on: false, tag: "BUTTON", type: "submit", ro: false, filled: "", options: [] }));
 	const covered = await p.run({ act: "click", target: "e4", snapshot: s.id });
-	assert.match(covered.text, /^NOT_ACTIONABLE: e4 is covered by something else at its centre/);
+	assert.match(covered.text, /^NOT_ACTIONABLE: The pointer moved onto e4 and the page changed under it\. Nothing was pressed\. Look again\.$/);
 	assert.deepEqual(p.state.input.map(([, { type, x, y }]) => `${type} ${x} ${y}`), ["mouseMoved 40 20", "mouseMoved -1 -1"], "the mouse moved, nothing was pressed, and it went back off the page");
 	assert.ok(!/Clicked/.test(covered.text));
 	// on an outside page the step is judged after the hover, at the point pressed; its refusal presses nothing
@@ -590,8 +594,28 @@ test("after the hover, what counts is what stands under the point pressed: a lif
 		button(veil, () => [40, 20]);
 		if (outside) veil.control.judge = async () => undefined;
 		const veiled = await veil.run({ act: "click", target: "e4" });
-		assert.match(veiled.text, /^NOT_ACTIONABLE: e4 is covered by something else at its centre/);
+		assert.match(veiled.text, /^NOT_ACTIONABLE: The pointer moved onto e4 and the page changed under it\. Nothing was pressed\. Look again\.$/);
 		assert.deepEqual(presses(veil), []);
 		assert.ok(veil.state.input.filter(([, { type }]) => type === "mouseMoved").length <= 2);
 	}
+});
+
+test("a key or text goes only to a target that took the focus: one that cannot take it is refused, and nothing reaches the page (M1)", async () => {
+	// Enter at a list's option while the focus stays in the box above it; text for a box an overlay took the focus from
+	for (const [call, nothing] of [[{ act: "press", target: "e4", key: "Enter" }, "pressed"], [{ act: "type", target: "e5", text: "Ana" }, "typed"]]) {
+		const p = page([[8, { role: "textbox", name: "Recipient", tag: "INPUT", type: "text" }]]);
+		p.state.focus = 8;
+		p.state.unfocusable = new Set([Number(call.target.slice(1))]);
+		const said = await p.run(call);
+		assert.equal(said.text, `NOT_ACTIONABLE: ${call.target} did not take the keyboard. Nothing was done.`, nothing);
+		assert.deepEqual(p.state.input.filter(([m]) => m !== "Input.dispatchMouseEvent"), [], `nothing ${nothing}`);
+		assert.equal(p.state.values.get(8) ?? "", "", "the field that had the focus holds nothing new");
+	}
+	// the older combobox: the box holds the input that has the focus; Enter on the box would send the form unasked
+	const p = page([[8, { role: "textbox", name: "City", tag: "INPUT", type: "text" }]]);
+	p.state.focus = 8;
+	p.state.unfocusable = new Set([4]);
+	p.state.within = new Map([[8, 4]]);
+	assert.equal((await p.run({ act: "press", target: "e4", key: "Enter" })).text, "NOT_ACTIONABLE: e4 did not take the keyboard. Nothing was done.");
+	assert.deepEqual(p.state.input.filter(([m]) => m !== "Input.dispatchMouseEvent"), [], "nothing pressed");
 });

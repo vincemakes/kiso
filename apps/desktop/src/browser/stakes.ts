@@ -208,6 +208,6 @@ export async function beforeAct(tab: ModelTab, call: Step & { readonly allowed: 
 		return { text: `Page ${tab.id}: nothing was done to ${call.target}: ${never}, and that is the person's to do. The person has the page now. Ask them to do it in the Browser tab and to return control, then look again.`, error: "refused" };
 	}
 	if (ask !== undefined && !call.allowed) return { text: `Nothing was done: ${ask}, and a step that cannot be taken back is asked about first. The page changed since it was judged, and nobody was asked for this one: look again.`, error: "refused" };
-	if (call.allowed && call.seal !== seal && (ask !== undefined || call.seal !== undefined)) return { text: "Nothing was done: what the person said yes to has changed since (the host, the target, its name or where its form goes). Look again: it is asked again.", error: "refused" };
+	if (call.allowed && call.seal !== seal && (ask !== undefined || call.seal !== undefined)) return { text: "Nothing was done: what the person said yes to has changed since (the host, the page, the target, its name, its row or where its form goes). Look again: it is asked again.", error: "refused" };
 	return undefined;
 }

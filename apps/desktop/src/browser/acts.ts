@@ -107,6 +107,8 @@ const STATE = `function (at) {
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
+/** whether the target itself has the focus, in its own document or shadow root: one that only holds the focused field has not */
+const FOCUSED_IN = `function () { return this.getRootNode().activeElement === this; }`;
 const CENTRE = `function () { this.scrollIntoView({ block: "center", inline: "center" }); }`;
 /** the last point a mouse event was sent at on each page, in its drawn pixels: a hover that pressed nothing goes back there */
 export const mouseAt = new WeakMap<WebContents, { readonly x: number; readonly y: number }>();
@@ -145,6 +147,8 @@ type Point = { readonly x: number; readonly y: number };
 type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string, boolean?])[] };
 
 const stale = (why: string): BrowserReply => ({ text: `STALE_SNAPSHOT: ${why} Nothing was done. Look again, and act on the new snapshot.`, error: "refused" });
+/** after the pointer moved onto a target, the page's hover scripts ran: a refusal then says so, covered or gone from the pointer alike */
+const hoverMoved = (target: string): BrowserReply => ({ text: `NOT_ACTIONABLE: The pointer moved onto ${target} and the page changed under it. Nothing was pressed. Look again.`, error: "refused" });
 const notActionable = (why: string, quoted?: readonly string[]): BrowserReply => ({ text: `NOT_ACTIONABLE: ${why} Nothing was done.`, error: "refused", ...(quoted !== undefined ? { quoted } : {}) });
 
 /** How `type` puts text in: typed, or set (a native list, a date); or why it cannot. */
@@ -234,7 +238,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const hovered = async (at: Point, first: boolean): Promise<BrowserReply | Point | undefined> => {
 		if ((await on<Where>(page, node!, STATE, `${at.x} ${at.y}`))?.on === true) return judge?.(`${at.x} ${at.y}`);
 		const again = first ? await placed(page, node!, true) : undefined;
-		return again !== undefined && !again.moving && again.shown && again.on ? { x: again.x, y: again.y } : notActionable(`${call.target} is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again.`);
+		return again !== undefined && !again.moving && again.shown && again.on ? { x: again.x, y: again.y } : hoverMoved(call.target!);
 	};
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
@@ -242,7 +246,11 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	// what runs now is named on kiso's page by what main read, as its card was (live.ts)
 	if (call.call !== undefined) name(tab, { call: call.call, site: siteOf(from.url) ?? URL.parse(from.url)?.host ?? "", ...(named ? { name: named } : {}) }, true);
 	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, named?.slice(0, 40));
-	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
+	if (node !== undefined && (call.act === "type" || call.act === "press")) {
+		await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
+		// a key or text goes to what has the focus: an element that cannot take it left it elsewhere, a field the act was not judged on
+		if (route !== "set" && (await on<boolean>(page, node, FOCUSED_IN).catch(() => false)) !== true) return notActionable(`${call.target} did not take the keyboard.`);
+	}
 	const since = Date.now();
 	const refused = await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined, hovering ? hovered : undefined);
 	if (refused !== undefined) return refused;
