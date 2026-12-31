@@ -123,9 +123,14 @@ test("a window macOS fitted to a small display comes back as it stood, not maxim
 	r.side.toggle();
 	assert.deepEqual(r.now().bounds, stood);
 	assert.ok(!r.did.includes("maximize"), r.did.join(", "));
-	const z = rig({ areas: [area], at: area, max: true });
-	z.side.toggle(), z.side.toggle();
-	assert.ok(z.did.includes("maximize"), "a window that filled the display is maximized again");
+	// one that filled it, maximized by the person: back to its earlier place, then maximized, so un-maximizing has a size to go to;
+	// quit while beside keeps that earlier place
+	const before = { x: 200, y: 120, width: 1100, height: 760 }, z = rig({ areas: [area], at: area, normal: before, max: true });
+	z.side.toggle();
+	assert.deepEqual(z.side.normal(), before);
+	z.side.toggle();
+	assert.deepEqual(z.now().bounds, before);
+	assert.equal(z.did.at(-1), "maximize", z.did.join(", "));
 });
 
 test("quit while beside: the place kept is the one before, so the next launch opens at its size and not on top", () => {
