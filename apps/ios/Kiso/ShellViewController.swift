@@ -250,8 +250,9 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
 	/// Phone.signIn has already forgotten the computer: back to pairing (or the next computer), naming the one that signed it out.
 	private func signedOut(_ computer: Computer) {
-		let scene = view.window?.windowScene?.delegate as? SceneDelegate
-		// the viewer or Settings may be open over the page: they go first, with the page
+		// the viewer or Settings may be open over the page: they go first, with the page; a full-screen one has taken the page's view
+		// out of the window, so the window is the one it is in
+		let scene = (presentedViewController?.view.window ?? view.window)?.windowScene?.delegate as? SceneDelegate
 		guard presentedViewController != nil else { return scene?.showRoot(signedOutBy: computer.name) ?? () }
 		dismiss(animated: false) { scene?.showRoot(signedOutBy: computer.name) }
 	}
