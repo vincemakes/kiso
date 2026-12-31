@@ -736,6 +736,49 @@ test("Screen Recording turned on in the guide: the helper started before it is c
 	assert.equal(await run(false, true, { ends: true }), 0, "macOS ended it already (Quit & Reopen): nothing more");
 });
 
+test("macOS's Quit & Reopen after the guide said done ends the helper Kiso is using: the model's next call starts a fresh helper", async () => {
+	// 2026-12-31 on 27.3: Settings sends Quit to the helper when the person presses Quit & Reopen, seconds after the guide ended; nothing reopens it
+	const run = async (when) => {
+		const links = [];
+		const fresh = () => {
+			const h = helperDouble();
+			let end;
+			h.link.closed = new Promise((r) => (end = r));
+			h.end = end;
+			links.push(h);
+			return h;
+		};
+		fresh();
+		const told = [];
+		const use = new ComputerUse({ connect: async () => (links.at(-1).ended ? fresh() : links.at(-1)).link, permit: async () => true, tell: (e) => told.push(e), open: async () => undefined });
+		const tools = new ComputerTools((m) => m.type === "computer" && void use.answer(m.work, m.call).then((r) => tools.answer(m.id, r)));
+		const ext = tools.for(work());
+		let n = 0;
+		const step = async (input) => {
+			const id = `q${n++}`, verdict = (await ext.approvals[0].decide({ name: "computer", input }, ctx(id))).action;
+			if (verdict === "ask" && input.action === "open") use.choose("w", id, "use");
+			return { verdict, text: (await ext.tools[0].execute(input, ctx(id))).content ?? "" };
+		};
+		const quit = async () => ((links.at(-1).ended = true), links.at(-1).end(), await new Promise((r) => setTimeout(r, 0)));
+		const said = [];
+		said.push(await step({ action: "open", app: "Numbers" }));
+		if (when === "between") await quit();
+		if (when === "during") links.at(-1).link.call = async (r) => (r.call === "look" ? (await quit(), { ok: false, error: "HELPER_GONE", result: "uncertain" }) : { ok: true });
+		said.push(await step({ action: "look", page: "a7" }));
+		said.push(await step({ action: "open", app: "Numbers" }));
+		said.push(await step({ action: "look", page: "a7" }));
+		assert.equal(links.length, 2, `${when}: a fresh helper, started by Kiso itself`);
+		assert.match(said[0].text, /^Page a7 of Numbers/);
+		// today's words for the helper's end, which say nothing of why (the lead's question, 2026-12-31)
+		assert.equal(said[1].text, when === "between" ? "There is no page a7: `open` the app first." : "It may have taken effect (HELPER_GONE). Kiso does not repeat it: look before you act again.");
+		assert.equal(said[2].verdict, "ask", `${when}: the app's grant ended with the helper, so the person is asked again`);
+		assert.match(said[2].text, /^Page a7 of Numbers/, `${when}: then it goes on`);
+		assert.match(said[3].text, /^Page a7 of Numbers/);
+	};
+	await run("between");
+	await run("during");
+});
+
 test("a look at a minimised or covered window says so before the outline, outside the marks; an older helper says nothing", async () => {
 	// the owner's words (2026-12-31)
 	const HIDDEN = "This window is out of view (minimised, covered, hidden or on another desktop), and the app may not have redrawn it: the outline can miss controls, and the picture can be old. If something you need is missing, ask the person to bring the window into view.";
