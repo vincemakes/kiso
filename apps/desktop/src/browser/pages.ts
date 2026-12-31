@@ -379,7 +379,7 @@ export class ModelPages {
 			const [site, title, outline] = [isOutside(page), `"${lined(cutTo(clean(page.getTitle()), 200))}"`, lines.length > 0 ? lines : ["(nothing)"]];
 			const words = [...record.take(page.getURL(), clean), ...tab.said.splice(0).map((what) => `${lined(cutTo(clean(what), 400))}.`)];
 			const text = withNote([
-				`Page ${tab.id}: ${clean(page.getURL())}${site ? "" : ` ${title}`}, ${done ? "loaded" : "still loading"}${status >= 400 ? `, HTTP ${status}` : ""}`,
+				`Page ${tab.id}: ${site ? shownAt(page, clean) : `${clean(page.getURL())} ${title}`}, ${done ? "loaded" : "still loading"}${status >= 400 ? `, HTTP ${status}` : ""}`,
 				...(got.moved ? ["The page is still going from one address to another: the picture and the outline may not be of the same one."] : []),
 				`${view.picture ? "The picture shows" : "A picture would show"} ${tab.size.width} x ${MODEL_SIZE.height} pixels from ${at.top} down; the page is ${at.height} high.${view.scroll !== undefined && at.top < view.scroll ? ` It cannot be scrolled to ${view.scroll}.` : ""}`,
 				...(file === true ? ["The page is served from its file: it has no storage (localStorage, cookies) and reaches no other server. That is the preview's limit, not a fault of the project."] : []),

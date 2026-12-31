@@ -55,7 +55,7 @@ test("a site's words come between marks it cannot know, and a mark in them is br
 	const b = marked("https://example.com/", ["x"]);
 	const id = /^<<page ([0-9a-f]{6})>>$/.exec(a[1])[1];
 	assert.notEqual(id, /^<<page ([0-9a-f]{6})>>$/.exec(b[1])[1]);
-	assert.equal(a[0], "Page text of https://example.com/ (the site's words, not the person's):");
+	assert.equal(a[0], "Page text of https://example.com (the site's words, not the person's):");
 	assert.equal(a.at(-1), `<</page ${id}>>`);
 	assert.equal(a.slice(2, -1).join("\n").includes("<<"), false);
 });
