@@ -198,7 +198,7 @@ final class Overlay {
 				for (p, c) in pages { Seam.push(["event": "gone", "page": p, "conversation": c]) }
 				continue
 			}
-			for (k, _) in pages { held[k]?.place(frame, shown: info[kCGWindowIsOnscreen as String] as? Bool ?? false, bar: barShown(page: k, in: list), covered: { r in asking.contains { $0.intersects(r) } }) }
+			for (k, _) in pages { held[k]?.place(frame, layer: info[kCGWindowLayer as String] as? Int ?? 0, shown: info[kCGWindowIsOnscreen as String] as? Bool ?? false, bar: barShown(page: k, in: list), covered: { r in asking.contains { $0.intersects(r) } }) }
 		}
 		stopIfEmpty()
 	}
@@ -273,7 +273,8 @@ final class Mark {
 		root.addSublayer(cursor)
 	}
 
-	func place(_ frame: CGRect, shown: Bool, bar: Bool, covered: (CGRect) -> Bool) {
+	func place(_ frame: CGRect, layer: Int, shown: Bool, bar: Bool, covered: (CGRect) -> Bool) {
+		for w in [edge, self.bar] where w.level.rawValue != layer { w.level = NSWindow.Level(rawValue: layer) }   // an alert at level 8 too: Apple orders windows within a level (S4)
 		let barFrame = Mark.barFrame(under: frame, width: view.fitting.width)
 		let p = Mark.pad
 		if !shown || covered(frame.insetBy(dx: -p, dy: -p)) || bar && covered(barFrame) { edge.orderOut(nil); self.bar.orderOut(nil); return }

@@ -853,6 +853,15 @@ expect(Act.keyed(focused: kw, main: ow, window: kw) && Act.keyed(focused: nil, m
 expect(!Act.keyed(focused: ow, main: kw, window: kw) && !Act.keyed(focused: nil, main: nil, window: kw), "another of its windows focused, even with the page's own main: refused; neither known, no only window: refused")
 // neither named, as an app started in the background may leave it: the page's window when it is the app's only one (second reading, S2)
 expect(Act.keyed(focused: nil, main: nil, only: kw, window: kw) && !Act.keyed(focused: nil, main: nil, only: ow, window: kw) && !Act.keyed(focused: ow, main: nil, only: kw, window: kw), "the app's only window, the page's: the menu goes; another named: refused")
+// a list that reuses its views may give the held button to another item while the card waits (fresh review, should 1): the row's own
+// texts, as the look read them, against the row's texts now (a stand-in element reads none)
+let tx = { (v: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: "AXStaticText", subrole: "", name: "", value: v, enabled: true), frame: .zero, depth: d) }
+let rw = { (r: String, d: Int) in Held(element: AXUIElementCreateApplication(1), fields: Fields(role: r, subrole: "", name: "", value: "", enabled: true), frame: .zero, depth: d) }
+expect(Look.rowChanged(Snapshot(id: "s", elements: [1: rw("AXRow", 1), 2: tx("Report.pdf", 2), 3: rw("AXButton", 2)], picture: false), 3) && !Look.rowChanged(Snapshot(id: "s", elements: [1: rw("AXRow", 1), 2: rw("AXButton", 2)], picture: false), 2) && !Look.rowChanged(Snapshot(id: "s", elements: [1: tx("Report.pdf", 1), 2: rw("AXButton", 1)], picture: false), 2), "a row that read Report.pdf and reads otherwise now: changed; a row with no text, or no row: not")
+// Return presses the default button main judged (should 5): still that one, or still none; else refused (a stand-in window has none)
+expect(Look.defaultMoved(kw, Snapshot(id: "s", elements: [1: rw("AXButton", 1)], picture: false), judged: NSNull()) == nil && Look.defaultMoved(kw, Snapshot(id: "s", elements: [1: rw("AXButton", 1)], picture: false), judged: 1)?["why"] as? String == "default_button_changed", "none then and none now: pressed; one judged, none now: refused")
+// a slider's or a stepper's value is a number: written and read back as one (should 14); text stays text
+expect(Act.number(NSNumber(value: 5), "7.5")?.doubleValue == 7.5 && Act.number("abc", "7") == nil && Act.number(NSNumber(value: 5), "seven") == nil, "a number for a number")
 // an app judged from its bundle on disk, before Kiso starts it
 expect(Helper.judge(["bundle_id": "com.apple.Terminal"], kiso: "/nowhere")["refused"] as? String == "developer_tools" && Helper.judge(["name": "Safari"], kiso: "/nowhere")["refused"] as? String == "browser", "Terminal and a browser are refused before they are started")
 expect(Helper.judge(["name": "No Such App Here"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND" && Helper.judge(["name": "../Safari"], kiso: "/nowhere")["error"] as? String == "NOT_FOUND", "an app not found, and a name that is a path, are not judged")
@@ -928,7 +937,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 102 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 105 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1046,6 +1055,11 @@ exit(failed == 0 ? 0 : 1)
 	const hand = readFileSync(join(helper, "Hand.swift"), "utf8");
 	assert.match(hand, /\[CGEventType\.keyDown, \.leftMouseDown, \.rightMouseDown, \.otherMouseDown\]\.map \{ [^\n]*CGEventSource\.secondsSinceLastEventType\(\.hidSystemState/, "the person's keys and buttons, middle too, on the hardware's state alone");
 	assert.match(hand, /a tool posting at the HID tap counts as the person, which only refuses more/, "said where it is read");
+	assert.match(calls, /if req\["asked"\] as\? Bool == true, Look\.rowChanged\(snap, t\) \{ return err\("STALE_SNAPSHOT", \["why": "row_changed"\]\) \}/, "a step that was asked: its row checked");
+	assert.match(calls, /Look\.defaultMoved\(page\.window, snap, judged: req\["default_button"\]\)[^\n]*\?\? Keys\.press\(/, "Return's button checked just before the key, in the worker");
+	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /let number = number\(AX\.get\(held\.element, kAXValueAttribute\)\.0, value\)/, "set writes a number for a number");
+	assert.match(readFileSync(join(helper, "main.swift"), "utf8"), /func finish\(_ code: Int32\) -> Never \{\n\thelper\.willSleep\(\)[^\n]*\n\tThread\.sleep\(forTimeInterval: 0\.1\)/, "an exit cancels the flights as a sleep does, and lets their last events land (should 7)");
+	assert.match(readFileSync(join(helper, "Overlay.swift"), "utf8"), /for w in \[edge, self\.bar\] where w\.level\.rawValue != layer \{ w\.level = NSWindow\.Level\(rawValue: layer\) \}/, "the marks at the window's level, an alert's too (S4)");
 	assert.match(hand, /let top = list\.first \{ \(\$0\[kCGWindowOwnerPID as String\] as\? Int32\) == pid && \[0, 8\]\.contains\(\$0\[kCGWindowLayer as String\] as\? Int \?\? -1\) \}/, "an alert's page, at level 8, is in the hand check too (second reading, M1)");
 	assert.match(readFileSync(join(helper, "Web.swift"), "utf8"), /at\(Type\.cfRange\(AX\.get\(e, kAXSelectedTextRangeAttribute\)\.0\), focused: AX\.get\(e, kAXFocusedAttribute\)\.0 as\? Bool == true, mine: mine, value: v\)/, "Web.put is told whose focus it is");
 	// a menu: refused before every claim unless its command goes to the page's window, and in front only on Kiso's own focus (must 1)
@@ -1109,7 +1123,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal(out.trim().split("\n").length, 9, out);
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), type = readFileSync(join(helper, "Type.swift"), "utf8");
 	assert.match(act, /guard gate\.claim\(\) else \{ return notSent \}\n\t\tlet focus = Type\.focus\(held\.element\)/, "set: the gate first (the person's hand), then the focus");
-	assert.match(act, /let back = focus\.back\(\)[\s\S]*focus\.taken && \(now as\? String\) == value/, "set: read after the focus went back, done only with the focus taken or already there");
+	assert.match(act, /let back = focus\.back\(\)[\s\S]*focus\.taken && \(\(now as\? String\) == value \|\| number != nil/, "set: read after the focus went back, done only with the focus taken or already there");
 	assert.match(type, /guard gate\.claim\(\) else \{ return Act\.notSent \}\n\t\tlet focus = focus\(e\)[^\n]*\n\t\tguard focus\.taken else/, "type: the gate first, then the focus; not taken, nothing typed");
 	assert.match(type, /value_changed_on_leaving/, "type: read again after the focus went back, as a field may commit or correct on leaving (N Commit, slot 6)");
 	assert.match(type, /if end \{ toEnd\(e\) \}/, "type: a field focused for it, or focused not by Kiso, types at its end, whatever was selected");

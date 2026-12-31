@@ -49,7 +49,12 @@ withUnsafeMutableBytes(of: &address.sun_path) { raw in socketPath.utf8.enumerate
 let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
 guard bound == 0, chmod(socketPath, 0o600) == 0, listen(server, 4) == 0 else { exit(73) }
 
-func finish(_ code: Int32) -> Never { unlink(socketPath); exit(code) }
+func finish(_ code: Int32) -> Never {
+	helper.willSleep()   // as a sleep does (should 7): the flights cancelled, so a drag's button comes up, a menu is closed, a borrowed focus given back
+	Thread.sleep(forTimeInterval: 0.1)   // and a moment for their last events to land
+	unlink(socketPath)
+	exit(code)
+}
 
 func writeLine(_ fd: Int32, _ o: [String: Any]) {
 	guard var d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }

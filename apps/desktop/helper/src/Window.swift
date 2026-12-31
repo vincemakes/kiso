@@ -20,6 +20,23 @@ extension Look {
 	/// The window's frontmost sheet or dialog and everything in it, as a range of the outline's indices (the walk reads a sheet's
 	/// contents right after it, deeper than it): so that "OK" is judged by the sheet's words. Nil when there is none. Of several,
 	/// the last one not inside another is taken, since a sheet comes after the window's own controls.
+	/// A list that reuses its views may give a held control to another item while the card waits (should 1): true when the texts of
+	/// the row it was in, as the look read them, are no longer that row's texts. False when it is in no row.
+	static func rowChanged(_ snap: Snapshot, _ i: Int) -> Bool {
+		guard let h = snap.elements[i], let r = stride(from: i - 1, to: 0, by: -1).first(where: { snap.elements[$0].map { $0.fields.role == kAXRowRole && $0.depth < h.depth } ?? false }), let row = snap.elements[r] else { return false }
+		let then = ((r + 1)...).prefix { snap.elements[$0].map { $0.depth > row.depth } ?? false }.compactMap { snap.elements[$0] }.filter { $0.fields.role == kAXStaticTextRole }.map { $0.fields.value }
+		return Set(then) != Set(texts(row.element))
+	}
+	/// the static texts under `e`, as a look reads them
+	static func texts(_ e: AXUIElement, _ depth: Int = 0) -> [String] {
+		depth > 12 ? [] : (AX.get(e, kAXChildrenAttribute).0 as? [AXUIElement] ?? []).flatMap { c in (AX.get(c, kAXRoleAttribute).0 as? String == kAXStaticTextRole ? [Fields(AX.batch(c, Fields.read).0).value] : []) + texts(c, depth + 1) }
+	}
+	/// Return presses the window's default button: still the one main judged it by (`judged`, its index, or none) (should 5); else refused
+	static func defaultMoved(_ window: AXUIElement, _ snap: Snapshot, judged: Any?) -> [String: Any]? {
+		let now = AX.element(AX.get(window, kAXDefaultButtonAttribute).0), was = (judged as? Int).flatMap { snap.elements[$0]?.element }
+		return now.map { n in was.map { CFEqual(n, $0) } ?? false } ?? (was == nil) ? nil : Act.fail("STALE_SNAPSHOT", ["why": "default_button_changed", "result": "not_sent"])
+	}
+
 	/// A page whose own window is a dialog (`window`, its subrole) is judged by its whole outline, as the walk leaves the window out.
 	static func dialog(_ elements: [Int: Held], window: String = "") -> ClosedRange<Int>? {
 		let keys = elements.keys.sorted(), dialogs = ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog"]   // the last two: a web-based app's own

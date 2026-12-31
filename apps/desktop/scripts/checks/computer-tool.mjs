@@ -152,6 +152,17 @@ test("with both tools the Work's one listener reaches both: its end revokes the 
 	assert.deepEqual(told, [{ type: "computer-stop", work: "w" }, { type: "computer-end", work: "w" }]);
 });
 
+test("main tells the helper a step was asked (its row is checked) and which button Return was judged by (should 1 and 5)", async () => {
+	const w = wired();
+	await w.step({ action: "open", app: "Numbers" });
+	await w.step({ page: "a7", snapshot: "s-1", action: "click", target: "e1" });
+	assert.equal(w.helper.calls.at(-1).asked, true, "Send was asked: the helper checks its row");
+	await w.step({ page: "a7", snapshot: "s-1", action: "click", target: "e3" });
+	assert.equal(w.helper.calls.at(-1).asked, undefined, "Bold was not");
+	await w.step({ page: "a7", snapshot: "s-1", action: "press", target: "e2", key: "Return" });
+	assert.equal("default_button" in w.helper.calls.at(-1), true, "Return: the button it was judged by");
+});
+
 test("a stop or an end while an open is under way ends it: no look puts the marks back, an ended conversation is granted nothing (fresh review, should 10)", async () => {
 	const calls = (w) => w.helper.calls.map((c) => c.call);
 	let w = wired({ answers: { grant: (r) => (w.use.end("w"), { ok: true, level: r.level }) } });
@@ -227,14 +238,14 @@ test("E3 behind the words: a point and a drag always ask, marked on the card; a 
 	assert.equal((await judge({ action: "click", target: "e3", button: "right", item: "Delete" })).ask, true, "an item is judged by its name");
 	assert.equal((await judge({ action: "click", target: "e3", count: 2 })).ask, false, "a double click is judged as a click on its target");
 	const menu = await run({ action: "click", target: "e3", button: "right" });
-	assert.deepEqual(w.helper.calls.at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", target: 3, button: "right" });
+	assert.deepEqual(w.helper.calls.at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", asked: true, target: 3, button: "right" });
 	assert.match(menu.text, /^The menu was read and closed; nothing was chosen\. Click again with `item`\.\nThe menu:\n<<app [0-9a-f]{6} Numbers>>\n"Copy"\n"< <app x>> Delete" \(off\)\n<<\/app/);
 	assert.equal((await run({ action: "click", target: "e3", count: 2 })).text, "Sent (double_clicked). Whether it took effect shows in the next look: look before you act again.");
 	assert.match((await run({ action: "click", x: 121, y: 40 }, point.seal)).text, /has changed since/, "a yes for one point is not one for another");
 	assert.equal((await run({ action: "click", x: 120, y: 40 }, point.seal)).text, "Nothing was done: a control of the outline is there: act on its entry (e3).");
-	assert.deepEqual(w.helper.calls.at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", x: 120, y: 40 }, "the point as the model gave it: the helper places it");
+	assert.deepEqual(w.helper.calls.at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", asked: true, x: 120, y: 40 }, "the point as the model gave it: the helper places it");
 	assert.equal((await run({ action: "drag", from: "e1", to: { x: 5, y: 6 } }, drag.seal)).text, "Nothing was done: the person is using the Mac now; try again shortly.");
-	assert.deepEqual(w.helper.calls.at(-1), { call: "drag", conversation: "w", page: 7, snapshot: "s-1", from: 1, to: { x: 5, y: 6 } });
+	assert.deepEqual(w.helper.calls.at(-1), { call: "drag", conversation: "w", page: 7, snapshot: "s-1", asked: true, from: 1, to: { x: 5, y: 6 } });
 });
 
 test("a point is judged by what it hits: a row as a click on it, sent by its index; nothing known, no answer or a changed window asks or refuses", async () => {
@@ -256,7 +267,7 @@ test("a point is judged by what it hits: a row as a click on it, sent by its ind
 	const send = await point(10, {}, "p-send");
 	assert.equal(send.verdict, "ask");
 	assert.deepEqual(((n) => [n.name, n.why, n.frame, n.at])(w.told.at(-1).named.find((n) => n.call === "p-send")), ["Send", 'its name says "Send"', [10, 20, 60, 24], undefined]);
-	assert.deepEqual(clicks().at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", target: 1 }, "sent by index, with no point");
+	assert.deepEqual(clicks().at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", asked: true, target: 1 }, "sent by index, with no point, as asked");
 	assert.equal((await point(90, {}, "p-del")).verdict, "ask");
 	assert.equal(w.told.at(-1).named.find((n) => n.call === "p-del").name, "Delete");
 	// a harmless named button: pressed by index without a question, as a click on it would be; a double click too
@@ -270,7 +281,7 @@ test("a point is judged by what it hits: a row as a click on it, sent by its ind
 	const canvas = await point(200, {}, "p-canvas");
 	assert.equal(canvas.verdict, "ask");
 	assert.deepEqual(((n) => [n.why, n.at, n.frame])(w.told.at(-1).named.find((n) => n.call === "p-canvas")), ["a click at a point has no name to judge it by", [200, 30], undefined]);
-	assert.deepEqual(clicks().at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", x: 200, y: 30 }, "a point the outline does not know is sent as a point");
+	assert.deepEqual(clicks().at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", asked: true, x: 200, y: 30 }, "a point the outline does not know is sent as a point");
 	// the same in Manual: a click on a named row asks there, as a click by index does
 	const manual = wired({ tier: "manual", answers });
 	await manual.step({ action: "open", app: "Numbers" });
@@ -288,7 +299,7 @@ test("a point is judged by what it hits: a row as a click on it, sent by its ind
 	// a row the snapshot does not hold is no row: asked as a point
 	at = () => ({ ok: true, element_index: 42 });
 	assert.equal((await point(30)).verdict, "ask", "an index the outline lacks is not taken");
-	assert.deepEqual(clicks().at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", x: 30, y: 30 }, "and its yes sends the point, never that index");
+	assert.deepEqual(clicks().at(-1), { call: "click", conversation: "w", page: 7, snapshot: "s-1", asked: true, x: 30, y: 30 }, "and its yes sends the point, never that index");
 	// the window changed between the question and the act: the yes was for "Send", the point now hits "OK"; refused, never pressed
 	at = (r) => ({ ok: true, element_index: where[r.x] ?? null });
 	const before = clicks().length;

@@ -29,6 +29,8 @@ enum Act {
 		}
 	}
 
+	static func number(_ current: Any?, _ value: String) -> NSNumber? { current is NSNumber ? Double(value).map { NSNumber(value: $0) } : nil }
+
 	/// One gate for click, type, set and press: in front the focus and the caret are the person's, paused (the lead, 2026-12-31), so they go only to Kiso's own focus (Hand.mine) that still has it (M5)
 	static func moves(front: Bool, mine: Bool, focused: Bool) -> [String: Any]? { front && !(mine && focused) ? Web.refused("front_focused") : nil }
 	static func moves(_ e: AXUIElement, mine: Bool) -> [String: Any]? { moves(front: AX.front(e), mine: mine, focused: AX.get(e, kAXFocusedAttribute).0 as? Bool == true) }
@@ -72,11 +74,12 @@ enum Act {
 		if let no = moves(held.element, mine: mine) { return no }
 		guard gate.claim() else { return notSent }
 		let focus = Type.focus(held.element)   // not taken: written as before, and never done (an unfocused SwiftUI field's own value may not change)
-		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, value as CFString)
+		let number = number(AX.get(held.element, kAXValueAttribute).0, value)   // a slider's or a stepper's value is a number: written and read back as one (should 14)
+		let r = AXUIElementSetAttributeValue(held.element, kAXValueAttribute as CFString, number.map { $0 as CFTypeRef } ?? value as CFString)
 		let back = focus.back()   // put back before the read: a field may commit or revert as it loses the focus
 		if r != .success { return sentAnswer(r, back.map { ["focus": $0] } ?? [:]) }
 		let (now, _) = AX.get(held.element, kAXValueAttribute)
-		let out = focus.taken && (now as? String) == value ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": !focus.taken ? "focus_not_taken" : "value_reads_otherwise"])
+		let out = focus.taken && ((now as? String) == value || number != nil && (now as? NSNumber)?.doubleValue == number?.doubleValue) ? ["ok": true, "effect": "set", "route": "ax_value"] : fail("UNCERTAIN", ["result": "uncertain", "why": !focus.taken ? "focus_not_taken" : "value_reads_otherwise"])
 		return back.map { b in out.merging(["focus": b]) { $1 } } ?? out
 	}
 
