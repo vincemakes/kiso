@@ -407,6 +407,10 @@ async function proof() {
 	const boxes = await look("one", coversId, [mine.pid], { picture: false });
 	const agreed = await act(coversId, snapOf(boxes), entryOf(boxes, "checkbox", "I agree"));
 	check(agreed.error === undefined && (await covering.executeJavaScript("n.agree")) === 1, `a styled checkbox is ticked once, on its label (${agreed.text.split("\n")[0]})`);
+	// a checkbox whose label is a link: the click would open the link, not tick the box
+	const termsAt = await look("one", coversId, [mine.pid], { picture: false });
+	const terms = await act(coversId, snapOf(termsAt), new RegExp('\\[(e\\d+)\\] checkbox "Terms of the shop"').exec(termsAt.text)?.[1]);
+	check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(terms.text) && (await covering.executeJavaScript("[n.terms, n['terms-box']]")).every((v) => v === undefined), `a checkbox whose label is a link is refused, and neither is pressed (${terms.text.split("\n")[0]})`);
 	// a frame under the point: the click would land inside it, and frames are never acted on
 	const framed = await tryOn("Framed");
 	check(/^NOT_ACTIONABLE: e\d+ is covered by something else at its centre/.test(framed.text) && (await covering.executeJavaScript("n.framed")) === undefined, `one whose centre is a frame is refused, nothing pressed: ${framed.text.split("\n")[0]}`);

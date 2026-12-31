@@ -745,3 +745,21 @@ test("a clickable known only by its words is judged by the words under its click
 	assert.equal((await outsideCall(tab, { op: "judge", page: "t1", act: true, step })).ask, false);
 	assert.equal(await beforeAct(tab, { ...step, allowed: false }), undefined, "and the act runs: nothing is handed over");
 });
+
+test("second read: a click in a field is plain, a radio or checkbox asks; a row judged by its point is not judged again by its name; a card field by its name", async () => {
+	const click = { act: "click", target: "e9" };
+	// should 1: a click only puts the caret in a field, whatever its label says; a choice that says "pay" asks, never hands over
+	assert.deepEqual(stakes(click, { ...plainFacts, words: "Amount to pay", field: true }, "shop.example"), {});
+	assert.deepEqual(stakes(click, { ...plainFacts, words: "Post code", field: true }, "shop.example"), {});
+	assert.equal(stakes(click, { ...plainFacts, words: "Pay in store", choice: true }, "shop.example").never, undefined);
+	assert.ok(stakes(click, { ...plainFacts, words: "Pay in store", choice: true }, "shop.example").ask !== undefined);
+	// should 2: a focusable row that STAKES judged by the words under its click keeps that judgement; the engine's name is its content
+	const facts = { url: "https://docs.example/rows", now: { ...plainFacts, words: "Invoice 12 | Invoice 12, sent to Ana on 1", pointed: true } };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const { id } = remember(tab, { targets: new Map([[8, { role: "row", name: "Invoice 12, sent to Ana on 1 Dec, pay by 3 Jan, 40 EUR" }], [9, { role: "textbox", name: "Card number" }]]), lines: [], doc: "D" });
+	assert.equal(await beforeAct(tab, { act: "click", target: "e8", snapshot: id, allowed: false }), undefined, "a focusable row is opened unasked");
+	// should 6: a field named for a card only by its placeholder or aria-labelledby (its accessible name) is never typed into
+	facts.now = { ...plainFacts, field: true, filled: "text f1" };
+	assert.match((await beforeAct(tab, { act: "type", target: "e9", snapshot: id, allowed: true, seal: "any", text: "4111" }))?.text ?? "", /card field, and that is the person's to do/);
+});

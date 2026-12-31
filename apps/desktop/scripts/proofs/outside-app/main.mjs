@@ -121,6 +121,9 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <form><input aria-label="Amount"><button onclick="event.preventDefault(); fetch('/script-sent')">Continue</button></form>
 <form role="search"><input aria-label="Find"><button onclick="event.preventDefault()">Go</button></form>
 <p><input type="search" aria-label="Search the site" value="how to pay council tax"> <input name="f1" aria-label="Card number"></p>
+<form action="#"><input aria-label="Sum"><button onclick="event.preventDefault(); fetch('/hash-sent')">Next</button></form>
+<div><span id="clock">ends in 0:42</span> <button onclick="fetch('/bid')">Place bid</button></div><script>let left = 42; setInterval(() => (clock.textContent = \`ends in 0:\${String(--left).padStart(2, "0")}\`), 200);</script>
+<div><span id="invn">Invoice 12, 40 EUR</span> <button onclick="fetch('/refund-' + invn.textContent.slice(8, 10))">Refund</button></div>
 <ul><li><span id="from">From Ana: lunch on Friday?</span> <button onclick="fetch('/del-' + from.textContent.slice(5, 8))">Delete</button></li></ul>
 <div class="r" style="margin-top: 1500px" onclick="fetch('/far')"><span style="width: 250px">Chairs 1043, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Sunday</span></div>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
@@ -263,6 +266,22 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		check(searched.ask === false, `what is written in a search box is not its name (${searched.text})`);
 		const cardField = await run({ act: "type", text: "4111", target: /\[(e\d+)\] textbox "Card number"/.exec(said)?.[1] }, true, "any");
 		check(cardField.error === "refused" && /card field, and that is the person's to do/.test(cardField.text) && (await handed()), `a card field known only by its label is never typed into (${cardField.text.slice(0, 140)})`);
+		// the second read: an action of "#" is none; a key with no target on an icon button; a clock beside a bid; a row of plain boxes
+		const hashed = await judge(entry("button", "Next"));
+		check(hashed.ask === true && hashed.text === "it sends a form", `a form whose action is "#" is sent by a script: asked (${hashed.text})`);
+		await tabs.get(at).view.webContents.executeJavaScript(`document.querySelector('img[alt="Remove"]').parentElement.focus()`);
+		const icon = await judge({ act: "press", key: "Enter" });
+		check(icon.ask === true && /says "Remove"/.test(icon.text), `Enter with no target on a button named by its picture is asked (${icon.text})`);
+		const bid = entry("button", "Place bid");
+		const bidCard = await judge(bid);
+		await sleep(600);
+		const bidRun = await run(bid, true, bidCard.seal);
+		check(bidCard.ask === true && bidRun.error === undefined && (await waitUntil(() => docs.hits.includes("/bid"), 3_000)) && docs.hits.filter((h) => h === "/bid").length === 1, `a bid beside a running clock is pressed once after one yes (${bidRun.text.slice(0, 120)})`);
+		const refund = entry("button", "Refund");
+		const refundCard = await judge(refund);
+		await tabs.get(at).view.webContents.executeJavaScript(`invn.textContent = "Invoice 13, 40 EUR"`);
+		const refunded = await run(refund, true, refundCard.seal);
+		check(refundCard.ask === true && refunded.error === "refused" && /has changed since/.test(refunded.text) && !docs.hits.some((h) => h.startsWith("/refund-")), `a yes to one invoice's Refund is no yes once the row says another (${refunded.text.slice(0, 120)})`);
 		const mail = entry("button", "Delete");
 		const del = await judge(mail);
 		await tabs.get(at).view.webContents.executeJavaScript(`from.textContent = "From Ben: the contract, signed"`);

@@ -29,6 +29,7 @@ const pages = {
 <p><button class="lift" onclick="c('lift')">Lifts</button></p><p><button class="lifts" onclick="c('lifts')">Lifts slowly</button></p><p><button class="grow" onclick="c('grow')">Grows</button></p>
 <p><button onmouseenter="this.style.transform = 'translateX(200px)'" onclick="c('jump')">Jumps</button></p>
 <div style="width:160px;font:16px/20px monospace">xxxxxxxxxx <a href="#wrapped" onclick="event.preventDefault(); c('wrap')">aaaa bb</a> yyyyyyyyyy</div>
+<p><label><input type="checkbox" style="position:absolute;opacity:0;width:0;height:0;margin:0;padding:0;border:0" onchange="c('terms-box')"><a href="#terms" onclick="event.preventDefault(); c('terms')">Terms of the shop</a></label></p>
 <label><input type="checkbox" style="position:absolute;opacity:0;width:0;height:0;margin:0;padding:0;border:0" onchange="c('agree')"><span style="display:inline-block;width:16px;height:16px;border:1px solid"></span> I agree</label>
 <div role="button" aria-label="Framed" onclick="c('framed')" style="width:300px;height:100px"><iframe srcdoc="<p>card number</p>" style="width:300px;height:100px;border:0"></iframe></div>
 <p><span style="position:relative;display:inline-block"><button onmouseenter="this.nextElementSibling.style.display = 'block'" onclick="c('veiled')">Veiled</button><span style="display:none;position:absolute;inset:-4px;background:#fff8"></span></span></p>
