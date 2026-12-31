@@ -5,10 +5,11 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, elsewhere, endSite, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
+import { decideSite, elsewhere, endSite, handedBack, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
-import { liven } from "../../dist/browser/live.js";
+import { liven, waitsOn } from "../../dist/browser/live.js";
+import { Lease } from "../../dist/browser/lease.js";
 
 /** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
 function liveTab(page, lease) {
@@ -484,6 +485,42 @@ test("a tab the model never read: the person's time before its first read is dro
 		tab.said.push("DURING-PERSON dialog");
 		assert.equal(await signInFirst(tab), undefined);
 		assert.deepEqual([kept, tab.said], [[], []]);
+	} finally {
+		endSite(session);
+	}
+});
+
+test("a call waiting for a sign-in is heard as waiting while the person has the page, and not from the moment control is returned; the host is told per conversation", async () => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["shop.example"]));
+	const doc = { root: { nodeId: 1, nodeName: "#document", children: [{ nodeId: 2, nodeName: "INPUT", attributes: ["type", "password"] }] } };
+	const page = { session, getURL: () => "https://shop.example/login", debugger: { sendCommand: async (method) => (method === "DOM.getDocument" ? doc : { model: { width: 200, height: 30 } }) }, mainFrame: { processId: 1, framesInSubtree: [] } };
+	const [heard, told] = [[], []];
+	const host = waitsOn((work, on) => told.push(`${work} ${on}`));
+	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease: new Lease(), work: "", steps: 0, pointer: null, named: [], handed: 0, waits: false };
+	liven(real, "x/w1", (event) => (heard.push(event), host(event)));
+	const tab = { ...real, page, refused: [], said: [], record: { take: () => [] } };
+	const waiting = () => heard.at(-1).waits === true && heard.at(-1).holder === "human";
+	try {
+		const met = await signInFirst(tab);
+		assert.match(met.text, /shows a sign-in/);
+		const answer = handedBack(tab, met, new AbortController().signal, undefined, async () => ({ text: "Page t1: SIGNED IN" }));
+		await new Promise((ok) => setTimeout(ok, 50));
+		assert.equal(real.lease.holder, "human");
+		assert.ok(waiting(), "the person has the page and the call waits for it");
+		assert.deepEqual(told, ["x/w1 true"], "the host hears the conversation waiting, once");
+		real.lease.give();
+		assert.ok(!waiting(), "control returned: no longer waiting, at once");
+		assert.deepEqual(told, ["x/w1 true", "x/w1 false"]);
+		assert.equal((await answer).text, "Page t1: SIGNED IN");
+		await real.lease.take();
+		assert.equal(real.lease.holder, "human");
+		assert.ok(!waiting(), "the person's own Take over is no sign-in: nothing waits");
+		assert.deepEqual(told, ["x/w1 true", "x/w1 false"]);
+		real.lease.give();
+		host({ type: "model", tab: "t2", work: "x/w2", holder: "human", waits: true });
+		host({ type: "closed", tab: "t2" });
+		assert.deepEqual(told.slice(2), ["x/w2 true", "x/w2 false"], "a closed page waits no more");
 	} finally {
 		endSite(session);
 	}
