@@ -733,3 +733,13 @@ test("a form that a script handles (no method, no action) sends a form; money an
 	// a consent banner's buttons are left plain: accept, decline and reject would ask on every page
 	for (const words of ["Accept all", "Reject all", "Decline"]) assert.deepEqual(stakes(click, { ...plainFacts, words }, "news.example"), {}, words);
 });
+
+test("a clickable known only by its words is judged by the words under its click, never by its whole words again: the snapshot's name counts only where it is an accessible name", async () => {
+	const facts = { url: "https://docs.example/rows", now: { ...plainFacts, words: "Invoice 12 | Invoice 12, sent to Ana on 1", row: "" } };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const { id } = remember(tab, { targets: new Map([[8, { role: "generic", name: "", text: "Invoice 12, sent to Ana on 1 Dec, pay by 3 Jan, 40 EUR" }]]), lines: [], doc: "D" });
+	const step = { act: "click", target: "e8", snapshot: id };
+	assert.equal((await outsideCall(tab, { op: "judge", page: "t1", act: true, step })).ask, false);
+	assert.equal(await beforeAct(tab, { ...step, allowed: false }), undefined, "and the act runs: nothing is handed over");
+});
