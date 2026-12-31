@@ -465,6 +465,15 @@ test("a target that moves is waited for until it stands still; one still moving 
 	assert.equal(error, "refused");
 	assert.equal(text, "NOT_ACTIONABLE: e4 is still moving after a second. Look again once it stands still. Nothing was done.");
 	assert.equal(q.state.input.length, 0);
+	// one that bounces evenly: two reads, a turn apart, stand at the same place (x, x, then x + 20); a third read, after a gap of
+	// another length, says it moves
+	const r = page();
+	let k = 0;
+	const bounce = r.state.where;
+	r.state.where = (id, at) => ({ ...bounce(id), x: at === undefined ? 40 + Math.floor(k++ / 2) * 20 : Number(at.split(" ")[0]) });
+	const bounced = await r.run({ act: "click", target: "e4" });
+	assert.equal(bounced.text, "NOT_ACTIONABLE: e4 is still moving after a second. Look again once it stands still. Nothing was done.", "an even bounce is not still");
+	assert.equal(r.state.input.length, 0);
 });
 
 test("a target covered at first (a sticky header, a banner that fades) is scrolled to the middle and tried once more", async () => {
