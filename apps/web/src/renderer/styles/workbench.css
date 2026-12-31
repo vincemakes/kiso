@@ -74,6 +74,7 @@
 .tabpane [data-panel-body="open"].served { flex: 1 1 0; min-height: 0; padding: 0; overflow: hidden; }
 .served > .modes { padding: 8px 10px; align-items: center; border-bottom: 0.5px solid var(--line); }
 .served .pageview { border-radius: 0; box-shadow: none; }
+.served > [data-kind="in-viewer"] { padding: 8px 10px; }
 .tabpane .browser { overflow: hidden; }
 .tabpane > .empty { padding: 14px; }
 .tabpane .diff { flex: none; }

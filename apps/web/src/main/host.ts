@@ -27,7 +27,7 @@ import { createSpace, type Space } from "./space.js";
 import type { TaskHub } from "./tasks.js";
 import type { WorkRow } from "../shared/history.js";
 import { AskBridge } from "./ask-bridge.js";
-import { UpdateWatch } from "./update-check.js";
+import { UpdateWatch, versionOnDisk } from "./update-check.js";
 import { sweepBuried } from "./works.js";
 
 /**
@@ -42,15 +42,6 @@ import { sweepBuried } from "./works.js";
  * any other folder at `/w/<key>/v1/...`, and `/desk/history` lists them all.
  */
 
-/** The release in this package's folder now: an upgrade replaces it under a running host, which goes on as the one it read when it was loaded. */
-const versionOnDisk = (): string | null => {
-	try {
-		const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version?: unknown };
-		return typeof version === "string" ? version : null;
-	} catch {
-		return null; // half way through an install
-	}
-};
 const VERSION = versionOnDisk();
 
 export interface HostOptions {
@@ -339,8 +330,9 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				opened.set(res, session);
 				res.once("close", () => opened.delete(res));
 			}
+			if (url.pathname.startsWith("/desk/viewer/")) return previews.view(req, res, url.pathname, sessionOf(req));
 			if (url.pathname.startsWith("/desk/device-") && req.method === "POST") {
-				const session = sessionOf(req), reply = session === null ? { status: 401, body: {} } : await phones!.desk(url.pathname, await readBody(req), session, (key) => (key === current.key ? current : spaceFor(key)));
+				const session = sessionOf(req), reply = session === null ? { status: 401, body: {} } : await phones!.desk(url.pathname, await readBody(req), session, (key) => (key === null || key === current.key ? current : spaceFor(key)), previews);
 				return answer(res, reply.status, reply.body);
 			}
 			if (url.pathname.startsWith("/desk/")) {
