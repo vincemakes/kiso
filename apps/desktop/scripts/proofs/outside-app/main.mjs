@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, BaseWindow, WebContentsView } from "electron";
 import { ModelPages } from "../../../dist/browser/pages.js";
+import { HAND_BACK_MS, handBack } from "../../../dist/browser/outside.js";
 import { dialing } from "../../../dist/browser/proxy.js";
 import { BrowserTabs } from "../../../dist/browser/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
@@ -95,6 +96,7 @@ navigator.serviceWorker.register("/sw.js").catch(() => {});
 <script>window.kinds = []; const box = document.querySelector("[aria-label='Note box']"); box.addEventListener("keydown", (e) => e.key === "Enter" && fetch("/enter-heard")); box.addEventListener("beforeinput", (e) => kinds.push(e.inputType));
 customElements.define("closed-box", class extends HTMLElement { connectedCallback() { const r = this.attachShadow({ mode: "closed" }); r.innerHTML = "<button>Delete</button>"; window.closedButton = r.querySelector("button"); } });</script><closed-box></closed-box><iframe srcdoc='<input aria-label="Frame card" autocomplete="cc-number"><button>Frame pay</button>'></iframe>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
+		"/later-login": { body: `<title>Find</title><input type="search" aria-label="Find">` },
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
 	});
 	// the proof's own lookup: public names to public addresses, each served here; rebind.test to this computer
@@ -280,13 +282,18 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	check(home.hits.length === 0, `allowed by the person, rebind.test, a redirect to it and the literal 127.0.0.2 reach nothing on this computer (${home.hits.join(", ")})`);
 	check([rebound, hop, literal].every((r) => /private address/.test(r.text)), `and each says why: ${[rebound, hop, literal].map((r) => r.text.slice(0, 90)).join(" | ")}`);
 
-	// ── a sign-in hands the page to the person; the return reads nothing of the person's time ──
-	const login = await open("https://docs.test/login", true);
-	const loginId = idOf(login);
-	check(/shows a sign-in/.test(login.text) && !login.text.includes("LOGIN-PAGE-WORDS") && !login.text.includes("Outline"), `a sign-in: the model reads only that it shows one: ${login.text.slice(0, 160)}`);
+	// ── a sign-in hands the page to the person, and the call waits for them: it answers with the page they give back ──
+	/** the tab the person was handed last, once they have it */
+	const heldNow = async () => ((await waitUntil(() => heard.some((e) => e.type === "model" && e.holder === "human"), 5_000)) ? heard.findLast((e) => e.type === "model" && e.holder === "human").tab : undefined);
+	heard.length = 0;
+	let login;
+	const opening = open("https://docs.test/login", true).then((r) => (login = r));
+	const loginId = await heldNow();
 	const tab = () => tabs.get(loginId);
-	check(await waitUntil(() => tab()?.lease.holder === "human", 3_000), "and the person has the page");
+	check(loginId !== undefined && tab()?.lease.holder === "human", "a sign-in: the person has the page");
 	check(handOvers(loginId) === 1, `and kiso's page hears it as one hand-over (W2: ${handOvers(loginId)})`);
+	await sleep(1_000);
+	check(login === undefined, "the open that met it does not answer while the person has the page");
 	// while the person holds it: the model's other tab keeps today's rule, and a private address stays refused for the held one
 	await tabs.get(id).view.webContents.executeJavaScript(`location.href = "https://other.test/model-move"; 1`);
 	await sleep(1_500);
@@ -295,13 +302,69 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	const later = look(loginId).then((r) => (waited = r));
 	await sleep(1_000);
 	check(waited === undefined, "a look while the person has it waits");
+	// given back with the sign-in still there (a code still to come): handed over again, and still no answer
+	tabs.take(loginId, true);
+	check(await waitUntil(() => handOvers(loginId) === 2 && tab()?.lease.holder === "human", 5_000), `given back while it still shows a sign-in, it is handed over again (${handOvers(loginId)})`);
+	await sleep(500);
+	check(login === undefined && waited === undefined, "and neither call has answered");
 	// the person signs in: the field goes, and the page goes on saying things meanwhile
 	await tab().view.webContents.executeJavaScript(`document.body.innerHTML = "<h1>SIGNED-IN-WORDS</h1>"; console.error("DURING-PERSON-CONSOLE-2"); 1`);
 	await sleep(300);
 	tabs.take(loginId, true);
-	await later;
-	check(waited.text.includes("SIGNED-IN-WORDS") && !/DURING-PERSON/.test(waited.text), `after the return: the page as it is, and nothing of the person's time: ${waited.text.slice(0, 200)}`);
-	check(handOvers(loginId) === 1, `once: the return and the look after it hand nothing over again (${handOvers(loginId)})`);
+	await Promise.all([opening, later]);
+	check(login.error === undefined && login.text.includes("SIGNED-IN-WORDS") && !/LOGIN-PAGE-WORDS|shows a sign-in|DURING-PERSON/.test(login.text), `the open answers with the page as the person left it, and nothing of their time: ${login.text.slice(0, 200)}`);
+	check(waited.text.includes("SIGNED-IN-WORDS") && !/DURING-PERSON/.test(waited.text), `and so does the look that waited: ${waited.text.slice(0, 200)}`);
+	check(handOvers(loginId) === 2, `twice in all: the last return and the looks after it hand nothing over again (${handOvers(loginId)})`);
+	tabs.close(loginId);
+
+	// ── an act that meets a sign-in before it is done: nothing is done, and the answer says so, then shows the page ──
+	heard.length = 0;
+	const pre = await open("https://docs.test/later-login", true);
+	const preId = idOf(pre);
+	const preSnap = /Snapshot (s\d+)/.exec(pre.text)?.[1];
+	const preFind = /\[(e\d+)\] searchbox "Find"/.exec(pre.text)?.[1];
+	await tabs.get(preId).view.webContents.executeJavaScript(`document.body.insertAdjacentHTML("beforeend", '<input type="password">'); 1`);
+	let typed;
+	const typing = call({ op: "act", act: "type", page: preId, snapshot: preSnap, target: preFind, text: "ORDER-WORD", allowed: false }).then((r) => (typed = r));
+	check((await heldNow()) === preId, "an act on a page that now shows a sign-in hands it over first");
+	await sleep(500);
+	check(typed === undefined, "and the act does not answer while the person has it");
+	await tabs.get(preId).view.webContents.executeJavaScript(`document.body.innerHTML = "<h1>SIGNED-IN-WORDS</h1>"; 1`);
+	tabs.take(preId, true);
+	await typing;
+	check(/^Nothing was done: the person took over before it was sent\.\n/.test(typed.text) && typed.text.includes("SIGNED-IN-WORDS"), `the act's answer: nothing was done, then the page: ${typed.text.slice(0, 200)}`);
+	check(!(await tabs.get(preId).view.webContents.executeJavaScript(`document.body.innerText`)).includes("ORDER-WORD"), "and nothing was typed");
+	tabs.close(preId);
+
+	// ── the bound: with nobody there, after the wait the call answers with the words of before, word for word ──
+	handBack.ms = 1_500;
+	heard.length = 0;
+	const alone = await open("https://docs.test/login?alone=1", true);
+	handBack.ms = HAND_BACK_MS;
+	const aloneId = idOf(alone);
+	check(/^Page t\w+: docs\.test shows a sign-in \(a password or a one-time code\)\. The person has the page now; Kiso read nothing else of it\. Ask them to sign in on it in the Browser tab and to return control, then look again: until then, a call on this page waits\.$/.test(alone.text), `nobody gave it back in time: today's words: ${alone.text}`);
+	check(tabs.get(aloneId)?.lease.holder === "human", "and the page stays the person's");
+	tabs.close(aloneId);
+
+	// ── Stop, and a page closed, end the wait at once ──
+	const stopped = new AbortController();
+	heard.length = 0;
+	let cut;
+	const asked = 9_001;
+	const toStop = pages.answer("w1", { op: "open", url: "https://docs.test/login?stop=1", file: false, allowed: true, ...VIEW }, [], true, asked).then((r) => (cut = r));
+	const stopId = await heldNow();
+	pages.cancel(asked);
+	await Promise.race([toStop, sleep(3_000)]);
+	check(cut !== undefined && cut.error === "refused" && /stopped/.test(cut.text), `Stop ends the wait at once: ${String(cut?.text).slice(0, 120)}`);
+	check(tabs.get(stopId)?.lease.holder === "human", "and the page stays the person's");
+	tabs.close(stopId);
+	heard.length = 0;
+	let shut;
+	const toClose = open("https://docs.test/login?close=1", true).then((r) => (shut = r));
+	const closeId = await heldNow();
+	tabs.close(closeId);
+	await Promise.race([toClose, sleep(3_000)]);
+	check(shut !== undefined && shut.error === "refused", `a page closed while the person has it ends the wait at once: ${String(shut?.text).slice(0, 120)}`);
 
 	// ── a popup and a target=_blank link of an outside page stay outside: the conversation's granted local server sees nothing ──
 	// the grant as the product makes it: the person allowed the local page, so its port stays granted through every proving
@@ -317,12 +380,20 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 
 	// ── a sign-in shown after the page was asked, while it is read: caught, and what was read is dropped ──
 	const lateId = idOf(await open("https://docs.test/late", true));
-	const lateLook = await call({ op: "look", page: lateId, allowed: false, width: 390, scroll: 0, picture: true });
-	check(/shows a sign-in/.test(lateLook.text) && !lateLook.text.includes("LATE-WORDS"), `a field shown as the page was read hands it over, and nothing read reaches the model: ${lateLook.text.slice(0, 120)}`);
+	heard.length = 0;
+	const lateLooking = call({ op: "look", page: lateId, allowed: false, width: 390, scroll: 0, picture: true });
+	check((await heldNow()) === lateId, "a field shown as the page was read hands it over");
+	await tabs.get(lateId).view.webContents.executeJavaScript(`document.body.innerHTML = "<h1>LATE-SIGNED</h1>"; 1`);
+	tabs.take(lateId, true);
+	const lateLook = await lateLooking;
+	check(lateLook.text.includes("LATE-SIGNED") && !lateLook.text.includes("LATE-WORDS"), `and nothing read before it reaches the model; the look answers with the page given back: ${lateLook.text.slice(0, 120)}`);
+	tabs.close(lateId);
 
 	// ── a sign-in on another site: the person takes the held page there; returned there, the model learns the host and nothing else ──
-	const away2 = idOf(await open("https://docs.test/login", true));
-	check(await waitUntil(() => tabs.get(away2)?.lease.holder === "human", 3_000), "a second sign-in is handed over");
+	heard.length = 0;
+	const awayOpen = open("https://docs.test/login", true);
+	const away2 = await heldNow();
+	check(away2 !== undefined, "a second sign-in is handed over");
 	await tabs.get(away2).view.webContents.executeJavaScript(`location.href = "https://held.rebind.test:${H}/held-private"; 1`);
 	await sleep(1_500);
 	check(!home.hits.includes("/held-private"), `while held, a name that resolves to this computer stays refused (${home.hits.join(", ")})`);
@@ -332,6 +403,8 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 	const backThere = look(away2);
 	tabs.take(away2, true);
 	const there = await backThere;
+	const openedThere = await awayOpen;
+	check(openedThere.error === "refused" && /is now at other\.test, which was not allowed/.test(openedThere.text) && !/signin|ana|<<page/.test(openedThere.text), `the open that waited says the same: ${openedThere.text}`);
 	check(there.error === "refused" && /is now at other\.test, which was not allowed/.test(there.text) && !/signin|ana|<<page/.test(there.text), `returned on a site not allowed: the host only: ${there.text}`);
 	const scrolledThere = await call({ op: "act", act: "scroll", page: away2, snapshot: "s", by: 100, allowed: false });
 	check(/is now at other\.test/.test(scrolledThere.text) && !/signin|ana/.test(scrolledThere.text), `a scroll there says the same: ${scrolledThere.text.slice(0, 100)}`);

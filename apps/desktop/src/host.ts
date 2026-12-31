@@ -7,6 +7,7 @@ import { app, utilityProcess, type UtilityProcess } from "electron";
 import type { BrowserReply, FromTools } from "./browser/steps.js";
 import type { FromComputer } from "./computer-tool.js";
 import type { FromHost, ToHost } from "./messages.js";
+import { withRelay } from "./relay.js";
 
 /** Beside `kiso web`'s 4317, and not 4318, where people run a second one. Fixed, so that the page keeps what it remembers (its address is its storage's name). */
 const PORT = Number(process.env["KISO_DESKTOP_PORT"] || 4377);
@@ -65,12 +66,14 @@ export class HostProcess {
 		this.#computer = computer;
 	}
 
+	/** A conversation waits for the person to sign in, or no longer does: the host shows it as an approval waiting. */
+	waits = (work: string, on: boolean): void => this.#tell({ type: "waits", work, on });
 	pid(): number | undefined {
 		return this.#child?.pid;
 	}
 
 	async start(env: Readonly<Record<string, string | undefined>> = this.#env): Promise<void> {
-		this.#env = env;
+		this.#env = withRelay(env);
 		this.#ends = [];
 		this.#port ??= await freePort(PORT);
 		this.#fork();

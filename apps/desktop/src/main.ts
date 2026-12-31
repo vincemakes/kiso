@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
+import { waitsOn } from "./browser/live.js";
 import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guide } from "./computer/guide.js";
@@ -44,8 +45,8 @@ let loaded = false;
 let firstShown = (): void => undefined;
 let pageCrashes: number[] = [];
 
-/** The model's pages, with KISO_DESKTOP_BROWSER=1; without it no conversation has the tool and nothing here answers one. */
-const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] === "1";
+/** The model's pages, on unless the app is started with KISO_DESKTOP_BROWSER=0: then no conversation has the tool and nothing here answers one. */
+const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] !== "0";
 let pages: ModelPages | undefined;
 /** The model's `computer` tool, with KISO_DESKTOP_COMPUTER=1 (ADR-0073); without it nothing here is made and nothing answers one. */
 const modelComputer = process.env["KISO_DESKTOP_COMPUTER"] === "1" || chosen();
@@ -188,7 +189,8 @@ async function main(): Promise<void> {
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
-	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
+	const [told, signIns] /* kiso's page; the host, of a conversation waiting for a sign-in (ADR-0069 Amendment 3) */ = [tell(page), waitsOn((work, on) => host.waits(work, on))];
+	const tabs = new BrowserTabs(window, view, kisoPorts, (event) => (told(event), signIns(event)), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
 	const icon = join(helperHome(), "Contents/Resources/icon.icns");
 	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1", () => Number(window.getMediaSourceId().split(":")[1]) || undefined);

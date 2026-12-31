@@ -137,7 +137,7 @@ export async function beforeAct(tab: ModelTab, call: Step & { readonly allowed: 
 	const { ask, never, seal } = await judged(tab, call);
 	if (never !== undefined) {
 		// after the call ends (live.ts): a take while it runs would answer it as taken over
-		handOver(tab);
+		void handOver(tab);
 		return { text: `Page ${tab.id}: nothing was done to ${call.target}: ${never}, and that is the person's to do. The person has the page now. Ask them to do it in the Browser tab and to return control, then look again.`, error: "refused" };
 	}
 	if (ask !== undefined && !call.allowed) return { text: `Nothing was done: ${ask}, and a step that cannot be taken back is asked about first. The page changed since it was judged, and nobody was asked for this one: look again.`, error: "refused" };

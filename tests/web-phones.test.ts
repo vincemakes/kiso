@@ -154,6 +154,19 @@ describe("the second review of the computer's side", () => {
 		expect(got.map((g) => g.body.kind).sort()).toEqual(["answered", "answered", "answered", "approval", "approval", "approval"]);
 		for (const r of ["r1", "r2", "r3"]) expect(new Set(got.filter((g) => g.path.includes(`/${r}/`)).map((g) => g.body.collapse)).size).toBe(1);
 	});
+	it("with a relay named but no phone paired, nothing reaches the relay", async () => {
+		let requests = 0;
+		const relay = createServer((_req, res) => (requests++, res.end("{}")));
+		await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
+		const dir = home(), phones = new Phones(dir, new Auth(dir, 1, undefined), null, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
+		const notice = { seq: 1, kind: "approval" as const, key: "w1", sessionId: "s1", decisionId: "d1", tool: "shell", folder: "garden" };
+		await phones.send(notice, undefined, "/w/garden");
+		await phones.send({ seq: 2, kind: "done", key: "w1", sessionId: "s1", folder: "garden" }, undefined, "/w/garden");
+		await phones.answered({ ...notice, kind: "answered" });
+		await new Promise<void>((r) => relay.close(() => r()));
+		expect(phones.rows()).toEqual([]);
+		expect(requests).toBe(0);
+	});
 	it("a failed read of a conversation's questions is not an answer", async () => {
 		const answered: string[] = [];
 		let failing = false;

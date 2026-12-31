@@ -9,7 +9,7 @@ import { beforeAct, namedHere, outsideCall } from "./stakes.js";
 import { queued, Taken } from "./lease.js";
 import { ANSWER_MS, Busy, cleanOf, evaluate, frame, loaded, seen } from "./script.js";
 import { askedOther, asksToUse, portOf, yesFor } from "./using.js";
-import { elsewhere, isOutside, privateLiteral, marked, proxyRefusals, shownAt, signInFirst, siteOf } from "./outside.js";
+import { elsewhere, handedBack, isOutside, privateLiteral, marked, proxyRefusals, shownAt, signInFirst, siteOf, undone } from "./outside.js";
 import { ALL_MODEL_TABS, MODEL_SIZE, MODEL_TAB_LIMIT, type BrowserTabs, type ModelTab } from "./tabs.js";
 
 /**
@@ -120,7 +120,7 @@ export class ModelPages {
 			// a page the person holds is theirs: a sign-in half done is not thrown away (they close it, Stop and the conversation's end still do)
 			if (call.op === "close") return tab.lease.holder !== "agent" ? refuse(`${tab.id} is the person's now: it can be closed once they return control. Nothing was closed.`) : (this.#tabs.close(tab.id), { text: `Closed ${tab.id}.` });
 			tab.use.calls++;
-			return await queued(tab.id, tab.lease, (sent) => (call.op === "look" ? this.#look(id, work, tab, call) : call.op === "eval" ? this.#eval(id, work, tab, call.expression, sent) : this.#act(id, work, tab, call, sent)), stop, call.op === "look" ? "look" : undefined).finally(() => done(tab));
+			return await queued(tab.id, tab.lease, (sent) => (call.op === "look" ? this.#look(id, work, tab, call) : call.op === "eval" ? this.#eval(id, work, tab, call.expression, sent) : this.#act(id, work, tab, call, sent)), stop, call.op === "look" ? "look" : undefined).then((reply) => handedBack(tab, reply, stop, call.op === "act" ? (undone.has(reply) ? "undone" : "done") : undefined, () => this.#look(id, work, tab, { picture: call.op === "look" && call.picture, allowed: false }))).finally(() => done(tab));
 		} catch (error) {
 			return refuse(`The browser failed: ${lined(cleaner()((error as Error).message))}`, "failed");
 		}
@@ -255,7 +255,7 @@ export class ModelPages {
 		const tab = this.#tabs.modelTabs(id).find((t) => t.id === opened.tab);
 		if (tab === undefined) return refuse(`The page ${work.gone.get(opened.tab) ?? "was closed"} while it opened.`, "failed");
 		// a page that failed is closed outside its queue: closing it ends its lease, which would answer for it with only that it closed
-		const read = opened.failed === undefined ? queued(tab.id, tab.lease, () => this.#look(id, work, tab, call, call.file), stop, "open") : Promise.resolve(this.#failed(tab, opened.failed));
+		const read = opened.failed === undefined ? queued(tab.id, tab.lease, () => this.#look(id, work, tab, call, call.file), stop, "open").then((reply) => handedBack(tab, reply, stop, undefined, () => this.#look(id, work, tab, { picture: call.picture, allowed: false }))) : Promise.resolve(this.#failed(tab, opened.failed));
 		return read.finally(() => done(tab));
 	}
 
@@ -335,7 +335,7 @@ export class ModelPages {
 	/** An action of the model's in its page (acts.ts), with what the page said and asked for meanwhile. */
 	async #act(id: string, work: Work, tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void): Promise<BrowserReply> {
 		// a sign-in shown on an outside page hands it to the person before anything is done (outside.ts)
-		const barred = (await this.#barred(id, work, tab, call.allowed)) ?? (await signInFirst(tab)) ?? (isOutside(tab.page) ? await beforeAct(tab, call) : undefined);
+		const barred = (await this.#barred(id, work, tab, call.allowed)) ?? (await signInFirst(tab).then((met) => met && (undone.add(met), met))) ?? (isOutside(tab.page) ? await beforeAct(tab, call) : undefined);
 		if (barred !== undefined) return barred;
 		const unused = asksToUse(call.act) ? await this.#unused(id, work, tab) : undefined;
 		if (unused !== undefined && !call.allowed) return refuse(`${unused.origin} was allowed to be looked at, not used, and nobody was asked to allow using it. Nothing was done.`);

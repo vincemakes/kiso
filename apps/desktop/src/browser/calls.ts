@@ -66,7 +66,7 @@ export type TabEvent =
 	| { readonly type: "computer"; readonly work: string; readonly named: readonly ComputerNamed[]; readonly gone?: "accessibility" | "screenRecording"; readonly icons?: Readonly<Record<string, string>>; readonly held?: Readonly<Record<string, "agent" | "human">>; readonly stops?: number; readonly apps?: Readonly<Record<string, string>> }
 	/** Kiso's window went beside an app or back (src/beside.ts); `small`: the display has no room for it */
 	| { readonly type: "beside"; readonly on: boolean; readonly why?: "small" }
-	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null; readonly named: readonly Named[]; readonly handed: number };
+	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null; readonly named: readonly Named[]; readonly handed: number; readonly waits?: true };
 
 /** Far more than any screen, in the page's own pixels. */
 const MAX_SIDE = 16_384;

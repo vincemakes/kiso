@@ -67,6 +67,7 @@ try {
 		else if (data.type === "code") tell({ type: "answer", id: data.id, value: host.connectCode() });
 		else if (data.type === "browser") browser?.answer(data.id, data.reply);
 		else if (data.type === "computer") computer?.answer(data.id, data.reply);
+		else if (data.type === "waits") host.browserWaits(data.work, data.on);
 		else if (data.type === "stop") void stop();
 	});
 	tell({ type: "ready", origin: host.origin, port: host.port });

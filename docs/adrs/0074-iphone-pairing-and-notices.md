@@ -44,8 +44,8 @@
    that means nothing outside), and, when a relay is used, registers with it (§ 5), which leaves it a relay **id** and the
    **send secret** it gives the computer.
 4. `POST /auth/device` at `u`, body `{code, name, keyId, noticeKey, relay?: {id, sendSecret}}` (name ≤ 64 characters; 2 KB at
-   most). No relay URL: the computer sends only to the relay address built into kiso, or to one the person named on the
-   computer (`KISO_PUSH_RELAY`), never to one a phone supplies. The host applies ADR-0066 §2 checks 1–6 (proxy marks, `Host`,
+   most). No relay URL: the computer sends only to the relay address it was given on the computer (§ 5, "Where the relay
+   is"), never to one a phone supplies. The host applies ADR-0066 §2 checks 1–6 (proxy marks, `Host`,
    https, the configured `Tailscale-User-Login`, no `Authorization`), then the code. A wrong code counts towards the existing
    ten-in-two-minutes limit for codes.
 5. Answer: `{deviceId, deviceSecret}` (16 and 32 random bytes, base64url), the computer's name and kiso's version. The host keeps a **phone row**
@@ -206,6 +206,14 @@ with `category: "done"`, `interruption-level: passive`, no sound, priority 5.
 
 If the relay is taken over: it learns device tokens and timing, and can drop, delay or repeat notices. It cannot read them (no
 key), forge one the phone opens (GCM), add Allow (the phone decides that), or answer anything (answers do not pass through it).
+
+**Where the relay is.** Kiso's relay answers at `https://relay.kiso.work`, a Custom Domain of the Worker (its workers.dev
+address stays on beside it, so moving the address later keeps every phone's row). The app has it built in (`KISO_RELAY_URL` in
+`apps/ios/Config/Kiso.xcconfig`). On the computer the host reads it only from `KISO_PUSH_RELAY`. The desktop app sets that to
+Kiso's relay when it starts its host, unless the person's own environment names one (it wins; empty turns notices off;
+`apps/desktop/src/relay.ts`). `kiso web` and the terminal set nothing, so they send no notice unless `KISO_PUSH_RELAY` is set.
+Either way the computer calls the relay only for a paired phone that has a relay row: with none, nothing is sent
+(`tests/web-phones.test.ts`).
 
 Direct mode, for people who sign the app themselves: the host signs ES256 JWTs with the person's `.p8` (named on the computer) and
 speaks HTTP/2 to Apple (Node built-ins), with the same payload and headers.

@@ -6,6 +6,7 @@ declare module "@vincemakes/kiso-web/dist/main/env.js" {
 		readonly connectCode: () => string;
 		readonly running: () => number;
 		readonly stopRuns: () => Promise<void>;
+		readonly browserWaits: (work: string, on: boolean) => void;
 		readonly close: (graceMs?: number) => Promise<void>;
 	}
 	/** apps/web/src/main/browser-work.ts */
