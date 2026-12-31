@@ -96,7 +96,7 @@ function page(extra = []) {
 	const control = { taken: false, read: seen };
 	const run = async (call) => {
 		const snapshot = call.snapshot ?? (await snap()).id;
-		return act(tab, { op: "act", page: "t1", snapshot, ...call }, () => { if (control.taken) throw new Taken(); sends++; }, () => control.read());
+		return act(tab, { op: "act", page: "t1", snapshot, ...call }, () => { if (control.taken) throw new Taken(); sends++; }, () => control.read(), control.judge);
 	};
 	const snap = async () => remember(tab, await seen());
 	return { state, tab, run, snap, sends: () => sends, control };
@@ -510,4 +510,27 @@ test("after an act, a start that is gone is said as a look says it, and no outli
 	p.control.read = async () => ({ doc: `F ${p.state.loader}`, lines: ["[e1] button \"Top\""], targets: new Map(), gone: true });
 	const { text } = await p.run({ act: "click", target: "e4", snapshot: s.id });
 	assert.match(text, /^Clicked e4\.\ne1401 is no longer on the page: the outline starts at its top\.\nSnapshot s\d+ of t1\.$/, text);
+});
+
+test("a click moves the mouse first, then reads what stands under the point again, judges it, and only then presses", async () => {
+	const p = page();
+	const s = await p.snap();
+	// a hover that puts something over the target: the existing answer, and no press
+	p.state.onInput = (what) => what === "mouseMoved" && (p.state.where = (id) => ({ x: 10 * id, y: 20, shown: true, off: false, on: false, tag: "BUTTON", type: "submit", ro: false, filled: "", options: [] }));
+	const covered = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.match(covered.text, /^NOT_ACTIONABLE: e4 is covered by something else at its centre/);
+	assert.deepEqual(p.state.input.map(([, { type }]) => type), ["mouseMoved"], "the mouse moved; nothing was pressed");
+	assert.ok(!/Clicked/.test(covered.text));
+	// on an outside page the step is judged after the hover, at the point pressed; its refusal presses nothing
+	const q = page();
+	const judged = [];
+	q.control.judge = async (at) => (judged.push([at, q.state.input.map(([, { type }]) => type).join(" ")]), judged.length === 1 ? { text: "Nothing was done: its name says \"Add to cart\".", error: "refused" } : undefined);
+	const refused = await q.run({ act: "click", target: "e4" });
+	assert.equal(refused.text, "Nothing was done: its name says \"Add to cart\".");
+	assert.deepEqual(judged[0], ["40 20", "mouseMoved"]);
+	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 0);
+	const yes = await q.run({ act: "click", target: "e4" });
+	assert.match(yes.text, /^Clicked e4\./);
+	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 1, "and once judged plain, pressed once");
+	assert.equal(judged[1][1].split(" ").at(-1), "mouseMoved", "with nothing between the judgement and the press");
 });

@@ -134,7 +134,8 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	let facts;
 	const taken = [];
 	// a page whose isolated world answers with `facts` for the target: what STAKES would read (acts.ts on)
-	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method) => ({ "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: facts } } })[method] } };
+	const sent = [];
+	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method, params) => (sent.push([method, params]), { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: facts } } }[method]) } };
 	const { real, tab } = liveTab(page, { holder: "agent", take: () => taken.push(1) });
 	const draft = { form: { method: "post", action: "https://shop.example/save" }, submits: true, words: "Save draft", field: false, search: false, filled: "", sends: "Save draft", card: false };
 	const step = { act: "click", target: "e5" };
@@ -142,6 +143,10 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	const card = await outsideCall(tab, { op: "judge", page: "t1", act: true, step, call: "c7" });
 	assert.equal(card.ask, true);
 	assert.equal(card.text, "it sends a form");
+	// judged where the act would click: the target is brought into view first, as the act brings it
+	const methods = sent.map(([m]) => m);
+	assert.ok(methods.indexOf("DOM.scrollIntoViewIfNeeded") >= 0 && methods.indexOf("DOM.scrollIntoViewIfNeeded") < methods.indexOf("Runtime.callFunctionOn"), methods.join(" "));
+	assert.equal(sent.find(([m]) => m === "DOM.scrollIntoViewIfNeeded")[1].backendNodeId, 5);
 	// what the card shows (finding W1): the host and the name the seal binds, and that it may not be undone; never the target's id
 	assert.deepEqual(real.named, [{ call: "c7", site: "shop.example", name: "Save draft", undo: true }]);
 	const run = (over, call = {}) => ((facts = { ...draft, ...over }), beforeAct(tab, { ...step, allowed: true, seal: card.seal, ...call }));

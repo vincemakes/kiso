@@ -103,7 +103,11 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <div class="r" onclick="fetch('/del-project')"><b style="width: 60px">Delete</b><span style="width: 540px">this project and everything in it, for good</span></div>
 <div class="r" onclick="fetch('/del-row')"><span style="width: 250px">Chairs 1041, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Friday</span></div>
 <div class="r" onclick="fetch('/pay-alone')">Pay now</div>
-<div class="r" onclick="fetch('/pay-row')"><span style="width: 250px">Chairs 1042, sent to the warehouse</span><span style="width: 100px">Pay now</span><span style="width: 250px">on Monday</span></div>` },
+<div class="r" onclick="fetch('/pay-row')"><span style="width: 250px">Chairs 1042, sent to the warehouse</span><span style="width: 100px">Pay now</span><span style="width: 250px">on Monday</span></div>
+<style>.p { position: relative } .p .h { display: none; position: absolute; left: 250px; top: 0; width: 100px } .p:hover .h { display: block }</style>
+<div class="r p" onclick="fetch('/card-open')"><span style="width: 600px">Oak chair, solid wood</span><button class="h" onclick="event.stopPropagation(); fetch('/cart-add')">Add to cart</button></div>
+<div class="r p" onclick="fetch('/desk-open')"><span style="width: 600px">Walnut desk, two drawers</span><button class="h" onclick="event.stopPropagation(); fetch('/pay-hover')">Pay now</button></div>
+<div class="r" style="margin-top: 1500px" onclick="fetch('/far')"><span style="width: 250px">Chairs 1043, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Sunday</span></div>` },
 		"/cart": (_req, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end("<title>Cart</title>posted")),
 		"/later-login": { body: `<title>Find</title><input type="search" aria-label="Find">` },
 		"/login": { body: `<title>Sign in</title><p>LOGIN-PAGE-WORDS</p><form method="post"><input name="user"><input type="password" name="pw"><button>Sign in</button></form><script>setTimeout(() => console.error("DURING-PERSON-CONSOLE"), 300)</script>` },
@@ -202,6 +206,23 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 			const pay = await run(step("click", start), true, "any");
 			check(pay.error === "refused" && /says "Pay now", which pays or moves money/.test(pay.text) && (await handed()) && !docs.hits.includes(path), `${start}: never pressed (${pay.text.slice(0, 140)})`);
 		}
+		// a button that shows only on hover is judged once the mouse is there, by its own words, before anything is pressed
+		const unasked = await run(step("click", "Oak chair"), false);
+		check(unasked.error === "refused" && /says "Add to cart"/.test(unasked.text) && !docs.hits.includes("/cart-add") && !docs.hits.includes("/card-open"), `a card whose hover shows "Add to cart" is not pressed without a yes (${unasked.text.slice(0, 160)})`);
+		said = (await look(at, w)).text;
+		const add = { act: "click", target: /\[(e\d+)\] button "Add to cart"/.exec(said)?.[1] };
+		const card = await judge(add);
+		check(card.ask === true && /says "Add to cart"/.test(card.text), `shown, it is asked about (${card.text}; ${said.slice(0, 200)})`);
+		const added = await run(add, true, card.seal);
+		check(added.error === undefined && (await waitUntil(() => docs.hits.includes("/cart-add"), 3_000)) && docs.hits.filter((h) => h === "/cart-add").length === 1, `and after the yes it is pressed once (${added.text.slice(0, 120)})`);
+		const desk = await run(step("click", "Walnut desk"), true, "any");
+		check(desk.error === "refused" && /says "Pay now", which pays or moves money/.test(desk.text) && (await handed()) && !docs.hits.includes("/pay-hover") && !docs.hits.includes("/desk-open"), `a "Pay now" shown on hover is never pressed (${desk.text.slice(0, 140)})`);
+		// a long row below the fold is judged where it will be clicked, so the yes holds when the act runs
+		const far = step("click", "Chairs 1043");
+		const farCard = await judge(far);
+		check(farCard.ask === true && /says "Delete"/.test(farCard.text), `a row below the fold is asked by the words under its click (${farCard.text})`);
+		const farRun = await run(far, true, farCard.seal);
+		check(farRun.error === undefined && (await waitUntil(() => docs.hits.includes("/far"), 3_000)), `and the person's one yes clicks it (${farRun.text.slice(0, 140)})`);
 	}
 
 	/** PR 2: acting on an outside page; a step that cannot be taken back asks first, judged on the page and again when it runs */
