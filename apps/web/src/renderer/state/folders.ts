@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { changeWorkFolders, pickFolder, Refusal } from "./desk.js";
 import { newFolders, noteFolders, unnoteFolder } from "./envnote.js";
+import { isPhone } from "./phone.js";
 
 interface Browsing {
 	/** the folder is added to a Work, not opened */
@@ -23,8 +24,10 @@ export function useBrowser(): readonly [Browsing | null, Browse] {
 }
 
 /** A folder of the computer kiso runs on, or null: the system's picker there, else (a page on a phone, a computer without a picker) the
- *  page's own browser. While a picker is already open (409) nothing opens. */
+ *  page's own browser. A phone never asks for the picker: it would open on the computer, even one beside it. While a picker is already
+ *  open (409) nothing opens. */
 export async function askFolder(add: boolean): Promise<string | null> {
+	if (isPhone()) return (await browser.current?.(add)) ?? null;
 	try {
 		return (await pickFolder()).path ?? null;
 	} catch (e) {
