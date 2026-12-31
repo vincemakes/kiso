@@ -31,7 +31,7 @@ final class Helper {
 		ContextMenu.keep = { [weak self] p, control, items in   // one control's items replace its last, nil drops them
 			self?.locked { self?.pages[p]?.kept = (self?.pages[p]?.kept ?? []).filter { !CFEqual($0.control, control) } + (items.map { [(control, $0)] } ?? []) }
 		}
-		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let pid = self?.locked({ self?.pages[p]?.focused = nil; return self?.pages[p]?.pid }) { ContextMenu.cancelAll(pid) } }
+		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let (pid, c) = self?.locked({ () -> (pid_t, String)? in self?.pages[p]?.focused = nil; return self?.pages[p].map { ($0.pid, $0.conversation) } }) { ContextMenu.cancelAll(pid, conversation: c) } }
 	}
 
 	private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
@@ -343,7 +343,7 @@ final class Helper {
 		// right and double click, a point, a drag (E3): Accessibility first, else events to the app's process
 		if call == "drag" || call == "at" || (call == "click" && (target == nil || req["button"] as? String == "right" || req["count"] as? Int == 2)) {
 			let cover = snap.elements.values.filter { $0.fields.masked }.map { $0.frame }
-			return engine(workers.run(page.pid, call, within: 6.0, gate: gate) { stale() ?? ContextMenu.around(call, target.flatMap { snap.elements[$0] }, page: page, req: req, gate: gate) { Point.act(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover) } }) { $0 }
+			return engine(workers.run(page.pid, call, within: 6.0, gate: gate) { stale() ?? ContextMenu.around(call, (target ?? req["from"] as? Int).flatMap { snap.elements[$0] }, page: page, req: req, gate: gate) { Point.act(call, req, id: id, page: page, snap: snap, gate: gate, cover: cover) } }) { $0 }
 		}
 		if call == "menu" {
 			let path = req["path"] as? [String] ?? [], kiso = locked { pages[id]?.focused?.element }, mine = kiso.map { Hand.mine(locked { pages[id] }, $0) } ?? false   // in front a menu acts on the person's selection too

@@ -40,15 +40,16 @@ export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefi
 	}
 	// E3: a drag may move or throw away; a point has no name; a right click reads its menu, and an item it chooses is judged as one
 	if (action === "drag") return { ask: "a drag may move or throw away what it takes" };
-	if (action === "click" && input["x"] !== undefined) return { ask: "a click at a point has no name to judge it by" };
-	// a right click only reads a menu: the item it chooses is judged as a menu item
-	if (action === "click" && input["button"] === "right") return input["item"] === undefined ? {} : risk({ action: "menu", path: [String(input["item"])] }, row, copy, undefined, undefined, foreign);
-	// a left click with an item is judged both ways, as the click it is and as the item: never beats ask, ask beats nothing
+	// a click with an item, left or right, at a point too, is judged both ways, as the click it is and as the item by its name alone:
+	// never beats ask, ask beats nothing
 	if (action === "click" && input["item"] !== undefined) {
-		const { item, ...click } = input;
-		const both = [risk({ action: "menu", path: [String(item)] }, row, copy, undefined, undefined, foreign), risk(click, row, copy, button, dialog, foreign)];
+		const { item, button: _right, ...click } = input;
+		const both = [risk({ action: "menu", path: [String(item)] }, undefined, copy, undefined, undefined, foreign), risk(click, row, copy, button, dialog, foreign)];
 		return both.find((r) => r.never !== undefined) ?? both.find((r) => r.ask !== undefined) ?? {};
 	}
+	if (action === "click" && input["x"] !== undefined) return { ask: "a click at a point has no name to judge it by" };
+	// a right click with no item only reads a menu and closes it
+	if (action === "click" && input["button"] === "right" && input["item"] === undefined) return {};
 	const path = Array.isArray(input["path"]) ? input["path"].map(String) : [];
 	const words = action === "menu" ? (path.at(-1) ?? "") : (row?.label ?? "");
 	// the browser's words (stakes) judge an app's names too, but the Chinese for subscribe only as the whole name: an app also names its

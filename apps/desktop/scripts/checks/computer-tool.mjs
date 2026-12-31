@@ -782,7 +782,10 @@ test("item on a plain click is judged both ways, as the click it is and as the i
 	assert.deepEqual(risk({ action: "click", target: "e1", item: "Large" }, pop("Size"), true, undefined, "Delete the sheet Drafts?"), { ask: 'the sheet it is in: its name says "Delete"' }, "the sheet it is in");
 	assert.match(risk({ action: "click", target: "e1", item: "Pay Now" }, pop("Delete"), true).never ?? "", /pays or moves money/, "the item's never beats the control's ask");
 	assert.deepEqual(risk({ action: "click", target: "e1", item: "Delete All" }, pop("Size"), true), { ask: 'its name says "Delete"' }, "the item's ask beats the control's nothing");
-	assert.deepEqual(risk({ action: "click", target: "e1", button: "right", item: "Large" }, pop("Delete", "AXButton"), true), {}, "a right click's item alone, as before: the click only reads a menu");
+	assert.deepEqual(risk({ action: "click", target: "e1", button: "right", item: "Copy" }, pop("Delete", "AXButton"), true), { ask: 'its name says "Delete"' }, "a right click's item is judged with its row, as a left one's");
+	assert.deepEqual(risk({ action: "click", target: "e1", button: "right", item: "Copy" }, pop("Size"), true, undefined, "Delete the sheet Drafts?"), { ask: 'the sheet it is in: its name says "Delete"' }, "and with its dialog");
+	assert.match(risk({ action: "click", target: "e1", button: "right", item: "Pay Now" }, pop("Size"), true).never ?? "", /pays or moves money/, "its item's never");
+	assert.deepEqual(risk({ action: "click", target: "e1", button: "right" }, pop("Delete", "AXButton"), true), {}, "without an item it only reads the menu and closes it");
 	// the card names the control and the item, in the path's own form
 	const rows = [{ ...pop("Share with"), frame: [10, 20, 60, 24] }];
 	const w = wired({ answers: { look: () => ({ ok: true, snapshot: "s-1", rows, images: [{ data: "cG5n", width: 800, height: 600 }], window_size: [400, 300], document: null, default_button: null }) } });
@@ -790,6 +793,13 @@ test("item on a plain click is judged both ways, as the click it is and as the i
 	const share = await w.step({ action: "click", page: "a7", snapshot: "s-1", target: "e1", item: "Everyone" }, "p-share");
 	assert.equal(share.verdict, "ask");
 	assert.equal(w.told.at(-1).named.find((n) => n.call === "p-share").name, "Share with > Everyone");
+});
+
+test("an item is judged by its name alone, at a point too: a payment is never, whatever row or point it is opened on (S5)", () => {
+	const link = { element_index: 1, role: "AXLink", label: "Invoices", value: "", password: false, enabled: true };
+	assert.match(risk({ action: "click", x: 10, y: 20, button: "right", item: "Pay now" }, undefined, true).never ?? "", /pays or moves money/, "at a point");
+	assert.match(risk({ action: "click", target: "e1", button: "right", item: "Pay the invoice" }, link, true).never ?? "", /pays or moves money/, "on a link");
+	assert.deepEqual(risk({ action: "click", x: 10, y: 20, button: "right", item: "Copy" }, undefined, true), { ask: "a click at a point has no name to judge it by" }, "a harmless item at a point: the point's ask");
 });
 
 test("a menu that stands, not closed: the model is told to stop and ask for Escape, after a choice too (S4)", () => {
