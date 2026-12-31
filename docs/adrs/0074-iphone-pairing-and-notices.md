@@ -154,8 +154,10 @@ is our reading, to be shown on a real iPhone (§ 8, item 1). Allow and Deny are 
 
 Previews: the categories set `hiddenPreviewsBodyPlaceholder` "Kiso is waiting for you" and not `.hiddenPreviewsShowTitle`, since
 the title names the folder. With iOS's default, Show Previews "When Unlocked", a locked phone shows neither title nor body
-**[read: `UNShowPreviewsSetting`, `hiddenPreviewsShowTitle`]**. The app reads `showPreviewsSetting`; set to Always, its Settings
-says: "Your lock screen shows notice text, so commands Kiso asks about are visible there."
+**[read: `UNShowPreviewsSetting`, `hiddenPreviewsShowTitle`]**. The app reads `showPreviewsSetting`; with Allow on the notice
+on and Show Previews set to Always, its Settings says: "Your lock screen shows notice text, so commands Kiso asks about are
+visible there." While Allow on the notice is off, a notice names no command, and Settings says only: "Notices are sealed so
+only this phone can read them. Open Kiso to see a command and allow it."
 
 ### 4.3 What the unsealed text leaves behind
 
