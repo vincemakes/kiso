@@ -1,5 +1,8 @@
-/** What the browser's notice says while the person is elsewhere, and a background task's transition in the conversation. */
+/** What the browser's notice says while the person is elsewhere, a background task's transition in the conversation, and the line an
+ * archived Work leaves in the list. */
 export const notices = {
+	archivedOne: "Archived",
+	undo: "Undo",
 	noticeWaiting: "Kiso is waiting for you",
 	noticeWaitingBody: "{tool} in {folder}",
 	noticeDone: "Kiso finished",
