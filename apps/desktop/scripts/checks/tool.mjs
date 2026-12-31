@@ -50,6 +50,8 @@ test("a script asks in every tier but full access, each time, and its answer car
 	await t.decide(input);
 	await t.run(input);
 	assert.deepEqual(t.told.at(-1).call, { op: "eval", page: "t1", expression: "1 + 1" });
+	await t.run({ action: "look", page: "t1", target: "e5021", picture: false });
+	assert.equal(t.told.at(-1).call.from, "e5021", "a look's `target` is where its outline starts");
 	const silent = new BrowserTools(() => undefined).for({ id: "w", tier: () => "default", commands: () => [], heed: () => undefined, address: async () => "" });
 	const stop = new AbortController();
 	const waiting = silent.tools[0].execute(input, { callId: "c", signal: stop.signal });
@@ -67,7 +69,9 @@ test("each action takes its own fields and no others, and a line names the wrong
 		assert.match(wrongFields({ action }), new RegExp(`needs \`${Object.keys(needed)[0]}\``));
 	}
 	assert.match(wrongFields({ action: "eval", page: "t1" }), /needs `expression`/);
-	for (const [input, name] of [[{ action: "eval", page: "t1", expression: "1", width: 400 }, "width"], [{ action: "look", page: "t1", expression: "1" }, "expression"], [{ action: "open", target: "a.html", page: "t1" }, "page"], [{ action: "look", page: "t1", target: "a.html" }, "target"], [{ action: "close", page: "t1", width: 400 }, "width"], [{ action: "close", page: "t1", scroll: 0 }, "scroll"], [{ action: "close", page: "t1", picture: false }, "picture"], [{ action: "open", url: "a.html" }, "url"], [{ action: "look", page: "t1", screenshot: true }, "screenshot"]]) {
+	// a look may start its outline at an entry, to read past the first 400
+	assert.equal(wrongFields({ action: "look", page: "t1", target: "e5021" }), null);
+	for (const [input, name] of [[{ action: "eval", page: "t1", expression: "1", width: 400 }, "width"], [{ action: "look", page: "t1", expression: "1" }, "expression"], [{ action: "open", target: "a.html", page: "t1" }, "page"], [{ action: "look", page: "t1", key: "Enter" }, "key"], [{ action: "close", page: "t1", width: 400 }, "width"], [{ action: "close", page: "t1", scroll: 0 }, "scroll"], [{ action: "close", page: "t1", picture: false }, "picture"], [{ action: "open", url: "a.html" }, "url"], [{ action: "look", page: "t1", screenshot: true }, "screenshot"]]) {
 		const t = made("default", { judge: { text: "", ask: true } });
 		assert.equal((await t.decide(input)).action, "allow", "nobody is asked about a call that is refused");
 		const { content, errorKind } = await t.run(input);

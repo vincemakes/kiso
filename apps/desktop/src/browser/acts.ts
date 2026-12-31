@@ -1,5 +1,5 @@
 import type { WebContents } from "electron";
-import { brief, outlineOf, text, type AxNode, type Target } from "./outline.js";
+import { brief, clickables, outlineOf, text, type AxNode, type DomSnapshot, type Target } from "./outline.js";
 import { name } from "./live.js";
 import { siteOf } from "./outside.js";
 import { lined, oneLine, secretField } from "./redact.js";
@@ -23,6 +23,8 @@ export interface Snapshot {
 	readonly lease: number;
 	readonly lines: readonly string[];
 	readonly targets: ReadonlyMap<number, Target & { readonly kind: string }>;
+	/** the node its outline starts at, when not the top: an act on it reads the page again from there */
+	readonly from?: string;
 }
 /** What a page reads as now, for a new snapshot (pages.ts makes it). */
 export type Seen = Omit<Snapshot, "id" | "lease">;
@@ -50,10 +52,14 @@ export function remember(tab: ModelTab, seen: Seen): Snapshot {
 }
 
 /** The outline of what was seen, cleaned, and what a snapshot keeps of it. */
-export async function outlined(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly doc: string }): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly clean: Clean; readonly seen: Seen }> {
+export async function outlined(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly dom?: DomSnapshot; readonly doc: string }, from?: string): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly next?: number; readonly gone: boolean; readonly clean: Clean; readonly seen: Seen }> {
 	const clean = await cleanOf(tab);
-	const { lines, left, targets } = outlineOf(got.nodes, clean, (name, value) => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value));
-	return { lines, left, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets) } };
+	const secret = (name: string, value: string): boolean => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value);
+	// read once for what is an entry on the whole page, then again with what can be clicked besides, from where it starts
+	const clickable = got.dom === undefined ? new Map<number, string>() : clickables(got.dom, outlineOf(got.nodes, clean, secret).entries);
+	const start = from === undefined ? undefined : Number(/^e(\d+)$/.exec(from)?.[1] ?? -1);
+	const { lines, left, next, gone, targets } = outlineOf(got.nodes, clean, secret, { ...(start !== undefined ? { from: start } : {}), clickable });
+	return { lines, left, ...(next !== undefined ? { next } : {}), gone, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets), ...(from !== undefined && !gone ? { from } : {}) } };
 }
 
 const ask = <T>(page: WebContents, method: string, params?: object): Promise<T> => inTime(page.debugger.sendCommand(method, params) as Promise<T>);
@@ -91,6 +97,22 @@ const STATE = `function () {
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
+const CENTRE = `function () { this.scrollIntoView({ block: "center", inline: "center" }); }`;
+/** a target is still once its centre stands where it stood STILL_MS before; it is waited for up to STILL_FOR_MS */
+const [STILL_MS, STILL_FOR_MS] = [100, 1_000];
+
+/** Where the target is once it stands still, and `moving` when it did not within STILL_FOR_MS; with `usable`, also until it is shown and
+ *  nothing covers it, for that long. Read from main, between two reads: a page in a tab behind others has no animation frames. */
+async function placed(page: WebContents, node: number, usable = false): Promise<(Where & { readonly moving: boolean }) | undefined> {
+	const end = Date.now() + STILL_FOR_MS;
+	for (let last: Where | undefined; ; ) {
+		const now = await on<Where>(page, node, STATE);
+		const still = now !== undefined && last !== undefined && Math.abs(now.x - last.x) < 1 && Math.abs(now.y - last.y) < 1;
+		if (now === undefined || (still && (!usable || (now.shown && now.on))) || Date.now() >= end) return now && { ...now, moving: !still && last !== undefined };
+		last = now;
+		await pause(STILL_MS);
+	}
+}
 const SELECT = `function () { this.focus(); if (this.select) this.select(); else { const r = document.createRange(); r.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(r); } }`;
 /** a native list's option, or a date's value: its popup or its parts take no typing from the debugger */
 /** the value is set through its prototype: a framework keeps its own setter on a field it controls, and would not hear the change */
@@ -135,13 +157,13 @@ export function keyOf(written: string): { readonly key: string; readonly code: n
  * gets no more of it), then the page read again by `read`, which says instead why it may not be read, when it went to an address that
  * is not the conversation's.
  */
-export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: () => Promise<Seen | string>): Promise<BrowserReply> {
+export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: (from?: string) => Promise<Seen | string>): Promise<BrowserReply> {
 	const { page } = tab;
 	const snapshot = snapshots.get(tab.lease)?.all.find((s) => s.id === call.snapshot);
 	if (snapshot === undefined) return stale(`${call.snapshot} is not a snapshot of ${tab.id} that is kept.`);
 	if (snapshot.lease !== tab.lease.id) return stale(`The person had control of the page since ${snapshot.id}.`);
 	if ((await docOf(page)) !== snapshot.doc) return stale(`The page is another document than in ${snapshot.id}.`);
-	let where: Where | undefined;
+	let where: (Where & { readonly moving?: boolean }) | undefined;
 	let node: number | undefined;
 	if (call.target !== undefined) {
 		node = /^e(\d+)$/.exec(call.target)?.[1] !== undefined ? Number(call.target.slice(1)) : undefined;
@@ -151,10 +173,13 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
 		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
-		where = await on(page, node, STATE);
-		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown.`);
+		where = await placed(page, node);
+		// covered (a fixed header, a banner that fades) or not shown yet: once more, in the middle of the view
+		if (where !== undefined && !where.moving && (!where.shown || !where.on)) where = (await on(page, node, CENTRE), await placed(page, node, true));
+		if (where?.moving === true) return notActionable(`${call.target} is still moving after a second. Look again once it stands still.`);
+		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown. It may be in a menu or tab that is closed: open that first, then look again.`);
 		if (where.off) return notActionable(`${call.target} is disabled.`);
-		if (!where.on) return notActionable(`${call.target} is covered by something else at its centre.`);
+		if (!where.on) return notActionable(`${call.target} is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again.`);
 	}
 	const route = call.act === "type" && where !== undefined ? routeOf(where) : undefined;
 	if (route !== undefined && route !== "typed" && route !== "set") return notActionable(`${call.target} ${route}.`);
@@ -188,7 +213,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	}
 	await loaded(page, LOAD_MS);
 	const holds = call.act === "type" && node !== undefined ? await on<string | readonly string[]>(page, node, VALUE).catch(() => undefined) : undefined;
-	const seen = await read();
+	const seen = await read(snapshot.from);
 	const what = { click: "Clicked", type: secret ? `Typed ${[...call.text!].length} characters into` : route === "set" ? "Set" : "Typed into", press: `Pressed ${call.key} in`, scroll: `Scrolled ${call.by} pixels at`, back: "Went back, leaving" }[call.act];
 	const first = `${what} ${call.target ?? (call.act === "back" ? from.url : "the page")}${secret ? " (a secret field: what was typed is not shown)" : ""}.`;
 	const kept = holds === undefined || [holds].flat().some((h) => h.replace(/\s+/g, " ").trim() === call.text!.replace(/\s+/g, " ").trim());

@@ -17,7 +17,7 @@ export const PARAMETERS = {
 	type: "object",
 	properties: {
 		action: { type: "string", enum: ["open", "look", "click", "type", "press", "scroll", "back", "eval", "close"] },
-		target: { type: "string", description: "for `open`, an HTML file of the folder, an address on this computer or an outside https site; for an action, an entry of the outline, as `e12`" },
+		target: { type: "string", description: "for `open`, an HTML file of the folder, an address on this computer or an outside https site; for an action, an entry of the outline, as `e12`; for `look`, the entry its outline starts at" },
 		page: { type: "string", description: "the id `open` gave" },
 		snapshot: { type: "string", description: "the `snapshot` it acts on" },
 		text: { type: "string", description: "what `type` puts in a field, in place of its text; for a list, an option's text; a date as 2026-12-31" },
@@ -62,7 +62,7 @@ interface Known {
 
 /** Each action's own fields: those it needs, and those it may be given. */
 const NEEDS: Readonly<Record<Input["action"], readonly string[]>> = { open: ["target"], look: ["page"], eval: ["page", "expression"], close: ["page"], click: ["page", "snapshot", "target"], type: ["page", "snapshot", "target", "text"], press: ["page", "snapshot", "key"], scroll: ["page", "snapshot", "by"], back: ["page", "snapshot"] };
-const MAY: Readonly<Partial<Record<Input["action"], readonly string[]>>> = { open: ["width", "scroll", "picture"], look: ["width", "scroll", "picture"], press: ["target"], scroll: ["target"] };
+const MAY: Readonly<Partial<Record<Input["action"], readonly string[]>>> = { open: ["width", "scroll", "picture"], look: ["width", "scroll", "picture", "target"], press: ["target"], scroll: ["target"] };
 const ACTS: ReadonlySet<string> = new Set(["click", "type", "press", "scroll", "back"]);
 /** what may need the person's yes to use a page they allowed only to be looked at (main decides, using.ts) */
 const USES: ReadonlySet<string> = new Set(["click", "type", "press"]);
@@ -179,7 +179,7 @@ export class BrowserTools {
 				const { page, snapshot, target, text, key, by } = input;
 				return { op: "act", act: input.action as Act, page: page!, snapshot: snapshot!, allowed, ...(ctx.callId !== undefined ? { call: ctx.callId } : {}), ...(seal !== undefined ? { seal } : {}), ...(target !== undefined ? { target } : {}), ...(text !== undefined ? { text } : {}), ...(key !== undefined ? { key } : {}), ...(by !== undefined ? { by } : {}) };
 			}
-			return input.action === "look" ? { op: "look", page: input.page!, allowed, ...view } : { op: "close", page: input.page! };
+			return input.action === "look" ? { op: "look", page: input.page!, allowed, ...view, ...(input.target !== undefined ? { from: input.target } : {}) } : { op: "close", page: input.page! };
 		};
 		return {
 			name: "browser",

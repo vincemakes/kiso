@@ -6,6 +6,8 @@ import { isPrivate, localName, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
 import { FIRST_LEASE, queued, TAKEN, type Lease } from "./lease.js";
 import { handOver } from "./live.js";
+import { refusals } from "./record.js";
+import type { RefusedRequest } from "./tabs.js";
 
 /**
  * The model's outside sites (ADR-0069). Each conversation's outside tabs live in a partition of their own, `kiso-site-<session>`, in
@@ -126,6 +128,12 @@ export function endSite(session: Session): void {
 	sites.get(session)?.proxy.close();
 	sites.delete(session);
 	void session.clearStorageData().then(() => session.clearCache(), () => undefined);
+}
+
+/** What Kiso refused for a page since the last answer, as lines for the model: on an outside page inside its marks. */
+export function refusedHere(tab: { readonly page: WebContents; readonly refused: readonly RefusedRequest[] }, clean: (text: string) => string): string[] {
+	const said = [...refusals(tab.refused, clean, isOutside(tab.page)), ...proxyRefusals(tab.page)];
+	return isOutside(tab.page) && said.length > 0 ? marked(clean(tab.page.getURL()), said) : said;
 }
 
 /** The names the proxy refused since the last answer, as lines for the model: inside the page's marks (pages.ts), for a name is the

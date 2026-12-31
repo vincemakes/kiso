@@ -70,23 +70,20 @@ function states(node: AxNode): string[] {
 	return out;
 }
 
-/** The lines, at most MAX_ENTRIES, and how many were left out. `clean` takes the secrets out, before anything is cut; `secret`: whether a
- *  field's value is one, whatever it looks like. */
-export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name: string, value: string) => boolean): { readonly lines: readonly string[]; readonly left: number; readonly targets: ReadonlyMap<number, Target> } {
+/** A line before the outline's window is chosen: text, whose room is given only when it is shown, or an entry, whose id only when it
+ *  is. `at`: the debugger's node it starts at, where a later look may begin. */
+type Line = { readonly at?: number; readonly said?: string; readonly line?: string; readonly ref?: number; readonly target?: Target };
+
+/** The lines, at most MAX_ENTRIES from the entry `from` (the top when not given, or when it is gone), how many follow them, and the node
+ *  the next look begins at (`next`). `clean` takes the secrets out, before anything is cut; `secret`: whether a field's value is one,
+ *  whatever it looks like; `clickable`: what a person can click that has no role, with its text (`clickables`). `entries`: what can be
+ *  acted on, on the whole page. */
+export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name: string, value: string) => boolean, { from, clickable = new Map() }: { readonly from?: number; readonly clickable?: ReadonlyMap<number, string> } = {}): { readonly lines: readonly string[]; readonly left: number; readonly next?: number; readonly gone: boolean; readonly targets: ReadonlyMap<number, Target>; readonly entries: ReadonlySet<number> } {
 	const byId = new Map(nodes.map((n) => [n.nodeId, n]));
-	const out: string[] = [];
-	const targets = new Map<number, Target>();
+	const all: Line[] = [];
 	/** the last line when it is text, and the block it stands in: the pieces of one line are joined */
-	let open: { block: string; said: string } | undefined;
-	let room = MORE;
-	const flush = (): void => {
-		if (open !== undefined) {
-			const read = long(clean(open.said), room);
-			room = read.room;
-			out.push(`text: ${read.shown}`);
-		}
-		open = undefined;
-	};
+	let open: { block: string; said: string; at?: number } | undefined;
+	const flush = (): void => void (open !== undefined && all.push({ said: open.said, ...(open.at !== undefined ? { at: open.at } : {}) }), (open = undefined));
 	// a stack, not a call for each level: a page may be nested deeper than calls may
 	const stack = nodes.filter((n) => n.parentId === undefined || !byId.has(n.parentId)).map((node) => ({ node, block: node.nodeId, named: false, framed: false })).reverse();
 	const seen = new Set<string>();
@@ -96,40 +93,104 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 		seen.add(node.nodeId);
 		const role = text(node.role);
 		const name = text(node.name);
+		const id = node.backendDOMNodeId;
 		let { block, named } = at;
 		// what is in a frame is read, never acted on: Kiso acts in the page's own document only
 		const framed = at.framed || role === "Iframe" || (role === "RootWebArea" && byId.has(node.parentId ?? ""));
-		if (node.ignored !== true) {
+		const clicks = id !== undefined && !framed ? clickable.get(id) : undefined;
+		if (node.ignored !== true || clicks !== undefined) {
 			if (role === "StaticText") {
 				if (!named && name !== "") {
 					if (open !== undefined && open.block === block && open.said.length + name.length < MAX_TEXT) open.said += ` ${name}`;
 					else {
 						flush();
-						open = { block, said: name };
+						open = { block, said: name, ...(id !== undefined ? { at: id } : {}) };
 					}
 				}
 				continue;
 			}
 			const focusable = node.properties?.some((p) => p.name === "focusable" && p.value.value === true) === true;
-			if (NAMED.has(role) || (focusable && name !== "" && !PAGE.has(role))) {
+			if (NAMED.has(role) || (focusable && name !== "" && !PAGE.has(role)) || clicks !== undefined) {
 				flush();
 				const level = node.properties?.find((p) => p.name === "level")?.value.value;
 				const value = text(node.value);
 				const shown = value !== "" && HOLDERS.has(role) && secret(name, value) ? HIDDEN : `"${cut(clean(value))}"`;
 				const is = states(node);
-				const ref = node.backendDOMNodeId !== undefined && !SEEN.has(role) && !framed && out.length < MAX_ENTRIES ? node.backendDOMNodeId : undefined;
-				if (ref !== undefined) targets.set(ref, { role, name });
-				out.push(`${ref === undefined ? "" : `[e${ref}] `}${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`);
+				const ref = id !== undefined && !SEEN.has(role) && !framed ? id : undefined;
+				// one with no role is named by its text, which is still read below it
+				const said = clicks !== undefined && !NAMED.has(role) && name === "" ? `clickable "${cut(clean(clicks))}"` : `${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}`;
+				all.push({ line: `${said}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`, ...(id !== undefined ? { at: id } : {}), ...(ref !== undefined ? { ref, target: { role, name } } : {}) });
 				if (FIELDS.has(role)) continue;
 				named = name !== "" && role !== "dialog" && role !== "alertdialog";
 			}
 			if (!INLINE.has(role)) block = node.nodeId;
 		}
-		for (const id of [...(node.childIds ?? [])].reverse()) {
-			const child = byId.get(id);
-			if (child !== undefined) stack.push({ node: child, block, named, framed });
+		for (const child of [...(node.childIds ?? [])].reverse()) {
+			const next = byId.get(child);
+			if (next !== undefined) stack.push({ node: next, block, named, framed });
 		}
 	}
 	flush();
-	return { lines: out.slice(0, MAX_ENTRIES), left: Math.max(0, out.length - MAX_ENTRIES), targets };
+	const found = from === undefined ? 0 : all.findIndex((l) => l.at === from);
+	const start = Math.max(0, found), end = start + MAX_ENTRIES;
+	const targets = new Map<number, Target>();
+	let room = MORE;
+	const lines = all.slice(start, end).map((l) => {
+		if (l.said === undefined) return (l.ref !== undefined && targets.set(l.ref, l.target!), `${l.ref === undefined ? "" : `[e${l.ref}] `}${l.line!}`);
+		const read = long(clean(l.said), room);
+		room = read.room;
+		return `text: ${read.shown}`;
+	});
+	// where the next look begins: the first line left out, or the nearest before it that a node starts
+	const next = end >= all.length ? undefined : (all.slice(start + 1, end + 1).reverse().find((l) => l.at !== undefined) ?? all.slice(end).find((l) => l.at !== undefined))?.at;
+	return { lines, left: Math.max(0, all.length - end), ...(next !== undefined ? { next } : {}), gone: from !== undefined && found < 0, targets, entries: new Set(all.flatMap((l) => (l.ref !== undefined ? [l.ref] : []))) };
+}
+
+/** The debugger's DOM snapshot (`DOMSnapshot.captureSnapshot` with the cursor style), as much of it as `clickables` reads. */
+export interface DomSnapshot {
+	readonly strings: readonly string[];
+	readonly documents: readonly { readonly nodes: { readonly parentIndex: readonly number[]; readonly nodeType: readonly number[]; readonly nodeName: readonly number[]; readonly nodeValue: readonly number[]; readonly backendNodeId: readonly number[]; readonly isClickable?: { readonly index: readonly number[] } }; readonly layout: { readonly nodeIndex: readonly number[]; readonly styles: readonly (readonly number[])[] } }[];
+}
+/** what is an entry by its own kind, or whose text is no one's name */
+const NOT_CLICKABLE = /^(HTML|BODY|A|BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY|OPTION|LABEL)$/;
+const UNREAD = /^(STYLE|SCRIPT|TEMPLATE|NOSCRIPT)$/;
+const CLICK_NAME = 100;
+
+/**
+ * What a person can click that has no role, by its node, with its text: an element whose cursor is a pointer where its parent's is not,
+ * or that listens for clicks itself; not one inside an entry, nor one that holds one (`entries`: they reach it, as a card's own link
+ * does, or a root that listens for every click), and only one that is drawn, with text that is. Nodes come in the document's order,
+ * parents first, a shadow root's under its host.
+ */
+export function clickables(snapshot: DomSnapshot, entries: ReadonlySet<number>): Map<number, string> {
+	const doc = snapshot.documents[0];
+	if (doc === undefined) return new Map();
+	const { nodes, layout } = doc, words = snapshot.strings;
+	const { parentIndex: up, backendNodeId: ids } = nodes;
+	const tag = (i: number): string => words[nodes.nodeName[i]!] ?? "";
+	const [drawn, pointer] = [new Set(layout.nodeIndex), new Set(layout.nodeIndex.filter((_, i) => words[layout.styles[i]?.[0] ?? -1] === "pointer"))];
+	const listens = new Set(nodes.isClickable?.index ?? []);
+	const [under, holds, unread] = [ids.map(() => false), ids.map(() => false), ids.map(() => false)];
+	for (let i = 0; i < ids.length; i++) {
+		const p = up[i]!;
+		under[i] = p >= 0 && (under[p]! || entries.has(ids[p]!));
+		unread[i] = p >= 0 && (unread[p]! || UNREAD.test(tag(p)));
+	}
+	for (let i = ids.length - 1; i >= 0; i--) if (up[i]! >= 0 && (holds[i]! || entries.has(ids[i]!))) holds[up[i]!] = true;
+	const found = new Map<number, string>();
+	for (let i = 0; i < ids.length; i++) {
+		const p = up[i]!;
+		if (nodes.nodeType[i] !== 1 || !drawn.has(i) || NOT_CLICKABLE.test(tag(i)) || under[i] || holds[i] || entries.has(ids[i]!)) continue;
+		if ((pointer.has(i) && !pointer.has(p)) || listens.has(i)) found.set(i, "");
+	}
+	// each text is its elements' words, up to CLICK_NAME characters
+	for (let i = 0; i < ids.length; i++) {
+		if (nodes.nodeType[i] !== 3 || unread[i] || !drawn.has(i)) continue;
+		const said = (words[nodes.nodeValue[i]!] ?? "").replace(/\s+/g, " ").trim();
+		for (let p = up[i]!; said !== "" && p >= 0; p = up[p]!) {
+			const had = found.get(p);
+			if (had !== undefined && had.length < CLICK_NAME) found.set(p, `${had} ${said}`.trim().slice(0, CLICK_NAME));
+		}
+	}
+	return new Map([...found].flatMap(([i, said]) => (said === "" ? [] : [[ids[i]!, kept(said)]])));
 }
