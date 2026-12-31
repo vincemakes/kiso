@@ -68,7 +68,7 @@ async function startHelper(app = HELPER, extra = []) {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-computer-proof-"));
 	sh("open", ["-g", "-n", "-a", app, ...extra, "--args", "--dir", dir]);
 	const up = await waitUntil(() => existsSync(join(dir, "h.sock")), 15_000);
-	const pid = pidsOf(`[-]-dir ${dir}`)[0];
+	const pid = pidsOf("Kiso Computer Use.app/Contents/MacOS/", `--dir ${dir}`)[0];
 	return { dir, up, pid, stop: () => { try { process.kill(pid, "SIGKILL"); } catch {} } };
 }
 
@@ -113,13 +113,13 @@ for (const [who, run] of [["nc", () => sh("nc", ["-U", "-w", "2", join(h.dir, "h
 }
 let a = await knock(join(h.dir, "h.sock"), '{"call":"list"}');
 check(a.error === "PEER_REFUSED" && a.why === "not_kiso", `node is refused (${JSON.stringify(a)})`);
-check(pidsOf(`[-]-dir ${h.dir}`).includes(h.pid), "and the helper is still there for Kiso");
+check(pidsOf("Kiso Computer Use.app/Contents/MacOS/", `--dir ${h.dir}`).includes(h.pid), "and the helper is still there for Kiso");
 
 // a second start: it ends at the lock, having written nothing
 const second = mkdtempSync(join(tmpdir(), "kiso-computer-proof-"));
 sh("open", ["-g", "-n", "-a", HELPER, "--args", "--dir", second]);
 await sleep(3_000);
-check(readdirSync(second).length === 0 && pidsOf(`[-]-dir ${second}`).length === 0, "a second start ends at the one-instance lock, having written nothing");
+check(readdirSync(second).length === 0 && pidsOf("Kiso Computer Use.app/Contents/MacOS/", `--dir ${second}`).length === 0, "a second start ends at the one-instance lock, having written nothing");
 
 // ---- signals from the shell: no debugger, nothing listening; the helper ends
 
@@ -129,7 +129,7 @@ for (const sig of ["SIGUSR1", "SIGINT", "SIGTERM"]) {
 	const one = await startHelper();
 	process.kill(one.pid, sig);
 	await sleep(1_000);
-	check(!pidsOf(`[-]-dir ${one.dir}`).includes(one.pid) && sockets([one.pid]) === "", `${sig} to the helper: it ends, and nothing listens`);
+	check(!pidsOf("Kiso Computer Use.app/Contents/MacOS/", `--dir ${one.dir}`).includes(one.pid) && sockets([one.pid]) === "", `${sig} to the helper: it ends, and nothing listens`);
 }
 await sleep(500);
 
@@ -138,7 +138,7 @@ await sleep(500);
 const home = scratch("computer-home");
 /** Every Kiso Computer Use still running ended (one that refused its peer waits 30 s for another): the next start finds the lock free. */
 const noHelpers = async () => {
-	for (const pid of pidsOf("Kiso Computer Use.app/Contents/MacOS/Kiso Computer Use")) try { process.kill(pid, "SIGKILL"); } catch {}
+	for (const pid of pidsOf("Kiso Computer Use.app/Contents/MacOS/Kiso Computer Use")) quit(pid);
 	await waitUntil(() => pidsOf("Kiso Computer Use.app/Contents/MacOS/Kiso Computer Use").length === 0, 10_000);
 };
 const kiso = async (app) => (await noHelpers(), startKiso(app, home));

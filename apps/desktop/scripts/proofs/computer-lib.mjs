@@ -7,7 +7,14 @@ import { HELPER_ID } from "../helper.mjs";
 import { scratch, start, waitUntil } from "./lib.mjs";
 
 export const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
-export const pidsOf = (pattern) => sh("pgrep", ["-f", pattern]).stdout.split("\n").filter(Boolean).map(Number);
+/** The processes whose own executable (ps comm) holds `exe`, and whose arguments hold `arg` when given: never a match on a command line
+ * alone, which also finds any shell that merely names the path (pgrep -f ended an ssh shell, the lead, 2026-12-31). Each is kept with
+ * its start time, so that `quit` never signals another process given the same PID later. */
+const found = new Map();
+const startOf = (pid) => sh("ps", ["-o", "lstart=", "-p", String(pid)]).stdout.trim();
+export const pidsOf = (exe, arg) =>
+	sh("ps", ["-axww", "-o", "pid=,comm="]).stdout.split("\n").map((l) => /^\s*(\d+) (.+)$/.exec(l)).filter((m) => m !== null && m[2].includes(exe)).map((m) => Number(m[1]))
+		.filter((pid) => arg === undefined || sh("ps", ["-ww", "-o", "args=", "-p", String(pid)]).stdout.includes(arg)).map((pid) => (found.has(pid) || found.set(pid, startOf(pid)), pid));
 export const helperOf = (kiso) => join(kiso, "Contents/Helpers/Kiso Computer Use.app");
 export const program = (app) => join(app, "Contents/MacOS/Kiso Computer Use");
 
@@ -172,6 +179,7 @@ export const launch = async (app) => {
 	await waitUntil(() => pidsOf(`${app}/Contents/MacOS/t`).length > 0, 10_000);
 	return pidsOf(`${app}/Contents/MacOS/t`)[0];
 };
-export const quit = (pid) => {
-	try { process.kill(pid, "SIGKILL"); } catch {}
+export const quit = (pid, signal = "SIGKILL") => {
+	if (found.has(pid) && startOf(pid) !== found.get(pid)) return void found.delete(pid); // the PID went to another process
+	try { process.kill(pid, signal); } catch {}
 };

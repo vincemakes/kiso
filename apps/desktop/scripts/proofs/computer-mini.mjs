@@ -294,7 +294,7 @@ if (from === 1) {
 		records.restart = pictured ? "not needed" : "needed";
 		if (!pictured) {
 			try { await k.close(); } catch {}
-			try { process.kill(firstPid, "SIGTERM"); } catch {}
+			quit(firstPid, "SIGTERM");
 			await k.helper();
 		}
 	}
