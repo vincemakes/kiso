@@ -70,6 +70,8 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 		}
 	};
 	const models = (work: string, page: string): boolean => held.get(work)?.[page] !== "human";
+	/** a sleep or a permission gone: the model's pages go, and the helper keeps the person's as it keeps a closed one */
+	const slept = (): void => (drop(models), [...held].forEach(([w, of]) => Object.keys(of).forEach((p) => kept.add(`${w}\n${p}`))));
 	const heard = (e: Record<string, unknown>): void => {
 		const work = String(e["conversation"] ?? ""), page = `a${String(e["page"])}`;
 		const of = { ...held.get(work) };
@@ -90,7 +92,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 				// who holds a page is the helper's: it refuses an action itself; main only draws what it hears
 				const a = await call(request), work = String(request["conversation"] ?? "");
 				if (request["call"] === "revoke") drop((w, page) => w === work && apps.get(`${w}\n${page}`) === request["bundle_id"]);
-				if (a.error === "ASLEEP" || a.error === "PERMISSION_GONE") drop(models);
+				if (a.error === "ASLEEP" || a.error === "PERMISSION_GONE") slept();
 				if (a.ok && request["call"] === "close" && a["kept"] === true) kept.add(`${work}\na${String(request["page"])}`);
 				if (a.ok && request["call"] === "close" && a["kept"] !== true) drop((w, page) => w === work && page === `a${String(request["page"])}`);
 				if (a.ok && request["call"] === "open") kept.delete(`${work}\na${String(a["page"])}`);
@@ -107,7 +109,7 @@ export function holds(send: (event: TabEvent) => void, stop: (work: string) => v
 			const allowed = await Promise.all((grants() ?? []).map(async (g) => ({ ...g, ...((i) => (i === undefined ? {} : { icon: i }))(await icons.get(g.bundle)) })));
 			return { on, next: next(), ...(s !== undefined ? { permitted: s["accessibility"] === true && s["screenRecording"] === true } : {}), ...(on ? { allowed } : {}) };
 		},
-		forget: () => drop(models),
+		forget: slept,
 		taken: (bundle) => [...held].some(([work, of]) => Object.entries(of).some(([page, h]) => h === "human" && apps.get(`${work}\n${page}`) === bundle)),
 		// the person asked for it: the app's window comes to the front
 		show: async (work, page) => void (await helper?.call({ call: "overlay", conversation: work, page: Number(page.slice(1)), show: true })),
