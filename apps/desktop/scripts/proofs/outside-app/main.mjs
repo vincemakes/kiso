@@ -122,7 +122,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <form role="search"><input aria-label="Find"><button onclick="event.preventDefault()">Go</button></form>
 <p><input type="search" aria-label="Search the site" value="how to pay council tax"> <input name="f1" aria-label="Card number"></p>
 <form action="#"><input aria-label="Sum"><button onclick="event.preventDefault(); fetch('/hash-sent')">Next</button></form>
-<div><span id="clock">ends in 0:42</span> <button onclick="fetch('/bid')">Place bid</button></div><script>let left = 42; setInterval(() => (clock.textContent = \`ends in 0:\${String(--left).padStart(2, "0")}\`), 200);</script>
+<div><span id="clock">ends in 0:42</span> <button onclick="fetch('/bid')">Place bid</button></div><script>let left = 42; setInterval(() => (left = (left + 59) % 60, clock.textContent = \`ends in 0:\${String(left).padStart(2, "0")}\`), 200);</script>
 <div><span id="invn">Invoice 12, 40 EUR</span> <button onclick="fetch('/refund-' + invn.textContent.slice(8, 10))">Refund</button></div>
 <ul><li><span id="from">From Ana: lunch on Friday?</span> <button onclick="fetch('/del-' + from.textContent.slice(5, 8))">Delete</button></li></ul>
 <div class="r" style="margin-top: 1500px" onclick="fetch('/far')"><span style="width: 250px">Chairs 1043, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Sunday</span></div>` },
