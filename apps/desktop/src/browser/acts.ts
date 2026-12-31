@@ -40,6 +40,9 @@ const snapshots = new WeakMap<object, { next: number; readonly all: Snapshot[] }
 /** The name of a snapshot's entry as its outline gave it; undefined when that snapshot is no longer kept. */
 export const targetName = (tab: Pick<ModelTab, "lease">, snapshot: string, target: string): string | undefined =>
 	nameOf(snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN)));
+/** An entry's accessible name in a snapshot, never a clickable's words, which are judged where the click lands (stakes.ts). */
+export const accessibleName = (tab: Pick<ModelTab, "lease">, snapshot: string, target: string): string | undefined =>
+	snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN))?.name || undefined;
 /** an entry's name, or a clickable's words */
 const nameOf = (t: Target | undefined): string | undefined => (t?.name || t?.text) ?? t?.name;
 

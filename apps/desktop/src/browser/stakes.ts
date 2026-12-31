@@ -1,4 +1,4 @@
-import { FIRST_BOX, mouseAt, mouseBack, on, targetName } from "./acts.js";
+import { accessibleName, FIRST_BOX, mouseAt, mouseBack, on, targetName } from "./acts.js";
 import { apart } from "./script.js";
 import { secretField } from "./redact.js";
 import { handOver, name } from "./live.js";
@@ -127,7 +127,7 @@ async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnTyp
 	// the page left as the model last saw it, after a no as well; one whose hover words stay after the mouse left meets STALE once
 	if (hovered !== undefined && idle()) await mouseBack(tab.page, was);
 	const host = siteOf(tab.page.getURL()) ?? "";
-	const known = step.snapshot !== undefined && step.target !== undefined && facts !== null ? targetName(tab, step.snapshot, step.target) : undefined;
+	const known = step.snapshot !== undefined && step.target !== undefined && facts !== null ? accessibleName(tab, step.snapshot, step.target) : undefined;
 	const [byWords, byName] = [stakes(step, facts, host), known ? stakes(step, { ...facts!, words: known }, host) : {}];
 	const verdict = byWords.never !== undefined ? byWords : byName.never !== undefined ? byName : byWords.ask !== undefined ? byWords : byName;
 	return { ...verdict, facts, host, seal: JSON.stringify([host, URL.parse(tab.page.getURL())?.pathname, step.target, facts?.words, facts?.row, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };

@@ -19,8 +19,10 @@ import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mj
 const { check, verdict } = checker("outside");
 /** a call's bound, and the proof's own end, before the runner's 300 s cut it short without a verdict */
 const [CALL_MS, PROOF_MS] = [40_000, 280_000];
-setTimeout(() => (console.log(`FAIL the proof did not reach its end in ${PROOF_MS / 1_000} s`), verdict(), app.exit(1)), PROOF_MS).unref();
-process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));
+setTimeout(() => (console.log(`FAIL the proof did not reach its end in ${PROOF_MS / 1_000} s`), verdict(), end(1)), PROOF_MS).unref();
+/** the app quits, and if it does not within 3 s (a page the person holds, a debugger that keeps it), the process goes */
+const end = (code) => (setTimeout(() => process.exit(code), 3_000), app.exit(code));
+process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), end(1)));
 app.commandLine.appendSwitch("use-mock-keychain");
 // the proof's own certificate: the sites here are this proof's, and a service worker registers only where TLS is trusted
 app.commandLine.appendSwitch("ignore-certificate-errors");
@@ -545,5 +547,5 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 
 	pages.stop();
 	verdict();
-	app.exit(0);
+	end(0);
 }
