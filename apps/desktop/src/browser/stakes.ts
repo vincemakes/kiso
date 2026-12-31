@@ -1,4 +1,4 @@
-import { on, targetName } from "./acts.js";
+import { mouseAt, mouseBack, on, targetName } from "./acts.js";
 import { apart } from "./script.js";
 import { secretField } from "./redact.js";
 import { handOver, name } from "./live.js";
@@ -112,8 +112,11 @@ async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnTyp
 	// a card is judged where the act will click, in view and hovered as the act will (acts.ts), but only on a page the model holds with
 	// nothing running on it: the person's page is not moved, nor one an act is between its hover and its press on; else by all its words
 	const idle = (): boolean => tab.lease.holder === "agent" && tab.use.calls === 0 && allowedHere(tab.page);
-	const point = node !== undefined && at === undefined && idle() ? await hoverAt(tab, Number(node), idle) : at;
-	const facts = (await read(point).catch(() => undefined)) ?? null;
+	const was = mouseAt.get(tab.page);
+	const hovered = node !== undefined && at === undefined && idle() ? await hoverAt(tab, Number(node), idle) : undefined;
+	const facts = (await read(hovered ?? at).catch(() => undefined)) ?? null;
+	// the page left as the model last saw it, after a no as well; one whose hover words stay after the mouse left meets STALE once
+	if (hovered !== undefined && idle()) await mouseBack(tab.page, was);
 	const host = siteOf(tab.page.getURL()) ?? "";
 	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
 }
@@ -125,7 +128,9 @@ async function hoverAt(tab: ModelTab, node: number, idle: () => boolean): Promis
 	const [x, y] = await on<unknown>(tab.page, node, MIDDLE).then((at) => (Array.isArray(at) ? (at as number[]) : []), () => []);
 	// still the model's, with nothing else running, after the scroll: else the mouse stays where it is
 	if (typeof x !== "number" || typeof y !== "number" || !idle()) return undefined;
-	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x * tab.size.scale, y: y * tab.size.scale, button: "none" });
+	const drawn = { x: x * tab.size.scale, y: y * tab.size.scale };
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...drawn, button: "none" });
+	mouseAt.set(tab.page, drawn);
 	return `${x} ${y}`;
 }
 const MIDDLE = `function () { const r = this.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }`;

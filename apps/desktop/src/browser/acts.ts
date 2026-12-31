@@ -100,6 +100,15 @@ const STATE = `function (at) {
 }`;
 const FOCUS = `function () { this.focus(); }`;
 const CENTRE = `function () { this.scrollIntoView({ block: "center", inline: "center" }); }`;
+/** the last point a mouse event was sent at on each page, in its drawn pixels: a hover that pressed nothing goes back there */
+export const mouseAt = new WeakMap<WebContents, { readonly x: number; readonly y: number }>();
+/** The mouse back where it was before a hover that pressed nothing, or off the page, where it hovers nothing: what it showed leaves. */
+export async function mouseBack(page: WebContents, was: { readonly x: number; readonly y: number } | undefined): Promise<void> {
+	await Promise.resolve().then(() => page.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...(was ?? { x: -1, y: -1 }), button: "none" })).catch(() => undefined);
+	if (was === undefined) mouseAt.delete(page);
+	else mouseAt.set(page, was);
+}
+
 /** a target is still once its centre stands where it stood STILL_MS before; it is waited for up to STILL_FOR_MS */
 const [STILL_MS, STILL_FOR_MS] = [100, 1_000];
 
@@ -175,7 +184,10 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		const now = await ask<{ nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[] }>(page, "Accessibility.getPartialAXTree", { backendNodeId: node, fetchRelatives: false }).catch(() => ({ nodes: [] }));
 		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
 		// a clickable is known by its words: a list that reuses its rows by index puts other words in the same node
-		const words = was.text === undefined ? undefined : await ask<DomSnapshot>(page, "DOMSnapshot.captureSnapshot", { computedStyles: [] }).then((d) => clickText(d, node!), () => "");
+		const wordsNow = (): Promise<string> => ask<DomSnapshot>(page, "DOMSnapshot.captureSnapshot", { computedStyles: [] }).then((d) => clickText(d, node!), () => "");
+		let words = was.text === undefined ? undefined : await wordsNow();
+		// hover words that leave with a short transition (stakes.ts moved the mouse back): waited for, as a target that moves is
+		for (const end = Date.now() + STILL_FOR_MS; words !== was.text && words !== "" && Date.now() < end; ) (await pause(STILL_MS), (words = await wordsNow()));
 		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || words !== was.text || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
 		where = await placed(page, node);
@@ -269,7 +281,12 @@ export async function on<T>(page: WebContents, node: number, fn: string, arg?: s
 /** The input, each part only while the model still has the page (`still`); a button or a key that went down always comes up. */
 async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>, hovered?: (at: Point, first: boolean) => Promise<BrowserReply | Point | undefined>): Promise<BrowserReply | undefined> {
 	// at the size the page is drawn now, read at each input: it may be moved between the windows in the middle of an action (live.ts)
-	const input = (method: string, params: { readonly [k: string]: unknown; readonly x?: number; readonly y?: number }): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, params.x !== undefined && params.y !== undefined ? { ...params, x: params.x * size.scale, y: params.y * size.scale } : params));
+	const input = (method: string, params: { readonly [k: string]: unknown; readonly x?: number; readonly y?: number }): Promise<unknown> => {
+		if (page.isDestroyed()) return Promise.resolve();
+		const drawn = params.x !== undefined && params.y !== undefined ? { x: params.x * size.scale, y: params.y * size.scale } : undefined;
+		if (drawn !== undefined && method === "Input.dispatchMouseEvent") mouseAt.set(page, drawn);
+		return page.debugger.sendCommand(method, drawn !== undefined ? { ...params, ...drawn } : params);
+	};
 	let { x, y } = at;
 	const pair = async (down: () => Promise<unknown>, up: () => Promise<unknown>): Promise<void> => {
 		still();
@@ -281,11 +298,13 @@ async function send(page: WebContents, action: Act, at: { x: number; y: number }
 	};
 	if (action === "click") {
 		still();
+		const was = mouseAt.get(page);
 		for (let first = true; ; first = false) {
 			await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
 			const next = await hovered?.({ x, y }, first);
 			if (next === undefined) break;
-			if ("text" in next) return next;
+			// refused after the hover: the page is left as it was seen, while it is still the model's
+			if ("text" in next) return (await Promise.resolve().then(still).then(() => mouseBack(page, was), () => undefined), next);
 			({ x, y } = next);
 		}
 		const mouse = (type: string) => () => input("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
