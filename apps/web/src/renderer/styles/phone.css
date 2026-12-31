@@ -106,6 +106,7 @@
 	.side-in:not(.setnav) { padding: 0; }
 	/* Settings' one page (settings/OnePage.tsx): its own scroll, the back key floating as a conversation's; a row that opens says what is chosen */
 	.setnav:has(.settings) { inset: 0; padding: 0; overflow-y: auto; }
+	.setnav .settings { padding-top: calc(64px + var(--st)); } /* the page scrolls from the screen's top, the back key sits under the status bar: the title starts below it */
 	.setnav .back { position: fixed; z-index: 2; top: calc(5px + var(--st)); left: 6px; width: 44px; height: 44px; margin: 0; padding: 0; border-radius: 50%; justify-content: center; color: var(--ink); }
 	.setnav .back > :is(.ico, .i16) { color: inherit; }
 	.sopen { width: 100%; min-height: 52px; text-align: left; }

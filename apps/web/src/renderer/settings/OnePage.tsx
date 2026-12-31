@@ -7,6 +7,7 @@ import { AppRows } from "./General.js";
 import type { SettingsPage } from "./Nav.js";
 import { Group } from "./parts.js";
 import { UpdateRows } from "./Updates.js";
+import { inIphoneApp, openIphoneSettings } from "../state/in-app.js";
 
 /** A row that opens one of the pages: what it is, what is chosen, the chevron. */
 const opens = (page: SettingsPage, label: string, value: string, onPage: (page: SettingsPage) => void): ReactNode => (
@@ -23,6 +24,15 @@ export function OnePage({ s, onPage }: { readonly s: SettingsReply; readonly onP
 	const effort = s.effort === null ? "" : (s.effort.current ?? s.effort.default ?? "");
 	return (
 		<>
+			{inIphoneApp() ? (
+				<Group title={t.settingsThisIphone}>
+					<button type="button" className="srow sopen" onClick={openIphoneSettings} data-settings-page="iphone">
+						<span className="slabel">{t.settingsIphoneOpen}</span>
+						<span className="sval" />
+						<I.chevron />
+					</button>
+				</Group>
+			) : null}
 			<Group title={t.settingsApp}>
 				<AppRows />
 			</Group>
