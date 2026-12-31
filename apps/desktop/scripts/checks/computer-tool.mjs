@@ -444,6 +444,18 @@ test("text written into an editable area of a page, not a plain field: the owner
 		assert.notEqual(said(other).text, OWNER, JSON.stringify(other));
 });
 
+test("a field that would not take the focus while its app is behind: the owner's words for type, set's answer as it was", async () => {
+	// the helper's answers when the focus is not taken (engine e3, 427bf8a5): type sends nothing, set wrote and cannot tell
+	const typeNot = { ok: false, error: "NO_ROUTE", why: "focus_not_taken", result: "not_sent" };
+	const setNot = { ok: false, error: "UNCERTAIN", result: "uncertain", why: "focus_not_taken" };
+	assert.deepEqual(said(typeNot), { text: "Nothing was done: the field would not take the focus while its app is behind.", error: "refused" }, "the owner's words (2026-12-31)");
+	assert.deepEqual(said(setNot), { text: "It may have taken effect (focus_not_taken). Kiso does not repeat it: look before you act again.", error: "failed" });
+	for (const focus of ["restored", "moved"]) {
+		assert.equal(said({ ok: true, effect: "set", focus }).text, "Done (set). Look to see what changed.", `${focus} is not said`);
+		assert.equal(said({ ok: false, error: "UNCERTAIN", result: "uncertain", why: "value_changed_on_leaving", focus }).text, "It may have taken effect (value_changed_on_leaving). Kiso does not repeat it: look before you act again.");
+	}
+});
+
 test("an outcome that is unknown is said so and never sent again; a stop reaches the helper", async () => {
 	let clicks = 0;
 	const w = wired({ answers: { click: () => (clicks++, { ok: false, error: "UNCERTAIN", result: "uncertain", cause: "APP_NOT_RESPONDING" }) } });
@@ -691,7 +703,8 @@ test("Screen Recording turned on in the guide: the helper started before it is c
 });
 
 test("a look at a minimised or covered window says so before the outline, outside the marks; an older helper says nothing", async () => {
-	const HIDDEN = "This window is minimised or fully covered, and the app may not have redrawn it: the outline can miss controls, and the picture can be old. If something you need is missing, ask the person to bring the window into view.";
+	// the owner's words (2026-12-31)
+	const HIDDEN = "This window is out of view (minimised, covered, hidden or on another desktop), and the app may not have redrawn it: the outline can miss controls, and the picture can be old. If something you need is missing, ask the person to bring the window into view.";
 	for (const hidden of [true, false, undefined]) {
 		const w = wired({ answers: { look: (r) => ({ ok: true, snapshot: "s-1", rows: [{ element_index: 1, role: "AXButton", label: "OK", value: "", enabled: true }], ...(hidden !== undefined ? { hidden } : {}), ...(r.picture ? { images: [{ data: "aGk=", width: 10, height: 10 }] } : {}) }) } });
 		const said = [(await w.step({ action: "open", app: "Numbers" })).result.content];
