@@ -60,6 +60,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 		web.configuration.userContentController.removeAllUserScripts()
 		web.configuration.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.computer = \(name)",
 		                                                                   injectionTime: .atDocumentStart, forMainFrameOnly: true))
+		web.configuration.userContentController.addUserScript(WKUserScript(source: Self.signedOutWatch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 		Task { @MainActor in
 			do {
 				try await signIn(computer)
@@ -70,7 +71,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 				Self.pendingSession = nil
 				web.load(URLRequest(url: URL(string: address) ?? computer.origin))
 			} catch HostError.signedOut {
-				(view.window?.windowScene?.delegate as? SceneDelegate)?.showRoot()
+				signedOut(computer)
 			} catch HostError.turnedAway {
 				show(down: computer, why: .turnedAway)
 			} catch PhoneError.locked {
@@ -206,21 +207,61 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
 		if body["open"] as? String == "settings" { openSettings() }
 		if body["link"] as? String == "down" { lost() }
+		if body["link"] as? String == "signedout" {
+			pageSaysSignedOut = true
+			lost()
+		}
 	}
 
-	/// The page lost its computer while the app is open: ask the computer once; if nobody is there, the same screen as at launch says
-	/// so by name, tries again by itself and on a tap, and offers another computer. The page alone keeps trying when the computer
-	/// answers this (its own link may come back first).
+	/// The page lost its computer, or its sign-in, while the app is open: ask the computer once, and go where its answer says
+	/// (`after`). A computer that does not answer gets the same screen as at launch, by name, which tries again by itself and on a tap
+	/// and offers another computer; one that signed this phone out, the way to pairing again, saying so. The page alone keeps trying
+	/// when the computer answers this (its own link may come back first); a page that lost only its sign-in loads again signed in.
 	private func lost() {
 		guard down.isHidden, let computer = Phone.shared.computer else { return }
 		Task { @MainActor in
-			do {
-				try await signIn(computer)
-			} catch HostError.unreachable {
-				show(down: computer, why: .unreachable)
-			} catch {}
+			var error: Error?
+			do { try await signIn(computer) } catch let e { error = e }
+			switch Self.after(error) {
+			case .stay:
+				// only the page's session had ended: it loads again with the new one
+				if pageSaysSignedOut { web.reload() }
+				pageSaysSignedOut = false
+			case .pair: signedOut(computer)
+			case let .down(why): show(down: computer, why: why)
+			}
 		}
 	}
+
+	/// the page said it is signed out (`{ link: "signedout" }`)
+	private var pageSaysSignedOut = false
+
+	enum After: Equatable { case stay, pair, down(DownView.Why) }
+	/// Where the app goes after asking the computer again: a signed-out answer always goes to pairing, as at launch.
+	static func after(_ error: Error?) -> After {
+		switch error {
+		case nil: return .stay
+		case HostError.signedOut?: return .pair
+		case HostError.turnedAway?: return .down(.turnedAway)
+		case PhoneError.locked?: return .down(.locked)
+		default: return .down(.unreachable)
+		}
+	}
+
+	/// Phone.signIn has already forgotten the computer: back to pairing (or the next computer), naming the one that signed it out.
+	private func signedOut(_ computer: Computer) {
+		let scene = view.window?.windowScene?.delegate as? SceneDelegate
+		// the viewer or Settings may be open over the page: they go first, with the page
+		guard presentedViewController != nil else { return scene?.showRoot(signedOutBy: computer.name) ?? () }
+		dismiss(animated: false) { scene?.showRoot(signedOutBy: computer.name) }
+	}
+
+	/// kiso web's page draws its own "Not signed in" (`data-kind="signedout"`) when its requests get 401; in the app that screen must
+	/// never stay: the page tells the app at once, which asks the computer itself (`lost`).
+	static let signedOutWatch = """
+	new MutationObserver((_, o) => { if (document.querySelector('[data-kind="signedout"]')) { o.disconnect(); window.webkit.messageHandlers.kiso.postMessage({ link: "signedout" }); } })
+		.observe(document, { childList: true, subtree: true });
+	"""
 }
 
 /// WKUserContentController holds its handlers strongly; this keeps the view controller free to go.
