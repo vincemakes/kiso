@@ -27,14 +27,17 @@ export interface Live {
 	work: string;
 	steps: number;
 	pointer: Pointer | null;
-	/** what main said of the latest calls on it, for their cards (steps.ts Named), and how many times main gave it to the person */
+	/** what main said of the latest calls on it, for their cards (steps.ts Named), how many times main gave it to the person, and whether a
+	 *  call waits now for the person to sign in on it and give it back (outside.ts handedBack) */
 	named: readonly Named[];
 	handed: number;
+	waits: boolean;
 	/** what main says of a call (`name`), and a hand-over to the person (`handOver`): made in `liven`, on the tab itself, as `point` is,
 	 *  since what pages.ts holds is a copy of the tab (tabs.ts `modelTabs`), and a write on a copy is never heard */
 	say: (said: Named, then?: boolean) => void;
 	/** settles once the person has the page, or already had it */
 	hand: () => Promise<void>;
+	wait: (on: boolean) => void;
 	point: (at: { readonly x: number; readonly y: number } | null, act: string, key?: string, name?: string) => void;
 	/** kiso's page is told again, as when the page's width changed */
 	told: () => void;
@@ -42,7 +45,7 @@ export interface Live {
 
 export function eventOf(tab: Live): TabEvent {
 	const page = tab.view.webContents;
-	return { type: "model", tab: tab.id, work: tab.work, url: page.isDestroyed() ? "" : page.getURL(), title: page.isDestroyed() ? "" : page.getTitle(), holder: tab.lease.holder, step: tab.steps, width: tab.size.width, pointer: tab.pointer, named: tab.named, handed: tab.handed };
+	return { type: "model", tab: tab.id, work: tab.work, url: page.isDestroyed() ? "" : page.getURL(), title: page.isDestroyed() ? "" : page.getTitle(), holder: tab.lease.holder, step: tab.steps, width: tab.size.width, pointer: tab.pointer, named: tab.named, handed: tab.handed, ...(tab.waits ? { waits: true } : {}) };
 }
 
 /** the calls a tab keeps what was said of: far more than one run has cards open at once */
@@ -69,9 +72,22 @@ export function liven(tab: Live, work: string, emit: (event: TabEvent) => void):
 	tab.lease.onChange = tab.told = tell;
 	tab.say = (said, then = false) => ((tab.named = named(tab.named, said, then)), tell());
 	tab.hand = () => new Promise((handed) => setTimeout(() => (tab.lease.holder === "agent" ? ((tab.handed += 1), void Promise.resolve(tab.lease.take()).then(handed)) : handed()), 0));
+	tab.wait = (on) => ((tab.waits = on), tell());
 	tab.point = (at, act, key, name) => ((tab.steps += 1), (tab.pointer = at === null ? null : { ...at, act, ...(key !== undefined ? { key } : {}), ...(name ? { name } : {}) }), tell());
 	for (const what of ["did-navigate", "did-navigate-in-page", "page-title-updated"] as const) tab.view.webContents.on(what as "did-navigate", tell);
 	tell();
+}
+
+/** Which conversations wait for the person to sign in, as main's news says (ADR-0069 Amendment 3): one whose page is the person's while a
+ *  call waits for it. `changed` hears each one that starts or stops waiting; the host shows it as an approval waiting. */
+export function waitsOn(changed: (work: string, on: boolean) => void): (event: TabEvent) => void {
+	const waiting = new Map<string, string>();
+	return (event) => {
+		if (event.type !== "model" && event.type !== "closed") return;
+		const was = new Set(waiting.values());
+		void (event.type === "model" && event.waits === true && event.holder === "human" ? waiting.set(event.tab, event.work) : waiting.delete(event.tab));
+		for (const work of new Set([...was, ...waiting.values()])) if (was.has(work) !== [...waiting.values()].includes(work)) changed(work, !was.has(work));
+	};
 }
 
 /** Where it stands: in the person's window at its tab's place, drawn to fit; else in its own, at its own size. */

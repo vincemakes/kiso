@@ -62,6 +62,8 @@ export class HostProcess {
 		this.#browser = browser;
 	}
 
+	/** A conversation waits for the person to sign in, or no longer does: the host shows it as an approval waiting. */
+	waits = (work: string, on: boolean): void => this.#tell({ type: "waits", work, on });
 	pid(): number | undefined {
 		return this.#child?.pid;
 	}

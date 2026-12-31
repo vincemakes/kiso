@@ -26,6 +26,7 @@ import type { GitReply } from "../shared/git.js";
 import { usePrRows } from "./state/prs.js";
 import { ControlsContext, type Controls } from "./stream/ComposerMenus.js";
 import { signIn } from "./state/auth.js";
+import { signingIn, useKisoPages } from "./state/kisopages.js";
 import { watchNotices } from "./state/notify.js";
 import { launchParams, openSession, type Session } from "./state/store.js";
 import { slotOf, workCache } from "./state/workcache.js";
@@ -140,7 +141,6 @@ export function App(): ReactNode {
 	useEffect(() => {
 		if (started && !shown && history !== null) refresh(target.key ?? history.current.key);
 	}, [started, shown, version, target, history === null, refresh]);
-
 	useEffect(() => {
 		if (view === "work" && signedIn === true) void fetchEnv(target.key, target.sessionId).then(setEnv, () => undefined);
 	}, [target, view, settingsBump, signedIn, lastPhase]);
@@ -231,10 +231,10 @@ export function App(): ReactNode {
 			for (const type of ["focus", "blur", "visibilitychange"]) removeEventListener(type, again);
 		};
 	}, [target, signedIn]);
-	const activeKey = target.key ?? history?.current.key ?? "";
+	const [activeKey, ownPages] = [target.key ?? history?.current.key ?? "", useKisoPages(target.sessionId)]; // ownPages: one it waits on for a sign-in waits
 	// the Work on the page knows its own state first (once it has read it and its log: before that a live run looks idle): its row follows the run's end at once, the host's list catches up on the next read
 	const liveNow = session !== null && isLive(session.state);
-	const ownState = !liveNow ? "idle" : (session.state.snapshot?.pendingApprovals.length ?? 0) > 0 || isAsking(session.state.turns) || (session.state.turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decision === "open") || session.state.turns.at(-1)?.wait?.held != null ? "waiting" : "running"; // an approval drawn in the stream waits on the person even before the snapshot is read again
+	const ownState = !liveNow ? "idle" : signingIn(ownPages) || (session.state.snapshot?.pendingApprovals.length ?? 0) > 0 || isAsking(session.state.turns) || (session.state.turns.at(-1)?.items ?? []).some((i) => i.kind === "ask" && i.decision === "open") || session.state.turns.at(-1)?.wait?.held != null ? "waiting" : "running"; // an approval drawn in the stream waits on the person even before the snapshot is read again
 	useEffect(() => {
 		if (signedIn === true && (!liveNow || !(history?.works ?? []).some((w) => w.id === target.sessionId))) refresh(liveNow ? activeKey : undefined); // a new Work's first run: its row now, not at the next poll
 	}, [liveNow, signedIn, refresh]);

@@ -2,6 +2,7 @@ import { url as debugging } from "node:inspector";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
+import { waitsOn } from "./browser/live.js";
 import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guardPage, guardSession } from "./guard.js";
@@ -174,7 +175,8 @@ async function main(): Promise<void> {
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
-	const tabs = new BrowserTabs(window, view, kisoPorts, tell(page), (event) => pages?.heard(event));
+	const [told, signIns] /* kiso's page; the host, of a conversation waiting for a sign-in (ADR-0069 Amendment 3) */ = [tell(page), waitsOn((work, on) => host.waits(work, on))];
+	const tabs = new BrowserTabs(window, view, kisoPorts, (event) => (told(event), signIns(event)), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);

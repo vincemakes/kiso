@@ -14,7 +14,8 @@ export type ToHost =
 	| { readonly type: "running" | "code"; readonly id: number }
 	/** the folder dialog's answer */
 	| { readonly type: "folder"; readonly path: string | null }
-	| { readonly type: "browser"; readonly id: number; readonly reply: BrowserReply };
+	| { readonly type: "browser"; readonly id: number; readonly reply: BrowserReply }
+	| { readonly type: "waits"; readonly work: string; readonly on: boolean }; // a conversation waits for a sign-in, or no longer (live.ts waitsOn)
 
 export type FromHost =
 	/** the host listens for messages and waits for "start" */

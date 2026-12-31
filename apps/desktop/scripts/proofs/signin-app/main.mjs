@@ -12,6 +12,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, BaseWindow, WebContentsView } from "electron";
+import { waitsOn } from "../../../dist/browser/live.js";
 import { ModelPages } from "../../../dist/browser/pages.js";
 import { dialing } from "../../../dist/browser/proxy.js";
 import { BrowserTabs } from "../../../dist/browser/tabs.js";
@@ -84,7 +85,10 @@ async function proof() {
 	window.contentView.addChildView(kiso);
 	await kiso.webContents.loadURL("about:blank");
 	const heard = [];
-	const tabs = new BrowserTabs(window, kiso, () => new Set(), (event) => heard.push({ ...event, at: Date.now() }), () => undefined);
+	// what kiso's page hears, and the host, of a conversation waiting for a sign-in: as main.ts wires it
+	const hosted = {};
+	const signIns = waitsOn((work, on) => hosted.host?.browserWaits(work, on));
+	const tabs = new BrowserTabs(window, kiso, () => new Set(), (event) => (heard.push({ ...event, at: Date.now() }), signIns(event)), () => undefined);
 	const pages = new ModelPages(tabs, () => new Set(), () => undefined, async () => ({ listeners: new Map(), processes: new Map() }));
 	// main's half of the tool, as main.ts wires it, and the host's
 	const tools = new BrowserTools((m) => {
@@ -94,7 +98,9 @@ async function proof() {
 		else pages.end(m.work);
 	});
 	const token = "proof-token-0000";
-	const host = await startFromEnv({ port: 0, token, browser: tools.for });
+	const host = (hosted.host = await startFromEnv({ port: 0, token, browser: tools.for }));
+	/** the conversation's row, as the list and the phone read it */
+	const rowState = (id) => fetch(`${host.origin}/desk/history`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json()).then((h) => h.works.find((w) => w.id === id)?.state ?? null, () => null);
 	const api = (session, action, body) => fetch(`${host.origin}/v1/sessions/${session}/${action}`, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 	/** a run of the conversation, the site's card allowed as the person would; done when it has ended */
 	const run = async (session, input) => {
@@ -133,11 +139,15 @@ async function proof() {
 	const held4 = await handed();
 	check(held4 !== undefined, "the sign-in page is handed to the person");
 	if (held4 !== undefined) {
+		check(await waitUntil(async () => (await rowState("c2t4")) === "waiting", 5_000, 100), `while the person has the page, the conversation's row waits, as for an approval (${await rowState("c2t4")})`);
+		check(heard.some((e) => e.type === "model" && e.tab === held4.tab && e.holder === "human" && e.waits === true), "and kiso's page hears the page waiting for a sign-in");
 		await signIn(held4.tab);
 		heard.length = 0;
 		const back = Date.now();
 		tabs.take(held4.tab, true);
 		waited = between(held4.at, back) === 0;
+		const after = await rowState("c2t4");
+		check(after !== "waiting", `control returned: the row no longer waits (${after})`);
 	}
 	check(await ran, "the run ends");
 	check(waited === true, `no request went to the model while the page was the person's (${requests.length} in all)`);

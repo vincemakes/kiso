@@ -187,18 +187,22 @@ export const undone = new WeakSet<BrowserReply>();
 /** A call that met a sign-in and handed the page over for it answers once the person gives it back: it looks at the page then (`look`), as
  *  the model would have had to, and answers with that (ADR-0069 Amendment 3). An act says first whether it was done, in the lease's own
  *  words; a sign-in that still shows is handed over again. With nobody there for `handBack.ms` after a hand-over it answers as it did
- *  before it waited, word for word; Stop and a closed page end the wait at once. The model's turn waits meanwhile, as for an approval. */
-export async function handedBack(tab: { readonly id: string; readonly lease: Lease }, reply: BrowserReply, stop: AbortSignal, act: "undone" | "done" | undefined, look: () => Promise<BrowserReply>): Promise<BrowserReply> {
+ *  before it waited, word for word; Stop and a closed page end the wait at once. The model's turn waits meanwhile, as for an approval, and
+ *  the tab is told it waits (`wait`): the conversation shows an approval's waiting state while the person has the page (live.ts waitsOn). */
+export async function handedBack(tab: { readonly id: string; readonly lease: Lease; readonly wait: (on: boolean) => void }, reply: BrowserReply, stop: AbortSignal, act: "undone" | "done" | undefined, look: () => Promise<BrowserReply>): Promise<BrowserReply> {
 	let answer = reply;
-	for (let handed = handing.get(tab.lease); handed !== undefined; handed = handing.get(tab.lease)) {
-		handing.delete(tab.lease);
-		await handed;
-		const late = new AbortController();
-		const timer = setTimeout(() => late.abort(), handBack.ms);
-		const looked = await queued(tab.id, tab.lease, look, AbortSignal.any([stop, late.signal]), "look").finally(() => clearTimeout(timer));
-		if (late.signal.aborted && !stop.aborted && looked.text.startsWith("Nothing was done:")) return answer;
-		answer = looked;
-	}
+	const waits = handing.has(tab.lease) && (tab.wait(true), true);
+	try {
+		for (let handed = handing.get(tab.lease); handed !== undefined; handed = handing.get(tab.lease)) {
+			handing.delete(tab.lease);
+			await handed;
+			const late = new AbortController();
+			const timer = setTimeout(() => late.abort(), handBack.ms);
+			const looked = await queued(tab.id, tab.lease, look, AbortSignal.any([stop, late.signal]), "look").finally(() => clearTimeout(timer));
+			if (late.signal.aborted && !stop.aborted && looked.text.startsWith("Nothing was done:")) return answer;
+			answer = looked;
+		}
+	} finally { if (waits) tab.wait(false); }
 	if (answer === reply || act === undefined || stop.aborted || answer.text.startsWith("Nothing was done:")) return answer;
 	return { ...answer, text: `${act === "undone" ? `Nothing was done: ${TAKEN}.` : `The person took over ${tab.id} as it ended: what it did stands.`}\n${answer.text}` };
 }

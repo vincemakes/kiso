@@ -19,6 +19,8 @@ export interface KisoPage {
 	readonly named?: readonly Named[];
 	/** how many times main gave the page to the person (a sign-in): each time, once, it comes to the front (panels/Workbench.tsx) */
 	readonly handed?: number;
+	/** while a call waits for the person to sign in on it and give it back (ADR-0069 Amendment 3) */
+	readonly waits?: true;
 }
 export interface Named {
 	readonly call: string;
@@ -47,6 +49,8 @@ export function heard(e: { readonly type: string; readonly tab: string }): void 
 }
 
 /** A conversation's own pages, the oldest first. */
+/** Whether the conversation waits for the person to sign in: a page of its own is theirs while a call waits for it. As an approval waits. */
+export const signingIn = (pages: readonly KisoPage[]): boolean => pages.some((p) => p.waits === true && p.holder === "human");
 export const pagesOf = (pages: ReadonlyMap<string, KisoPage>, sessionId: string): readonly KisoPage[] => [...pages.values()].filter((p) => p.work.slice(p.work.lastIndexOf("/") + 1) === sessionId);
 
 export function useKisoPages(sessionId: string): readonly KisoPage[] {

@@ -103,7 +103,7 @@ export interface Host {
 	/** How many Works, in any folder, have a run going: what the app asks before it quits. */
 	readonly running: () => number;
 	/** Stop them, as the page's Stop does; one that waits for the person is left as it is. `close` alone leaves a command a run was in going. */
-	readonly stopRuns: () => Promise<void>;
+	readonly stopRuns: () => Promise<void>; readonly browserWaits: (work: string, on: boolean) => void; // the latter: the desktop app says a Work waits for a sign-in, or no longer
 	/** The service, store and tasks of the folder in use. */
 	readonly service: SessionService;
 	readonly store: SessionStore;
@@ -191,11 +191,11 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		return space;
 	};
 
-	const prStates = new PrStates();
+	const [prStates, signIns] = [new PrStates(), new Set<string>()]; // signIns: `${key}/${sessionId}`, a Work waiting for a sign-in (browserWaits)
 	const history = new History(home, async (key, sessionId): Promise<Pick<WorkRow, "state" | "elsewhere">> => {
 		const space = spaces.get(key);
 		const held = space !== undefined && holdsHeld(space.dir, sessionId); // ADR-0062 § 8: a held message waits on the person
-		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || space.stallHeld(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
+		if (space?.service.isRunning(sessionId) === true) return { state: held || asks.waiting(sessionId) || signIns.has(`${key}/${sessionId}`) || space.stallHeld(sessionId) || (await space.service.pendingApprovals(sessionId)).length > 0 ? "waiting" : "running" };
 		const other = held ? "idle" : elsewhere(join(dirname(currentDir), key), sessionId); // kiso web beside the app, or a terminal
 		return other === "idle" ? { state: held ? "waiting" : "idle" } : { state: other, elsewhere: true };
 	}, (id, made) => {
@@ -396,5 +396,5 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		for (const space of spaces.values()) await space.close();
 	};
 
-	return { origin: `http://127.0.0.1:${port}`, port, token, connectCode: () => auth!.code(), pairLink, running: () => going().length, stopRuns, service: current.service, store: current.store, tasks: current.tasks, current: { key: current.key, workspace }, close };
+	return { origin: `http://127.0.0.1:${port}`, port, token, connectCode: () => auth!.code(), pairLink, running: () => going().length, stopRuns, browserWaits: (work, on) => void (on ? signIns.add(work) : signIns.delete(work)), service: current.service, store: current.store, tasks: current.tasks, current: { key: current.key, workspace }, close };
 }

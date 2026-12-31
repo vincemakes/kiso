@@ -219,7 +219,7 @@ export const en = {
 	edgeWorkbench: "Workbench width",
 	edgeNarrowest: "{n} · narrowest",
 	edgeWidest: "{n} · widest",
-	waitingForYou: "Waiting for your answer",
+	waitingForYou: "Waiting for your answer", waitingSignIn: "Waiting for you to sign in",
 	runningNow: "Running",
 	needsYou: "Needs you", earlierRows: "Earlier", linkOn: "Connected", linkOff: "Not connected", phoneDown: "Can't reach this computer", phoneDownSince: "Last answered {ago}", phoneDownNext: "Trying again in {s}\u00a0s", phoneDownNow: "Trying again\u2026", listEmpty: "The conversations you start appear here.",
 	unreadNow: "Finished while you were away",
