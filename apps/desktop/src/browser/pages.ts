@@ -349,7 +349,7 @@ export class ModelPages {
 			const reply = await act(tab, call, () => ((went = true), sent()), read, isOutside(tab.page) ? (at) => beforeAct(tab, call, at) : undefined);
 			const clean = await cleanOf(tab);
 			if (reply.error !== undefined) return { text: withNote([clean(reply.text), ...(isOutside(tab.page) && reply.quoted !== undefined ? marked(clean(tab.page.getURL()), reply.quoted.map(clean)) : (reply.quoted ?? []).map(clean))]), error: reply.error };
-			const words = [...tab.record.take(tab.page.getURL(), clean, isOutside(tab.page)), ...tab.said.splice(0).map((what) => `${lined(cutTo(clean(what), 400))}.`)];
+			const words = [...tab.record.take(tab.page.getURL(), clean, isOutside(tab.page) ? siteOf : undefined), ...tab.said.splice(0).map((what) => `${lined(cutTo(clean(what), 400))}.`)];
 			if (!isOutside(tab.page)) return { text: withNote([clean(reply.text), ...refusals(tab.refused, clean), ...words]) };
 			return (await signInFirst(tab)) ?? { text: withNote([...marked(clean(tab.page.getURL()), [clean(reply.text), ...words, ...refusals(tab.refused, clean, true), ...proxyRefusals(tab.page)])]) };
 		} catch (error) {
@@ -376,7 +376,7 @@ export class ModelPages {
 			const others = this.#tabs.modelTabs(id).filter((t) => t.id !== tab.id);
 			const status = this.#tabs.modelTabs(id).find((t) => t.id === tab.id)?.status ?? 0;
 			const [site, title, outline] = [isOutside(page), `"${lined(cutTo(clean(page.getTitle()), 200))}"`, lines.length > 0 ? lines : ["(nothing)"]];
-			const words = [...record.take(page.getURL(), clean, isOutside(page)), ...tab.said.splice(0).map((what) => `${lined(cutTo(clean(what), 400))}.`)];
+			const words = [...record.take(page.getURL(), clean, isOutside(page) ? siteOf : undefined), ...tab.said.splice(0).map((what) => `${lined(cutTo(clean(what), 400))}.`)];
 			const text = withNote([
 				`Page ${tab.id}: ${site ? shownAt(page, clean) : `${clean(page.getURL())} ${title}`}, ${done ? "loaded" : "still loading"}${status >= 400 ? `, HTTP ${status}` : ""}`,
 				...(got.moved ? ["The page is still going from one address to another: the picture and the outline may not be of the same one."] : []),

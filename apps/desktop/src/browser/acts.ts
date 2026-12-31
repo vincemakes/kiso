@@ -200,9 +200,16 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const key = call.key === undefined ? undefined : keyOf(call.key);
 	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key Kiso knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
-	// an outside page's step is judged where it lands, once the target stands there (stakes.ts)
-	const barred = await judge?.(where === undefined ? undefined : `${where.x} ${where.y}`);
+	// an outside page's step is judged where it lands, once the target stands there (stakes.ts); a click once the mouse is there, which
+	// may show what was hidden (a card's "Add to cart"), and the point is read again: nothing comes between that and the press
+	const hovering = call.act === "click" && node !== undefined && where !== undefined;
+	const barred = hovering ? undefined : await judge?.(where === undefined ? undefined : `${where.x} ${where.y}`);
 	if (barred !== undefined) return barred;
+	const hovered = async (): Promise<BrowserReply | undefined> => {
+		const now = await on<Where>(page, node!, STATE);
+		if (now === undefined || !now.on || Math.abs(now.x - point.x) >= 1 || Math.abs(now.y - point.y) >= 1) return notActionable(`${call.target} is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again.`);
+		return judge?.(`${point.x} ${point.y}`);
+	};
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
 	const named = node === undefined ? undefined : nameOf(snapshot.targets.get(node));
@@ -211,7 +218,8 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, named?.slice(0, 40));
 	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
 	const since = Date.now();
-	await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
+	const refused = await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined, hovering ? hovered : undefined);
+	if (refused !== undefined) return refused;
 	await pause(SETTLE_MS);
 	// what a click fetched is read, not "Nothing changed" before it came; once it came, the page is given time to draw it
 	if (tab.record.waiting(since)) {
@@ -256,7 +264,7 @@ export async function on<T>(page: WebContents, node: number, fn: string, arg?: s
 }
 
 /** The input, each part only while the model still has the page (`still`); a button or a key that went down always comes up. */
-async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>): Promise<void> {
+async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>, hovered?: () => Promise<BrowserReply | undefined>): Promise<BrowserReply | undefined> {
 	// at the size the page is drawn now, read at each input: it may be moved between the windows in the middle of an action (live.ts)
 	const input = (method: string, params: object): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, "x" in params ? { ...params, x: at.x * size.scale, y: at.y * size.scale } : params));
 	const { x, y } = at;
@@ -271,6 +279,8 @@ async function send(page: WebContents, action: Act, at: { x: number; y: number }
 	if (action === "click") {
 		still();
 		await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+		const no = await hovered?.();
+		if (no !== undefined) return no;
 		const mouse = (type: string) => () => input("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
 		await pair(mouse("mousePressed"), mouse("mouseReleased"));
 	} else if (action === "scroll") (still(), await input("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: call.by }));

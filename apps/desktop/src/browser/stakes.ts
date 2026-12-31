@@ -109,6 +109,8 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnType<typeof stakes> & { readonly seal: string; readonly facts: Facts | null; readonly host: string }> {
 	const node = /^e(\d+)$/.exec(step.target ?? "")?.[1];
 	const read = async (): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES, at) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
+	// a card is judged where the act will click: in view, as the act brings it (acts.ts)
+	if (node !== undefined && at === undefined) await Promise.resolve().then(() => tab.page.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId: Number(node) })).catch(() => undefined);
 	const facts = (await read().catch(() => undefined)) ?? null;
 	const host = siteOf(tab.page.getURL()) ?? "";
 	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
