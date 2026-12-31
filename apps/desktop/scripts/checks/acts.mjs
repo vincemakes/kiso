@@ -45,6 +45,7 @@ function page(extra = []) {
 	const dom = (id) => { const n = node(id); return { backendNodeId: id, nodeName: n.tag, attributes: n.type === undefined ? [] : ["type", n.type] }; };
 	const fn = ({ objectId, functionDeclaration: f, arguments: args }) => {
 		const id = Number(objectId.slice(1));
+		if (f.includes("scrollIntoView")) return void (state.centred = (state.centred ?? 0) + 1);
 		if (f.includes("getBoundingClientRect")) return state.where(id);
 		if (f.includes("dispatchEvent")) return void (state.set.push([id, args[0].value]), state.values.set(id, state.keep(id, args[0].value)));
 		if (f.includes("innerText")) return node(id).options ? [state.values.get(id) ?? "", state.values.get(id) ?? ""] : state.values.get(id) ?? "";
@@ -438,4 +439,45 @@ test("after an act, the requests it started are waited for, up to a bound: a cli
 	await p.run({ act: "click", target: "e4" });
 	const took = Date.now() - t0;
 	assert.ok(took >= 5_000 && took < 6_500, `a page that never stops asking is bounded: ${took} ms`);
+});
+
+test("a target that moves is waited for until it stands still; one still moving after a second is refused with what to do", async () => {
+	const p = page();
+	let n = 0;
+	const plain = p.state.where;
+	p.state.where = (id) => ({ ...plain(id), x: 40 + Math.min(n++, 3) * 10 });
+	const settles = await p.run({ act: "click", target: "e4" });
+	assert.equal(settles.error, undefined, settles.text);
+	assert.deepEqual(p.state.input.at(-1).slice(1).map(({ x }) => x), [70], "clicked where it came to stand");
+	const q = page();
+	const moving = q.state.where;
+	q.state.where = (id) => ({ ...moving(id), x: 40 + n++ });
+	const t0 = Date.now();
+	const { text, error } = await q.run({ act: "click", target: "e4" });
+	assert.ok(Date.now() - t0 >= 1_000, "waited for a second");
+	assert.equal(error, "refused");
+	assert.equal(text, "NOT_ACTIONABLE: e4 is still moving after a second. Look again once it stands still. Nothing was done.");
+	assert.equal(q.state.input.length, 0);
+});
+
+test("a target covered at first (a sticky header, a banner that fades) is scrolled to the middle and tried once more", async () => {
+	const p = page();
+	const plain = p.state.where;
+	p.state.where = (id) => ({ ...plain(id), on: (p.state.centred ?? 0) > 0 });
+	const { text, error } = await p.run({ act: "click", target: "e4" });
+	assert.equal(error, undefined, text);
+	assert.equal(p.state.centred, 1);
+	assert.match(text, /^Clicked e4\./);
+});
+
+test("covered for good, or not shown: refused with what to do next, and nothing sent", async () => {
+	for (const [state, said] of [[{ on: false }, "NOT_ACTIONABLE: e4 is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again. Nothing was done."], [{ shown: false }, "NOT_ACTIONABLE: e4 is not shown. It may be in a menu or tab that is closed: open that first, then look again. Nothing was done."]]) {
+		const p = page();
+		const plain = p.state.where;
+		p.state.where = (id) => ({ ...plain(id), ...state });
+		const { text } = await p.run({ act: "click", target: "e4" });
+		assert.equal(text, said);
+		assert.equal(p.state.centred, 1, "once more, in the middle");
+		assert.equal(p.state.input.length, 0);
+	}
 });

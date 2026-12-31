@@ -346,6 +346,47 @@ async function proof() {
 		check((await reach()) === "reached", "the older answer, when it comes, takes nothing away");
 	}
 
+	// ── a page longer than one outline, rows that only a root listens to, and targets covered, moving or folded ──
+	const act = (id, snapshot, target, work = "one") => pages.answer(work, { op: "act", act: "click", page: id, snapshot, target, allowed: true }, [{ pid: mine.pid }]);
+	const snapOf = (reply) => /Snapshot (s\d+)/.exec(reply.text)?.[1];
+	const entryOf = (reply, role, name) => new RegExp(`\\[(e\\d+)\\] ${role} "${name}"`).exec(reply.text)?.[1];
+	const shownOf = (id) => tabs.modelTabs("one").find((t) => t.id === id).page.executeJavaScript("out.textContent");
+	const rows = await open("one", mine.url("/rows"), [mine.pid], { picture: false });
+	const rowsId = idOf(rows);
+	const on = /more entries left out: to read on, look with `target` (e\d+)\)/.exec(rows.text)?.[1];
+	check(on !== undefined && !rows.text.includes('"Row 850"'), `a page of 900 rows is cut, and says where to read on: ${rows.text.match(/\(.*left out.*\)/)?.[0]}`);
+	let further = rows;
+	for (let i = 0; i < 3 && !further.text.includes('"Row 850"'); i++) {
+		const from = /look with `target` (e\d+)\)/.exec(further.text)?.[1];
+		further = await look("one", rowsId, [mine.pid], { picture: false, from });
+	}
+	const row850 = entryOf(further, "button", "Row 850");
+	check(row850 !== undefined, "and read on, row 850 has an id");
+	const pressed = await act(rowsId, snapOf(further), row850);
+	check(pressed.error === undefined && (await shownOf(rowsId)) === "Pressed Row 850" && !/What changed in the outline:(\n[+-] .*Row (0|1|2)\b)/.test(pressed.text), `and it is clicked, its answer read from where its outline started (${pressed.text.split("\n").slice(0, 3).join(" | ")})`);
+	const gone = await look("one", rowsId, [mine.pid], { picture: false, from: "e1" });
+	check(gone.text.includes("e1 is no longer on the page: the outline starts at its top.") && gone.text.includes('"Row 0"'), "a start that is not on the page: from the top, and it says so");
+	const appPage = await open("one", mine.url("/app"), [mine.pid], { picture: false });
+	const order = /\[(e\d+)\] clickable "Order 1007 shipped"/.exec(appPage.text)?.[1];
+	check(order !== undefined, `a row only a root listens to is an entry: ${appPage.text.match(/.*clickable.*/g)?.slice(0, 2).join(" | ")}`);
+	const opened = order === undefined ? undefined : await act(idOf(appPage), snapOf(appPage), order);
+	check(opened?.error === undefined && (await shownOf(idOf(appPage))) === "Opened Order 1007", `and it is clicked (${opened?.text.split("\n")[0]})`);
+	const covers = await open("one", mine.url("/covers"), [mine.pid], { picture: false });
+	const coversId = idOf(covers);
+	const covering = tabs.modelTabs("one").find((t) => t.id === coversId).page;
+	const tryOn = async (name, before) => { const at = await look("one", coversId, [mine.pid], { picture: false }); await before?.(); return act(coversId, snapOf(at), entryOf(at, "button", name)); };
+	const header = await tryOn("Under the header", () => covering.executeJavaScript("scrollTo(0, 550)"));
+	check(header.error === undefined && (await shownOf(coversId)) === "header", `a button under a fixed header is clicked once scrolled to the middle (${header.text.split("\n")[0]})`);
+	const faded = await tryOn("Under a banner", () => covering.executeJavaScript("banner()"));
+	check(faded.error === undefined && (await shownOf(coversId)) === "faded", `one under a banner that fades out is clicked once it has (${faded.text.split("\n")[0]})`);
+	const boxed = await tryOn("Behind a box");
+	check(boxed.text === "NOT_ACTIONABLE: e" + /e(\d+)/.exec(boxed.text)?.[1] + " is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again. Nothing was done." && (await shownOf(coversId)) === "faded", `one covered for good says what to do: ${boxed.text}`);
+	const slid = await tryOn("Sliding");
+	check(/^NOT_ACTIONABLE: e\d+ is still moving after a second\. Look again once it stands still\. Nothing was done\.$/.test(slid.text), `one that keeps moving says so: ${slid.text}`);
+	const folded = await tryOn("Folded");
+	check(/^NOT_ACTIONABLE: e\d+ is not shown\. It may be in a menu or tab that is closed: open that first, then look again\. Nothing was done\.$/.test(folded.text), `one of no size says what to do: ${folded.text}`);
+	for (const id of [rowsId, idOf(appPage), coversId]) await close("one", id);
+
 	// ── the end of a permission ──
 	const live = tabs.modelTabs("one")[0].page;
 	const reach = () => live.executeJavaScript(`fetch("/again", { cache: "no-store" }).then(() => "reached", () => "refused")`);

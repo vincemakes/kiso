@@ -1,7 +1,7 @@
 // A page as text (src/browser/outline.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brief, MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
+import { brief, clickables, MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
 
 /** nothing taken out */
 const as = [(s) => s, () => false];
@@ -103,4 +103,71 @@ test("a secret far into a long text is taken out, and a name stays cut at 300", 
 test("a line that is gone from the page is told in short", () => {
 	assert.equal(brief("text: short"), "text: short");
 	assert.equal(brief(`text: ${"x".repeat(2_000)}`).length, 301);
+});
+
+test("a look that names an entry starts its outline there, its entries get ids, and a cut outline names where to read on", () => {
+	const tree = nodes(["RootWebArea", "", {}, ...Array.from({ length: 900 }, (_, i) => ["button", `b${i}`])]);
+	for (const [i, n] of tree.entries()) n.backendDOMNodeId = 1000 + i;
+	const first = outlineOf(tree, ...as);
+	assert.deepEqual([first.lines.length, first.left, first.next, first.lines[399]], [400, 500, 1401, '[e1400] button "b399"']);
+	const second = outlineOf(tree, ...as, { from: 1401 });
+	assert.deepEqual([second.lines[0], second.lines.length, second.left, second.next, second.gone], ['[e1401] button "b400"', 400, 100, 1801, false]);
+	assert.equal(second.targets.has(1001), false, "an entry before the start has no id in it");
+	const third = outlineOf(tree, ...as, { from: 1801 });
+	assert.deepEqual([third.lines.length, third.left, third.next, third.targets.has(1851)], [100, 0, undefined, true]);
+	// a start that is no longer on the page: from the top, and it says so
+	const gone = outlineOf(tree, ...as, { from: 7 });
+	assert.deepEqual([gone.gone, gone.lines[0]], [true, '[e1001] button "b0"']);
+});
+
+test("a window that ends in text names that text as where to read on, and the 8 KB of long texts go to the lines shown", () => {
+	const tree = nodes(["RootWebArea", "", {}, ...Array.from({ length: 410 }, (_, i) => ["paragraph", "", {}, ["StaticText", `${i} ${"x".repeat(i >= 400 ? 3_000 : 10)}`]])]);
+	for (const [i, n] of tree.entries()) n.backendDOMNodeId = 5000 + i;
+	const first = outlineOf(tree, ...as);
+	assert.equal(first.left, 10);
+	const rest = outlineOf(tree, ...as, { from: first.next });
+	assert.match(rest.lines[0], /^text: 400 x{3000}$/, "the first line left out begins it, and the long texts before it took none of its room");
+	assert.equal(rest.lines.length, 10);
+});
+
+/** the debugger's DOM snapshot of a list of [tag or #text, parent index, {pointer, listens, text}] */
+function dom(list) {
+	const strings = [];
+	const at = (s) => (strings.includes(s) ? strings.indexOf(s) : strings.push(s) - 1);
+	const nodes = { parentIndex: [], nodeType: [], nodeName: [], nodeValue: [], backendNodeId: [], isClickable: { index: [] } };
+	const layout = { nodeIndex: [], styles: [] };
+	for (const [i, [tag, parent, more = {}]] of list.entries()) {
+		nodes.parentIndex.push(parent);
+		nodes.nodeType.push(tag === "#document" ? 9 : tag === "#text" ? 3 : 1);
+		nodes.nodeName.push(at(tag));
+		nodes.nodeValue.push(tag === "#text" ? at(more.text) : -1);
+		nodes.backendNodeId.push(100 + i);
+		if (more.listens) nodes.isClickable.index.push(i);
+		if (tag !== "#document") (layout.nodeIndex.push(i), layout.styles.push([at(more.pointer ? "pointer" : "auto")]));
+	}
+	return { strings, documents: [{ nodes, layout }] };
+}
+
+test("a card, row or box a person can click and that has no role is found: a pointer its parent lacks, or a listener of its own", () => {
+	const snapshot = dom([
+		["#document", -1], ["HTML", 0], ["BODY", 1, { listens: true }],
+		["DIV", 2, { pointer: true }], ["#text", 3, { text: "Order 1" }], ["SPAN", 3, { pointer: true }], ["#text", 5, { text: "shipped" }],
+		// holds an entry: the link reaches it
+		["DIV", 2, { listens: true }], ["A", 7, { pointer: true }], ["#text", 8, { text: "Read" }],
+		// its style is not its name
+		["DIV", 2, { listens: true }], ["STYLE", 10], ["#text", 11, { text: ".x{color:red}" }], ["#text", 10, { text: "Toggle" }],
+		// no text, nothing to name it by
+		["DIV", 2, { pointer: true }],
+		// inside an entry
+		["BUTTON", 2, { pointer: true }], ["SPAN", 15, { listens: true }], ["#text", 16, { text: "Save" }],
+	]);
+	assert.deepEqual([...clickables(snapshot, new Set([108, 115]))], [[103, "Order 1 shipped"], [110, "Toggle"]]);
+});
+
+test("such an element is an entry of its own, named by its text, its children still read; acted on by its own role and name", () => {
+	const tree = nodes(["RootWebArea", "", {}, ["generic", "", {}, ["StaticText", "Order 1"], ["generic", "", {}, ["StaticText", "shipped"]]], ["button", "Save"]]);
+	for (const [i, n] of tree.entries()) n.backendDOMNodeId = 200 + i;
+	const { lines: out, targets } = outlineOf(tree, ...as, { clickable: new Map([[201, "Order 1 shipped"]]) });
+	assert.deepEqual(out, ['[e201] clickable "Order 1 shipped"', "text: Order 1", "text: shipped", '[e205] button "Save"']);
+	assert.deepEqual(targets.get(201), { role: "generic", name: "" });
 });
