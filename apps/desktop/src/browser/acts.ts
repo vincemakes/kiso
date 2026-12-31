@@ -1,8 +1,8 @@
 import type { WebContents } from "electron";
-import { brief, clickables, outlineOf, text, type AxNode, type DomSnapshot, type Target } from "./outline.js";
+import { brief, clickables, clickText, outlineOf, text, type AxNode, type DomSnapshot, type Target } from "./outline.js";
 import { name } from "./live.js";
 import { siteOf } from "./outside.js";
-import { lined, oneLine, secretField } from "./redact.js";
+import { cutTo, lined, oneLine, secretField } from "./redact.js";
 import { apart, cleanOf, docOf, inTime, loaded, pause } from "./script.js";
 import type { Clean } from "./redact.js";
 import type { Act, BrowserCall, BrowserReply } from "./steps.js";
@@ -39,7 +39,9 @@ const snapshots = new WeakMap<object, { next: number; readonly all: Snapshot[] }
 
 /** The name of a snapshot's entry as its outline gave it; undefined when that snapshot is no longer kept. */
 export const targetName = (tab: Pick<ModelTab, "lease">, snapshot: string, target: string): string | undefined =>
-	snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN))?.name;
+	nameOf(snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN)));
+/** an entry's name, or a clickable's words */
+const nameOf = (t: Target | undefined): string | undefined => (t?.name || t?.text) ?? t?.name;
 
 /** A new snapshot of the tab, under its lease now; the last few are kept. */
 export function remember(tab: ModelTab, seen: Seen): Snapshot {
@@ -157,7 +159,7 @@ export function keyOf(written: string): { readonly key: string; readonly code: n
  * gets no more of it), then the page read again by `read`, which says instead why it may not be read, when it went to an address that
  * is not the conversation's.
  */
-export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: (from?: string) => Promise<Seen | string>): Promise<BrowserReply> {
+export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: (from?: string) => Promise<(Seen & { readonly gone?: boolean }) | string>): Promise<BrowserReply> {
 	const { page } = tab;
 	const snapshot = snapshots.get(tab.lease)?.all.find((s) => s.id === call.snapshot);
 	if (snapshot === undefined) return stale(`${call.snapshot} is not a snapshot of ${tab.id} that is kept.`);
@@ -171,7 +173,9 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		if (was === undefined || node === undefined) return stale(`${call.target} is not an entry of ${snapshot.id} that can be acted on.`);
 		const now = await ask<{ nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[] }>(page, "Accessibility.getPartialAXTree", { backendNodeId: node, fetchRelatives: false }).catch(() => ({ nodes: [] }));
 		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
-		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
+		// a clickable is known by its words: a list that reuses its rows by index puts other words in the same node
+		const words = was.text === undefined ? undefined : await ask<DomSnapshot>(page, "DOMSnapshot.captureSnapshot", { computedStyles: [] }).then((d) => clickText(d, node!), () => "");
+		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || words !== was.text || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
 		where = await placed(page, node);
 		// covered (a fixed header, a banner that fades) or not shown yet: once more, in the middle of the view
@@ -198,7 +202,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
-	const named = node === undefined ? undefined : snapshot.targets.get(node)?.name;
+	const named = node === undefined ? undefined : nameOf(snapshot.targets.get(node));
 	// what runs now is named on kiso's page by what main read, as its card was (live.ts)
 	if (call.call !== undefined) name(tab, { call: call.call, site: siteOf(from.url) ?? URL.parse(from.url)?.host ?? "", ...(named ? { name: named } : {}) }, true);
 	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, named?.slice(0, 40));
@@ -213,7 +217,9 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	}
 	await loaded(page, LOAD_MS);
 	const holds = call.act === "type" && node !== undefined ? await on<string | readonly string[]>(page, node, VALUE).catch(() => undefined) : undefined;
-	const seen = await read(snapshot.from);
+	const got = await read(snapshot.from);
+	// where its outline started is gone: the new one is the page's top, which no diff with the old window would say
+	const [seen, gone] = typeof got === "string" ? [got, false] : [(({ gone: _, ...s }) => s)(got), got.gone === true];
 	const what = { click: "Clicked", type: secret ? `Typed ${[...call.text!].length} characters into` : route === "set" ? "Set" : "Typed into", press: `Pressed ${call.key} in`, scroll: `Scrolled ${call.by} pixels at`, back: "Went back, leaving" }[call.act];
 	const first = `${what} ${call.target ?? (call.act === "back" ? from.url : "the page")}${secret ? " (a secret field: what was typed is not shown)" : ""}.`;
 	const kept = holds === undefined || [holds].flat().some((h) => h.replace(/\s+/g, " ").trim() === call.text!.replace(/\s+/g, " ").trim());
@@ -231,7 +237,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 			...modified,
 			...(seen.doc !== snapshot.doc ? [`A new document: ${page.getURL()} "${lined(page.getTitle())}".`] : page.getURL() !== from.url || page.getTitle() !== from.title ? [`Now at ${page.getURL()} "${lined(page.getTitle())}".`] : []),
 			...(call.act === "scroll" ? [`The page stands at ${await (await apart(page))<number>("Math.round(scrollY)").catch(() => "?")} from its top.`] : []),
-			...(added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed.map(brief))] : ["Nothing changed in the outline."]),
+			...(gone ? [`${lined(cutTo(snapshot.from!, 40))} is no longer on the page: the outline starts at its top.`] : added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed.map(brief))] : ["Nothing changed in the outline."]),
 			`Snapshot ${next.id} of ${tab.id}.`,
 		].join("\n"),
 	};

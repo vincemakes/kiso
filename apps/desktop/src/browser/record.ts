@@ -148,11 +148,14 @@ export class PageRecord {
 		return this.#logged.filter((l) => l.last > count).map((l) => line(l, clean));
 	}
 
-	/** Everything since the last time, in words, what failed first; it is not said again. A request with no answer yet stays. */
-	take(page: string, clean: Clean): string[] {
+	/** Everything since the last time, in words, what failed first; it is not said again. A request with no answer yet stays. On an
+	 *  `outside` page only the page's own origin's are listed besides what failed: the rest (trackers, a CDN) are counted. */
+	take(page: string, clean: Clean, outside = false): string[] {
 		const all = [...this.#requests.values()];
 		const bad = all.filter((r) => (r.failed !== undefined && r.canceled !== true) || (r.status ?? 0) >= 400);
-		const rest = all.filter((r) => !bad.includes(r));
+		const others = all.filter((r) => !bad.includes(r)), origin = URL.parse(page)?.origin;
+		const rest = outside ? others.filter((r) => URL.parse(r.url)?.origin === origin) : others;
+		this.#requestsLeft += others.length - rest.length;
 		const more = (n: number): string[] => (n > 0 ? [`- and ${n} more, left out`] : []);
 		const out = [
 			...(this.#logged.length > 0 ? ["Errors and warnings of the page:", ...this.#logged.map((l) => line(l, clean)), ...more(this.#logsLeft)] : []),

@@ -23,6 +23,8 @@ export interface AxNode {
 export interface Target {
 	readonly role: string;
 	readonly name: string;
+	/** a clickable's words, as `clickables` gave them: an act reads them again (`clickText`), as it reads a name */
+	readonly text?: string;
 }
 
 export const MAX_ENTRIES = 400;
@@ -119,7 +121,7 @@ export function outlineOf(nodes: readonly AxNode[], clean: Clean, secret: (name:
 				const ref = id !== undefined && !SEEN.has(role) && !framed ? id : undefined;
 				// one with no role is named by its text, which is still read below it
 				const said = clicks !== undefined && !NAMED.has(role) && name === "" ? `clickable "${cut(clean(clicks))}"` : `${role}${role === "heading" && level !== undefined ? ` ${String(level)}` : ""}${name === "" ? " (no name)" : ` "${cut(clean(name))}"`}`;
-				all.push({ line: `${said}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`, ...(id !== undefined ? { at: id } : {}), ...(ref !== undefined ? { ref, target: { role, name } } : {}) });
+				all.push({ line: `${said}${value === "" ? "" : ` = ${shown}`}${is.length > 0 ? ` (${is.join(", ")})` : ""}`, ...(id !== undefined ? { at: id } : {}), ...(ref !== undefined ? { ref, target: { role, name, ...(clicks !== undefined ? { text: clicks } : {}) } } : {}) });
 				if (FIELDS.has(role)) continue;
 				named = name !== "" && role !== "dialog" && role !== "alertdialog";
 			}
@@ -170,12 +172,8 @@ export function clickables(snapshot: DomSnapshot, entries: ReadonlySet<number>):
 	const tag = (i: number): string => words[nodes.nodeName[i]!] ?? "";
 	const [drawn, pointer] = [new Set(layout.nodeIndex), new Set(layout.nodeIndex.filter((_, i) => words[layout.styles[i]?.[0] ?? -1] === "pointer"))];
 	const listens = new Set(nodes.isClickable?.index ?? []);
-	const [under, holds, unread] = [ids.map(() => false), ids.map(() => false), ids.map(() => false)];
-	for (let i = 0; i < ids.length; i++) {
-		const p = up[i]!;
-		under[i] = p >= 0 && (under[p]! || entries.has(ids[p]!));
-		unread[i] = p >= 0 && (unread[p]! || UNREAD.test(tag(p)));
-	}
+	const [under, holds] = [ids.map(() => false), ids.map(() => false)];
+	for (let i = 0; i < ids.length; i++) under[i] = up[i]! >= 0 && (under[up[i]!]! || entries.has(ids[up[i]!]!));
 	for (let i = ids.length - 1; i >= 0; i--) if (up[i]! >= 0 && (holds[i]! || entries.has(ids[i]!))) holds[up[i]!] = true;
 	const found = new Map<number, string>();
 	for (let i = 0; i < ids.length; i++) {
@@ -183,8 +181,21 @@ export function clickables(snapshot: DomSnapshot, entries: ReadonlySet<number>):
 		if (nodes.nodeType[i] !== 1 || !drawn.has(i) || NOT_CLICKABLE.test(tag(i)) || under[i] || holds[i] || entries.has(ids[i]!)) continue;
 		if ((pointer.has(i) && !pointer.has(p)) || listens.has(i)) found.set(i, "");
 	}
-	// each text is its elements' words, up to CLICK_NAME characters
-	for (let i = 0; i < ids.length; i++) {
+	return new Map([...wordsOf(snapshot, found)].flatMap(([i, said]) => (said === "" ? [] : [[ids[i]!, said]])));
+}
+
+/** A node's words as `clickables` reads them, from a new snapshot of the page; "" when it is gone or has none. */
+export const clickText = (snapshot: DomSnapshot, id: number): string => {
+	const i = snapshot.documents[0]?.nodes.backendNodeId.indexOf(id) ?? -1;
+	return i < 0 ? "" : (wordsOf(snapshot, new Map([[i, ""]])).get(i) ?? "");
+};
+
+/** each element's drawn words of `found` (by index), up to CLICK_NAME characters, kept */
+function wordsOf(snapshot: DomSnapshot, found: Map<number, string>): Map<number, string> {
+	const { nodes, layout } = snapshot.documents[0]!, words = snapshot.strings, up = nodes.parentIndex;
+	const drawn = new Set(layout.nodeIndex), unread = up.map(() => false);
+	for (let i = 0; i < up.length; i++) unread[i] = up[i]! >= 0 && (unread[up[i]!]! || UNREAD.test(words[nodes.nodeName[up[i]!]!] ?? ""));
+	for (let i = 0; i < up.length; i++) {
 		if (nodes.nodeType[i] !== 3 || unread[i] || !drawn.has(i)) continue;
 		const said = (words[nodes.nodeValue[i]!] ?? "").replace(/\s+/g, " ").trim();
 		for (let p = up[i]!; said !== "" && p >= 0; p = up[p]!) {
@@ -192,5 +203,5 @@ export function clickables(snapshot: DomSnapshot, entries: ReadonlySet<number>):
 			if (had !== undefined && had.length < CLICK_NAME) found.set(p, `${had} ${said}`.trim().slice(0, CLICK_NAME));
 		}
 	}
-	return new Map([...found].flatMap(([i, said]) => (said === "" ? [] : [[ids[i]!, kept(said)]])));
+	return new Map([...found].map(([i, said]) => [i, kept(said)]));
 }
