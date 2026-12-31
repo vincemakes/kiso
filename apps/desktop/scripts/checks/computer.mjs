@@ -499,9 +499,10 @@ test("a refusal the helper writes at accept reaches main whole, whenever main as
 		const dir = mkdtempSync(join(tmpdir(), "kiso-refuse-")), path = join(dir, "h.sock");
 		const line = JSON.stringify({ ok: false, error, ...(error === "PEER_REFUSED" ? { why: "pins" } : {}) });
 		const serve = order === "closed before asked" ? `s.end(${JSON.stringify(line)} + "\\n", () => s.destroy());` : `s.on("data", () => {}); s.end(${JSON.stringify(line)} + "\\n");`;
-		const helper = spawn(process.execPath, ["-e", `require("net").createServer((s) => { ${serve} }).listen(${JSON.stringify(path)})`], { stdio: "ignore" });
+		// it says when it listens: its socket file is there from the bind, before the listen, and a connect between them was refused (2026-12-31)
+		const helper = spawn(process.execPath, ["-e", `require("net").createServer((s) => { ${serve} }).listen(${JSON.stringify(path)}, () => process.stdout.write("listening\\n"))`], { stdio: ["ignore", "pipe", "ignore"] });
 		try {
-			for (let i = 0; i < 200 && !existsSync(path); i++) await new Promise((r) => setTimeout(r, 20));
+			assert.ok(await new Promise((r) => { helper.stdout.once("data", () => r(true)); setTimeout(() => r(false), 5_000).unref(); }), "the stand-in listens");
 			const link = await connect(path, dir);
 			if (order === "helper ends first" || order === "closed before asked") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // main held, not reading
 			if (order === "read before asked") await new Promise((r) => setTimeout(r, 200));

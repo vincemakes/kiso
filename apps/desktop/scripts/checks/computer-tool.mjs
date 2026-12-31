@@ -631,6 +631,39 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	// too often harmless navigation or view controls, so they are not
 	for (const label of ["Approve", "Accept", "Decline", "Reject", "Withdraw", "Transfer", "Deactivate", "Deactivate Account"]) assert.ok(risk({ action: "click" }, row(label), true).ask, label);
 	for (const label of ["Forward", "Restore", "Disable"]) assert.equal(risk({ action: "click" }, row(label), true).ask, undefined, label);
+	// every English name with its Chinese one beside it (the lead, 2026-12-31): the rows are read against risk.ts's own list, so an English
+	// word added without its Chinese one fails here; not the bare word for "receive", which is no step that cannot be undone
+	const pairs = [
+		["discard", ["Discard"], ["\u653e\u5f03"]],
+		["don['\\u2019]t save", ["Don't Save", "Don\u2019t Save"], ["\u4e0d\u4fdd\u5b58"]],
+		["do not save", ["Do Not Save"], ["\u4e0d\u4fdd\u5b58"]],
+		["move to trash", ["Move to Trash"], ["\u79fb\u5230\u5e9f\u7eb8\u7bd3"]],
+		["empty trash", ["Empty Trash"], ["\u6e05\u5012\u5e9f\u7eb8\u7bd3"]],
+		["erase", ["Erase"], ["\u62b9\u6389"]],
+		["reset", ["Reset"], ["\u91cd\u7f6e"]],
+		["clear (history|all|data)", ["Clear History", "Clear All", "Clear Data"], ["\u6e05\u9664\u5386\u53f2", "\u6e05\u9664\u5168\u90e8", "\u5168\u90e8\u6e05\u9664", "\u6e05\u9664\u6570\u636e"]],
+		["uninstall", ["Uninstall"], ["\u5378\u8f7d"]],
+		["revoke", ["Revoke"], ["\u540a\u9500"]],
+		["block", ["Block"], ["\u5c4f\u853d", "\u62c9\u9ed1"]],
+		["leave", ["Leave"], ["\u79bb\u5f00"]],
+		["archive", ["Archive"], ["\u5f52\u6863"]],
+		["approve", ["Approve"], ["\u6279\u51c6", "\u540c\u610f"]],
+		["accept", ["Accept"], ["\u63a5\u53d7"]],
+		["decline", ["Decline"], ["\u62d2\u7edd"]],
+		["reject", ["Reject"], ["\u62d2\u7edd"]],
+		["withdraw", ["Withdraw"], ["\u64a4\u56de", "\u63d0\u73b0"]],
+		["transfer", ["Transfer"], ["\u8f6c\u8ba9"]],
+		["deactivate", ["Deactivate"], ["\u505c\u7528"]],
+		["end (meeting|call|for all)", ["End Meeting", "End Call", "End for All"], ["\u7ed3\u675f\u4f1a\u8bae", "\u7ed3\u675f\u901a\u8bdd"]],
+	];
+	const english = /const MORE = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../src/computer/risk.ts", import.meta.url), "utf8"))?.[1] ?? "";
+	const alternatives = english.split(/\|(?![^(]*\))/);
+	assert.ok(alternatives.length > 10, "the English list was read");
+	assert.deepEqual(alternatives, pairs.map(([alt]) => alt), "each English name in risk.ts has its row here, in order");
+	for (const [alt, en, zh] of pairs) {
+		assert.ok(zh.length > 0, `${alt}: its Chinese name`);
+		for (const label of [...en, ...zh]) assert.ok(risk({ action: "click" }, row(label), true).ask, `${alt}: ${label}`);
+	}
 	for (const label of ["Clear Formatting", "Clear Search", "Unarchive", "Bold", "Calendar", "Endnote", "Trashy font"]) assert.deepEqual(risk({ action: "click" }, row(label), true), {}, label);
 });
 
