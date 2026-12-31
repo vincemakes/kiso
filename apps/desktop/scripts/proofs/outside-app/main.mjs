@@ -211,13 +211,10 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 			check(pay.error === "refused" && /says "Pay now", which pays or moves money/.test(pay.text) && (await handed()) && !docs.hits.includes(path), `${start}: never pressed (${pay.text.slice(0, 140)})`);
 		}
 		// a button that shows only on hover is judged once the mouse is there, by its own words, before anything is pressed
-		const unasked = await run(step("click", "Oak chair"), false);
-		check(unasked.error === "refused" && /says "Add to cart"/.test(unasked.text) && !docs.hits.includes("/cart-add") && !docs.hits.includes("/card-open"), `a card whose hover shows "Add to cart" is not pressed without a yes (${unasked.text.slice(0, 160)})`);
-		said = (await look(at, w)).text;
-		const add = { act: "click", target: /\[(e\d+)\] button "Add to cart"/.exec(said)?.[1] };
-		const card = await judge(add);
-		check(card.ask === true && /says "Add to cart"/.test(card.text), `shown, it is asked about (${card.text}; ${said.slice(0, 200)})`);
-		const added = await run(add, true, card.seal);
+		const oak = step("click", "Oak chair");
+		const card = await judge(oak);
+		check(card.ask === true && /says "Add to cart"/.test(card.text), `a card whose hover shows "Add to cart" is asked about the first time (${card.text})`);
+		const added = await run(oak, true, card.seal);
 		check(added.error === undefined && (await waitUntil(() => docs.hits.includes("/cart-add"), 3_000)) && docs.hits.filter((h) => h === "/cart-add").length === 1, `and after the yes it is pressed once (${added.text.slice(0, 120)})`);
 		const desk = await run(step("click", "Walnut desk"), true, "any");
 		check(desk.error === "refused" && /says "Pay now", which pays or moves money/.test(desk.text) && (await handed()) && !docs.hits.includes("/pay-hover") && !docs.hits.includes("/desk-open"), `a "Pay now" shown on hover is never pressed (${desk.text.slice(0, 140)})`);

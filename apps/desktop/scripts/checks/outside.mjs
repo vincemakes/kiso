@@ -13,7 +13,7 @@ import { Lease } from "../../dist/browser/lease.js";
 
 /** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
 function liveTab(page, lease) {
-	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0 };
+	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0, use: { calls: 0, at: 0 } };
 	liven(real, "w1", () => undefined);
 	return { real, tab: { ...real, page } };
 }
@@ -552,4 +552,28 @@ test("the address a site's words are marked with is its origin outside the marks
 	assert.match(lines[1], /^<<page [0-9a-f]{6}>>$/);
 	assert.equal(lines[2], url);
 	assert.deepEqual(lines.slice(3, -1), ["x"]);
+});
+
+test("a card is judged where the act will click only on a page the model holds with nothing running: in view, the mouse there; else nothing is touched", async () => {
+	const sent = [];
+	const facts = { form: null, submits: false, words: "Oak chair | Add to cart", field: false, search: false, filled: "", sends: "", card: false };
+	// the target's centre, once in view, is (300, 40); STAKES answers with `facts`
+	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method, params) => (sent.push([method, params]), { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: params?.functionDeclaration?.includes("closest") ? facts : [300, 40] } } }[method]) } };
+	const step = { act: "click", target: "e5" };
+	const card = async (holder, calls) => {
+		sent.length = 0;
+		const { tab } = liveTab(page, { holder, take: () => undefined });
+		tab.use.calls = calls;
+		const judged = await outsideCall(tab, { op: "judge", page: "t1", act: true, step });
+		return { judged, methods: sent.map(([m, p]) => (m === "Input.dispatchMouseEvent" ? `${m} ${p.type} ${p.x} ${p.y}` : m === "Runtime.callFunctionOn" && p.functionDeclaration.includes("closest") ? `STAKES ${p.arguments?.[0]?.value ?? "-"}` : m)) };
+	};
+	const idle = await card("agent", 0);
+	assert.equal(idle.judged.ask, true, "what the hover shows under the point is on the card");
+	const order = ["DOM.scrollIntoViewIfNeeded", "Input.dispatchMouseEvent mouseMoved 300 40", "STAKES 300 40"].map((m) => idle.methods.indexOf(m));
+	assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), idle.methods.join(", "));
+	for (const [holder, calls, why] of [["human", 0, "the person holds the page"], ["agent", 1, "a call runs or waits on it"]]) {
+		const { methods } = await card(holder, calls);
+		assert.ok(!methods.includes("DOM.scrollIntoViewIfNeeded") && !methods.some((m) => m.startsWith("Input.")), `${why}: nothing reaches the page (${methods.join(", ")})`);
+		assert.ok(methods.includes("STAKES -"), `${why}: all its words are judged`);
+	}
 });
