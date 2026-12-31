@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import type { ArtifactRef } from "../../shared/frames.js";
 import { clock, fmt, t } from "../i18n/index.js";
 import { isPhone, onPhone } from "../state/phone.js";
+import { inIphoneApp, openIphoneViewer } from "../state/in-app.js";
 import { useOpenArtifact } from "./Lightbox.js";
 import { fetchFile } from "../state/api.js";
 import type { Step } from "../state/model.js";
@@ -196,12 +197,17 @@ const tall = (e: SyntheticEvent): void => {
 	m.dataset["tall"] = String(m.tagName === "VIDEO" ? m.videoHeight > m.videoWidth : m.naturalHeight > m.naturalWidth);
 };
 
+const PLAY = <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="rgba(17,17,19,.6)" /><path d="M9.5 7.5 17 12l-7.5 4.5z" fill="#fff" /></svg>;
+
 /** A video shows its frame, one play mark and its length until it is pressed; then it plays in place with the browser's controls. */
 function Media({ focus, near }: { readonly focus: string; readonly near: boolean }): ReactNode {
 	const [gone, setGone] = useState(false);
 	const [on, setOn] = useState(false);
-	const got = usePreview(useContext(KeyContext), focus, near || on), { why } = got, url = near || on ? got.url : null;
+	const key = useContext(KeyContext), viewer = inIphoneApp() && !/\.(mp3|wav|m4a|ogg|flac)$/i.test(focus);
+	const got = usePreview(key, focus, !viewer && (near || on)), { why } = got, url = near || on ? got.url : null;
 	const [length, setLength] = useState("");
+	// in Kiso for iPhone a video plays in the app's own viewer
+	if (viewer) return <button className="pl-vid" data-placed={focus} data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={() => void openIphoneViewer(key, focus, [["video", t.modePreview]])}><span className="pl-video" /><span className="pl-play">{PLAY}</span></button>;
 	if (gone || why !== null) return <span className="pl-media gone" data-placed={focus}>{t.imageGone}</span>;
 	if (/\.(mp3|wav|m4a|ogg|flac)$/i.test(focus)) return url === null ? <span className="pl-audio" /> : <audio className="pl-audio" data-placed={focus} src={url} controls preload="metadata" onError={() => setGone(true)} />;
 	return (
@@ -209,7 +215,7 @@ function Media({ focus, near }: { readonly focus: string; readonly near: boolean
 			{url === null ? <span className="pl-video" /> : <video className="pl-video" src={`${url}#t=0.001`} controls={on} preload="metadata" onError={() => setGone(true)} onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(clock(e.currentTarget.duration * 1000))} />}
 			{on || url === null ? null : (
 				<button className="pl-play" data-act="play" aria-label={fmt(t.playVideo, { name: focus.split("/").pop() ?? focus })} onClick={(e) => { const v = e.currentTarget.previousElementSibling as HTMLVideoElement; setOn(true); v.controls = true; void v.play(); v.focus(); }}>
-					<svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="rgba(17,17,19,.6)" /><path d="M9.5 7.5 17 12l-7.5 4.5z" fill="#fff" /></svg>
+					{PLAY}
 					{length === "" ? null : <span>{length}</span>}
 				</button>
 			)}

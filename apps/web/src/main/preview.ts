@@ -1,7 +1,11 @@
 import { appendFileSync, createReadStream, readFileSync, realpathSync, statSync } from "node:fs";
-import { createServer, request, type Server } from "node:http";
+import { randomBytes } from "node:crypto";
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { basename, dirname, extname, join, sep } from "node:path";
+import { Refusal, resolveInside } from "./files.js";
+import type { Space } from "./space.js";
+import type { ViewerReply } from "../shared/files.js";
 
 /**
  * Page previews. A page the model wrote is untrusted: it must reach neither the host (which can run commands) nor the folder's
@@ -85,7 +89,58 @@ export function answers(address: string): Promise<boolean> {
 	});
 }
 
+/** Serve `rel` of `root` (a path inside it, decoded): the refusals and ranges every preview has, the desktop's servers and a phone's
+ *  viewer alike. `quieted`: a thumbnail's page, its opening tags renamed. */
+function serveFile(req: IncomingMessage, res: ServerResponse, root: string, rel: string, headers: Readonly<Record<string, string>>, log: string | undefined, quieted: boolean): void {
+	const end = (status: number, why: string): void => {
+		if (log !== undefined) appendFileSync(log, `${req.method} ${req.url} ${status} ${why}\n`);
+		res.writeHead(status, headers);
+		res.end();
+	};
+	if (req.method !== "GET" && req.method !== "HEAD") return end(405, "GET and HEAD only");
+	if (rel.split("/").every((p) => p === "")) return end(404, "no listing");
+	const why = refusedName(rel);
+	if (why !== null) return end(403, why);
+	let real: string;
+	try {
+		real = realpathSync(join(root, rel));
+	} catch {
+		return end(404, "no such file");
+	}
+	// a link may lead out of the root, or into a dot-directory inside it
+	if (!real.startsWith(root + sep)) return end(403, "outside the root");
+	const inner = refusedName(real.slice(root.length + 1));
+	if (inner !== null) return end(403, inner);
+	const stat = statSync(real);
+	if (!stat.isFile()) return end(404, "no listing");
+	const type = TYPES[extname(real).toLowerCase()] ?? "application/octet-stream";
+	if (quieted && type.startsWith("text/html")) {
+		const body = quiet(readFileSync(real));
+		if (log !== undefined) appendFileSync(log, `${req.method} ${req.url} 200 served\n`);
+		res.writeHead(200, { ...headers, "content-type": type, "content-length": String(body.length) });
+		return void res.end(req.method === "HEAD" ? undefined : body);
+	}
+	// a range, for media (Safari plays video only by ranges)
+	const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+	const first = range === null ? 0 : range[1] === "" ? Math.max(0, stat.size - Number(range[2])) : Number(range[1]);
+	const last = range === null || range[2] === "" || range[1] === "" ? stat.size - 1 : Math.min(stat.size - 1, Number(range[2]));
+	if (log !== undefined) appendFileSync(log, `${req.method} ${req.url} ${range === null ? 200 : 206} served\n`);
+	res.writeHead(range === null ? 200 : 206, { ...headers, "content-type": type, "content-length": String(Math.max(0, last - first + 1)), "accept-ranges": "bytes", ...(range === null ? {} : { "content-range": `bytes ${first}-${last}/${stat.size}` }) });
+	if (req.method === "HEAD" || last < first) return void res.end();
+	createReadStream(real, { start: first, end: last }).pipe(res);
+}
+
+const VIEWED: Readonly<Record<string, ViewerReply["kind"]>> = { ".html": "page", ".htm": "page", ".pdf": "pdf", ".mp4": "video", ".mov": "video", ".m4v": "video" };
+
+/** A phone's viewer ticket (ADR-0074 § 9): one previewed folder, for the device session that asked, until ten minutes unused. */
+interface Ticket {
+	readonly root: string;
+	readonly owner: string;
+	at: number;
+}
+
 export class Previews {
+	readonly #tickets = new Map<string, Ticket>();
 	readonly #open = new Map<string, Preview>();
 	/** a file each request is written to, with its answer (the proofs read it) */
 	readonly #log: string | undefined;
@@ -103,6 +158,40 @@ export class Previews {
 		this.#touch(key, preview);
 		preview.users += 1;
 		return `http://${name}:${preview.port}/${encodeURIComponent(basename(entry))}`;
+	}
+
+	/** `POST /desk/device-viewer {key, path}` (phones.ts: a paired phone's session only): a ticket for the folder of `path`, a page, a
+	 *  PDF or a video inside the Work's folder, for the device session `owner` alone. */
+	ticket(space: Space | null, path: string, owner: string): { readonly status: number; readonly body: ViewerReply | { readonly error: string } } {
+		let entry: string;
+		try {
+			entry = resolveInside(realpathSync(space?.workspace ?? ""), path, true);
+		} catch (e) {
+			return { status: e instanceof Refusal ? e.status : 404, body: { error: e instanceof Refusal ? e.message : "no such file" } };
+		}
+		const kind = VIEWED[extname(entry).toLowerCase()];
+		if (kind === undefined || !statSync(entry).isFile()) return { status: 400, body: { error: "not a page, a PDF or a video" } };
+		const now = Date.now();
+		for (const [id, t] of this.#tickets) if (now - t.at > IDLE_MS) this.#tickets.delete(id);
+		const ticket = randomBytes(16).toString("base64url");
+		this.#tickets.set(ticket, { root: dirname(entry), owner, at: now });
+		return { status: 200, body: { ticket, name: basename(entry), kind } };
+	}
+
+	/** `GET /desk/viewer/<ticket>/<rel>`: a file of the ticket's folder, to the session it was made for; anything else is a plain 404. */
+	view(req: IncomingMessage, res: ServerResponse, pathname: string, owner: string | null): void {
+		const [id = "", ...rest] = pathname.slice("/desk/viewer/".length).split("/");
+		const t = this.#tickets.get(id);
+		const headers = { "x-content-type-options": "nosniff", "cache-control": "no-store", "referrer-policy": "no-referrer" };
+		let rel: string | null = null;
+		try {
+			rel = decodeURIComponent(rest.join("/"));
+		} catch {
+			// a plain 404 below
+		}
+		if (t === undefined || rel === null || t.owner !== owner || Date.now() - t.at > IDLE_MS) return void (res.writeHead(404, headers), res.end());
+		t.at = Date.now();
+		serveFile(req, res, t.root, rel, headers, this.#log, false);
 	}
 
 	/** A view of `url` closed; the last one closes its preview. */
@@ -139,49 +228,17 @@ export class Previews {
 		};
 		const server = createServer((req, res) => {
 			this.#touch(key, preview);
-			const end = (status: number, why: string): void => {
-				if (this.#log !== undefined) appendFileSync(this.#log, `${req.method} ${req.url} ${status} ${why}\n`);
-				res.writeHead(status, headers);
-				res.end();
-			};
-			if (req.headers.host !== `${name}:${preview.port}`) return end(403, "unknown Host");
-			if (req.method !== "GET" && req.method !== "HEAD") return end(405, "GET and HEAD only");
+			if (req.headers.host !== `${name}:${preview.port}`) {
+				if (this.#log !== undefined) appendFileSync(this.#log, `${req.method} ${req.url} 403 unknown Host\n`);
+				return void (res.writeHead(403, headers), res.end());
+			}
 			let rel: string;
 			try {
 				rel = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
 			} catch {
-				return end(400, "bad path");
+				return void (res.writeHead(400, headers), res.end());
 			}
-			if (rel.split("/").every((p) => p === "")) return end(404, "no listing");
-			const why = refusedName(rel);
-			if (why !== null) return end(403, why);
-			let real: string;
-			try {
-				real = realpathSync(join(root, rel));
-			} catch {
-				return end(404, "no such file");
-			}
-			// a link may lead out of the root, or into a dot-directory inside it
-			if (!real.startsWith(root + sep)) return end(403, "outside the root");
-			const inner = refusedName(real.slice(root.length + 1));
-			if (inner !== null) return end(403, inner);
-			const stat = statSync(real);
-			if (!stat.isFile()) return end(404, "no listing");
-			const type = TYPES[extname(real).toLowerCase()] ?? "application/octet-stream";
-			if (thumb && type.startsWith("text/html")) {
-				const body = quiet(readFileSync(real));
-				if (this.#log !== undefined) appendFileSync(this.#log, `${req.method} ${req.url} 200 served\n`);
-				res.writeHead(200, { ...headers, "content-type": type, "content-length": String(body.length) });
-				return void res.end(req.method === "HEAD" ? undefined : body);
-			}
-			// a range, for media (Safari plays video only by ranges)
-			const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
-			const first = range === null ? 0 : range[1] === "" ? Math.max(0, stat.size - Number(range[2])) : Number(range[1]);
-			const last = range === null || range[2] === "" || range[1] === "" ? stat.size - 1 : Math.min(stat.size - 1, Number(range[2]));
-			if (this.#log !== undefined) appendFileSync(this.#log, `${req.method} ${req.url} ${range === null ? 200 : 206} served\n`);
-			res.writeHead(range === null ? 200 : 206, { ...headers, "content-type": type, "content-length": String(Math.max(0, last - first + 1)), "accept-ranges": "bytes", ...(range === null ? {} : { "content-range": `bytes ${first}-${last}/${stat.size}` }) });
-			if (req.method === "HEAD" || last < first) return void res.end();
-			createReadStream(real, { start: first, end: last }).pipe(res);
+			serveFile(req, res, root, rel, headers, this.#log, thumb);
 		});
 		const preview: Preview = { root, name, server, port: 0, timer: null, users: 0 };
 		await new Promise<void>((resolve, reject) => {

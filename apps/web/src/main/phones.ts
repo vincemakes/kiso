@@ -6,6 +6,7 @@ import type { ApprovalRequest } from "@vincemakes/kiso-runtime";
 import { readWeb, updateWeb, webFile, type Auth } from "./auth.js";
 import { Refusal } from "./files.js";
 import type { Answered, Notice } from "./approvals.js";
+import type { Previews } from "./preview.js";
 import type { Space } from "./space.js";
 import type { Device } from "../shared/devices.js";
 
@@ -164,10 +165,11 @@ export class Phones {
 	}
 
 	/** `/desk/device-answer` and `/desk/device-notices`, for a device session only. */
-	async desk(path: string, body: Record<string, unknown>, session: string, spaceFor: (key: string) => Space | null): Promise<PhoneAnswer> {
+	async desk(path: string, body: Record<string, unknown>, session: string, spaceFor: (key: string | null) => Space | null, previews: Previews): Promise<PhoneAnswer> {
 		const row = this.rows().find((p) => p.id === this.#auth.phoneOf(session));
 		if (row === undefined) return unknown;
 		if (path === "/desk/device-notices") return await this.#change(row.id, { approval: body["approval"] !== false, done: body["done"] !== false }), { status: 200, body: { ok: true } };
+		if (path === "/desk/device-viewer") return previews.ticket(spaceFor(typeof body["key"] === "string" ? body["key"] : null), String(body["path"] ?? ""), session);
 		if (path !== "/desk/device-answer") return { status: 404, body: {} };
 		const space = typeof body["key"] === "string" ? spaceFor(body["key"]) : null, sessionId = typeof body["session"] === "string" ? body["session"] : "", decision = body["decision"];
 		if (space === null || typeof decision !== "string" || (body["verdict"] !== "deny" && body["verdict"] !== "allow")) return { status: 400, body: { error: "bad_request" } };

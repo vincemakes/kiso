@@ -5,6 +5,7 @@ import { Markdown } from "../stream/Answer.js";
 import { useImageSrc, usePreview } from "../stream/Artifacts.js";
 import { FileIcon } from "../stream/links.js";
 import { here } from "./Preview.js";
+import { inIphoneApp } from "../state/in-app.js";
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const BINARY = /\.(pdf|mp4|webm|mov|mp3|wav)$/i;
@@ -60,7 +61,7 @@ export function Thumbnail({ path, wkey, writes, frame }: { readonly path: string
 		<div className="thumb" ref={ref} aria-hidden="true" inert>
 			<FileIcon path={logged ? "image.png" : path} />
 			{image && src && !gone ? <img src={src} alt="" onError={() => setGone(true)} /> : null}
-			{page && frame && reply?.text !== undefined && here() ? <FilePage key={writes} wkey={wkey} path={path} /> : null}
+			{page && frame && reply?.text !== undefined && here() && !inIphoneApp() ? <FilePage key={writes} wkey={wkey} path={path} /> : null}
 			{text === undefined ? null : /\.(md|markdown)$/i.test(path) ? (
 				<div className="ans tdoc">
 					<Markdown text={text.slice(0, 600)} />

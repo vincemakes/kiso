@@ -12,6 +12,7 @@ import { useImageSrc, usePreview } from "../stream/Artifacts.js";
 import { ChangeView } from "./Changes.js";
 import { OpenIn } from "./OpenIn.js";
 import { coloured } from "./tokens.js";
+import { inIphoneApp, onIphoneViewed, openIphoneViewer } from "../state/in-app.js";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "pdf"], [/\.(mp4|webm|mov)$/i, "video"], [/\.(mp3|wav)$/i, "audio"]];
@@ -57,7 +58,9 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, le
 	const writes = writesOf(state, root, path);
 	const picture = mode === "image" && !path.startsWith("log:");
 	const reads = modes.includes("source") || picture;
-	const preview = usePreview(wkey, path, served !== undefined && mode !== "source" && mode !== "changes");
+	// in Kiso for iPhone a page, a PDF or a video opens in the app's own viewer, never on this page or at the computer's address
+	const viewer = inIphoneApp() && served !== undefined && served !== "audio" && mode !== "source" && mode !== "changes";
+	const preview = usePreview(wkey, path, !viewer && served !== undefined && mode !== "source" && mode !== "changes");
 	const logged = useImageSrc(path.startsWith("log:") ? path : "");
 	const src = picture ? (file.reply?.dataUrl ?? null) : logged;
 	useEffect(() => {
@@ -117,6 +120,7 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, le
 			{file.why !== null ? <div className="empty">{fmt(t.refused, { why: file.why })}</div> : null}
 			{anew !== undefined && mode === "page" ? <div className="pnote anew" data-kind="anew">{t.fileAnew}</div> : null}
 			{preview.why !== null ? <div className="empty">{fmt(t.previewFailed, { why: preview.why })}</div> : null}
+			{viewer ? <InViewer wkey={wkey} path={path} modes={modes.map((m) => [m, LABEL[m] || t.modePreview] as const)} onMode={onMode} /> : null}
 			{mode === "changes" && change !== null ? <ChangeView c={change} /> : null}
 			{mode === "rendered" && r?.text !== undefined ? (
 				<div className="ans mdprev">
@@ -135,6 +139,20 @@ export function Open({ anew, state, wkey, root, path, chosen, onMode, onShow, le
 			{r?.kind === "binary" && reads ? <div className="empty">{t.binaryFile.replace("{size}", `${r.size} B`)}</div> : null}
 			{r?.kind === "toolarge" && reads ? <div className="empty">{t.tooLarge.replace("{size}", `${r.size} B`)}</div> : null}
 			{r?.truncated === true && mode === "source" ? <div className="pnote">{t.cutText}</div> : null}
+		</div>
+	);
+}
+
+/** In Kiso for iPhone: the item opens in the app's viewer at once, and again on Open; Code or Changes there come back to this panel. */
+function InViewer({ wkey, path, modes, onMode }: { readonly wkey: string | null; readonly path: string; readonly modes: readonly (readonly [string, string])[]; readonly onMode: (m: Mode) => void }): ReactNode {
+	const [why, setWhy] = useState<string | null>(null);
+	const open = (): void => void openIphoneViewer(wkey, path, modes).then(setWhy);
+	// "again": its ticket ended (a restart, ten minutes unused), so a fresh one
+	useEffect(() => (open(), onIphoneViewed((m) => (m === "again" ? open() : onMode(m as Mode)))), [path]);
+	return (
+		<div className="pnote" data-kind="in-viewer">
+			{why === null ? fmt(t.side.viewer, { name: path.split("/").pop() ?? path }) : fmt(t.previewFailed, { why })}{" "}
+			<button className="btn" onClick={open} data-act="open-viewer">{t.side.viewerOpen}</button>
 		</div>
 	);
 }

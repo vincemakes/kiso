@@ -48,3 +48,10 @@ export interface DirsReply {
 	readonly dirs: readonly { readonly name: string; readonly outside?: true }[];
 	readonly more: number;
 }
+
+/** `POST /desk/device-viewer {key, path}` (Kiso for iPhone only): the ticket its viewer reads the file's folder with, `GET /desk/viewer/<ticket>/<rel>`. */
+export interface ViewerReply {
+	readonly ticket: string;
+	readonly name: string;
+	readonly kind: "page" | "pdf" | "video";
+}

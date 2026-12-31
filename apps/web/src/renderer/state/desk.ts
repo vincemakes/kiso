@@ -1,4 +1,4 @@
-import type { DirsReply } from "../../shared/files.js";
+import type { DirsReply, ViewerReply } from "../../shared/files.js";
 import type { ContextParts, ModelOpReply, SettingsPatch, SettingsReply } from "../../shared/settings.js";
 import type { DiffReply, GitReply, PrRow } from "../../shared/git.js";
 import type { MemoryReply } from "../../shared/memory.js";
@@ -30,6 +30,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 	return answer as T;
 }
 
+/** Kiso for iPhone only: a ticket its own viewer reads a page, a PDF or a video with (ADR-0074 § 9). */
+export const askViewer = (key: string | null, path: string): Promise<ViewerReply> => call("/desk/device-viewer", { key, path });
 /** One folder of the folder browser (root null: the home folder). */
 export const fetchDirs = (root: string | null, path: string): Promise<DirsReply> => call(`/desk/dirs?${new URLSearchParams({ ...(root === null ? {} : { root }), path }).toString()}`);
 

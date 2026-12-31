@@ -1,0 +1,34 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { onIphoneViewed, openIphoneViewer } from "../apps/web/src/renderer/state/in-app.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const app = (sent: unknown[]): void => vi.stubGlobal("window", { webkit: { messageHandlers: { kiso: { postMessage: (m: unknown) => sent.push(m) } } } });
+
+describe("a page, a PDF or a video in Kiso for iPhone opens in the app's own viewer (ADR-0066 § 4, amended)", () => {
+	it("asks the phone's own door for a ticket and hands the app that alone, never an address on the computer", async () => {
+		const sent: unknown[] = [], asked: [string, RequestInit | undefined][] = [];
+		app(sent);
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (asked.push([url, init]), new Response(JSON.stringify({ ticket: "t".repeat(22), name: "report.html", kind: "page" }))));
+		expect(await openIphoneViewer("k1", "out/report.html", [["page", "Preview"], ["source", "Code"]])).toBeNull();
+		expect(asked.map(([u, i]) => [u, i?.method, JSON.parse(String(i?.body))])).toEqual([["/desk/device-viewer", "POST", { key: "k1", path: "out/report.html" }]]);
+		expect(sent).toEqual([{ open: "preview", ticket: "t".repeat(22), name: "report.html", kind: "page", modes: [["page", "Preview"], ["source", "Code"]] }]);
+	});
+	it("says in words why not when the computer refuses, and sends the app nothing", async () => {
+		const sent: unknown[] = [];
+		app(sent);
+		vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ message: "not a page, a PDF or a video" }), { status: 400 }));
+		expect(await openIphoneViewer(null, "notes.md", [])).toMatch(/./);
+		expect(sent).toEqual([]);
+	});
+	it("hears the mode the person chose in the viewer, until it stops listening", () => {
+		const target = new EventTarget(), heard: string[] = [];
+		vi.stubGlobal("addEventListener", target.addEventListener.bind(target));
+		vi.stubGlobal("removeEventListener", target.removeEventListener.bind(target));
+		const stop = onIphoneViewed((m) => heard.push(m));
+		target.dispatchEvent(new CustomEvent("kiso-viewed", { detail: "source" }));
+		stop();
+		target.dispatchEvent(new CustomEvent("kiso-viewed", { detail: "changes" }));
+		expect(heard).toEqual(["source"]);
+	});
+});

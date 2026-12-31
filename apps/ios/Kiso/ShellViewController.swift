@@ -10,6 +10,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	private var web: WKWebView!
 	private let down = DownView()
 	private var signedInAt: Date?
+	private var cookie: HTTPCookie?
 	private var retriedSignIn = false
 	private var downloads: [ObjectIdentifier: URL] = [:]
 
@@ -79,6 +80,7 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	private func signIn(_ computer: Computer) async throws {
 		let cookie = try await Phone.shared.signIn(computer)
 		await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+		self.cookie = cookie
 		signedInAt = Date()
 	}
 
@@ -194,11 +196,26 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
 	// MARK: what the page may ask of the app
 
-	/// `window.webkit.messageHandlers.kiso.postMessage({ open: "settings" })`; nothing else is read.
+	/// `window.webkit.messageHandlers.kiso.postMessage({ open: "settings" })`, or `{ open: "preview", … }`; nothing else is read.
 	func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
 		guard Navigation.decide(message.frameInfo.request.url, origin: origin, mainFrame: true, tapped: false) == .allow,
-		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any], body["open"] as? String == "settings" else { return }
-		openSettings()
+		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
+		if body["open"] as? String == "settings" { openSettings() }
+		if body["open"] as? String == "preview" { view(body) }
+	}
+
+	/// `{ open: "preview", ticket, name, kind, modes }` (ADR-0074 § 9): the item in the app's own viewer, which alone reads its files, with
+	/// this phone's session; the mode chosen there to leave it goes back to the page as a `kiso-viewed` event.
+	private func view(_ body: [String: Any]) {
+		guard let ticket = body["ticket"] as? String, ticket.count == 22, let name = body["name"] as? String, let kind = body["kind"] as? String,
+		      ["page", "pdf", "video"].contains(kind), let origin, let cookie, presentedViewController == nil else { return }
+		let modes = (body["modes"] as? [[String]] ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
+		let item = ViewerViewController.Item(ticket: ticket, name: name, kind: kind, modes: modes.isEmpty ? [(kind, name)] : modes)
+		let host = Phone.shared.host
+		present(ViewerViewController(item, fetch: { rel in try await host.viewerFile(origin: origin, cookie: cookie, ticket: ticket, rel: rel) }) { [weak self] mode in
+			let quoted = String(data: (try? JSONEncoder().encode(mode)) ?? Data(), encoding: .utf8) ?? "\"\""
+			self?.web.evaluateJavaScript("dispatchEvent(new CustomEvent('kiso-viewed', { detail: \(quoted) }))")
+		}, animated: true)
 	}
 }
 

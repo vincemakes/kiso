@@ -89,6 +89,31 @@ another port and refuses any `Host` but its own, and the proxy points at kiso's
 port alone, so they were not reachable to begin with. The door that opens one
 is refused too, and the page served there may frame nothing.
 
+**Amended 2026-12-31: a paired phone sees previews, in Kiso for iPhone's own
+viewer, never on kiso's origin** (the owner agreed with the design of the
+phone's preview viewer). A page, a PDF or a video the model made opened blank on
+a phone: its preview server is on this computer's loopback address. Now, in the
+app only, the panel asks `POST /desk/device-viewer {key, path}`, which answers
+a paired phone's device session alone (`phones.ts`), for a page, a PDF or a
+video inside the Work's folder, with a ticket: 128 random bits, bound to that
+session and that file's folder, gone after ten minutes unused or a restart.
+The app reads the folder's files with it, `GET /desk/viewer/<ticket>/<rel>`,
+which serves them with the previews' own refusals (dot-files, `node_modules`,
+key-like names, a link out of the folder), ranges and no redirects, and answers
+anything else with a plain 404 (`preview.ts`, one serving function for both).
+
+The page is drawn in a web view of its own: its own non-persistent store, no
+message handler, no windows, no downloads, at `kiso-view://file/<name>` from a
+scheme handler, with the previews' sandbox. It may load its own files and
+anything on https; a tapped https link opens in Safari; everything else is
+cancelled. Proven in the app's own WKWebView (`ViewerTests`): a page there that
+fetches, loads an image, posts a form and navigates to the computer's address
+sends no kiso cookie and never navigates there, and its store stays empty; the
+same page on the computer's own origin sends the cookie, and a viewer without
+the rule lets its form and navigation through. A PDF is drawn by PDFKit and a
+video plays from a file of its own in the caches, deleted when the viewer
+closes. Pictures, text, code and changes stay on the page.
+
 ## 5. Not built, on purpose
 
 - A listener on any other address, or an option for one.

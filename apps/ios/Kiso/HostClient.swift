@@ -111,6 +111,22 @@ final class HostClient {
 	}
 
 	/// Best effort: the phone forgets the computer whatever the answer.
+	/// One file of a viewer ticket's folder (`GET /desk/viewer/<ticket>/<rel>`, ADR-0074 § 9): its bytes, status and type.
+	func viewerFile(origin: URL, cookie: HTTPCookie, ticket: String, rel: String) async throws -> (Data, Int, String) {
+		let escaped = rel.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? "" }
+		let base = origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+		guard let url = URL(string: "\(base)/desk/viewer/\(ticket)/\(escaped.joined(separator: "/"))") else { throw HostError.badAnswer }
+		var request = URLRequest(url: url)
+		request.setValue("\(cookie.name)=\(cookie.value)", forHTTPHeaderField: "cookie")
+		do {
+			let (data, response) = try await session.data(for: request)
+			guard let http = response as? HTTPURLResponse else { throw HostError.badAnswer }
+			return (data, http.statusCode, http.value(forHTTPHeaderField: "content-type") ?? "application/octet-stream")
+		} catch let error as URLError {
+			throw error.code == .cancelled ? error : HostError.unreachable
+		}
+	}
+
 	func revoke(origin: URL, deviceId: String, deviceSecret: String) async {
 		_ = try? await post(origin, "auth/device-revoke", ["deviceId": deviceId, "deviceSecret": deviceSecret])
 	}
