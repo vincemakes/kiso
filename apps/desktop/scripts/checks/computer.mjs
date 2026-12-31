@@ -581,11 +581,13 @@ expect(ContextMenu.ours(conversation: "c1") == [41] && ContextMenu.ours(conversa
 expect(ContextMenu.cancel(43) && ContextMenu.ours(conversation: nil).count == 2, "an app we asked nothing of: its menu is not touched")
 
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
+// judged by the reads, not by a clock: a loaded runner stretches each 50 ms sleep (Desktop, cb84c206: 3 of them past 0.5 s)
 var reads = 0
+expect(Helper.launched({ reads += 1; return reads > 3 }, within: 30) && reads == 4, "an app that finishes launching is waited for")
+reads = 0
+expect(Helper.launched({ reads += 1; Thread.sleep(forTimeInterval: 0.2); return reads > 3 }, within: 30) && reads == 4, "and still when every read of it is slow")
 t = Date()
-expect(Helper.launched({ reads += 1; return reads > 3 }, within: 1) && Date().timeIntervalSince(t) < 0.5, "an app that finishes launching is waited for")
-t = Date()
-expect(!Helper.launched({ false }, within: 0.2) && Date().timeIntervalSince(t) < 0.4, "one that does not finish in time is not waited for longer")
+expect(!Helper.launched({ false }, within: 0.2) && Date().timeIntervalSince(t) >= 0.2 && Date().timeIntervalSince(t) < 5, "one that does not finish in time is not waited for longer")
 
 // set refuses what type and press refuse
 expect(Act.setRefusal(Fields(role: "AXTextField", subrole: "", name: "Code", value: "\\u{2022}\\u{2022}\\u{2022}", enabled: true), replaceWhole: true) == "password_field", "set refuses a field that shows a run of mask characters")
@@ -605,7 +607,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 87 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 88 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
