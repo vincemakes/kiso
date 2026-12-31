@@ -338,11 +338,13 @@ A card, security-code, one-time-code or password field is also known by its labe
 
 **The yes is bound** to the host, the page's path, the target, its words, its form's method and the host it sends to, and its row:
 the nearest list item, table row, article or row role, else the nearest box with more words than the target's own while that is
-short (300 characters). The row leaves out what moves with time (`time`, `[role=timer]`, h:mm, a number and its unit, in English and
-in Chinese), never plain digits, so "Invoice 12" becoming "Invoice 13" is refused while a countdown beside "Place bid" is not. A count
-that moves (3 watching) may still ask twice: the cheaper mistake.
+short (300 characters). The row leaves out a running time: a `time` or `[role=timer]` with words, h:mm, and seconds, minutes and
+hours in English and in Chinese. Never days, months or years, nor plain digits: "Invoice 12" becoming "Invoice 13", or the February
+bill in the January bill's place, is refused, while a countdown beside "Place bid" is not. A count that moves (3 watching) may still
+ask twice: the cheaper mistake.
 
-**Where a click lands.** A target's centre is its first box with a size; a control of no size is used on its label. A frame under
+**Where a click lands.** A target is still only where three reads agree, over gaps of 100 and 70 ms: two reads a turn apart stand
+at the same place on what bounces evenly. A target's centre is its first box with a size; a control of no size is used on its label. A frame under
 the point is no hit, and in a label a link or a button under the point is no part of the control: both are refused as covered.
 
 **Never sent.** A site that asks for a client certificate gets none: on the model's pages, on the person's site tabs, and where no page

@@ -41,9 +41,9 @@ export interface Facts {
 const CARD = /\bcc-|cvc|cvv|card.?num|security.?code/i;
 export const SECRET = new RegExp(`password|one.?time.?code|${CARD.source}`, "i");
 
-/** what a row says of time, which moves between the card and the yes: a clock (h:mm), a number and its unit, in English and in Chinese;
- *  never plain digits, which tell one invoice from another */
-const TIMES = /\b\d+(?::\d\d)+\b|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|months?|years?)\b|\d+\s*(?:\u79d2|\u5206\u949f|\u5206|\u5c0f\u65f6|\u5929|\u5468|\u4e2a\u6708|\u6708|\u5e74)/gi;
+/** what a row says of a running time, which moves between the card and the yes: a clock (h:mm), seconds, minutes and hours, in
+ *  English and in Chinese. Never days, months or years, nor plain digits: they tell one bill, plan or invoice from another. */
+const TIMES = /\b\d+(?::\d\d)+\b|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/gi;
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
@@ -75,7 +75,7 @@ export const STAKES = `function (point) {
 	let row = this.closest?.("li, tr, article, [role=row], [role=listitem], [role=option]") ?? null;
 	for (let p = this.parentElement; row === null && p !== null; p = p.parentElement) if ((p.textContent ?? "").trim().length > own.length) row = (p.textContent ?? "").trim().length <= 300 ? p : undefined;
 	let said = row?.textContent ?? "";
-	for (const t of row ? row.querySelectorAll("time, [role=timer]") : []) said = said.split(t.textContent).join(" ");
+	for (const t of row ? row.querySelectorAll("time, [role=timer]") : []) if (t.textContent.trim() !== "") said = said.split(t.textContent).join(" ");
 	return { form: form === null ? null : { method: String(method).toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))), row: said.replace(times, " ").replace(/\\s+/g, " ").trim().slice(0, 200), pointed: hit !== null && this.contains(hit), choice: /^(radio|checkbox)$/i.test(el.type ?? "") || /^(radio|checkbox|switch|menuitemradio|menuitemcheckbox)$/.test(at(el, "role") ?? "") };
 }`;
 /** A key with no target goes to what has the focus, through open shadow roots; in a frame, or inside a custom element whose shadow
