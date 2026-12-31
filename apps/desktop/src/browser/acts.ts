@@ -117,19 +117,21 @@ export async function mouseBack(page: WebContents, was: { readonly x: number; re
 	else mouseAt.set(page, was);
 }
 
-/** a target is still once its centre stands where it stood STILL_MS before; it is waited for up to STILL_FOR_MS */
+/** a target is still once its centre stands where it stood over the last two gaps, STILL_MS and then a shorter one: one gap alone
+ *  passes what bounces evenly (two reads a turn apart stand at the same place); it is waited for up to STILL_FOR_MS */
 const [STILL_MS, STILL_FOR_MS] = [100, 1_000];
 
 /** Where the target is once it stands still, and `moving` when it did not within STILL_FOR_MS; with `usable`, also until it is shown and
  *  nothing covers it, for that long. Read from main, between two reads: a page in a tab behind others has no animation frames. */
 async function placed(page: WebContents, node: number, usable = false): Promise<(Where & { readonly moving: boolean }) | undefined> {
 	const end = Date.now() + STILL_FOR_MS;
-	for (let last: Where | undefined; ; ) {
+	const same = (a: Where | undefined, b: Where | undefined): boolean => a !== undefined && b !== undefined && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
+	for (let last: Where | undefined, before: Where | undefined, gap = 0; ; gap++) {
 		const now = await on<Where>(page, node, STATE);
-		const still = now !== undefined && last !== undefined && Math.abs(now.x - last.x) < 1 && Math.abs(now.y - last.y) < 1;
+		const still = same(now, last) && same(last, before);
 		if (now === undefined || (still && (!usable || (now.shown && now.on))) || Date.now() >= end) return now && { ...now, moving: !still && last !== undefined };
-		last = now;
-		await pause(STILL_MS);
+		[before, last] = [last, now];
+		await pause(gap % 2 === 0 ? STILL_MS : STILL_MS * 0.7);
 	}
 }
 const SELECT = `function () { this.focus(); if (this.select) this.select(); else { const r = document.createRange(); r.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(r); } }`;
