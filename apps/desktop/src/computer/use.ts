@@ -197,7 +197,7 @@ export class ComputerUse {
 		const { ask, never } = risk(given, row, page.ours, button, sheet(page, pressed), page.foreign);
 		if (never !== undefined) return { never };
 		const why = ask ?? (tier === "manual" ? "every step is asked in Manual" : undefined);
-		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : typeof input["item"] === "string" ? input["item"] : row?.label;
+		const name = action === "menu" ? (input["path"] as string[]).join(" > ") : typeof input["item"] === "string" ? [input["button"] === "right" ? undefined : row?.label, input["item"]].filter(Boolean).join(" > ") : row?.label;
 		const seal = JSON.stringify([page.bundle, input["page"], input["snapshot"], given["target"], name, input["key"], ...["button", "count", "x", "y", 'from', "to"].map((f) => input[f])]);
 		// the card's marks: a control's frame (window points), a point (the picture's pixels), a drag's two ends
 		const mark = (v: unknown): NonNullable<ComputerNamed["ends"]>[number] | undefined => ((r) => (r?.frame !== undefined ? { frame: r.frame } : typeof v === "object" && v !== null ? { at: [Number((v as { x: unknown }).x), Number((v as { y: unknown }).y)] as const } : undefined))(page.rows.find((r) => `e${r.element_index}` === v));

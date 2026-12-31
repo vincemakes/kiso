@@ -16,8 +16,13 @@ const WHY: Readonly<Record<string, string>> = { person_active: "the person is us
  *  area of a page (it is not a leaf after the write), not a plain field */
 const CAUSE: Readonly<Record<string, string>> = { not_a_leaf_after_write: "The text is in the field, but the field turned out to be an editable area of the page, not a plain text field: anything in it that was not shown was replaced, and the page was not told of the change, so it may not keep it. Kiso does not repeat it: look before you act again." };
 
+/** The helper's words when a menu stands that it could not close (Menu.swift, `stands`). */
+const STANDS = "A menu stands open in this app and Kiso Computer Use cannot close it: stop, and ask the person to press Escape.";
+
 /** The helper's answer in words: done, nothing done (and why), or perhaps done, which Kiso never sends again. */
 export function said(a: Answer): BrowserReply {
+	// a menu stands that Kiso could not close: said whatever else is (the helper's own sentence)
+	if (a["menu_closed"] === false) { const r = said({ ...a, menu_closed: undefined }); return { ...r, text: `${r.text} ${STANDS}` }; }
 	const effect = a["effect"] !== undefined ? ` (${String(a["effect"])})` : "";
 	if (a.ok && a["effect"] === "menu_read") return { text: `${a["why"] === "person_active" ? "The person is using the Mac now; try again shortly. " : ""}The menu was read and closed; nothing was chosen. Click again with \`item\`.` };
 	// an event posted to the app (E3): it went, and only the next look shows whether it took
