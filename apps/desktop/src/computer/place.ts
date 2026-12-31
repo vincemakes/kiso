@@ -21,8 +21,20 @@ export function caller<L extends Line>(first: L, connect: () => Promise<L>, slee
 	return { call, now: () => link };
 }
 export type Permissions = { ok?: unknown; accessibility?: unknown; screenRecording?: unknown };
-/** System Settings as the helper sees it, with no permission: its window, how many it has (a sheet is one more), macOS asking. */
-export type Settings = { down?: boolean; ok: boolean; window?: Rect | null; windows?: number; password?: boolean };
+/** System Settings as the helper sees it, with no permission: its window, how many it has (a sheet is one more), macOS asking, and
+ *  `over`: the windows of what it works through, by bundle id and layer (no titles). */
+export type Over = Rect & { by: string; layer: number };
+export type Settings = { down?: boolean; ok: boolean; window?: Rect | null; windows?: number; password?: boolean; over?: Over[] };
+/** Settings' Privacy & Security page (its sheets and pop-up menus), the chooser behind +, and macOS's question (27.3, read 2026-12-31). */
+export const EXTENSION = "com.apple.settings.PrivacySecurity.extension", CHOOSER = "com.apple.appkit.xpc.openAndSavePanelService", ASKING = "com.apple.accessibility.universalAccessAuthWarn";
+/** macOS's question on screen, where it stands; null when none. */
+export const questionOf = (s: Settings): [number, number, number, number] | null => ((q) => (q ? [q.x, q.y, q.width, q.height] : null))(s.over?.find((w) => w.by === ASKING));
+/** What stands over Settings' page: the chooser, a pop-up menu, and how many windows the page's extension has at the windows' layer. */
+export type Seen = { chooser: boolean; menu: boolean; windows: number };
+export const seenOf = (s: Settings): Seen => {
+	const o = s.over ?? [];
+	return { chooser: o.some((w) => w.by === CHOOSER), menu: o.some((w) => w.by === EXTENSION && w.layer > 0), windows: o.filter((w) => w.by === EXTENSION && w.layer === 0).length };
+};
 export type Step = "accessibility" | "screenRecording" | "done";
 
 /** The first permission still off. */
@@ -47,8 +59,8 @@ export function cardWords(mode: "first" | "updated" | "closed", n: number): [str
 	if (mode === "closed") return ["System Settings was closed", "Kiso still needs your permission.\nContinue opens it where you left off."];
 	return mode === "updated" ? ["Kiso was updated", `macOS asks you to allow it again: ${many(n)}`] : ["Let Kiso use your apps", `macOS asks you to allow ${many(n)}`];
 }
-/** Kiso Computer Use's part (its `guide` call, Guide.swift): Settings' window title, the first picture, an ask, macOS's question on screen. */
-export type GuideState = { ok?: boolean; page?: string | null; picture?: string | null; asked?: boolean; question?: [number, number, number, number] | null };
+/** Kiso Computer Use's part (its `guide` call, Guide.swift): Settings' main window's title, the first picture, an ask. */
+export type GuideState = { ok?: boolean; page?: string | null; picture?: string | null; asked?: boolean };
 /** Settings' page by its title, in the Mac's language: a title seen just after the guide opened a page is that page's, and any
  *  other is another page. No English word is matched: a Chinese Mac shows its titles in Chinese. null with no title. */
 export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}): Step | "other" | null =>
@@ -73,13 +85,15 @@ export const eraOf = (version: string): Era => {
 export const NAME = "Kiso Computer Use";
 const ME = NAME;
 const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
+// the owner's words for 27.3 (2026-12-31): no Touch ID came for Screen Recording on the mini, macOS's Quit & Reopen did
+const REOPEN = "If macOS asks, click Quit\u00a0&\u00a0Reopen";
 const QUESTION = "In macOS's question, click Open System Settings, not Deny";
 export type Steps = { page: string; steps: readonly string[]; note?: string };
 /** The steps, as macOS names its buttons (English only, as the owner ruled), and where a button could be missed, where it is. */
 export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
 	// asked, macOS shows its own question first and keeps it until answered (27.3, measured), and the row is in the list even after
 	// a Deny (measured). Its button names are Apple's as shown on 15 and later, not yet seen on a Mac of ours
-	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: [QUESTION, ...SWITCH] };
+	if (p === "screenRecording") return { page: "Screen & System Audio Recording", steps: era === "override" ? [QUESTION, SWITCH[0] as string, REOPEN] : [QUESTION, ...SWITCH] };
 	// up to 26 the ask is macOS's own question, which puts the row in the list (reported, not tried by us); 27.0 to 27.2 is not asked
 	if (era === "list") return { page: "Accessibility", steps: [QUESTION, ...SWITCH] };
 	if (era === "control") return { page: "Device Control and Data Access", steps: ["Click + below the list", `Find ${ME} in Applications in the window that opens`, "Use Touch ID or your password"] };
@@ -87,7 +101,7 @@ export function stepsFor(p: Exclude<Step, "done">, era: Era): Steps {
 	// after one ask, + went straight to the chooser), so the step holds either way. A drag into the chooser is not promised until seen
 	return {
 		page: "System & App Protection Override",
-		steps: ["Click + below the list", `Choose ${ME}, or find it in Applications in the window that opens`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
+		steps: ["Click + below the list", `Choose ${ME} in Applications, then use Touch ID or your password`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"],
 		note: "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.",
 	};
 }
@@ -117,6 +131,28 @@ export function cardPlace(win: Rect, area: Rect, card: { width: number; height: 
 	return { x: Math.round(x), y, ...card };
 }
 
-/** Which step is lit and how many are ticked. Until a step can be told apart for sure from what the helper sees with no permission
- *  (the window list), none is lit: a wrong one is worse than none. A permission on ticks every step. */
-export const lit = (allowed: boolean, _s: Settings, era: Era): { now: number | null; done: number } => ({ now: null, done: allowed ? stepsFor("accessibility", era).steps.length : 0 });
+/** The lit step, the last one a window has shown for sure (every step before it ticked), read every 100 ms (the owner approved it,
+ *  2026-12-31: it replaces lighting none). Sheets are the page's extension's windows above the fewest seen since the page opened, so
+ *  the page itself counts whether or not it is one of them. `phase` and `at`: a chooser closed (`at` when it was last seen), waiting
+ *  2 s for the Touch ID that follows a choice (his visit); none, it was closed with no choice. Only 27.3's Accessibility steps were seen; elsewhere only the
+ *  chooser moves it, and Screen Recording's list step holds (its question is the guide's own wait). */
+export type Lit = { now: number; base: number; phase: "" | "chose" | "closed"; at: number };
+export const litFrom = (now: number): Lit => ({ now, base: Infinity, phase: "", at: 0 });
+export function light(p: Exclude<Step, "done">, era: Era, l: Lit, s: Seen, t: number): Lit {
+	const n = { ...l, base: Math.min(l.base, s.windows) }, sheets = s.windows - n.base;
+	if (p !== "accessibility" || era === "list") return n;
+	if (era === "control" || n.now === 0) return n.now === 0 && (s.chooser || s.menu) ? { ...n, now: 1, phase: "", at: t } : n;
+	if (n.now === 1) {
+		if (s.chooser || s.menu) return { ...n, phase: "", at: t };
+		if (sheets > 0) return { ...n, phase: "chose" };
+		if (n.phase === "chose") return { ...n, now: 2, phase: "" };
+		return t - n.at >= 2_000 ? { ...n, now: 0, phase: "" } : { ...n, phase: "closed" };
+	}
+	if (n.now === 2) return sheets > 0 ? { ...n, now: 3 } : n;
+	if (n.now === 3) return sheets >= 2 ? { ...n, now: 4 } : sheets === 0 ? { ...n, now: 2 } : n;
+	return sheets === 1 ? { ...n, now: 3 } : sheets === 0 ? { ...n, now: 2 } : n;
+}
+/** A permission given: its steps all ticked this long before the card turns, unless macOS asks something meanwhile (`asking`). */
+export const HOLD = 1_000;
+/** macOS asks: its question, or a sheet over Settings' page (Touch ID, a warning, Quit & Reopen). Nothing seen yet: no sheet. */
+export const asking = (s: Settings, base: number): boolean => questionOf(s) !== null || seenOf(s).windows > base;

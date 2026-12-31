@@ -3,7 +3,7 @@ import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { afterQuestion, asideWords, asks, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, left, NAME, pageOf, type Permissions, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
+import { afterQuestion, asideWords, asking, asks, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer Use or when macOS asks again after an update. A card
@@ -96,11 +96,16 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	if (!(await ask(o.updated === true ? "updated" : "first"))) return end("not_now");
 	try { symlinkSync(o.app, LINK); } catch { /* something lies there: left as it is */ }
 
-	// the card: the permission's page by its name on this system, its steps, the two ticks, and one aside when there is one
-	// (Screen Recording's tick waits for the answer to macOS's one more question, at the first picture)
-	const draw = async (step: Exclude<Step, "done">, aside: [string, string] | null, done = 0, asking = false, from = 0): Promise<void> => {
+	// the card: the permission's page by its name on this system, its steps (the lit one, those before it ticked), the two ticks, and
+	// one aside when there is one (Screen Recording's tick waits for the answer to macOS's one more question, at the first picture).
+	// `done` and `now` count from the permission's first step; the page is given the steps from `from` on
+	const draw = async (step: Exclude<Step, "done">, aside: [string, string] | null, done = 0, pending = false, from = 0, now: number | null = null): Promise<void> => {
 		const s = stepsFor(step, era), at = Math.min(n, n - left(perms) + 1);
-		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} / ${n}`, page: s.page, steps: s.steps.slice(from), note: s.note ?? "", now: null, done, perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !asking }, aside })})`);
+		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} / ${n}`, page: s.page, steps: s.steps.slice(from), note: s.note ?? "", now: now === null ? null : now - from, done: Math.max(0, done - from), perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !pending }, aside })})`);
+	};
+	// the hold: a given permission's steps all ticked this long, unless macOS asks meanwhile
+	const hold = async (base: number): Promise<void> => {
+		for (const until = Date.now() + HOLD; Date.now() < until; await sleep(100)) if (asking((await call({ call: "settings" })) as Settings, base)) return;
 	};
 	const fit = async (win: Settings["window"] | undefined): Promise<void> => {
 		if (win == null) return;
@@ -123,7 +128,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			await draw(step, null);
 			let said: "wait" | "asked" | "none" = "wait";
 			for (let w = { seen: false, ticks: 0 }; said === "wait"; ) {
-				const q = (await guided()).question;
+				const q = questionOf((await call({ call: "settings" })) as Settings);
 				[said, w] = afterQuestion(w, q != null);
 				if (q != null) {
 					await fit({ x: q[0], y: q[1], width: q[2], height: q[3] });
@@ -135,7 +140,8 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			done = said === "asked" ? questionDone : 0;
 		}
 		await open();
-		await draw(step, null, done, false, from);
+		let lit = litFrom(Math.max(done, from));
+		await draw(step, null, lit.now, false, from, lit.now);
 		let tick = 0, watch = fresh(), said: string, saying = "";
 		for (; stepOf(perms) === step; tick++) {
 			const s = (await call({ call: "settings" })) as Settings;
@@ -156,13 +162,34 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			const settled = Date.now() - opened > 1_200;
 			if (settled && typeof g.page === "string" && g.page !== "" && known[step] === undefined) known[step] = g.page;
 			const where = settled ? pageOf(g.page, known) : null, aside = where !== null && where !== step ? asideWords("away", stepsFor(step, era).page, String(g.page ?? "")) : null;
-			const key = JSON.stringify(aside);
-			if (key !== saying) (await draw(step, aside, done, false, from), (saying = key), await fit(s.window), aside !== null && (await shown(`away-${step}`)));
+			// the lit step from what stands over the page; one going back may be the grant itself, so that is read first
+			const before = lit.now;
+			lit = light(step, era, lit, seenOf(s), Date.now());
+			if (lit.now < before && stepOf((perms = (await call({ call: "status" })) as Permissions)) !== step) break;
+			const key = JSON.stringify([aside, lit.now]);
+			if (key !== saying) (await draw(step, aside, lit.now, false, from, lit.now), (saying = key), await fit(s.window), aside !== null && (await shown(`away-${step}`)));
 			if (JSON.stringify(s.window) !== JSON.stringify(last)) (await fit(s.window), (last = s.window));
 			if (!windows.steps.isVisible()) (windows.steps.showInactive(), await shown(`steps-${step}`));
 			if (tick % 10 === 0) perms = (await call({ call: "status" })) as Permissions;
 			await sleep(100);
 		}
+		// a permission given: every step ticked, held a second, the card turning at once if macOS asks meanwhile
+		const all = stepsFor(step, era).steps.length, pending = step === "screenRecording" && !pictured;
+		await draw(step, null, all, pending, from);
+		// macOS's Quit & Reopen, after Screen Recording, may come just after the grant (60 ms on his visit): waited for a second, then
+		// its step lit while it stands (2 min at most). If it ends the helper, the calls start a fresh one, and the grant is read again,
+		// from the helper running then: done only when that one says so. With no sheet, that second was the hold
+		let sheet = false;
+		if (step === "screenRecording") {
+			for (const since = Date.now(), until = since + 120_000; Date.now() < until; await sleep(100)) {
+				const up = asking((await call({ call: "settings" })) as Settings, lit.base);
+				if (up && !sheet) (await draw(step, null, all - 1, true, from, era === "override" ? all - 1 : null), (sheet = true));
+				if (!up && (sheet || Date.now() - since >= HOLD)) break;
+			}
+			perms = (await call({ call: "status" })) as Permissions;
+			if (sheet) await draw(step, null, all, pending, from);
+		}
+		if (step !== "screenRecording" || sheet) await hold(lit.base);
 		// Screen Recording allowed just now: macOS asks once more at the first picture, so one small picture of the card is taken here,
 		// the card saying so beforehand, and its tick shows only after the answer: one visit to Settings, never in a run
 		const id = Number(/^window:(\d+):/.exec(windows.steps.getMediaSourceId())?.[1]);

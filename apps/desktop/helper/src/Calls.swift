@@ -159,7 +159,7 @@ final class Helper {
 		case "settings":
 			let pid = { (b: String) in NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.processIdentifier }
 			return Helper.settings(in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
-				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"), buttons: NSEvent.pressedMouseButtons)
+				settings: pid("com.apple.systempreferences"), agent: pid("com.apple.SecurityAgent"), buttons: NSEvent.pressedMouseButtons, over: ["com.apple.settings.PrivacySecurity.extension", "com.apple.appkit.xpc.openAndSavePanelService", "com.apple.accessibility.universalAccessAuthWarn"].flatMap { b in NSRunningApplication.runningApplications(withBundleIdentifier: b).map { (b, $0.processIdentifier) } })
 		case "guide": return Guide.call(req)   // the permission guide's page, macOS's question, an ask and the first picture (Guide.swift)
 		case "judge": return Helper.judge(req, kiso: kiso)
 		case "list":

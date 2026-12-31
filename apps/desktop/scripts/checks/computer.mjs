@@ -30,6 +30,11 @@ test("Kiso Computer Use asks macOS for a permission in one place only: the guide
 	assert.match(g, /private static func ask\(_ kind: String\) -> Bool \{\n[^}]*"accessibility": AXIsProcessTrustedWithOptions\(\[kAXTrustedCheckOptionPrompt[^}]*"screenRecording": CGRequestScreenCaptureAccess\(\)/);
 	// Calls.swift names the guide's call by its own name
 	assert.match(readFileSync(join(helper, "Calls.swift"), "utf8"), /case "guide": return Guide\.call\(req\)/);
+	// the guide's page title is Settings' main window's, so a chooser or sheet over it is not another page; the question is in `settings`
+	assert.match(g, /kAXMainWindowAttribute/);
+	assert.doesNotMatch(g, /kAXFocusedWindowAttribute|func question|universalAccessAuthWarn/);
+	const calls = readFileSync(join(helper, "Calls.swift"), "utf8");
+	for (const id of ["com.apple.settings.PrivacySecurity.extension", "com.apple.appkit.xpc.openAndSavePanelService", "com.apple.accessibility.universalAccessAuthWarn"]) assert.ok(calls.includes(`"${id}"`), id);
 	assert.doesNotMatch(g, /typealias Drag/);
 	// what each system's ask does: macOS's own question up to 26 and for Screen Recording; none on 27.3 (it lists the app under +);
 	// none sent in 27.0 to 27.2, where what it does is not known
@@ -60,7 +65,7 @@ test("after macOS's question the guide waits for it to come and go, then opens t
 	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
 	assert.match(guideJs, /said === "none" \? questionDone : 0/, "no question: the steps from the list's");
 	const wait = guideJs.slice(guideJs.indexOf('if (kind === "question")'), guideJs.indexOf('said === "none" ? questionDone'));
-	assert.ok(wait.includes("afterQuestion(w, q != null)") && !wait.includes('call: "settings"'), "the question's wait reads no System Settings window");
+	assert.ok(wait.includes("afterQuestion(w, q != null)") && wait.includes("questionOf(") && !/\.window\b|follow\(/.test(wait), "the question's wait reads the question's window alone, nothing of System Settings' own");
 	assert.ok(guideJs.indexOf('said === "none" ? questionDone') < guideJs.indexOf("await open();"), "then the page is opened, whatever was answered");
 });
 
@@ -149,11 +154,11 @@ test("the permission guide: the next step, and no drag, no logo, no bar: the ask
 	assert.ok(guideJs.includes("readlinkSync(LINK) === o.app") && /symlinkSync\(o\.app, LINK\)/.test(guideJs) && guideJs.includes("/Applications/${NAME}.app"));
 });
 
-test("the permission guide's steps follow the macOS version, and a step is lit only when it is known", async () => {
-	const { eraOf, stepsFor, paneOf, cardPlace, lit, NAME } = await import("../../dist/computer/place.js");
+test("the permission guide's steps follow the macOS version, in the words the owner approved for 27.3 (2026-12-31)", async () => {
+	const { eraOf, stepsFor, paneOf, cardPlace, NAME } = await import("../../dist/computer/place.js");
 	assert.deepEqual(["15.6", "26.4.1", "27.0", "27.2.1", "27.3", "27.3.1", "28.0"].map(eraOf), ["list", "list", "control", "control", "override", "override", "override"], "26 and before; 27.0 to 27.2; 27.3 and later");
 	const now = stepsFor("accessibility", "override");
-	assert.deepEqual(now.steps, ["Click + below the list", `Choose ${NAME}, or find it in Applications in the window that opens`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"]);
+	assert.deepEqual(now.steps, ["Click + below the list", `Choose ${NAME} in Applications, then use Touch ID or your password`, "Click Override System Protections, the gray button on the left", "Read each warning and click its OK, then the red Allow System & App Protection Override", "Use Touch ID or your password, then Modify Settings"]);
 	assert.equal(now.page, "System & App Protection Override");
 	assert.equal(now.note, "Rather pick apps one by one? Click Choose Apps instead. Some clicks, drags and keys won't work.");
 	// up to 26 the ask is macOS's own question, and it puts the row in the list; 27.0 to 27.2: + and Applications (not tried by us)
@@ -166,16 +171,14 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	const tight = cardPlace({ x: 120, y: 60, width: 740, height: 700 }, area, card);
 	assert.ok(tight.x >= 8 && tight.x + tight.width <= 120 + 740 * 0.3, `no room on the left: over the window's left edge, never over its list (${JSON.stringify(tight)})`);
 	assert.ok(cardPlace({ x: 600, y: 900, width: 720, height: 600 }, area, card).y + card.height <= area.y + area.height, "on its display");
-	// nothing is known of where the person is until the measures say so: every step shown, none lit; a permission on ticks them all
-	const s = { ok: true, window: { x: 0, y: 0, width: 700, height: 600 }, windows: 1, password: false };
-	for (const x of [s, { ...s, windows: 2 }, { ...s, password: true }, { ok: true, window: null, windows: 0 }]) assert.deepEqual(lit(false, x, "override"), { now: null, done: 0 }, JSON.stringify(x));
-	assert.deepEqual(lit(true, s, "override"), { now: null, done: 5 }, "allowed: every step ticked");
 	// each permission's page by its real name on that system; the person is "away" only on a page that really is another one: on 27.3
 	// Accessibility is a page of its own, and not the one asked for
 	const { pageOf } = await import("../../dist/computer/place.js");
 	assert.equal(stepsFor("screenRecording", "override").page, "Screen & System Audio Recording");
 	// macOS's own question comes first and stays until answered (measured on 27.3): its button is named, and the one not to press
-	for (const era of ["list", "control", "override"]) assert.deepEqual(stepsFor("screenRecording", era).steps, ["In macOS's question, click Open System Settings, not Deny", `Turn on ${NAME} in the list`, "Use Touch ID or your password"], era);
+	// on 27.3 no Touch ID came for Screen Recording and macOS's Quit & Reopen did (his visit, 2026-12-31); elsewhere as before, until measured
+	for (const era of ["list", "control"]) assert.deepEqual(stepsFor("screenRecording", era).steps, ["In macOS's question, click Open System Settings, not Deny", `Turn on ${NAME} in the list`, "Use Touch ID or your password"], era);
+	assert.deepEqual(stepsFor("screenRecording", "override").steps, ["In macOS's question, click Open System Settings, not Deny", `Turn on ${NAME} in the list`, "If macOS asks, click Quit\u00a0&\u00a0Reopen"]);
 	// no English word decides a page: on a Chinese Mac the titles are its own; a title is a page's once learned as it opened
 	const zh = { accessibility: "\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", screenRecording: "\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3" };
 	assert.deepEqual([pageOf("\u7cfb\u7edf\u4e0e App \u4fdd\u62a4\u8986\u76d6", zh), pageOf("\u5f55\u5c4f\u4e0e\u7cfb\u7edf\u5f55\u97f3", zh), pageOf("\u8f85\u52a9\u529f\u80fd", zh), pageOf("\u8bbe\u5907\u63a7\u5236\u4e0e\u6570\u636e\u8bbf\u95ee", zh)], ["accessibility", "screenRecording", "other", "other"], "a Chinese Mac");
@@ -190,6 +193,58 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	assert.equal(NAME, "Kiso Computer Use");
 	const words = JSON.stringify([...["list", "control", "override"].flatMap((e) => ["accessibility", "screenRecording"].map((p) => stepsFor(p, e)))]);
 	assert.equal(words.match(/Kiso Computer Use/g).length, words.match(new RegExp(NAME, "g")).length);
+});
+
+test("the lit step follows what Settings shows over its page, never far ahead: his visit of 2026-12-31 replayed, and each way back", async () => {
+	const { light, litFrom, seenOf, questionOf, asking, EXTENSION, CHOOSER, ASKING } = await import("../../dist/computer/place.js");
+	const w = (by, layer = 0, width = 400) => ({ by, layer, x: 100, y: 100, width, height: 300 });
+	const page = w(EXTENSION, 0, 700), chooser = w(CHOOSER), menu = w(EXTENSION, 101, 200), sheet = w(EXTENSION, 0, 360);
+	// what the window list shows, a tenth of a second each; the page itself may be one of the extension's windows, or not
+	const run = (frames, { era = "override", p = "accessibility", start = 0, withPage = true } = {}) => {
+		let l = litFrom(start), t = 0;
+		const lit = [];
+		for (const [over, n = 1] of frames) for (let i = 0; i < n; i++, t += 100) (l = light(p, era, l, seenOf({ ok: true, over: withPage ? [page, ...over] : over }), t)), lit.push(l.now);
+		return lit.filter((n, i) => i === 0 || n !== lit[i - 1]);
+	};
+	// his visit: + went straight to the chooser, closed once; the chooser again; Touch ID right after the choice; the Override menu;
+	// the warning sheet; Touch ID over it
+	const visit = [[[]], [[chooser], 5], [[], 25], [[chooser], 5], [[], 3], [[sheet], 20], [[], 5], [[menu], 5], [[sheet], 30], [[sheet, sheet], 20]];
+	for (const withPage of [true, false]) assert.deepEqual(run(visit, { withPage }), [0, 1, 0, 1, 2, 3, 4], `27.3, the page ${withPage ? "among" : "not among"} the windows: forward on each sure signal, back once`);
+	assert.deepEqual(run([[[]], [[chooser], 5], [[], 15]]), [0, 1], "the chooser closed: held 1.5 s for the Touch ID that follows a choice");
+	assert.deepEqual(run([[[]], [[chooser], 5], [[], 20]]), [0, 1, 0], "no sheet in 2 s: closed with no choice, back to +");
+	assert.deepEqual(run([[[]], [[menu], 3], [[sheet], 10], [[], 3]]), [0, 1, 2], "+ as a menu (Recently Requested): the same step");
+	assert.deepEqual(run([[[]], [[chooser], 3], [[sheet], 5], [[], 3], [[sheet], 5], [[], 5]]), [0, 1, 2, 3, 2], "the warnings closed with no grant: back to Override");
+	assert.deepEqual(run([[[]], [[chooser], 3], [[sheet], 5], [[], 3], [[sheet], 5], [[sheet, sheet], 5], [[sheet], 5]]), [0, 1, 2, 3, 4, 3], "Touch ID cancelled: back to the warnings");
+	// where nothing was measured, only the chooser moves it, and no step ahead of a sure signal is lit
+	assert.deepEqual(run(visit, { era: "control" }), [0, 1], "27.0 to 27.2: the chooser alone");
+	assert.deepEqual(run(visit, { era: "list", start: 1 }), [1], "up to 26: the list's step holds");
+	assert.deepEqual(run(visit, { p: "screenRecording", start: 1 }), [1], "Screen Recording: + on its page moves nothing (he pressed it twice)");
+	// macOS's question is read from the same list, and asking() cuts a hold short: the question, or a sheet over the page
+	assert.deepEqual(questionOf({ ok: true, over: [page, w(ASKING, 0, 260)] }), [100, 100, 260, 300]);
+	assert.equal(questionOf({ ok: true, over: [page] }), null);
+	const base = litFrom(0).base, l = light("accessibility", "override", litFrom(0), seenOf({ ok: true, over: [page] }), 0);
+	assert.equal(base, Infinity);
+	assert.deepEqual([asking({ ok: true, over: [page] }, l.base), asking({ ok: true, over: [page, sheet] }, l.base), asking({ ok: true, over: [page, w(ASKING)] }, l.base), asking({ ok: true }, l.base)], [false, true, true, false]);
+	assert.equal(asking({ ok: true, over: [sheet] }, Infinity), false, "nothing seen yet: nothing is called a sheet");
+});
+
+test("the guide ticks each step as it is passed, holds a given permission a second, and says done only when no sheet stands", async () => {
+	const { HOLD } = await import("../../dist/computer/place.js");
+	assert.equal(HOLD, 1_000);
+	const g = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
+	// the lit step and its ticks are data for the page: steps, now, done, perms, note, aside (its look may change, not this)
+	assert.match(g, /now: now === null \? null : now - from, done: Math\.max\(0, done - from\)/, "the lit step drawn, those before it ticked");
+	assert.match(g, /light\(step, era, lit, seenOf\(s\), Date\.now\(\)\)/, "the rule read each tenth of a second");
+	// a permission given: all its steps ticked, held a second unless macOS asks
+	assert.match(g, /for \(const until = Date\.now\(\) \+ HOLD; Date\.now\(\) < until; await sleep\(100\)\)\s*if \(asking\(/);
+	const after = g.slice(g.indexOf("// a permission given"));
+	assert.ok(after.indexOf("await hold(") < after.indexOf("asideWords(\"picture\")"), "held before the picture's question");
+	// Screen Recording given: Quit & Reopen waited for while it stands, then the grant read again, from the helper running then
+	const wait = g.slice(g.indexOf("// macOS's Quit & Reopen"), g.indexOf("await hold(lit.base)"));
+	assert.ok(wait.includes(", lit.base)") && wait.includes("120_000") && wait.includes("since >= HOLD") && /perms = \(await call\(\{ call: "status" \}\)\)/.test(wait), wait);
+	assert.match(g, /for \(let step = stepOf\(perms\); step !== "done"; step = stepOf\(perms\)\)/, "done only when the last status read says both");
+	// the question from the window list: the guide's own call no longer has it
+	assert.doesNotMatch(g, /guided\(\)\)\.question/);
 });
 
 test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the permissions left", async () => {
@@ -612,6 +667,11 @@ expect((seen["window"] as? [String: Int])?["width"] == 740 && seen["windows"] as
 let none = Helper.settings(in: [win(3, 0, 0, 1000)], settings: nil, agent: nil, buttons: 0)
 expect(none["down"] as? Bool == false, "and the button up: the drag is over")
 expect(none["window"] is NSNull && none["windows"] as? Int == 0 && none["password"] as? Bool == false, "and Settings closed")
+// and the windows of what Settings works through, by bundle id and layer: its page's sheets and menus, the chooser, macOS's question
+let over = Helper.settings(in: [win(7, 0, 900, 740), win(11, 0, 950, 364), win(11, 101, 960, 200), win(12, 0, 100, 600), win(3, 0, 0, 1000)], settings: 7, agent: nil, buttons: 0, over: [("ext", 11), ("chooser", 12), ("asking", 13)])
+let seenOver = (over["over"] as? [[String: Any]] ?? []).map { "\\($0["by"] ?? "")/\\($0["layer"] ?? "")/\\($0["width"] ?? "")" }
+expect(seenOver == ["ext/0/364", "ext/101/200", "chooser/0/600"], "Settings' sheet, its menu and the chooser, by who drew them: \\(seenOver)")
+expect((none["over"] as? [Any])?.isEmpty == true, "none of them when none is up")
 
 // the window's default button, by its index in the outline, and its size only with a picture
 let held = { (pid: Int32) in Held(element: AXUIElementCreateApplication(pid), fields: Fields(role: "AXButton", subrole: "", name: "OK", value: "", enabled: true), frame: .zero) }
@@ -796,7 +856,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 92 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 94 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
