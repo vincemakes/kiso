@@ -200,8 +200,8 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
 	// MARK: what the page may ask of the app
 
-	/// `window.webkit.messageHandlers.kiso.postMessage(…)` from the page's main frame: `{ open: "settings" }`, and `{ link: "down" }` when
-	/// the page's link to its computer has dropped; nothing else is read.
+	/// `window.webkit.messageHandlers.kiso.postMessage(…)` from the page's main frame: `{ open: "settings" }`, `{ link: "down" }` when
+	/// the page's link to its computer has dropped, and `{ link: "signedout" }`; nothing else is read.
 	func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
 		guard Navigation.decide(message.frameInfo.request.url, origin: origin, mainFrame: true, tapped: false) == .allow,
 		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
