@@ -4,7 +4,7 @@ import type { Decision, RequestFacts } from "./policy.js";
 import { isIP } from "node:net";
 import { isPrivate, localName, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
-import { FIRST_LEASE } from "./lease.js";
+import { FIRST_LEASE, queued, TAKEN, type Lease } from "./lease.js";
 import { handOver } from "./live.js";
 
 /**
@@ -145,7 +145,7 @@ interface Watched {
 	readonly id: string;
 	readonly page: WebContents;
 	readonly lease: { take(): Promise<void>; readonly id: number; readonly holder: string };
-	readonly hand: () => void;
+	readonly hand: () => Promise<void>;
 	readonly refused: unknown[];
 	readonly said: string[];
 	readonly record: { take(url: string, clean: (text: string) => string): string[] };
@@ -175,6 +175,34 @@ export function elsewhere(tab: Watched): BrowserReply | undefined {
 	return { text: `Page ${tab.id} is now at ${host ?? "an address that is no site"}, which was not allowed in this conversation, so Kiso read nothing of it. To see it, open ${host ?? "it"}: that asks the person.`, error: "refused" };
 }
 
+/** How long a call that met a sign-in waits for the person to give the page back, from each hand-over; then it answers as it did before
+ *  it waited (pages.ts). One constant; `handBack` lets a proof shorten it. */
+export const HAND_BACK_MS = 10 * 60_000;
+export const handBack = { ms: HAND_BACK_MS };
+/** the hand-over at a sign-in that a call on this lease made, until that call waits for it: settled once the person has the page */
+const handing = new WeakMap<object, Promise<void>>();
+/** the answers of acts that met a sign-in before they did anything (pages.ts) */
+export const undone = new WeakSet<BrowserReply>();
+
+/** A call that met a sign-in and handed the page over for it answers once the person gives it back: it looks at the page then (`look`), as
+ *  the model would have had to, and answers with that (ADR-0069 Amendment 3). An act says first whether it was done, in the lease's own
+ *  words; a sign-in that still shows is handed over again. With nobody there for `handBack.ms` after a hand-over it answers as it did
+ *  before it waited, word for word; Stop and a closed page end the wait at once. The model's turn waits meanwhile, as for an approval. */
+export async function handedBack(tab: { readonly id: string; readonly lease: Lease }, reply: BrowserReply, stop: AbortSignal, act: "undone" | "done" | undefined, look: () => Promise<BrowserReply>): Promise<BrowserReply> {
+	let answer = reply;
+	for (let handed = handing.get(tab.lease); handed !== undefined; handed = handing.get(tab.lease)) {
+		handing.delete(tab.lease);
+		await handed;
+		const late = new AbortController();
+		const timer = setTimeout(() => late.abort(), handBack.ms);
+		const looked = await queued(tab.id, tab.lease, look, AbortSignal.any([stop, late.signal]), "look").finally(() => clearTimeout(timer));
+		if (late.signal.aborted && !stop.aborted && looked.text.startsWith("Nothing was done:")) return answer;
+		answer = looked;
+	}
+	if (answer === reply || act === undefined || stop.aborted || answer.text.startsWith("Nothing was done:")) return answer;
+	return { ...answer, text: `${act === "undone" ? `Nothing was done: ${TAKEN}.` : `The person took over ${tab.id} as it ended: what it did stands.`}\n${answer.text}` };
+}
+
 /** Before anything of an outside page is read, and again after (it may have moved to a sign-in, or another site, meanwhile). After a return from the person, what was kept meanwhile is dropped unread. When a sign-in
  *  shows, the page goes to the person once this answer is given, and the answer says only that. */
 export async function signInFirst(tab: Watched): Promise<BrowserReply | undefined> {
@@ -188,7 +216,7 @@ export async function signInFirst(tab: Watched): Promise<BrowserReply | undefine
 	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so Kiso read nothing of it. Look again.`, error: "failed" };
 	if (seen === "none") return undefined;
 	// after the call ends (live.ts): a take while it runs would answer it as taken over
-	handOver(tab);
+	handing.set(tab.lease, handOver(tab));
 	const host = siteOf(tab.page.getURL()) ?? "The page";
 	return { text: `Page ${tab.id}: ${host} shows a sign-in (a password or a one-time code). The person has the page now; Kiso read nothing else of it. Ask them to sign in on it in the Browser tab and to return control, then look again: until then, a call on this page waits.` };
 }

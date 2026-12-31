@@ -33,7 +33,8 @@ export interface Live {
 	/** what main says of a call (`name`), and a hand-over to the person (`handOver`): made in `liven`, on the tab itself, as `point` is,
 	 *  since what pages.ts holds is a copy of the tab (tabs.ts `modelTabs`), and a write on a copy is never heard */
 	say: (said: Named, then?: boolean) => void;
-	hand: () => void;
+	/** settles once the person has the page, or already had it */
+	hand: () => Promise<void>;
 	point: (at: { readonly x: number; readonly y: number } | null, act: string, key?: string, name?: string) => void;
 	/** kiso's page is told again, as when the page's width changed */
 	told: () => void;
@@ -59,7 +60,7 @@ function named(list: readonly Named[], said: Named, then: boolean): readonly Nam
 }
 
 /** Main gives the page to the person (a sign-in, a field that is theirs): kiso's page hears it as one hand-over, after the call ends. */
-export const handOver = (tab: Pick<Live, "hand">): void => tab.hand();
+export const handOver = (tab: Pick<Live, "hand">): Promise<void> => tab.hand();
 
 /** From now on kiso's page hears of the tab: what it shows, who has it, and each action as it begins. */
 export function liven(tab: Live, work: string, emit: (event: TabEvent) => void): void {
@@ -67,7 +68,7 @@ export function liven(tab: Live, work: string, emit: (event: TabEvent) => void):
 	tab.work = work;
 	tab.lease.onChange = tab.told = tell;
 	tab.say = (said, then = false) => ((tab.named = named(tab.named, said, then)), tell());
-	tab.hand = () => setTimeout(() => void (tab.lease.holder === "agent" && ((tab.handed += 1), tab.lease.take())), 0);
+	tab.hand = () => new Promise((handed) => setTimeout(() => (tab.lease.holder === "agent" ? ((tab.handed += 1), void Promise.resolve(tab.lease.take()).then(handed)) : handed()), 0));
 	tab.point = (at, act, key, name) => ((tab.steps += 1), (tab.pointer = at === null ? null : { ...at, act, ...(key !== undefined ? { key } : {}), ...(name ? { name } : {}) }), tell());
 	for (const what of ["did-navigate", "did-navigate-in-page", "page-title-updated"] as const) tab.view.webContents.on(what as "did-navigate", tell);
 	tell();
