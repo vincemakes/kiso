@@ -159,6 +159,9 @@ final class ViewerViewController: UIViewController {
 		view.backgroundColor = Look.paper
 		let done = UIButton(type: .system, primaryAction: UIAction(title: "Done") { [weak self] _ in self?.dismiss(animated: true) })
 		done.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+		// Done keeps its own width at the left edge; the spacer on the right matches it, so the name stays centred
+		done.setContentHuggingPriority(.required, for: .horizontal)
+		done.contentHorizontalAlignment = .leading
 		let name = Look.label(title0, size: 17, weight: .semibold)
 		name.textAlignment = .center
 		name.lineBreakMode = .byTruncatingMiddle
