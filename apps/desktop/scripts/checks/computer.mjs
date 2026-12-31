@@ -144,7 +144,7 @@ const standIn = (dir, seconds) => {
 };
 test("a helper another Kiso runs from the copy is waited for about 2 s, then left alone: its copy is not replaced and nothing is opened", async () => {
 	const { held, startHelper } = await import("../../dist/computer/helper.js");
-	const root = realpathSync(mkdtempSync(join(tmpdir(), "kiso-held-"))); // as ps names it: /private/var, not /var
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "kiso-held-"))); // as ps names it, with its links resolved
 	const kiso = join(root, "Kiso"), home = join(root, "copy");
 	mkdirSync(join(kiso, "Contents/Helpers/Kiso Computer Use.app"), { recursive: true }); // only looked for, never run
 	mkdirSync(home), writeFileSync(join(home, "bytes"), "the running helper's");
