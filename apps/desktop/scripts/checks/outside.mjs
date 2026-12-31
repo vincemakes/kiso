@@ -5,9 +5,9 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, elsewhere, endSite, handedBack, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
+import { decideSite, elsewhere, endSite, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
-import { mouseAt } from "../../dist/browser/acts.js";
+import { mouseAt, remember } from "../../dist/browser/acts.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 import { liven, waitsOn } from "../../dist/browser/live.js";
 import { Lease } from "../../dist/browser/lease.js";
@@ -657,4 +657,74 @@ test("after a card is judged the mouse goes back to the last point sent, or off 
 	// the person took the page while it was read: the mouse is theirs, it stays
 	onStakes = () => ((lease.holder = "human"), facts);
 	assert.deepEqual(await judge(), ["mouseMoved 300 40"]);
+});
+
+test("a site that asks for a client certificate gets none, on the model's pages and the person's site tabs; kiso's own pages are left as they are", () => {
+	const site = { site: true }, own = { site: false };
+	const choose = noCertificate((page) => page.site);
+	for (const [page, refused] of [[site, true], [own, false]]) {
+		let prevented = false, given;
+		choose({ preventDefault: () => (prevented = true) }, page, "https://bank.example/", [{ subjectName: "Ana" }], (...chosen) => (given = chosen));
+		assert.equal(prevented, refused);
+		assert.deepEqual(given, refused ? [] : undefined, "no certificate is sent");
+	}
+});
+
+test("a model's page plays no sound while the model holds it, and does while the person does", async () => {
+	const muted = [];
+	const lease = new Lease();
+	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: () => "https://news.example/", getTitle: () => "", setAudioMuted: (on) => muted.push(on) } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0, use: { calls: 0, at: 0 }, waits: false };
+	liven(real, "w1", () => undefined);
+	assert.equal(muted.at(-1), true, "made live: muted");
+	await lease.take();
+	assert.equal(muted.at(-1), false, "the person has it: its sound plays");
+	lease.give();
+	assert.equal(muted.at(-1), true, "given back: muted again");
+});
+
+/** a judge's page whose isolated world answers STAKES with `facts.now`, at the address `facts.url` */
+function judgePage(facts) {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	return { session, getURL: () => facts.url, isDestroyed: () => false, debugger: { sendCommand: async (method, params) => ({ "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: params?.functionDeclaration?.includes("closest") ? facts.now : [300, 40] } } })[method] } };
+}
+const plainFacts = { form: null, submits: false, words: "", field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false, row: "" };
+
+test("a button is judged by the name the model read as well: a picture's label, aria-labelledby, an SVG's title; the plain-link rule on each name alone", async () => {
+	const facts = { url: "https://shop.example/a", now: plainFacts };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const { id } = remember(tab, { targets: new Map([[31, { role: "button", name: "Delete" }], [32, { role: "link", name: "Pay now" }], [33, { role: "link", name: "Pay your bill" }]]), lines: [], doc: "D" });
+	const judge = (target, now) => ((facts.now = now), outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target, snapshot: id } }));
+	assert.equal((await judge("e31", plainFacts)).text, 'its name says "Delete"', "the words STAKES read are empty: the name decides");
+	const link = { ...plainFacts, link: true };
+	assert.match((await judge("e32", link)).text, /says "Pay now", which pays or moves money/, "a link named only for paying, by its name");
+});
+
+test("the person's yes is bound to the target's row and the page's path as well: another row's Delete in the same node refuses", async () => {
+	const facts = { url: "https://mail.example/inbox", now: { ...plainFacts, words: "Delete", row: "From Ana: lunch on Friday? Delete" } };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const step = { act: "click", target: "e40" };
+	const card = await outsideCall(tab, { op: "judge", page: "t1", act: true, step });
+	assert.equal(card.ask, true);
+	const run = () => beforeAct(tab, { ...step, allowed: true, seal: card.seal });
+	assert.equal(await run(), undefined, "the same row runs");
+	facts.now = { ...facts.now, row: "From Ben: the contract, signed Delete" };
+	assert.match((await run())?.text ?? "", /has changed since/, "another row in the same node");
+	facts.now = { ...facts.now, row: "From Ana: lunch on Friday? Delete" };
+	facts.url = "https://mail.example/archive";
+	assert.match((await run())?.text ?? "", /has changed since/, "another page of the same host");
+});
+
+test("a form that a script handles (no method, no action) sends a form; money and approval words ask, each in English and in Chinese", () => {
+	const click = { act: "click", target: "e9" };
+	const script = { ...plainFacts, form: { method: "script", action: "https://bank.example/app" }, submits: true, words: "Continue", sends: "Continue" };
+	assert.equal(stakes(click, script, "bank.example").ask, "it sends a form");
+	assert.equal(stakes({ act: "press", key: "Enter", target: "e8" }, { ...script, submits: false, field: true }, "bank.example").ask, "it sends a form");
+	// the pairs the computer tool got: an English word without its Chinese one fails here
+	for (const [en, zh] of [["Transfer", "\u8f6c\u8ba9"], ["Donate", "\u6350\u6b3e"], ["Donate", "\u6350\u8d60"], ["Withdraw", "\u63d0\u73b0"], ["Withdraw", "\u64a4\u56de"], ["Place bid", "\u51fa\u4ef7"], ["Approve", "\u6279\u51c6"], ["Deactivate", "\u505c\u7528"]]) {
+		for (const words of [en, zh]) assert.ok(stakes(click, { ...plainFacts, words }, "bank.example").ask !== undefined, words);
+	}
+	// a consent banner's buttons are left plain: accept, decline and reject would ask on every page
+	for (const words of ["Accept all", "Reject all", "Decline"]) assert.deepEqual(stakes(click, { ...plainFacts, words }, "news.example"), {}, words);
 });

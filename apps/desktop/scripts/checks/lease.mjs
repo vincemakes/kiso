@@ -220,3 +220,19 @@ test("while the person has the page the model's call waits, sending nothing; it 
 	assert.equal((await waiting).text, "Clicked.");
 	assert.ok(lease.id > id);
 });
+
+test("Stop holds back what is still on its way: once stopped, the next part of a call that has begun is never sent", async () => {
+	const lease = new Lease();
+	const stop = new AbortController();
+	const parts = [];
+	const ended = lease.run(async (sent) => {
+		sent();
+		parts.push("hover");
+		stop.abort();
+		await new Promise((ok) => setTimeout(ok, 10));
+		sent();
+		parts.push("press");
+	}, stop.signal);
+	await ended;
+	assert.deepEqual(parts, ["hover"]);
+});
