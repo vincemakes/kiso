@@ -23,7 +23,7 @@ const pages = {
 <header style="position:fixed;top:0;left:0;right:0;height:200px;background:#ccc;z-index:5">Header</header><div style="height:600px"></div>
 <button onclick="out.textContent = 'header'">Under the header</button><div style="height:300px"></div>
 <div style="position:relative;display:inline-block"><button onclick="out.textContent = 'boxed'">Behind a box</button><div style="position:absolute;inset:0;background:#fff8"></div></div>
-<button onclick="out.textContent = 'faded'">Under a banner</button><button style="animation:slide .4s linear infinite alternate" onclick="out.textContent = 'slid'">Sliding</button>
+<button onclick="out.textContent = 'faded'">Under a banner</button><button style="animation:slide .37s linear infinite" onclick="out.textContent = 'slid'">Sliding</button>
 <button style="width:0;height:0;padding:0;border:0;overflow:hidden" onclick="out.textContent = 'folded'">Folded</button>
 <style>.lift:hover, .lifts:hover { transform: translateY(-4px) } .lifts { transition: transform 150ms } .grow:hover { transform: scale(1.15) }</style>
 <p><button class="lift" onclick="c('lift')">Lifts</button></p><p><button class="lifts" onclick="c('lifts')">Lifts slowly</button></p><p><button class="grow" onclick="c('grow')">Grows</button></p>
