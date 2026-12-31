@@ -262,8 +262,12 @@ test("the permission guide says nothing untrue: closed only when it was, a helpe
 	const en = { accessibility: "Accessibility", screenRecording: "Screen & System Audio Recording" };
 	assert.deepEqual([pageOf("Accessibility", en), pageOf("Screen & System Audio Recording", en), pageOf("Bluetooth", en), pageOf(null, en), pageOf("", en)], ["accessibility", "screenRecording", "other", null, null]);
 	assert.deepEqual(asideWords("away", "Screen & System Audio Recording", "Bluetooth"), ["This is Bluetooth", "Next: Screen & System Audio Recording"], "on another page: the card says so, and names the page by its name on this system");
-	assert.ok(asideWords("away", "x", "x".repeat(200))[0].length <= 36, "a page's title is cut short");
-	assert.equal(asideWords("away", "x", "Screen & System Audio Recording")[0], "This is Screen & System Audio…", "and cut between words, with an ellipsis");
+	assert.ok(asideWords("away", "x", "x".repeat(200))[0].length <= 69, "a page's title past two lines is cut short");
+	assert.equal(asideWords("away", "x", "Screen & System Audio Recording")[0], "This is Screen & System Audio Recording", "a page's name whole: it is the one word needed there");
+	assert.equal(asideWords("away", "x", "Privacy & Security Settings for Apps That Control This Mac Remotely")[0], "This is Privacy & Security Settings for Apps That Control This Mac…", "past 60, cut between words, with an ellipsis");
+	// the bar (the lead, 2026-12-31): Accessibility given shows its own part full and the other empty, both only when both are given
+	const { barOf } = await import("../../dist/computer/place.js");
+	assert.deepEqual([barOf("accessibility", 0.4, {}), barOf("accessibility", 1, {}), barOf("screenRecording", 2 / 3, {}), barOf("screenRecording", 1, { screenRecording: true }), barOf("accessibility", 0, { screenRecording: true })], [[0.4, 0], [1, 0], [1, 2 / 3], [1, 1], [0, 1]]);
 	assert.deepEqual([pageOf("Bedienungshilfen", { accessibility: "Bedienungshilfen" }), pageOf("Bildschirmaufnahme", { accessibility: "Bedienungshilfen" })], ["accessibility", "other"], "a title in the Mac's language: known once seen just after the guide opened its page");
 	assert.deepEqual([asideWords("picture"), asideWords("finish")], [["macOS asks once more: Allow", "So Kiso can see the windows it uses"], ["Kiso can use your apps", "Back to your task"]]);
 	assert.equal(run(Array(100).fill(none)), "wait", "a cold start of System Settings: 10 s with no window yet is still waiting, not closed");

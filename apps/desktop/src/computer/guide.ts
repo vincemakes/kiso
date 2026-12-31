@@ -3,7 +3,7 @@ import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { afterQuestion, asideWords, asking, asks, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
+import { afterQuestion, asideWords, asking, asks, barOf, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer Use or when macOS asks again after an update. A card
@@ -101,7 +101,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	// `done` and `now` count from the permission's first step; the page is given the steps from `from` on
 	const draw = async (step: Exclude<Step, "done">, aside: [string, string] | null, done = 0, pending = false, from = 0, now: number | null = null): Promise<void> => {
 		const s = stepsFor(step, era), at = Math.min(n, n - left(perms) + 1);
-		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} of ${n}`, page: s.page, steps: s.steps.slice(from), draws: s.draws.slice(from), note: now !== null && now === s.noteAt ? s.note : "", now: now === null ? null : now - from, done: Math.max(0, done - from), perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !pending }, aside })})`);
+		await say(windows.steps, `steps(${JSON.stringify({ name: NAME, count: `${at} of ${n}`, page: s.page, steps: s.steps.slice(from), draws: s.draws.slice(from), note: now !== null && now === s.noteAt ? s.note : "", now: now === null ? null : now - from, done: Math.max(0, done - from), bar: barOf(step, Math.min(1, done / s.steps.length), { screenRecording: perms.screenRecording === true && !pending }), perms: { accessibility: perms.accessibility === true, screenRecording: perms.screenRecording === true && !pending }, aside })})`);
 	};
 	// the hold: a given permission's steps all ticked this long, unless macOS asks meanwhile
 	const hold = async (base: number): Promise<void> => {

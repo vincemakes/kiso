@@ -69,8 +69,8 @@ export const pageOf = (title: unknown, known: Partial<Record<Step, string>> = {}
 export type Aside = "away" | "picture" | "finish";
 export function asideWords(a: Aside, next = "", title = ""): [string, string] {
 	if (a === "finish") return ["Kiso can use your apps", "Back to your task"];
-	// a long title is cut between words, with an ellipsis
-	if (a === "away") return [`This is ${title.length <= 28 ? title : `${/\s/.test(title.slice(0, 29)) ? title.slice(0, 29).replace(/\s+\S*$/, "") : title.slice(0, 27)}…`}`, `Next: ${next}`];
+	// a title past two lines is cut between words, with an ellipsis; up to 60 characters it wraps whole (the lead, 2026-12-31)
+	if (a === "away") return [`This is ${title.length <= 60 ? title : `${/\s/.test(title.slice(0, 61)) ? title.slice(0, 61).replace(/\s+\S*$/, "") : title.slice(0, 59)}…`}`, `Next: ${next}`];
 	return ["macOS asks once more: Allow", "So Kiso can see the windows it uses"];
 }
 
@@ -158,6 +158,9 @@ export function light(p: Exclude<Step, "done">, era: Era, l: Lit, s: Seen, t: nu
 	if (n.now === 3) return sheets >= 2 ? { ...n, now: 4 } : sheets === 0 ? { ...n, now: 2 } : n;
 	return sheets === 1 ? { ...n, now: 3 } : sheets === 0 ? { ...n, now: 2 } : n;
 }
+/** The card's bar, its parts Accessibility's and Screen Recording's: the card's own permission by its share of steps passed, the
+ *  other full only once given. Both full only when both are given (the end, macOS's picture question). */
+export const barOf = (step: Exclude<Step, "done">, part: number, p: Permissions): [number, number] => (step === "accessibility" ? [part, p.screenRecording === true ? 1 : 0] : [1, p.screenRecording === true ? 1 : part]);
 /** A permission given: its steps all ticked this long before the card turns, unless macOS asks something meanwhile (`asking`). */
 export const HOLD = 1_000;
 /** macOS asks: its question, or a sheet over Settings' page (Touch ID, a warning, Quit & Reopen). Nothing seen yet: no sheet. */

@@ -100,7 +100,7 @@ window.kiso = {
 	card(h, p, name = "") { $("h").textContent = h; $("p").textContent = p; $("cname").textContent = name; },
 	// the step card beside System Settings (place.ts): the lit step when it is known, with its drawing, those before it ticked; set as text.
 	// With none known, none is lit and every step reads as plain text
-	steps({ name, count, page, steps, draws = [], note = "", now = null, done = 0, perms = {}, aside = null }) {
+	steps({ name, count, page, steps, draws = [], note = "", now = null, done = 0, bar = [0, 0], aside = null }) {
 		$("name").textContent = name;
 		$("count").textContent = count;
 		$("page").textContent = page;
@@ -114,10 +114,9 @@ window.kiso = {
 			if (i === now && i >= done && draws[i]) li.append(drawing(draws[i], name));
 			return li;
 		}));
-		// the bar: its first part Accessibility's steps passed, its second Screen Recording's
-		const part = steps.length === 0 ? 1 : Math.min(1, done / steps.length), a = perms.accessibility === true;
-		$("part-accessibility").firstChild.style.width = `${(a ? 1 : part) * 100}%`;
-		$("part-screenRecording").firstChild.style.width = `${(!a ? 0 : perms.screenRecording === true ? 1 : part) * 100}%`;
+		// the bar, main's: its first part Accessibility's steps passed, its second Screen Recording's
+		$("part-accessibility").firstChild.style.width = `${bar[0] * 100}%`;
+		$("part-screenRecording").firstChild.style.width = `${bar[1] * 100}%`;
 		$("aside").hidden = aside === null;
 		$("aside").querySelector("b").textContent = aside?.[0] ?? "";
 		$("aside").querySelector("small").textContent = aside?.[1] ?? "";
