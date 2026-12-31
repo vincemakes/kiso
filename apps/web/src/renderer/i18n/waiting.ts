@@ -17,6 +17,8 @@ export const waiting = {
 	stallBodyTap: "Nothing has been added to the conversation. Choose what happens next.",
 	inputRunningTap: "Add a line, or tap Stop…",
 	qSubmit: "Submit",
+	qNextTap: "Next",
+	rewindBusyTap: "Rewind is unavailable while the Work is running; stop it first",
 	stallRetry: "Retry",
 	stallExtend: "Give it 5 minutes and retry",
 	stallExtendNote: "Each choice sends a new request, which may cost again.",

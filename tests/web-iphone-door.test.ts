@@ -37,7 +37,8 @@ describe("a phone's words", () => {
 	it("say Can't reach by name, and ask a finger for no key", async () => {
 		const { t, fmt } = await import("../apps/web/src/renderer/i18n/index.js");
 		expect(fmt(t.phoneDown, { name: "studio" })).toBe("Can't reach studio");
-		for (const words of [t.inputRunningTap, t.stallBodyTap, t.qNext, t.qSubmit]) expect(words).not.toMatch(/Esc|\u2318|\u21a9/);
+		expect([t.qNextTap, t.qSubmit]).toEqual(["Next", "Submit"]);
+		for (const words of [t.inputRunningTap, t.stallBodyTap, t.rewindBusyTap, t.qNextTap, t.qSubmit]) expect(words).not.toMatch(/Esc|\u2318|\u21a9/);
 	});
 	it("tell the app the link is down with the one message it reads for that", async () => {
 		const { tellIphoneDown } = await import("../apps/web/src/renderer/state/in-app.js");

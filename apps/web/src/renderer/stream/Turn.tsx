@@ -166,7 +166,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 			{turn.user !== "" ? (
 				<div className="racts me-acts" data-kind="me-acts">
 					<CopyButton text={turn.user} />
-					{onRewind === undefined ? null : <button className="ab" disabled={onRewind === null} title={onRewind === null ? t.rewindBusy : t.rewind} aria-label={t.rewind} onClick={() => onRewind?.()} data-act="rewind"><I.refresh /></button>}
+					{onRewind === undefined ? null : <button className="ab" disabled={onRewind === null} title={onRewind === null ? (isPhone() ? t.rewindBusyTap : t.rewindBusy) : t.rewind} aria-label={t.rewind} onClick={() => onRewind?.()} data-act="rewind"><I.refresh /></button>}
 				</div>
 			) : null}
 			</div>

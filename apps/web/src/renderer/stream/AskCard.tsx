@@ -103,7 +103,7 @@ export function AskCard({ step }: { readonly step: Step }): ReactNode {
 			{error === null ? null : <p className="wcard-err">{error}</p>}
 			<div className="wcard-acts">
 				<button className="wcard-here" data-act="q-skip" onClick={() => ((s) => (setSkipped(s), next(other, s)))(at(skipped, page, true, false))}>{t.qSkip}</button>
-				<button className="wcard-start" data-act="q-next" disabled={!done(page)} onClick={() => next()}>{isPhone() ? (page < qs.length - 1 ? t.qNext : t.qSubmit) : page < qs.length - 1 ? t.qNextKey : t.qSubmitKey}</button>
+				<button className="wcard-start" data-act="q-next" disabled={!done(page)} onClick={() => next()}>{isPhone() ? (page < qs.length - 1 ? t.qNextTap : t.qSubmit) : page < qs.length - 1 ? t.qNextKey : t.qSubmitKey}</button>
 			</div>
 		</div>
 	);
