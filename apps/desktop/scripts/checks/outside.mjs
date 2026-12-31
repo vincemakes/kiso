@@ -7,6 +7,7 @@ import { connect, createServer } from "node:net";
 import { test } from "node:test";
 import { decideSite, elsewhere, endSite, handedBack, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
+import { mouseAt } from "../../dist/browser/acts.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 import { liven, waitsOn } from "../../dist/browser/live.js";
 import { Lease } from "../../dist/browser/lease.js";
@@ -622,4 +623,38 @@ test("a hand-over waiting for its call ends by itself when that call is stopped,
 		await new Promise((ok) => setTimeout(ok, 60));
 		assert.equal(handed, true, `${how}: and then it ends`);
 	}
+});
+
+test("after a card is judged the mouse goes back to the last point sent, or off the page, on every way out; never on a page the model no longer holds", async (t) => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["shop.example"]));
+	t.after(() => endSite(session));
+	const facts = { form: null, submits: false, words: "Oak chair | Add to cart", field: false, search: false, filled: "", sends: "", card: false };
+	const sent = [];
+	let onStakes = () => facts;
+	const page = { session, getURL: () => "https://shop.example/a", isDestroyed: () => false, debugger: { sendCommand: async (method, params) => {
+		sent.push([method, params]);
+		if (method === "Runtime.callFunctionOn" && params.functionDeclaration.includes("closest")) return { result: { value: onStakes() } };
+		return { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: [300, 40] } } }[method];
+	} } };
+	const lease = { holder: "agent", take: () => undefined };
+	const judge = async () => {
+		sent.length = 0;
+		const { tab } = liveTab(page, lease);
+		await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target: "e5" } });
+		return sent.filter(([m]) => m === "Input.dispatchMouseEvent").map(([, p]) => `${p.type} ${p.x} ${p.y}`);
+	};
+	// never sent one: off the page, where it hovers nothing
+	mouseAt.delete(page);
+	assert.deepEqual(await judge(), ["mouseMoved 300 40", "mouseMoved -1 -1"]);
+	// an act sent one before: back there
+	mouseAt.set(page, { x: 12, y: 34 });
+	assert.deepEqual(await judge(), ["mouseMoved 300 40", "mouseMoved 12 34"]);
+	assert.deepEqual(mouseAt.get(page), { x: 12, y: 34 });
+	// the target could not be read: back as well
+	onStakes = () => { throw new Error("gone"); };
+	assert.deepEqual(await judge(), ["mouseMoved 300 40", "mouseMoved 12 34"]);
+	// the person took the page while it was read: the mouse is theirs, it stays
+	onStakes = () => ((lease.holder = "human"), facts);
+	assert.deepEqual(await judge(), ["mouseMoved 300 40"]);
 });

@@ -9,7 +9,7 @@ const MAIL = ["ana", "example.com"].join("@");
 
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
-const { act, keyOf, kinds, remember } = await import("../../dist/browser/acts.js");
+const { act, keyOf, kinds, mouseAt, remember } = await import("../../dist/browser/acts.js");
 const { Lease, Taken } = await import("../../dist/browser/lease.js");
 
 /** a page of a few entries: a button, a field, a password field and a link; `extra` adds more */
@@ -566,6 +566,7 @@ test("after the hover, what counts is what stands under the point pressed: a lif
 		assert.match(clicked.text, /^Clicked e4\./, clicked.text);
 		assert.deepEqual(jump.state.input.map(([, { type, x }]) => `${type} ${x}`), ["mouseMoved 40", "mouseMoved 240", "mousePressed 240", "mouseReleased 240"]);
 		if (outside) assert.deepEqual(where, ["240 20"], "judged where it is pressed");
+		assert.deepEqual(mouseAt.get(jump.tab.page), { x: 240, y: 20 }, "the last point sent is the second one");
 		// covered on hover, also once placed again: refused, nothing pressed, no third try
 		const veil = page();
 		veil.state.onInput = (what) => what === "mouseMoved" && (veil.state.veiled = true);

@@ -109,6 +109,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <div class="r" onclick="fetch('/pay-row')"><span style="width: 250px">Chairs 1042, sent to the warehouse</span><span style="width: 100px">Pay now</span><span style="width: 250px">on Monday</span></div>
 <style>.p { position: relative } .p .h { display: none; position: absolute; left: 250px; top: 0; width: 100px } .p:hover .h { display: block }</style>
 <div class="r p" onclick="fetch('/card-open')"><span style="width: 600px">Oak chair, solid wood</span><button class="h" onclick="event.stopPropagation(); fetch('/cart-add')">Add to cart</button></div>
+<style>.fade .h { transition: display 300ms allow-discrete }</style><div class="r p fade" onclick="fetch('/stool-open')"><span style="width: 600px">Elm stool, three legs</span><button class="h" onclick="event.stopPropagation(); fetch('/stool-add')">Add to cart</button></div>
 <div class="r p" onclick="fetch('/desk-open')"><span style="width: 600px">Walnut desk, two drawers</span><button class="h" onclick="event.stopPropagation(); fetch('/pay-hover')">Pay now</button></div>
 <style>.lift:hover, .lifts:hover { transform: translateY(-4px) } .lifts { transition: transform 150ms } .grow:hover { transform: scale(1.15) }</style>
 <p><button class="lift" onclick="fetch('/lift')">Lifts</button></p><p><button class="lifts" onclick="fetch('/lifts')">Lifts slowly</button></p><p><button class="grow" onclick="fetch('/grow')">Grows</button></p>
@@ -218,8 +219,16 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		const oak = step("click", "Oak chair");
 		const card = await judge(oak);
 		check(card.ask === true && /says "Add to cart"/.test(card.text), `a card whose hover shows "Add to cart" is asked about the first time (${card.text})`);
+		// as after a no: the page shows what it showed before it was judged
+		const shown = () => tabs.get(at).view.webContents.executeJavaScript(`[...document.querySelectorAll(".p .h")].filter((b) => getComputedStyle(b).display !== "none").map((b) => b.textContent)`);
+		check((await waitUntil(async () => (await shown()).length === 0, 1_000)), `once judged, no hover words are left on the page (${JSON.stringify(await shown())})`);
 		const added = await run(oak, true, card.seal);
 		check(added.error === undefined && (await waitUntil(() => docs.hits.includes("/cart-add"), 3_000)) && docs.hits.filter((h) => h === "/cart-add").length === 1, `and after the yes it is pressed once (${added.text.slice(0, 120)})`);
+		// hover words that leave with a short transition, and a yes that comes at once: pressed once, not refused as changed
+		const elm = step("click", "Elm stool");
+		const stool = await judge(elm);
+		const bought = await run(elm, true, stool.seal);
+		check(stool.ask === true && bought.error === undefined && (await waitUntil(() => docs.hits.includes("/stool-add"), 3_000)) && docs.hits.filter((h) => h === "/stool-add").length === 1, `a card whose hover words fade is pressed once after a quick yes (${stool.text} / ${bought.text.slice(0, 120)})`);
 		const desk = await run(step("click", "Walnut desk"), true, "any");
 		check(desk.error === "refused" && /says "Pay now", which pays or moves money/.test(desk.text) && (await handed()) && !docs.hits.includes("/pay-hover") && !docs.hits.includes("/desk-open"), `a "Pay now" shown on hover is never pressed (${desk.text.slice(0, 140)})`);
 		// a hover that moves the button: what counts is what is under the point pressed, judged there
