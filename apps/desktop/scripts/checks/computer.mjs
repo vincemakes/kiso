@@ -991,21 +991,22 @@ expect(Type.paused(front: false, focused: true, mine: false) == nil, "behind: th
 expect(Type.paused(front: true, focused: false, mine: false) == nil, "in front, not focused: the focus rule decides (never moved)")
 // in front, a click that would focus editable text and a press never move the person's focus nor send a key at their caret, unless
 // the element is Kiso's own focus; behind, nothing changes (critique 3, M5, the lead's ruling): one rule for click, press and a point
-expect(Act.moves(front: true, mine: false)?["cause"] as? String == "front_focused" && Act.moves(front: true, mine: false)?["result"] as? String == "not_sent", "click on text and press, in front, not Kiso's own focus: refused, nothing sent")
-expect(Act.moves(front: true, mine: true) == nil, "click on text and press, in front, Kiso's own focus: they go")
-expect(Act.moves(front: false, mine: false) == nil && Act.moves(front: false, mine: true) == nil, "click on text and press, behind, Kiso's or not: as before")
-let fr = CGRect(x: 0, y: 0, width: 100, height: 100), front = { (_: Int?) in Act.moves(front: true, mine: false) }
+expect(Act.moves(front: true, mine: false, focused: true)?["cause"] as? String == "front_focused" && Act.moves(front: true, mine: false, focused: true)?["result"] as? String == "not_sent", "click on text and press, in front, not Kiso's own focus: refused, nothing sent")
+expect(Act.moves(front: true, mine: true, focused: true) == nil, "click on text and press, in front, Kiso's own focus and still focused: they go")
+expect(Act.moves(front: true, mine: true, focused: false)?["cause"] as? String == "front_focused", "in front, Kiso focused it last but the person has put the caret elsewhere since: refused")
+expect([(false, false), (false, true), (true, false), (true, true)].allSatisfy { Act.moves(front: false, mine: $0.0, focused: $0.1) == nil }, "click on text and press, behind, Kiso's or not, focused or not: as before")
+let fr = CGRect(x: 0, y: 0, width: 100, height: 100), front = { (_: Int?) in Act.moves(front: true, mine: false, focused: true) }
 let at = { (single: Bool, moves: @escaping (Int?) -> [String: Any]?) in Point.refusal(point: CGPoint(x: 10, y: 10), window: fr, looked: fr, pictured: true, top: 9, page: 9, hit: .text(5), single: single, moves: moves) }
 expect(at(true, front)?["cause"] as? String == "front_focused" && at(true, { _ in nil })?["why"] as? String == "use_element" && at(false, front)?["why"] as? String == "events_not_proven" && at(false, front)?["cause"] == nil, "the point's single click on text goes the same way; a double or a drag there stays refused by index")
 exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 8, out);
+	assert.equal(out.trim().split("\n").length, 9, out);
 	const act = readFileSync(join(helper, "Act.swift"), "utf8"), keys = readFileSync(join(helper, "Keys.swift"), "utf8"), point = readFileSync(join(helper, "Point.swift"), "utf8");
-	assert.match(act, /if Point\.editable\(held\) \{\n\t\t\tif let no = moves\(front: AX\.front\(held\.element\), mine: mine\) \{ return no \}/, "click on text: the rule first, before the claim");
-	assert.match(keys, /if let no = Act\.moves\(front: AX\.front\(held\.element\), mine: mine && focused\(held, window, pid: pid\)\) \{ return no \}\n\t\tif !focused\(/, "press: Kiso's own focus and focused now, before any focus is set");
-	assert.match(point, /moves: \{ i in Act\.moves\(front: AX\.front\(AX\.app\(page\.pid\)\), mine: /, "the point asks the same rule of the element there");
+	assert.match(act, /if Point\.editable\(held\) \{\n\t\t\tif let no = moves\(front: AX\.front\(held\.element\), mine: mine, focused: AX\.get\(held\.element, kAXFocusedAttribute\)\.0 as\? Bool == true\) \{ return no \}/, "click on text: the rule first, before the claim");
+	assert.match(keys, /if let no = Act\.moves\(front: AX\.front\(held\.element\), mine: mine, focused: focused\(held, window, pid: pid\)\) \{ return no \}\n\t\tif !focused\(/, "press: Kiso's own focus and focused now, before any focus is set");
+	assert.match(point, /moves: \{ i in Act\.moves\(front: AX\.front\(AX\.app\(page\.pid\)\), mine: [^\n]*, focused: [^\n]*kAXFocusedAttribute/, "the point asks the same rule of the element there");
 	// a click then a type adds to the field, never replaces it: AppKit selects all of a field it focuses, so Kiso's click puts the
 	// caret at the end once the focus reads back, as Type's own focus does (critique 3, S11)
 	assert.match(act, /guard AX\.reads\(0\.5, \{ AX\.get\(held\.element, kAXFocusedAttribute\)\.0 as\? Bool == true \}\) else \{ return fail\("UNCERTAIN"[^\n]*\n\t\t\tType\.toEnd\(held\.element\)[^\n]*\n\t\t\treturn \["ok": true, "effect": "focused"/, "click: the caret to the end once focused");

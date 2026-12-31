@@ -299,7 +299,7 @@ enum Point {
 			guard let c = points(v, scale: snap.scale) else { return .failure(Refusal(Act.fail("NO_TARGET"))) }
 			let on = CGPoint(x: window.minX + c.x, y: window.minY + c.y)
 			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag), single: !drag && count == 1 && button == .left,
-				moves: { i in Act.moves(front: AX.front(AX.app(page.pid)), mine: i.flatMap { snap.elements[$0] }.map { h in page.focused.map { CFEqual($0, h.element) } ?? false } ?? false) }) { return .failure(Refusal(no)) }
+				moves: { i in Act.moves(front: AX.front(AX.app(page.pid)), mine: i.flatMap { snap.elements[$0] }.map { h in page.focused.map { CFEqual($0, h.element) } ?? false } ?? false, focused: i.flatMap { snap.elements[$0] }.map { AX.get($0.element, kAXFocusedAttribute).0 as? Bool == true } ?? false) }) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
 			guard let shown = snap.image, let was = Pixels.cut(shown, square, scale: s),
 				let now = Picture.region(window: windowId, width: shown.width, height: shown.height, cover: cover).flatMap({ Pixels.cut($0, square, scale: s) }) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer Use could not check what lies at that point now."]))) }

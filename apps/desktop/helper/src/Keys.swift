@@ -55,7 +55,7 @@ enum Keys {
 		if let f = Act.fresh(held, window) { return f }
 		// as for a point: without macOS's leave to post events a key is dropped without a word
 		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send keys: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
-		if let no = Act.moves(front: AX.front(held.element), mine: mine && focused(held, window, pid: pid)) { return no }
+		if let no = Act.moves(front: AX.front(held.element), mine: mine, focused: focused(held, window, pid: pid)) { return no }
 		if !focused(held, window, pid: pid) {
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return Act.fail("REFUSED", ["why": "focus_unproven", "message": "Kiso Computer Use could not prove where the key would go."]) }
 			guard gate.claim() else { return Act.notSent }

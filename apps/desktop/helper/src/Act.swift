@@ -29,14 +29,14 @@ enum Act {
 		}
 	}
 
-	/// In front, the focus is the person's: a click that would focus editable text, or a press, goes only to Kiso's own focus (M5)
-	static func moves(front: Bool, mine: Bool) -> [String: Any]? { front && !mine ? Web.refused("front_focused") : nil }
+	/// In front, the focus is the person's: a click that would focus editable text, or a press, goes only to Kiso's own focus that still has it (M5)
+	static func moves(front: Bool, mine: Bool, focused: Bool) -> [String: Any]? { front && !(mine && focused) ? Web.refused("front_focused") : nil }
 
 	static func click(_ held: Held, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
 		if let f = fresh(held, window) { return f }
 		// editable text is never pressed and never sent events: a click only gives it the focus, read back (the lead, 2026-12-30)
 		if Point.editable(held) {
-			if let no = moves(front: AX.front(held.element), mine: mine) { return no }
+			if let no = moves(front: AX.front(held.element), mine: mine, focused: AX.get(held.element, kAXFocusedAttribute).0 as? Bool == true) { return no }
 			guard AX.settable(held.element, kAXFocusedAttribute) else { return fail("NO_ROUTE", ["why": "no_press", "message": "This control cannot be pressed through Accessibility."]) }
 			guard gate.claim() else { return notSent }
 			let r = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
