@@ -235,18 +235,18 @@ export class BrowserTabs {
 
 	/**
 	 * A model's tab in its session's partition, at an address the policy allows; at most MODEL_TAB_LIMIT of them. A new window it asks
-	 * for is another such tab, in the same partition and under its rules (`site`): an outside page's never local, a local page's never outside. The debugger is attached here, so that a file chooser or a message of the page's is
+	 * for is another such tab, in the same partition and under its rules (`site`): an outside page's never local, a local page's never outside; one refused is said to the page that asked (`opener`), as one opened is. The debugger is attached here, so that a file chooser or a message of the page's is
 	 * refused rather than shown. It answers when the page has loaded, or as it is after LOAD_MS; `failed` says why nothing came. The page is in
 	 * use from its first moment, and it is the caller who ends that (`use.calls`).
 	 */
 	async openModel(key: string, url: string, width: number = MODEL_SIZE.width, site = siteOf(url) !== null, opener?: Tab): Promise<{ readonly tab: string; readonly failed?: string } | Refusal> {
 		const work = key;
 		const agent = this.#agent((key = safeKey(key)), site);
-		const entry = this.#decide(agent, { url, resourceType: "mainFrame" });
-		if (!entry.allow) return { error: entry.reason };
+		const [entry, refused] = [this.#decide(agent, { url, resourceType: "mainFrame" }), (why: string): Refusal => (note(opener, `It asked for a new tab, which was refused: ${why}`), { error: why })];
+		if (!entry.allow) return refused(entry.reason);
 		if (agent.site) await siteSession(agent.session, agent.grants);
-		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return { error: `at most ${MODEL_TAB_LIMIT} tabs` };
-		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return { error: `at most ${ALL_MODEL_TABS} tabs in all` };
+		if ([...this.#tabs.values()].filter((t) => t.agent === key).length >= MODEL_TAB_LIMIT) return refused(`at most ${MODEL_TAB_LIMIT} tabs`);
+		if ([...this.#tabs.values()].filter((t) => t.owner === "model").length >= ALL_MODEL_TABS) return refused(`at most ${ALL_MODEL_TABS} tabs in all`);
 		const tab = this.#add("model", agent.session, key);
 		note(opener, `It opened page ${tab.id} in a new tab`);
 		tab.use.calls++;

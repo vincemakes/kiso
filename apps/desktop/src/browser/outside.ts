@@ -127,7 +127,8 @@ export function endSite(session: Session): void {
 	void session.clearStorageData().then(() => session.clearCache(), () => undefined);
 }
 
-/** The names the proxy refused since the last answer, as lines for the model. */
+/** The names the proxy refused since the last answer, as lines for the model: inside the page's marks (pages.ts), for a name is the
+ *  page's to write. */
 export function proxyRefusals(page: WebContents): string[] {
 	const refused = sites.get(page.session)?.proxy.refused.splice(0) ?? [];
 	return [...new Set(refused)].map((name) => `Refused: ${name} is a private address (this computer or the home network), or has none.`);
