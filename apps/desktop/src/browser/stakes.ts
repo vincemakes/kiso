@@ -37,7 +37,7 @@ export const SECRET = new RegExp(`password|one-time-code|${CARD.source}`, "i");
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
- *  characters is judged by the words under the click (`point`, else its centre) and by its first 40; what cannot be read, by all. */
+ *  characters is judged by the words under the click (`point`) and by its first 40; with no point, or one that cannot be read, by all. */
 export const STAKES = `function (point) {
 	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i");
 	const el = this.closest?.("button, a[href], input, select, textarea, [role=button], [role=link]") ?? this.closest?.("label")?.control ?? this;
@@ -48,8 +48,8 @@ export const STAKES = `function (point) {
 	const submits = form !== null && submit(el), all = form === null ? [] : [...form.elements];
 	const sent = (n) => (submits ? at(el, "form" + n) : null) ?? at(form, n);
 	const field = el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
-	const whole = named(el), r = this.getBoundingClientRect(), [x, y] = point ? point.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2];
-	let hit = el === this && !this.hasAttribute("role") && whole.length > 40 ? (this.getRootNode().elementFromPoint?.(x, y) ?? null) : null;
+	const whole = named(el), [x, y] = (point ?? "").split(" ").map(Number);
+	let hit = point && el === this && !this.hasAttribute("role") && whole.length > 40 ? (this.getRootNode().elementFromPoint?.(x, y) ?? null) : null;
 	while (hit !== null && hit !== this && this.contains(hit) && named(hit) === "") hit = hit.parentElement;
 	return { form: form === null ? null : { method: String(sent("method") ?? "get").toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search: el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))) };
 }`;
@@ -108,13 +108,25 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
  *  `seal`: what the person's yes is bound to, the host, the target, its name, and its form's method and host. */
 async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnType<typeof stakes> & { readonly seal: string; readonly facts: Facts | null; readonly host: string }> {
 	const node = /^e(\d+)$/.exec(step.target ?? "")?.[1];
-	const read = async (): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES, at) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
-	// a card is judged where the act will click: in view, as the act brings it (acts.ts)
-	if (node !== undefined && at === undefined) await Promise.resolve().then(() => tab.page.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId: Number(node) })).catch(() => undefined);
-	const facts = (await read().catch(() => undefined)) ?? null;
+	const read = async (point?: string): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES, point) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
+	// a card is judged where the act will click, in view and hovered as the act will (acts.ts), but only on a page the model holds with
+	// nothing running on it: the person's page is not moved, nor one an act is between its hover and its press on; else by all its words
+	const point = node !== undefined && at === undefined && tab.lease.holder === "agent" && tab.use.calls === 0 ? await hoverAt(tab, Number(node)) : at;
+	const facts = (await read(point).catch(() => undefined)) ?? null;
 	const host = siteOf(tab.page.getURL()) ?? "";
 	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
 }
+
+/** The target brought into view and the mouse moved to its centre, as an act does before it presses: that point, "x y". */
+async function hoverAt(tab: ModelTab, node: number): Promise<string | undefined> {
+	const send = (method: string, params: object): Promise<unknown> => Promise.resolve().then(() => tab.page.debugger.sendCommand(method, params)).catch(() => undefined);
+	await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: node });
+	const [x, y] = await on<unknown>(tab.page, node, MIDDLE).then((at) => (Array.isArray(at) ? (at as number[]) : []), () => []);
+	if (typeof x !== "number" || typeof y !== "number") return undefined;
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x * tab.size.scale, y: y * tab.size.scale, button: "none" });
+	return `${x} ${y}`;
+}
+const MIDDLE = `function () { const r = this.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }`;
 
 /** A call on an outside page before main does it: a step is judged for its card (`ask`); the rest as outside.ts says. */
 export async function outsideCall(tab: ModelTab, call: BrowserCall): Promise<BrowserReply | undefined> {
