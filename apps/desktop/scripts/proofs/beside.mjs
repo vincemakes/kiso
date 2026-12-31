@@ -33,7 +33,10 @@ check(await waitUntil(app.visible), "the window shows");
 await app.send("Fill in March");
 await waitUntil(() => app.eval(`window.__kiso.state.snapshot?.sessionId !== undefined && document.querySelector("[data-kind=group]") !== null`), 30_000);
 const sid = await app.eval("window.__kiso.state.snapshot.sessionId");
-const state = () => app.main(`(() => { const w = ${W}; return { b: w.getBounds(), top: w.isAlwaysOnTop(), spaces: w.isVisibleOnAllWorkspaces(), focused: w.isFocused() }; })()`);
+const state = () => app.main(`(() => { const w = ${W}; return { b: w.getBounds(), normal: w.getNormalBounds(), max: w.isMaximized(), top: w.isAlwaysOnTop(), spaces: w.isVisibleOnAllWorkspaces(), focused: w.isFocused() }; })()`);
+// every change of the window's place by itself, from the read before on, with its time: macOS may fit a window late (674, then 677)
+const moves = [], t0 = Date.now();
+const trace = setInterval(async () => { const b = JSON.stringify((await state().catch(() => null))?.b); if (b !== moves.at(-1)?.[1]) moves.push([Date.now() - t0, b]); }, 100);
 // the place before, read once it holds still: on a display smaller than the first window, macOS is still fitting it for a moment
 // after it shows (the Desktop job: 674 points read, then 677 before the key; 2026-12-30)
 const still = async () => { let a = await state(); for (let i = 0; i < 20; i++) { await sleep(250); const b = await state(); if (JSON.stringify(b.b) === JSON.stringify(a.b)) return b; a = b; } return a; };
@@ -45,6 +48,10 @@ check(JSON.stringify((await state()).b) === JSON.stringify(was.b), "no app held:
 const held = (holder) => app.main(`(${PAGE(app.port)}.send("kiso:browser-event", ${JSON.stringify({ type: "computer", work: `w/${sid}`, named: [{ call: "c1", app: "Numbers", bundle: "com.apple.iWork.Numbers", act: "open" }], held: { a3: holder }, apps: { a3: "com.apple.iWork.Numbers" } })}), 0)`);
 await held("agent");
 check(await waitUntil(() => app.eval(`document.querySelector("[data-act=beside]")?.innerText.includes("Watch beside") === true`), 5_000), "an app held: the key in the top row");
+// the place at the key, which is the one beside promises to come back to
+clearInterval(trace);
+const atKey = await state();
+console.log(`MEASURE the window's place: read before ${JSON.stringify(was.b)}; by itself since: ${JSON.stringify(moves)}; at the key ${JSON.stringify(atKey.b)} normal ${JSON.stringify(atKey.normal)} maximized ${atKey.max}`);
 await app.eval(`document.querySelector("[data-act=beside]").click()`);
 check(await waitUntil(async () => (await state()).top, 5_000), "the key puts the window beside");
 await sleep(800);
@@ -61,6 +68,7 @@ await app.menu("Watch Beside the App");
 check(await waitUntil(async () => !(await state()).top, 5_000), "the same key, from the menu, brings it back");
 await sleep(800);
 const b = await state();
+console.log(`MEASURE back: ${JSON.stringify(b.b)} normal ${JSON.stringify(b.normal)} maximized ${b.max}`);
 check(JSON.stringify(b.b) === JSON.stringify(was.b) && !b.spaces, `to exactly where it was, on its own Space (${JSON.stringify(b.b)}, was ${JSON.stringify(was.b)})`);
 check(await waitUntil(() => app.eval(`document.querySelector("[data-kind=strip]") === null && document.documentElement.dataset.beside === "0"`), 5_000), "and the strip is gone");
 // quit while beside: the next launch opens where it was before, and not on top
