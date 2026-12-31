@@ -75,7 +75,7 @@ enum Scroll {
 			return moved(before, settled(before) { position(aim) }, "scroll_to_visible")
 		}
 		// 3. a wheel event to the app at the area's centre
-		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer send a wheel event: this needs Accessibility for Kiso Computer itself, not only for chosen apps."]) }
+		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send a wheel event: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
 		let amount = Int32((vertical ? size.height : size.width) * 0.9)
 		let delta = (way == .down || way == .right) ? -amount : amount
 		guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: vertical ? delta : 0, wheel2: vertical ? 0 : delta, wheel3: 0) else { return Act.fail("NO_ROUTE", ["why": "no_event"]) }

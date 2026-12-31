@@ -33,7 +33,7 @@ extension Look {
 	}
 
 	/// Minimised, on another Space or hidden, or held whole by the windows above on the windows' layer, opaque by their alpha and not
-	/// Kiso Computer's own (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for such a window, so
+	/// Kiso Computer Use's own (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for such a window, so
 	/// its outline can miss controls and its picture be old (lab-occl). False where it cannot be told: no window number, none read.
 	static func hidden(_ window: AXUIElement) -> Bool {
 		let n = Behind.windowNumber(window), list = { (o: CGWindowListOption) in n.flatMap { CGWindowListCopyWindowInfo(o, CGWindowID($0)) as? [[String: Any]] } ?? [] }

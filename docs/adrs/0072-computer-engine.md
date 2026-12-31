@@ -1,6 +1,6 @@
-# ADR-0072: Kiso Computer's engine, written here
+# ADR-0072: Kiso Computer Use's engine, written here
 
-> How Kiso Computer (ADR-0071) looks at an app's window and acts on it: our own Swift, public macOS calls first, inside the helper.
+> How Kiso Computer Use (ADR-0071) looks at an app's window and acts on it: our own Swift, public macOS calls first, inside the helper.
 > E1 looks, clicks, sets a value and chooses from a menu; E2 types, presses keys and scrolls; E3 right and double clicks, clicks
 > at a point and drags.
 
@@ -104,7 +104,7 @@ the engine cannot tell beforehand: a point may then land nowhere, which the next
 still holds, because the front app is read after every event whatever the calls did. No other private call is used: not the
 window server's own event post, not an authentication message on events, and no outside click to prime a window.
 
-**Only with Accessibility for Kiso Computer itself.** macOS lets a process post events to another only with Accessibility for
+**Only with Accessibility for Kiso Computer Use itself.** macOS lets a process post events to another only with Accessibility for
 that process (`CGPreflightPostEventAccess`). Under Accessibility's "Choose apps", the grant reaches chosen apps' trees but not
 this: **clicks, keys and wheel events are dropped without an error**. So a point, a drag, a double click by events, a key and a
 wheel scroll each check it first and answer `NOT_ALLOWED_BY_MACOS` (`post_events`, `result: "not_sent"`), naming the whole grant.
@@ -165,7 +165,7 @@ which element has focus; nothing changed is `UNCERTAIN` (`nothing_changed`), nev
   the person's way out. Whether Accessibility answers inside the tracking at all is for the sitting; if it does not, right click
   stays off, which is a fine answer.
 - **`AXOpen` may start another app or open another window or file.** After it, the answer says what came up (`came_up`: new apps
-  by name and bundle id, new windows of the app), and `followed: false`: Kiso Computer acts in none of it, and an app with no grant
+  by name and bundle id, new windows of the app), and `followed: false`: Kiso Computer Use acts in none of it, and an app with no grant
   is never followed. An app that took the front is put back, with `away_ms`.
 - **Uncertain by nature.** A posted event has no answer from the app: every such action is `result: "uncertain"`,
   `route: "event_to_pid"`, judged by the next look.
@@ -216,7 +216,7 @@ which element has focus; nothing changed is `UNCERTAIN` (`nothing_changed`), nev
     with another app in front;
   - the overlay over a held page, hands-off (the lead's ruling of 2026-12-29: no extra step for the person, no prompt of our own,
     no whole-screen picture): its panels in the window list, the look's picture kept for review, Show brings the held app forward
-    and never Kiso Computer, the held app quit takes the overlay away and main hears `gone`. Take over is pressed by the overlay's
+    and never Kiso Computer Use, the held app quit takes the overlay away and main hears `gone`. Take over is pressed by the overlay's
     own proof, not here. **Unproven on a real password prompt:** the overlay standing aside is shown by a check with a
     SecurityAgent window in the list; at the sitting it is recorded only if macOS asks by itself.
 - **The comparison with the driver it replaces** is the engine design's frozen suite, run at the mini when the leader says it is

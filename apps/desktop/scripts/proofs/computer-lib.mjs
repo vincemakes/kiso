@@ -1,4 +1,4 @@
-// What the two proofs of Kiso Computer share (ADR-0071): its paths, Kiso's main asked to start it, a copy of Kiso whose helper is pinned
+// What the two proofs of Kiso Computer Use share (ADR-0071): its paths, Kiso's main asked to start it, a copy of Kiso whose helper is pinned
 // to it, and small test apps told apart by their Info.plist.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,10 +8,10 @@ import { scratch, start, waitUntil } from "./lib.mjs";
 
 export const sh = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
 export const pidsOf = (pattern) => sh("pgrep", ["-f", pattern]).stdout.split("\n").filter(Boolean).map(Number);
-export const helperOf = (kiso) => join(kiso, "Contents/Helpers/Kiso Computer.app");
-export const program = (app) => join(app, "Contents/MacOS/Kiso Computer");
+export const helperOf = (kiso) => join(kiso, "Contents/Helpers/Kiso Computer Use.app");
+export const program = (app) => join(app, "Contents/MacOS/Kiso Computer Use");
 
-/** Kiso started from `app` (a copy with a debugger), its main asked to start Kiso Computer as it does, through src/computer/helper.ts:
+/** Kiso started from `app` (a copy with a debugger), its main asked to start Kiso Computer Use as it does, through src/computer/helper.ts:
  * required, since code evaluated in main cannot import. */
 export async function kiso(app, home) {
 	const k = await start({ home: mkdtempSync(join(home, "h")), workspace: mkdtempSync(join(home, "w")), page: false, packed: app });
@@ -26,7 +26,7 @@ export async function kiso(app, home) {
 	return k;
 }
 
-/** A copy of `from` (at `to`, or in scratch) whose Kiso Computer pins the copy, as `npm run app` pins the app; `change` edits it first. */
+/** A copy of `from` (at `to`, or in scratch) whose Kiso Computer Use pins the copy, as `npm run app` pins the app; `change` edits it first. */
 export function repinned(from, name, change = () => undefined, to = join(scratch(`computer-${name}`), "Kiso.app")) {
 	rmSync(to, { recursive: true, force: true });
 	execFileSync("ditto", [from, to]);

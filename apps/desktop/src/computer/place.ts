@@ -3,7 +3,7 @@
 export type Rect = { x: number; y: number; width: number; height: number };
 type Reply = Record<string, unknown> & { ok?: boolean; error?: string };
 export type Line = { call(req: Record<string, unknown>): Promise<Reply> } | { failed: string };
-/** The guide's calls to Kiso Computer: macOS may end it at the Screen Recording grant ("Quit & Reopen"), so a call that finds it gone
+/** The guide's calls to Kiso Computer Use: macOS may end it at the Screen Recording grant ("Quit & Reopen"), so a call that finds it gone
  *  connects again each second, up to 30 s, and the guide goes on with the new one. `now` is the link in use. */
 export function caller<L extends Line>(first: L, connect: () => Promise<L>, sleep: (ms: number) => Promise<unknown>, clock = Date.now): { call: (req: Record<string, unknown>) => Promise<Reply>; now: () => L } {
 	let link = first;
@@ -47,7 +47,7 @@ export function cardWords(mode: "first" | "updated" | "closed", n: number): [str
 	if (mode === "closed") return ["System Settings was closed", "Kiso still needs your permission.\nContinue opens it where you left off."];
 	return mode === "updated" ? ["Kiso was updated", `macOS asks you to allow it again: ${many(n)}`] : ["Let Kiso use your apps", `macOS asks you to allow ${many(n)}`];
 }
-/** Kiso Computer's part (its `guide` call, Guide.swift): Settings' window title, the first picture, an ask, macOS's question on screen. */
+/** Kiso Computer Use's part (its `guide` call, Guide.swift): Settings' window title, the first picture, an ask, macOS's question on screen. */
 export type GuideState = { ok?: boolean; page?: string | null; picture?: string | null; asked?: boolean; question?: [number, number, number, number] | null };
 /** Settings' page by its title, in the Mac's language: a title seen just after the guide opened a page is that page's, and any
  *  other is another page. No English word is matched: a Chinese Mac shows its titles in Chinese. null with no title. */
@@ -69,8 +69,8 @@ export const eraOf = (version: string): Era => {
 	const [major = 0, minor = 0] = version.split(".").map(Number);
 	return major < 27 ? "list" : major === 27 && minor < 3 ? "control" : "override";
 };
-/** The helper's name as the person sees it, in one place: "Kiso Computer Use" lands with the one rename of the whole tree. */
-export const NAME = "Kiso Computer";
+/** The helper's name as the person sees it, in one place. */
+export const NAME = "Kiso Computer Use";
 const ME = NAME;
 const SWITCH = [`Turn on ${ME} in the list`, "Use Touch ID or your password"];
 const QUESTION = "In macOS's question, click Open System Settings, not Deny";

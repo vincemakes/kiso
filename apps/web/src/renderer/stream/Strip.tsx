@@ -8,7 +8,7 @@ import { WorkContext } from "./links.js";
  * Kiso's window beside an app it uses (apps/desktop/src/beside.ts, the owner's design of 2026-12-30). The key in the top row, while Kiso
  * holds an app in this conversation: Watch beside (⌥⌘B), or Full window back. The strip at the window's foot, beside: the bar's words
  * and keys for the page this conversation holds (the one the person has, else the one Kiso works in), in Kiso's colours; amber, and
- * amber alone, when the person has it. Its keys go the bar's own way, through Kiso Computer, and come back as the bar's: there is no
+ * amber alone, when the person has it. Its keys go the bar's own way, through Kiso Computer Use, and come back as the bar's: there is no
  * second holder here. Main hears which page the strip shows, and that page's bar under the app stands aside while it does.
  */
 const call = (payload: object): void => void window.kisoBrowser?.call(payload).catch(() => undefined);

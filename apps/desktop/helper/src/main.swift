@@ -1,4 +1,4 @@
-// Kiso Computer: the one program that holds Accessibility and Screen Recording for Kiso (ADR-0071). Kiso's main starts it through
+// Kiso Computer Use: the one program that holds Accessibility and Screen Recording for Kiso (ADR-0071). Kiso's main starts it through
 // LaunchServices with a folder of its own making; it listens there on a Unix socket, takes one connection, from Kiso's main as built,
 // and ends with it. One instance at a time. Its arguments are `--dir <folder> [--kiso <Kiso.app>]` (the app, when this is the copy
 // main keeps outside it), `--check` (the two permissions, read afresh, never

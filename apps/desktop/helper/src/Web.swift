@@ -107,7 +107,7 @@ enum Web {
 	static let richText = "Kiso cannot write into this kind of text box in a web page: put the text in your reply and ask the person to paste it"
 	static func refused(_ cause: String) -> [String: Any] {
 		rich.contains(cause) ? Act.fail("REFUSED", ["why": "rich_text", "cause": cause, "result": "not_sent", "message": richText])
-			: Act.fail("REFUSED", ["why": "events_not_proven", "cause": cause, "result": "not_sent", "message": "Kiso Computer does not send that here."])
+			: Act.fail("REFUSED", ["why": "events_not_proven", "cause": cause, "result": "not_sent", "message": "Kiso Computer Use does not send that here."])
 	}
 
 	/// Type (`whole` false) or set in a field of Chromium's; nil when the element is not Chromium's, which keeps the present route.

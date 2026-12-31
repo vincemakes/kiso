@@ -1,4 +1,4 @@
-// Kiso Computer's rows that need Accessibility and Screen Recording (ADR-0071), for one sitting at the mini, the person at its screen
+// Kiso Computer Use's rows that need Accessibility and Screen Recording (ADR-0071), for one sitting at the mini, the person at its screen
 // and this run over ssh. `setup` (before the sitting) builds the copy the person grants and prints its cdhash for the run sheet; `run`
 // goes through three steps, each shown as one sentence on the mini's screen (and "PERSON:" here), and waits, with no time limit, until
 // it sees the step done. The grants are made with the permission guide itself, so its card's steps are tried by the very clicks the
@@ -24,7 +24,7 @@ const sitting = join(lab, "Kiso.app");
 // where System Settings' app picker finds the test apps; built once by `pads` (2026-12-29) and frozen: a new build is a new cdhash,
 // and the person's per-app grants name the cdhash
 const apps = "/Applications";
-const COPY = join(homedir(), "Library/Application Support/Kiso/Kiso Computer.app");
+const COPY = join(homedir(), "Library/Application Support/Kiso/Kiso Computer Use.app");
 const A = { id: "test.kiso-proof.a", app: join(apps, "Kiso Proof A.app") };
 const B = { id: "test.kiso-proof.b", app: join(apps, "Kiso Proof B.app") };
 // E3's front-app rows, one app of each kind: SwiftUI and Electron test apps (A is the AppKit one), Numbers, Preview with a picture
@@ -72,7 +72,7 @@ addEventListener("mouseup", (e) => { const r = pad.getBoundingClientRect(), to =
 	for (const x of [A, B, C, S, E]) console.log(`${x.app}: cdhash ${/CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", x.app]).stderr)?.[1]}`);
 	if (fresh) process.exit(0);
 	const cd = /CDHash=(\w+)/.exec(sh("codesign", ["-dv", "--verbose=4", helperOf(sitting)]).stderr)?.[1];
-	console.log(`the sitting's Kiso Computer: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
+	console.log(`the sitting's Kiso Computer Use: ${helperOf(sitting)}, run from its copy at ${COPY}\ncdhash ${cd} (write it on the sheet: the person grants this one)`);
 	process.exit(0);
 }
 if (process.argv[2] !== "run") throw new Error("computer-mini.mjs pads | setup | run");
@@ -107,7 +107,7 @@ const started = async (app) => { const pid = await launch(app); if (pid !== unde
 const call = async (req) => { try { return (await k.call(req)) ?? { ok: false, error: "NO_ANSWER" }; } catch (e) { return { ok: false, error: "CALL_FAILED", why: String(e?.message ?? e).split("\n")[0].slice(0, 160) }; } };
 const perms = async () => {
 	const s = await call({ call: "status" });
-	if (s.ok !== true) throw new Error(`Kiso Computer's status is unreadable (${s.error} ${s.why ?? ""})`);
+	if (s.ok !== true) throw new Error(`Kiso Computer Use's status is unreadable (${s.error} ${s.why ?? ""})`);
 	return { ax: s.accessibility === true, sr: s.screenRecording === true };
 };
 /** One sentence on the mini's screen, top left, over everything, taking no clicks. */
@@ -155,7 +155,7 @@ const seenNet = [];
 let samples = 0, watching = true;
 const watch = (async () => {
 	while (watching) {
-		const pids = pidsOf("Kiso Computer.app/Contents/");
+		const pids = pidsOf("Kiso Computer Use.app/Contents/");
 		const s = pids.length === 0 ? "" : sh("lsof", ["-nP", "-i", "-a", "-p", pids.join(",")]).stdout.trim();
 		samples += 1;
 		if (s !== "") seenNet.push(s);
@@ -172,7 +172,7 @@ mkdirSync(join(lab, "home"), { recursive: true });
 const connecting = performance.now();
 let linked;
 try { k = await startKiso(sitting, join(lab, "home")); linked = await k.helper(); } catch (e) { linked = `Kiso did not start: ${String(e?.message ?? e).split("\n")[0]}`; }
-check(linked === "connected", `the sitting's Kiso connects to its Kiso Computer (${linked})`);
+check(linked === "connected", `the sitting's Kiso connects to its Kiso Computer Use (${linked})`);
 const connected = Math.round(performance.now() - connecting);
 check(connected < 3_000, `connect, every pin checked, in ${connected} ms (under 3 s)`);
 await k.main(SAY);
@@ -203,7 +203,7 @@ const lookA = async (picture = false) => {
 const LIST = { accessibility: "Accessibility", screenRecording: "Screen Recording" };
 const AT = (f) => `process.getBuiltinModule("module").createRequire("/")(process.resourcesPath + "/app.asar/dist/computer/${f}")`;
 // the guide as Kiso shows it, told to tell what it shows (its card, macOS's question, another page, its end) to the sitting. Only one
-// Kiso Computer runs for a user (it holds a lock), so the guide speaks through the sitting's own link, started again only when it is
+// Kiso Computer Use runs for a user (it holds a lock), so the guide speaks through the sitting's own link, started again only when it is
 // gone; the guide's close is its own
 const GUIDE = `(globalThis.gl = [], globalThis.go = undefined, (async () => {
 	const m = ${AT("helper.js")};
@@ -271,15 +271,15 @@ const guided = async (n, move) => {
 
 // 1. the two permissions, with the guide; then a look, a click and a set, judged by the test app's own window
 if (from === 1) {
-	const firstPid = pidsOf(`${COPY}/Contents/MacOS/Kiso Computer`)[0];
+	const firstPid = pidsOf(`${COPY}/Contents/MacOS/Kiso Computer Use`)[0];
 	await guided(1, true);
 	const p = await perms().catch(() => ({ ax: false, sr: false }));
 	const kisoScreen = await k.main(`electron.systemPreferences.getMediaAccessStatus("screen")`).catch(() => "unread");
-	check(p.sr && kisoScreen !== "granted", `Screen Recording is Kiso Computer's, not Kiso's (Kiso Computer ${p.sr}, Kiso ${kisoScreen})`);
+	check(p.sr && kisoScreen !== "granted", `Screen Recording is Kiso Computer Use's, not Kiso's (Kiso Computer Use ${p.sr}, Kiso ${kisoScreen})`);
 	records.charged = { kisoComputer: p.sr, kiso: kisoScreen };
 	// the helper started before the grants: does it see windows, or does it need starting again?
 	if (!p.ax || !p.sr) skip("Screen Recording with no restart", "not both allowed");
-	else if (!pidsOf(`${COPY}/Contents/MacOS/Kiso Computer`).includes(firstPid)) {
+	else if (!pidsOf(`${COPY}/Contents/MacOS/Kiso Computer Use`).includes(firstPid)) {
 		console.log("MEASURE Screen Recording: macOS ended the helper started before the grant (Quit & Reopen); started again");
 		records.restart = "macOS ended it";
 		try { await k.close(); } catch {}
@@ -299,7 +299,7 @@ if (from === 1) {
 		}
 	}
 	keep();
-	if (!p.ax || !p.sr) skip("the rows that need both permissions", "Kiso Computer does not hold both");
+	if (!p.ax || !p.sr) skip("the rows that need both permissions", "Kiso Computer Use does not hold both");
 	else {
 		await part("look, click, set and type", async () => {
 			aPid ??= await started(A.app);
@@ -606,15 +606,15 @@ if (from === 1) {
 			await call({ call: "revoke", bundle_id: id });
 		}
 		for (const pid of BINS.flatMap((b) => pidsOf(b))) if (!had.includes(pid)) quit(pid);
-		// The overlay over a held page, drawn by the real Kiso Computer, hands-off (the lead's ruling, 2026-12-29): the window list
+		// The overlay over a held page, drawn by the real Kiso Computer Use, hands-off (the lead's ruling, 2026-12-29): the window list
 		// (read with no permission) shows its panels; the look's picture is saved for review; Show brings the held app forward and
-		// never Kiso Computer; the held app quit takes the overlay away and main hears "gone". Kiso Computer is never the front app.
+		// never Kiso Computer Use; the held app quit takes the overlay away and main hears "gone". Kiso Computer Use is never the front app.
 		// Take over and a real password prompt are not here: the overlay's own proof and checks hold them, and a real prompt is
 		// recorded only if macOS asks by itself
 		await part("the overlay over a held page", async () => {
 			// the sitting's link is its own (startHelper), not main's through hold.ts, and the helper tells only its one client: listen on it
 			await k.main("(globalThis.kcHeard = [], globalThis.kc.heard = (e) => globalThis.kcHeard.push(e), 0)");
-			const ours = () => JSON.parse(sh("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))).filter((w) => w.kCGWindowOwnerName === "Kiso Computer" || w.kCGWindowOwnerName === "SecurityAgent").map((w) => [w.kCGWindowOwnerName, w.kCGWindowBounds]))`]).stdout || "[]");
+			const ours = () => JSON.parse(sh("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))).filter((w) => w.kCGWindowOwnerName === "Kiso Computer Use" || w.kCGWindowOwnerName === "SecurityAgent").map((w) => [w.kCGWindowOwnerName, w.kCGWindowBounds]))`]).stdout || "[]");
 			let frontSeen = new Set(), polling = true;
 			const poll = (async () => { while (polling) { frontSeen.add(front()); await sleep(100); } })();
 			page = await openA();
@@ -622,7 +622,7 @@ if (from === 1) {
 			await sleep(500);
 			const panels = ours();
 			records["overlay, windows while held"] = panels;
-			check(panels.some(([o]) => o === "Kiso Computer"), `while A is held, Kiso Computer's panels are on screen (${JSON.stringify(panels)})`);
+			check(panels.some(([o]) => o === "Kiso Computer Use"), `while A is held, Kiso Computer Use's panels are on screen (${JSON.stringify(panels)})`);
 			if (look.images?.[0]?.data) {
 				writeFileSync(join(lab, "overlay-held-look.png"), Buffer.from(look.images[0].data, "base64"));
 				console.log(`MEASURE the look's picture of A while held, for review of edge and bar: ${join(lab, "overlay-held-look.png")}`);
@@ -635,15 +635,15 @@ if (from === 1) {
 			// the end of a run is a stop: a page the model held loses its marks (nobody works there); an act before a look is refused
 			// LOOK_FIRST, and the look puts the marks back before anything is done
 			look = await lookA(false);
-			const held = ours().some(([o]) => o === "Kiso Computer");
+			const held = ours().some(([o]) => o === "Kiso Computer Use");
 			await call({ call: "stop" });
 			await sleep(800);
-			const ended = ours().some(([o]) => o === "Kiso Computer");
+			const ended = ours().some(([o]) => o === "Kiso Computer Use");
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
 			check(held && !ended && r.error === "LOOK_FIRST", `after a run's stop the marks are gone, and an act before a look is refused (${held} then ${ended}, ${r.error ?? r.effect})`);
 			look = await lookA(false);
 			await sleep(300);
-			const back = ours().some(([o]) => o === "Kiso Computer");
+			const back = ours().some(([o]) => o === "Kiso Computer Use");
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
 			check(back && r.ok === true, `a look puts the marks back, then the act goes (${back}, ${r.error ?? r.effect})`);
 			quit(aPid);
@@ -651,11 +651,11 @@ if (from === 1) {
 			await sleep(1_500);
 			const gone = await k.main(`globalThis.kcHeard.filter((e) => e.event === "gone")`);
 			const after = ours();
-			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer"), `A quit while held: the overlay goes and the helper tells its client "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
+			check(gone.some((e) => e.page === page.page) && !after.some(([o]) => o === "Kiso Computer Use"), `A quit while held: the overlay goes and the helper tells its client "gone" (${JSON.stringify(gone)}, ${after.length} panels left)`);
 			polling = false;
 			await poll;
 			sh("open", ["-a", "Finder"]);
-			check(!frontSeen.has(HELPER_ID), `Kiso Computer was never the front app (${[...frontSeen].join(", ")})`);
+			check(!frontSeen.has(HELPER_ID), `Kiso Computer Use was never the front app (${[...frontSeen].join(", ")})`);
 		});
 		await say(1, "Thank you: the next step comes in a moment.");
 	}
@@ -670,7 +670,7 @@ if (from <= 2) {
 		await call({ call: "grant", bundle_id: A.id, level: "use", adhoc: true });
 		page = await openA();
 		look = await lookA();
-		await person(2, "In Accessibility, click the i by Kiso Computer, then Remove access.", async () => !(await perms()).ax);
+		await person(2, "In Accessibility, click the i by Kiso Computer Use, then Remove access.", async () => !(await perms()).ax);
 		await part("Accessibility taken away", async () => {
 			r = await call({ call: "click", page: page.page, snapshot: look.snapshot, target: row(look, "Press")?.element_index });
 			check(r.error === "PERMISSION_GONE" && r.permission === "accessibility", `a click with a target from before: ${r.error} ${r.permission ?? ""}`);
@@ -680,7 +680,7 @@ if (from <= 2) {
 	}
 	bPid = await started(B.app);
 	await guided(2, false);
-	await person(2, "With the i by Kiso Computer, allow only Kiso Proof A; press Allow if asked.", async () => (await call({ call: "recheck" })).ok === true && ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === A.id)?.macos === "yes");
+	await person(2, "With the i by Kiso Computer Use, allow only Kiso Proof A; press Allow if asked.", async () => (await call({ call: "recheck" })).ok === true && ((await call({ call: "list" })).apps ?? []).find((x) => x.bundle_id === A.id)?.macos === "yes");
 	await part("the per-app grant", async () => {
 		// the list answers what is known, asked again in the background: asked until B says no, up to 5 s (B was only just launched)
 		let list = [];
@@ -713,7 +713,7 @@ if (from <= 2) {
 }
 
 // 3. both off, and the clean-up
-await person(3, "Remove Kiso Computer from both lists: the i, then Remove access.", async () => { const p = await perms(); return !p.ax && !p.sr; });
+await person(3, "Remove Kiso Computer Use from both lists: the i, then Remove access.", async () => { const p = await perms(); return !p.ax && !p.sr; });
 await say(0, "Done. Thank you.");
 records.step = "done";
 keep();
@@ -724,7 +724,7 @@ stopAll();
 await waitUntil(() => samples > 100, 30_000);
 watching = false;
 await watch;
-check(samples > 100 && seenNet.length === 0, `no process of Kiso Computer's had a network connection, in ${samples} samples`);
+check(samples > 100 && seenNet.length === 0, `no process of Kiso Computer Use's had a network connection, in ${samples} samples`);
 console.log(`\nFor the leader to ask the owner, at the end: clear the rows? (tccutil reset Accessibility ${HELPER_ID}; tccutil reset ScreenCapture ${HELPER_ID})\nthen: rm -rf ${lab} "${COPY}" (the test apps are kept)`);
 if (notRun.length > 0) console.log(`NOT RUN (${notRun.length}): ${notRun.join("; ")}`);
 verdict();

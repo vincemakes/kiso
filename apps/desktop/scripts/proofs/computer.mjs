@@ -1,4 +1,4 @@
-// Kiso Computer (ADR-0071) in the packaged app (KISO_DESKTOP_APP), on a machine where it holds no permission: what the bundle holds, who
+// Kiso Computer Use (ADR-0071) in the packaged app (KISO_DESKTOP_APP), on a machine where it holds no permission: what the bundle holds, who
 // may talk to it, what it refuses, that its list is only in its memory, and that nothing in it opens a network connection. The rows that need Accessibility or Screen Recording are computer-mini.mjs's, at one sitting at the mini.
 // Opens windows (Kiso, and small test apps): run it on a machine nobody is using.
 import { execFileSync, spawn } from "node:child_process";
@@ -19,7 +19,7 @@ const HELPER = helperOf(PACKED);
 const signed = (path) => sh("codesign", ["-dv", "--verbose=4", path]).stderr;
 const rightsOf = (path) => sh("codesign", ["-d", "--entitlements", "-", "--xml", path]).stdout;
 
-// ---- nothing of Kiso Computer's opens a network connection, sampled through the whole proof; the control, a process that does, is seen
+// ---- nothing of Kiso Computer Use's opens a network connection, sampled through the whole proof; the control, a process that does, is seen
 
 const watched = { samples: 0, seen: [] };
 let watching = true;
@@ -44,26 +44,26 @@ const watch = async (pidsNow, into) => {
 	check(control.seen.length > 0, `the watch sees a connection when there is one (control: ${control.seen.length} of ${control.samples} samples)`);
 	watching = true;
 }
-const watching$ = watch(() => pidsOf("Kiso Computer.app/Contents/"), watched);
+const watching$ = watch(() => pidsOf("Kiso Computer Use.app/Contents/"), watched);
 
 // ---- what the bundle holds: one program of ours, linking only the system's libraries
 
-check(existsSync(program(HELPER)), "Kiso.app holds Kiso Computer");
+check(existsSync(program(HELPER)), "Kiso.app holds Kiso Computer Use");
 check(sh("codesign", ["--verify", "--deep", "--strict", HELPER]).status === 0 && sh("codesign", ["--verify", "--deep", "--strict", PACKED]).status === 0, "both bundles pass a strict check of their signature");
-check(new RegExp(`Identifier=${HELPER_ID}\\n`).test(signed(HELPER)) && /flags=0x\w+\([^)]*runtime/.test(signed(HELPER)), "Kiso Computer is its own program, hardened");
-check(!/<key>/.test(rightsOf(HELPER)), `Kiso Computer has no entitlement (${rightsOf(HELPER).match(/<key>[^<]+/g) ?? "none"})`);
+check(new RegExp(`Identifier=${HELPER_ID}\\n`).test(signed(HELPER)) && /flags=0x\w+\([^)]*runtime/.test(signed(HELPER)), "Kiso Computer Use is its own program, hardened");
+check(!/<key>/.test(rightsOf(HELPER)), `Kiso Computer Use has no entitlement (${rightsOf(HELPER).match(/<key>[^<]+/g) ?? "none"})`);
 const held = readdirSync(HELPER, { recursive: true }).filter((f) => !f.startsWith("Contents/_CodeSignature")).sort();
-check(JSON.stringify(held) === JSON.stringify(["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Kiso Computer", "Contents/Resources", "Contents/Resources/icon.icns", "Contents/Resources/peer.json"]), `it holds its program, its Info.plist, Kiso's icon and its pins, and nothing else: ${held.join(", ")}`);
+check(JSON.stringify(held) === JSON.stringify(["Contents", "Contents/Info.plist", "Contents/MacOS", "Contents/MacOS/Kiso Computer Use", "Contents/Resources", "Contents/Resources/icon.icns", "Contents/Resources/peer.json"]), `it holds its program, its Info.plist, Kiso's icon and its pins, and nothing else: ${held.join(", ")}`);
 const linked = sh("otool", ["-L", program(HELPER)]).stdout.split("\n").slice(1).map((l) => l.trim().split(" ")[0]).filter(Boolean);
 check(linked.length > 0 && linked.every((l) => l.startsWith("/System/") || l.startsWith("/usr/lib/")), `it links the system's libraries only: ${linked.filter((l) => !l.startsWith("/System/") && !l.startsWith("/usr/lib/")).join(", ") || "yes"}`);
 const pins = JSON.parse(readFileSync(join(HELPER, "Contents/Resources/peer.json"), "utf8"));
 check(Object.keys(pins).length > 100 && JSON.stringify(JSON.parse(sh(program(HELPER), ["--pins", PACKED]).stdout)) === JSON.stringify(pins), `peer.json pins every file of this Kiso.app but the helper (${Object.keys(pins).length} files)`);
 const mb = Number(sh("du", ["-sm", HELPER]).stdout.split("\t")[0]);
-check(mb < 5, `Kiso Computer is ${mb} MB`);
+check(mb < 5, `Kiso Computer Use is ${mb} MB`);
 
 // ---- the helper as main starts it
 
-/** Kiso Computer, started through LaunchServices with a folder of its own, as main starts it; extra arguments go to `open`. */
+/** Kiso Computer Use, started through LaunchServices with a folder of its own, as main starts it; extra arguments go to `open`. */
 async function startHelper(app = HELPER, extra = []) {
 	const dir = mkdtempSync(join(tmpdir(), "kiso-computer-proof-"));
 	sh("open", ["-g", "-n", "-a", app, ...extra, "--args", "--dir", dir]);
@@ -125,7 +125,7 @@ check(readdirSync(second).length === 0 && pidsOf(`[-]-dir ${second}`).length ===
 
 h.stop();
 for (const sig of ["SIGUSR1", "SIGINT", "SIGTERM"]) {
-	await waitUntil(() => pidsOf("Kiso Computer.app/Contents/MacOS/Kiso Computer").length === 0, 5_000);
+	await waitUntil(() => pidsOf("Kiso Computer Use.app/Contents/MacOS/Kiso Computer Use").length === 0, 5_000);
 	const one = await startHelper();
 	process.kill(one.pid, sig);
 	await sleep(1_000);
@@ -136,10 +136,10 @@ await sleep(500);
 // ---- Kiso's main as the peer: refused unless it is this Kiso as built
 
 const home = scratch("computer-home");
-/** Every Kiso Computer still running ended (one that refused its peer waits 30 s for another): the next start finds the lock free. */
+/** Every Kiso Computer Use still running ended (one that refused its peer waits 30 s for another): the next start finds the lock free. */
 const noHelpers = async () => {
-	for (const pid of pidsOf("Kiso Computer.app/Contents/MacOS/Kiso Computer")) try { process.kill(pid, "SIGKILL"); } catch {}
-	await waitUntil(() => pidsOf("Kiso Computer.app/Contents/MacOS/Kiso Computer").length === 0, 10_000);
+	for (const pid of pidsOf("Kiso Computer Use.app/Contents/MacOS/Kiso Computer Use")) try { process.kill(pid, "SIGKILL"); } catch {}
+	await waitUntil(() => pidsOf("Kiso Computer Use.app/Contents/MacOS/Kiso Computer Use").length === 0, 10_000);
 };
 const kiso = async (app) => (await noHelpers(), startKiso(app, home));
 const debuggable = proofCopy(PACKED); // Kiso's own bytes but for one fuse, so that a proof can reach its main
@@ -152,7 +152,7 @@ const good = repinned(debuggable, "good");
 k = await kiso(good);
 a = await k.helper();
 check(a === "connected", `the same Kiso, with its helper pinned to it as the build pins it, is accepted (${a})`);
-const strangerWhile = await knock(join(pidsOf("Kiso Computer.app/Contents/MacOS").map((p) => sh("ps", ["-ww", "-o", "command=", "-p", String(p)]).stdout.match(/--dir (\S+)/)?.[1]).find(Boolean) ?? "/nonexistent", "h.sock"));
+const strangerWhile = await knock(join(pidsOf("Kiso Computer Use.app/Contents/MacOS").map((p) => sh("ps", ["-ww", "-o", "command=", "-p", String(p)]).stdout.match(/--dir (\S+)/)?.[1]).find(Boolean) ?? "/nonexistent", "h.sock"));
 check(strangerWhile.error === "ONE_CONNECTION", `a second connection while Kiso is connected is refused (${JSON.stringify(strangerWhile)})`);
 
 // a call with no target is answered by the helper itself, before anything else is asked
@@ -250,7 +250,7 @@ const first = await startHelper(helperOf(good));
 k = await startKiso(good, home); // not kiso(): that would end the other program's helper
 const t0 = Date.now();
 a = await k.helper(4_000);
-check(a === "Kiso Computer could not start" && Date.now() - t0 < 8_000, `another's helper holds the lock: "${a}" after ${Date.now() - t0} ms`);
+check(a === "Kiso Computer Use could not start" && Date.now() - t0 < 8_000, `another's helper holds the lock: "${a}" after ${Date.now() - t0} ms`);
 const unix = sh("lsof", ["-nP", "-a", "-U", "-p", String(first.pid)]).stdout.split("\n").filter((l) => /unix/.test(l));
 check(unix.length === 1, `and the other helper was never connected to: ${unix.length} socket(s), its listening one`);
 first.stop();
@@ -259,7 +259,7 @@ await k.stop();
 running.forEach(quit);
 watching = false;
 await watching$;
-check(watched.samples > 20 && watched.seen.length === 0, `no process of Kiso Computer's had a network connection, in ${watched.samples} samples${watched.seen.length > 0 ? `: ${watched.seen[0]}` : ""}`);
+check(watched.samples > 20 && watched.seen.length === 0, `no process of Kiso Computer Use's had a network connection, in ${watched.samples} samples${watched.seen.length > 0 ? `: ${watched.seen[0]}` : ""}`);
 verdict();
 
 /** The same number of bytes, so nothing else moves: a doc comment of `file` with other text; its record and Info.plist's hash to match. */

@@ -1,7 +1,7 @@
 import AppKit
 import ScreenCaptureKit
 
-/// The permission guide's part in Kiso Computer (guide.ts), read with `{call: "guide", ask?: permission, picture?: id}` each tenth of a
+/// The permission guide's part in Kiso Computer Use (guide.ts), read with `{call: "guide", ask?: permission, picture?: id}` each tenth of a
 /// second:
 /// - the page System Settings shows, once Accessibility lets its window be read (nil before);
 /// - macOS's question about a permission, where it stands on screen (from the window list, by its bundle id: no permission needed);

@@ -49,9 +49,9 @@ signature, told apart from the real one only by its hash. Either way an edit bre
 `codesign --verify --deep --strict` shows. `node scripts/proofs/hardened.mjs`, with `KISO_DESKTOP_APP` set, tries each way on a built
 app; it opens windows.
 
-### Kiso Computer
+### Kiso Computer Use
 
-`Contents/Helpers/Kiso Computer.app` is the one program that will hold Accessibility and Screen Recording for Kiso, for the model's
+`Contents/Helpers/Kiso Computer Use.app` is the one program that will hold Accessibility and Screen Recording for Kiso, for the model's
 `computer` tool ([ADR-0071](../../docs/adrs/0071-computer-helper.md)); Kiso itself holds neither. Nothing starts it unless the app is started with `KISO_DESKTOP_COMPUTER=1`. It
 takes one connection, from this Kiso's main as built (it pins every file of the bundle), keeps the apps you grant in its memory only,
 and refuses terminals, editors, browsers, System Settings, password managers and wallets whatever it is told. It is one Swift

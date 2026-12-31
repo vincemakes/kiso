@@ -1,4 +1,4 @@
-// Kiso Computer's pieces that can be checked without the app (ADR-0071): its source never calls the two functions that could make
+// Kiso Computer Use's pieces that can be checked without the app (ADR-0071): its source never calls the two functions that could make
 // macOS prompt; asking whether macOS allows an app never waits on one that does not answer; an answer is written whole; grants belong
 // to a conversation; main's client reads lines whole, fast, and with every character; it finds no helper in a Kiso without one; and
 // the engine's workers, what decides that an element is still the one looked at, and what the model is shown of a password field.
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
-test("Kiso Computer asks macOS for a permission in one place only: the guide's asks, once a permission, while it is off (ADR-0071)", async () => {
+test("Kiso Computer Use asks macOS for a permission in one place only: the guide's asks, once a permission, while it is off (ADR-0071)", async () => {
 	const files = readdirSync(helper).filter((f) => f.endsWith(".swift"));
 	assert.ok(files.length >= 5);
 	for (const f of files) {
@@ -70,65 +70,65 @@ test("the guide's helper ended half way (macOS's Quit & Reopen) is connected aga
 	let reopened = 0, clock = 0;
 	const old = { call: async (req) => (asked.push(["old", req.call]), asked.length === 1 ? { ok: true, accessibility: true, screenRecording: false } : { ok: false, error: "HELPER_GONE" }) };
 	const fresh = { call: async (req) => (asked.push(["new", req.call]), { ok: true, accessibility: true, screenRecording: true }) };
-	const h = caller(old, async () => (reopened++, reopened === 1 ? { failed: "Kiso Computer could not start" } : fresh), async (ms) => (clock += ms), () => clock);
+	const h = caller(old, async () => (reopened++, reopened === 1 ? { failed: "Kiso Computer Use could not start" } : fresh), async (ms) => (clock += ms), () => clock);
 	assert.equal(stepOf(await h.call({ call: "status" })), "screenRecording", "before the grant");
 	assert.equal(stepOf(await h.call({ call: "status" })), "done", "the grant, read by the helper started again");
 	assert.equal(reopened, 2, "a start that failed is tried again a second later");
 	assert.equal(h.now(), fresh, "the guide goes on with the new link, and ends it");
 	assert.deepEqual(asked, [["old", "status"], ["old", "status"], ["new", "status"]]);
 	// one that never comes back: after 30 s the guide is told the helper is gone, and ends failed
-	const dead = caller(old, async () => ({ failed: "Kiso Computer could not start" }), async (ms) => (clock += ms), () => clock);
+	const dead = caller(old, async () => ({ failed: "Kiso Computer Use could not start" }), async (ms) => (clock += ms), () => clock);
 	assert.deepEqual(await dead.call({ call: "status" }), { ok: false, error: "HELPER_GONE" });
 	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
 	assert.match(guideJs, /caller\(await o\.connect\(\), o\.connect, sleep\)/, "the guide calls through it");
 });
 
-test("main's client says Kiso Computer is missing from a Kiso without it, before starting anything", async () => {
+test("main's client says Kiso Computer Use is missing from a Kiso without it, before starting anything", async () => {
 	const { startHelper } = await import("../../dist/computer/helper.js");
 	const kiso = mkdtempSync(join(tmpdir(), "kiso-fake-app-"));
 	try {
-		assert.deepEqual(await startHelper(kiso, 500), { failed: "Kiso Computer is not in this Kiso" });
+		assert.deepEqual(await startHelper(kiso, 500), { failed: "Kiso Computer Use is not in this Kiso" });
 	} finally {
 		rmSync(kiso, { recursive: true, force: true });
 	}
 });
 
-test("main keeps its copy of Kiso Computer, outside Kiso.app, file for file the one inside: kept, or replaced whole", async () => {
+test("main keeps its copy of Kiso Computer Use, outside Kiso.app, file for file the one inside: kept, or replaced whole", async () => {
 	const { placeHelper } = await import("../../dist/computer/helper.js");
 	const root = mkdtempSync(join(tmpdir(), "kiso-place-"));
 	try {
-		const bundled = join(root, "Kiso.app/Contents/Helpers/Kiso Computer.app"), home = join(root, "Support/Kiso/Kiso Computer.app");
+		const bundled = join(root, "Kiso.app/Contents/Helpers/Kiso Computer Use.app"), home = join(root, "Support/Kiso/Kiso Computer Use.app");
 		mkdirSync(join(bundled, "Contents/MacOS"), { recursive: true });
-		writeFileSync(join(bundled, "Contents/MacOS/Kiso Computer"), "code");
-		chmodSync(join(bundled, "Contents/MacOS/Kiso Computer"), 0o755);
+		writeFileSync(join(bundled, "Contents/MacOS/Kiso Computer Use"), "code");
+		chmodSync(join(bundled, "Contents/MacOS/Kiso Computer Use"), 0o755);
 		writeFileSync(join(bundled, "Contents/Info.plist"), "plist");
 		assert.equal(placeHelper(bundled, home), "replaced", "no copy yet: one is made");
-		assert.equal(statSync(join(home, "Contents/MacOS/Kiso Computer")).mode & 0o777, 0o755, "with its modes");
+		assert.equal(statSync(join(home, "Contents/MacOS/Kiso Computer Use")).mode & 0o777, 0o755, "with its modes");
 		const made = statSync(home).ino;
 		assert.equal(placeHelper(bundled, home), "kept", "the same copy is kept");
 		assert.equal(statSync(home).ino, made, "and not touched");
-		writeFileSync(join(home, "Contents/MacOS/Kiso Computer"), "changed");
+		writeFileSync(join(home, "Contents/MacOS/Kiso Computer Use"), "changed");
 		writeFileSync(join(home, "Contents/extra"), "planted");
 		assert.equal(placeHelper(bundled, home), "replaced", "a changed copy is replaced");
 		assert.notEqual(statSync(home).ino, made, "whole, by a fresh copy, not patched in place");
-		assert.equal(readFileSync(join(home, "Contents/MacOS/Kiso Computer"), "utf8"), "code");
+		assert.equal(readFileSync(join(home, "Contents/MacOS/Kiso Computer Use"), "utf8"), "code");
 		assert.throws(() => lstatSync(join(home, "Contents/extra")), "what was planted is gone");
-		chmodSync(join(home, "Contents/MacOS/Kiso Computer"), 0o777);
+		chmodSync(join(home, "Contents/MacOS/Kiso Computer Use"), 0o777);
 		assert.equal(placeHelper(bundled, home), "replaced", "a mode changed is a change");
 		rmSync(join(home, "Contents/Info.plist"));
 		symlinkSync("/etc/hosts", join(home, "Contents/Info.plist"));
 		assert.equal(placeHelper(bundled, home), "replaced", "a file made a link is a change");
 		assert.ok(lstatSync(join(home, "Contents/Info.plist")).isFile());
-		assert.deepEqual(readdirSync(dirname(home)), ["Kiso Computer.app"], "no half-made copy is left beside it");
+		assert.deepEqual(readdirSync(dirname(home)), ["Kiso Computer Use.app"], "no half-made copy is left beside it");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
 
-test("main refuses a Kiso Computer that is not its own version", async () => {
+test("main refuses a Kiso Computer Use that is not its own version", async () => {
 	const { helperRefusal } = await import("../../dist/computer/helper.js");
 	assert.equal(helperRefusal({ ok: true, version: "0.2.0" }, "0.2.0"), undefined);
-	assert.match(helperRefusal({ ok: true, version: "0.1.0" }, "0.2.0") ?? "", /Kiso Computer 0\.1\.0 is not this Kiso's \(0\.2\.0\)/);
+	assert.match(helperRefusal({ ok: true, version: "0.1.0" }, "0.2.0") ?? "", /Kiso Computer Use 0\.1\.0 is not this Kiso's \(0\.2\.0\)/);
 	assert.match(helperRefusal({ ok: true }, "0.2.0") ?? "", /is not this Kiso's/, "one that names no version is refused");
 });
 
@@ -186,10 +186,10 @@ test("the permission guide's steps follow the macOS version, and a step is lit o
 	assert.ok(html.includes('<span id="p-accessibility">Click and type</span><span id="p-screenRecording">See windows</span>'));
 	assert.match(html, /ol li\{[^}]*text-wrap:pretty/, "no word alone on a step's last line");
 	assert.match(html, /\.end ol,\.end #hint\{display:none\}/, "at the end, the message alone: no done steps under it");
-	// the app is named by its one constant wherever the person reads it (the rename to Kiso Computer Use changes it once, everywhere)
-	assert.equal(NAME, "Kiso Computer");
+	// the app is named by its one constant wherever the person reads it
+	assert.equal(NAME, "Kiso Computer Use");
 	const words = JSON.stringify([...["list", "control", "override"].flatMap((e) => ["accessibility", "screenRecording"].map((p) => stepsFor(p, e)))]);
-	assert.equal(words.match(/Kiso Computer/g).length, words.match(new RegExp(NAME, "g")).length);
+	assert.equal(words.match(/Kiso Computer Use/g).length, words.match(new RegExp(NAME, "g")).length);
 });
 
 test("the permission guide says nothing untrue: closed only when it was, a helper that cannot answer, the permissions left", async () => {
@@ -594,9 +594,9 @@ let asking = Allowed(probe: { _ in answers.removeFirst() })
 expect(asking.now(9) == false && asking.now(9) == true, "once allowed, the next ask says yes: nothing of the no is kept")
 
 // Kiso.app: the one main names, for a helper copied out of it, as its real path; else three folders up
-expect(Peer.kiso(of: "/A/Kiso.app/Contents/Helpers/Kiso Computer.app", named: nil) == "/A/Kiso.app", "nested: three folders up")
-expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/Applications") == nil && Peer.kiso(of: "/x/Kiso Computer.app", named: "/nonexistent/Kiso.app") == nil, "a name that is not an app that is there is refused")
-expect(Peer.kiso(of: "/x/Kiso Computer.app", named: "/System/Applications/../Applications/Utilities/Terminal.app") == "/System/Applications/Utilities/Terminal.app", "and is read as its real path")
+expect(Peer.kiso(of: "/A/Kiso.app/Contents/Helpers/Kiso Computer Use.app", named: nil) == "/A/Kiso.app", "nested: three folders up")
+expect(Peer.kiso(of: "/x/Kiso Computer Use.app", named: "/Applications") == nil && Peer.kiso(of: "/x/Kiso Computer Use.app", named: "/nonexistent/Kiso.app") == nil, "a name that is not an app that is there is refused")
+expect(Peer.kiso(of: "/x/Kiso Computer Use.app", named: "/System/Applications/../Applications/Utilities/Terminal.app") == "/System/Applications/Utilities/Terminal.app", "and is read as its real path")
 // a key refused for an app that does not answer names it, so the person can act
 let said = Helper.keysMessage(["Kiso Proof B"])
 expect(said.contains("Kiso Proof B") && said.contains("does not answer"), "the refusal names the app that does not answer")
@@ -1014,7 +1014,7 @@ exit(failed == 0 ? 0 : 1)
 // a hidden window (the lead, 2026-12-31): Chromium paints nothing and sends no accessibility update for a window that is minimised,
 // on another Space or fully covered (lab-occl: an outline with no fields, an old picture); a look says so. Fully covered is one
 // the windows above that hold the whole frame between them (one, or two halves of a split screen: the lead, 2026-12-31), each
-// opaque by its alpha, on the windows' layer and not Kiso Computer's own; a transparent one, or covers that leave any strip, are no cover
+// opaque by its alpha, on the windows' layer and not Kiso Computer Use's own; a transparent one, or covers that leave any strip, are no cover
 test("the engine's hidden window: minimised, on another Space, or held whole by the opaque windows above; never where it cannot be told", () => {
 	const { out, status } = compiled(`${expectations}
 func w(pid: Int32 = 8, layer: Int = 0, alpha: Double = 1, x: CGFloat = 0, y: CGFloat = 0, width: CGFloat = 800, height: CGFloat = 600, on: Bool = true) -> [String: Any] {
@@ -1038,7 +1038,7 @@ expect(Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width:
 expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400), w(pid: 9, x: 501, y: 100, width: 399)], me: me), "two halves with a strip of one point between them: no cover")
 expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400), w(pid: 9, alpha: 0.9, x: 500, y: 100, width: 400)], me: me), "one half transparent: no cover")
 expect(!Look.hidden(minimised: false, target: t, above: [w(x: 100, y: 100, width: 400, height: 300), w(x: 500, y: 100, width: 400, height: 300), w(x: 100, y: 400, width: 400, height: 300)], me: me), "three quarters: no cover")
-expect(!Look.hidden(minimised: false, target: t, above: [w(pid: 99, x: 0, y: 0, width: 2000, height: 2000)], me: me), "Kiso Computer's own window: no cover")
+expect(!Look.hidden(minimised: false, target: t, above: [w(pid: 99, x: 0, y: 0, width: 2000, height: 2000)], me: me), "Kiso Computer Use's own window: no cover")
 expect(!Look.hidden(minimised: false, target: t, above: [w(layer: 25, x: 0, y: 0, width: 2000, height: 2000)], me: me), "a window off the windows' layer: no cover")
 exit(failed == 0 ? 0 : 1)
 `);

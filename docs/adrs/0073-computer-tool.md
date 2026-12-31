@@ -1,6 +1,6 @@
 # ADR-0073: The model's `computer` tool
 
-> One tool, `computer`, lets the model use an app on the person's Mac in the background, through Kiso Computer (ADR-0071) and its
+> One tool, `computer`, lets the model use an app on the person's Mac in the background, through Kiso Computer Use (ADR-0071) and its
 > engine (ADR-0072). It is off unless the app is started with `KISO_DESKTOP_COMPUTER=1`; while it is off, nothing of it is made and
 > every request is the same, byte for byte. The person allows each app per conversation, at Look or Use, in every mode, Full access
 > included; a step whose name may send, remove or pay is asked about first, as the browser's on an outside site.
@@ -48,9 +48,9 @@ outside the window, no picture, the app come to the front) are said in words. A 
   `src/computer-tool.ts`, which imports only types.
 - A call goes to main as `{type: "computer", id, work, call}`. `call.op` is `judge` (from the approval: must the person be asked?) or
   `run` (from the tool). Main answers as for `browser` (`BrowserReply`: words, `ask`, a `seal`, a picture).
-- Main (`ComputerUse`) starts Kiso Computer when first needed (`startHelper`, ADR-0071), with the conversation's id as the helper's
+- Main (`ComputerUse`) starts Kiso Computer Use when first needed (`startHelper`, ADR-0071), with the conversation's id as the helper's
   `conversation`. A helper that ends takes its grants and pages along, here and there.
-- **Every call gets one answer** (`answerOf`): a Kiso Computer that is off answers that it is off, and a throw is said. A judge that
+- **Every call gets one answer** (`answerOf`): a Kiso Computer Use that is off answers that it is off, and a throw is said. A judge that
   throws asks, never allows; a step a throw cut off is said as one that may have taken effect.
 - Stopped calls: on abort the host sends `computer-stop`, and main sends the helper `stop` for the conversation. What was not sent is not
   sent (ADR-0072). A run that settles sends `computer-stop` too, so the helper lets go of the window (the web host's task hub gains
@@ -207,7 +207,7 @@ card's line, section 3) and `no`, the words the page sends as the reason of a no
 
 ## 8. Proofs
 
-`scripts/checks/computer-tool.mjs`, with a double for Kiso Computer:
+`scripts/checks/computer-tool.mjs`, with a double for Kiso Computer Use:
 - off, the request is the same byte for byte as before, and on it differs in the tool list alone;
 - off, the app's tools are the very function as before;
 - one question per app: Allow grants Use at once, and plain steps then run without a question; Look only refuses steps and asks

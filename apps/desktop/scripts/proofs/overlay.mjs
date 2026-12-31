@@ -1,4 +1,4 @@
-// The overlay Kiso Computer draws on a window it uses (Overlay.swift), with no grant: the helper's own sources, built with a probe that
+// The overlay Kiso Computer Use draws on a window it uses (Overlay.swift), with no grant: the helper's own sources, built with a probe that
 // opens a test window of its own (a sheet of made-up figures) and holds it through the seam as Calls.swift does. The edge and the bar
 // go just above that window, follow it moved and resized, stay under a window that covers it, sit over its bottom edge when the screen
 // has no room below; they never become key and are left out of pictures; Take over refuses the next action at once and cancels what

@@ -2,7 +2,7 @@ import { plain } from "../browser/live.js";
 import type { BrowserReply } from "../browser/steps.js";
 import type { Answer } from "./helper.js";
 
-/** What the model reads of Kiso Computer's answer to a step (ADR-0073 section 6). */
+/** What the model reads of Kiso Computer Use's answer to a step (ADR-0073 section 6). */
 
 const no = (text: string): BrowserReply => ({ text, error: "refused" });
 /** E3's refusals in words; the rest are said as the helper names them (focus_not_taken: the owner's words, 2026-12-31) */

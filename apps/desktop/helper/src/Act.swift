@@ -54,7 +54,7 @@ enum Act {
 
 	static func set(_ held: Held, value: String, replaceWhole: Bool, window: AXUIElement, gate: Gate) -> [String: Any] {
 		if let why = setRefusal(held.fields, replaceWhole: replaceWhole) {
-			return fail("REFUSED", ["why": why, "message": why == "password_field" ? "Kiso Computer never writes into a password field." :
+			return fail("REFUSED", ["why": why, "message": why == "password_field" ? "Kiso Computer Use never writes into a password field." :
 				"This field holds \(held.fields.length) characters and only the first \(Fields.shownMost) were shown: writing it back would cut the rest. Say replace_whole to replace all of it."])
 		}
 		if let f = fresh(held, window) { return f }

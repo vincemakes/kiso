@@ -94,7 +94,7 @@ enum ContextMenu {
 
 	/// Refused before a right click: the app shows a menu already, which may be the person's.
 	static func busy(_ pid: pid_t) -> [String: Any]? {
-		find(pid) == nil && !standsOpen(pid) ? nil : Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer leaves it alone."])
+		find(pid) == nil && !standsOpen(pid) ? nil : Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer Use leaves it alone."])
 	}
 
 	/// The items of a menu as the model is shown them: an item with a menu of its own is listed as refused.
@@ -119,8 +119,8 @@ enum ContextMenu {
 			// unseen by Accessibility: the window list witnesses it, and it is closed by an Escape to the app; never left open
 			let stood = standsOpen(pid), closed = cancel(pid)
 			return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_unseen", "menu_window": stood, "menu_closed": closed, "message": closed
-				? "A menu was asked for, and Kiso Computer cannot read it; it was closed again. Right click is not available in this app."
-				: "A menu stands open in this app and Kiso Computer cannot close it: stop, and ask the person to press Escape."])
+				? "A menu was asked for, and Kiso Computer Use cannot read it; it was closed again. Right click is not available in this app."
+				: "A menu stands open in this app and Kiso Computer Use cannot close it: stop, and ask the person to press Escape."])
 		}
 		let all = items(menu)
 		let named = all.map { i -> [String: Any] in var o: [String: Any] = ["name": i.name, "enabled": i.enabled]; if i.submenu { o["refused"] = "has_submenu" }; return o }
@@ -137,7 +137,7 @@ enum ContextMenu {
 			: item == nil ? ["ok": true, "effect": "menu_read", "route": route, "menu_items": named, "message": "The menu was read and closed again: right click again with item to choose one."]
 			: Act.fail("REFUSED", ["why": all.contains { $0.name == item && $0.submenu } ? "has_submenu" : "no_such_item", "menu_items": named, "message": "That item cannot be chosen here; the menu was closed again."])
 		out["menu_open_ms"] = ms(); out["menu_closed"] = closed
-		if !closed { out["message"] = "Kiso Computer could not close the menu: press Escape to close it." }
+		if !closed { out["message"] = "Kiso Computer Use could not close the menu: press Escape to close it." }
 		return out
 	}
 

@@ -14,7 +14,7 @@ import { HIDDEN, line, marked, named, notCopy, notCopyHere, noWindow, rebuilt, R
 import type { Answer, HelperLink } from "./helper.js";
 
 /**
- * Main's half of the model's `computer` tool (ADR-0073): the person's yes, Kiso Computer's calls, and what the model reads of them. A
+ * Main's half of the model's `computer` tool (ADR-0073): the person's yes, Kiso Computer Use's calls, and what the model reads of them. A
  * grant is the helper's (per app and conversation, Look or Use); this keeps a mirror only to judge. Full access asks too. A step whose
  * name may send, remove or pay is judged as the browser's on an outside site (stakes.ts), in every mode. An answer that is `uncertain`
  * is said so and is never sent again. What an app shows is put between marks, and never widens a grant.
@@ -93,12 +93,12 @@ function sheet(page: Page, row: Row | undefined): string | null | undefined {
 	return page.rows.filter((r) => r.element_index >= d[0] && r.element_index <= d[1] && (r.role !== "AXButton" || r === row)).map((r) => `${r.label} ${r.password ? "" : r.value}`.trim()).join(" ");
 }
 
-/** Every call gets one answer: none from a Kiso Computer that is off, and a throw said; a step a throw cut off may have taken effect. */
+/** Every call gets one answer: none from a Kiso Computer Use that is off, and a throw said; a step a throw cut off may have taken effect. */
 export const answerOf = (use: ComputerUse | undefined, work: string, call: ComputerCall): Promise<BrowserReply> =>
 	use === undefined
-		? Promise.resolve(no("Nothing was done: Kiso Computer is off in this app."))
+		? Promise.resolve(no("Nothing was done: Kiso Computer Use is off in this app."))
 		: use.answer(work, call).catch((e: unknown): BrowserReply =>
-				call.op === "judge" ? { text: "Kiso could not judge this step", ask: true } : { text: `Kiso Computer failed (${plain(e instanceof Error ? e.message : String(e), 200) ?? "no reason"}). If it was sent it may have taken effect; Kiso does not repeat it: look before you act again.`, error: "failed" });
+				call.op === "judge" ? { text: "Kiso could not judge this step", ask: true } : { text: `Kiso Computer Use failed (${plain(e instanceof Error ? e.message : String(e), 200) ?? "no reason"}). If it was sent it may have taken effect; Kiso does not repeat it: look before you act again.`, error: "failed" });
 
 export { factsOf, keyName, risk } from "./risk.js";
 export { said } from "./said.js";
@@ -216,7 +216,7 @@ export class ComputerUse {
 		if (need.never !== undefined) return no(`Nothing was done: ${need.never}, and that is the person's to do. Ask them to do it.`);
 		if (need.ask !== undefined && !call.allowed) return no(`Nothing was done: ${need.ask}, and nobody was asked. Look again: it is asked then.`);
 		if ((need.ask !== undefined || (call.seal !== undefined && need.hit !== undefined)) && call.seal !== need.seal) return no("Nothing was done: what the person said yes to has changed since. Look again: it is asked again.");
-		if (!this.#permitted && !(this.#permitted = await this.#permit(work))) return no("Kiso Computer does not have the two macOS permissions it needs. The person can give them when Kiso asks; until then, do it another way.");
+		if (!this.#permitted && !(this.#permitted = await this.#permit(work))) return no("Kiso Computer Use does not have the two macOS permissions it needs. The person can give them when Kiso asks; until then, do it another way.");
 		const action = String(call.input["action"]);
 		if (action === "list") return this.#list(work);
 		if (action === "open") return this.#open(work, call, need);
@@ -261,7 +261,7 @@ export class ComputerUse {
 	async #list(work: string): Promise<BrowserReply> {
 		const apps = await this.#apps(work);
 		const grants = this.#grants.get(work);
-		return { text: apps.length === 0 ? "No app is running, or Kiso Computer did not answer." : `Running apps:\n${apps.map((a) => `${a.name}: ${a.refused !== null ? `not for Kiso (${REFUSED[a.refused] ?? a.refused})` : `${grants?.get(a.bundle_id) ?? "not allowed yet"}${a.at_most === "look" ? ", look only" : ""}`}`).join("\n")}` };
+		return { text: apps.length === 0 ? "No app is running, or Kiso Computer Use did not answer." : `Running apps:\n${apps.map((a) => `${a.name}: ${a.refused !== null ? `not for Kiso (${REFUSED[a.refused] ?? a.refused})` : `${grants?.get(a.bundle_id) ?? "not allowed yet"}${a.at_most === "look" ? ", look only" : ""}`}`).join("\n")}` };
 	}
 
 	/** The app, started in the background after the person's yes when it does not run; its refusal read from it; a copy; its window. */
@@ -285,7 +285,7 @@ export class ComputerUse {
 		this.#chosen.delete(key);
 		const granted = need.grant === undefined ? undefined : await this.#grant(work, app.bundle_id, level, need.adhoc);
 		if (granted === "rebuilt") return no(rebuilt(app.name));
-		if (granted === false && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer refused it.`);
+		if (granted === false && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer Use refused it.`);
 		if (!this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} is not allowed in this conversation.`);
 		const doc = call.document;
 		let copy: string | undefined;

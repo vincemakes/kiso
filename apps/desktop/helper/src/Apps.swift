@@ -148,7 +148,7 @@ extension Helper {
 	/// No key while an app does not answer: it may be one macOS left out. Named, so that the person can act on it.
 	static func keysMessage(_ names: [String]) -> String {
 		let who = names.isEmpty ? "An app" : names.joined(separator: ", ")
-		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
+		return "No key was sent: \(who) \(names.count > 1 ? "do" : "does") not answer, and while an app does not answer Kiso Computer Use cannot tell whether macOS lets keys reach it. Wait for it, or quit it, then try again."
 	}
 
 	/// Electron's tree switched on unless it is on already (a screen reader or another tool may have turned it on): true when this

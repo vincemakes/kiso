@@ -1,7 +1,7 @@
-# ADR-0071: Kiso Computer, the one program that holds the Mac's permissions for Kiso
+# ADR-0071: Kiso Computer Use, the one program that holds the Mac's permissions for Kiso
 
 > The model's future `computer` tool acts on the person's Mac apps through Accessibility and pictures of their windows. Kiso.app holds
-> neither permission. A small program it carries, Kiso Computer, run from a copy outside Kiso.app, is meant to hold both. It takes one connection, from Kiso's main as built, keeps
+> neither permission. A small program it carries, Kiso Computer Use, run from a copy outside Kiso.app, is meant to hold both. It takes one connection, from Kiso's main as built, keeps
 > the list of apps the person granted in its memory only, and refuses whole kinds of apps whatever it is told. It is one Swift program
 > of ours that links only the system's libraries. How it looks at and acts on an app, the engine, is the next pull request.
 
@@ -9,25 +9,25 @@
   `helper/` to 2,000, then to 3,500 with the engine (ADR-0072). Also on 2026-12-28 the owner decided that no third-party driver is used and the engine is written here
   (it replaces the driver of this ADR's first draft). Merging the PR that adds this file accepts it.
 - **Why now:** PR 2 of the `computer` tool's PRs (plan-computer-use rev 4, §15). It comes after ADR-0070, which made Kiso.app hard
-  to borrow. The engine, the model's tool and the card that asks the person come next. Until then nothing starts Kiso Computer in a
+  to borrow. The engine, the model's tool and the card that asks the person come next. Until then nothing starts Kiso Computer Use in a
   normal run.
 - **Layer:** `apps/desktop` only: `helper/` (Swift), main's client `src/computer/helper.ts` (not called), the build, the proofs, the
   gate. No kernel change, no tool, no prompt byte, no dependency.
 
 ## 1. One program
 
-`Contents/Helpers/Kiso Computer.app` (`work.kiso.desktop.computer`, `LSUIElement`) holds the socket, the peer check, the list and every
+`Contents/Helpers/Kiso Computer Use.app` (`work.kiso.desktop.computer`, `LSUIElement`) holds the socket, the peer check, the list and every
 refusal. It is hardened, has **no entitlement**, links only `/System` and `/usr/lib`, and holds its program, its Info.plist, its pins
 and Kiso's icon. The icon is there so that the person can find it in System Settings' lists (at the sitting they could not). Any change
 to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made before the change no longer applies.
 
-- **Who holds the permissions.** Main starts Kiso Computer through LaunchServices (`open -g -n -a`), so macOS counts it as its own
+- **Who holds the permissions.** Main starts Kiso Computer Use through LaunchServices (`open -g -n -a`), so macOS counts it as its own
   responsible program. Started from a shell, it would read the shell's host's permissions instead. That is not enough inside
   Kiso.app: at the mini sitting of 2026-12-29 macOS checked Accessibility against `work.kiso.desktop.computer`, but Screen
   Recording against the app that encloses it, `work.kiso.desktop`. So a nested helper does **not** hold both alone: the Screen
   Recording grant would be Kiso's, and with it every program Kiso starts (the model's shell, MCP servers) could capture windows.
-- **So it runs from a copy outside Kiso.app** (ADR-0072): `~/Library/Application Support/Kiso/Kiso Computer.app`. That macOS then
-  charges Screen Recording to Kiso Computer is **unproven** until the next sitting, which grants the copy and reads its row.
+- **So it runs from a copy outside Kiso.app** (ADR-0072): `~/Library/Application Support/Kiso/Kiso Computer Use.app`. That macOS then
+  charges Screen Recording to Kiso Computer Use is **unproven** until the next sitting, which grants the copy and reads its row.
   - **Who can write there:** any program of the person's account. So before every start, main compares the copy, file by file
     (path, mode, SHA-256, link target), with the helper inside Kiso.app, which Kiso.app's seal covers. A copy that differs in
     anything, or has a file more, is removed and replaced whole: a fresh copy is made beside it, checked again, and renamed in. It
@@ -45,8 +45,8 @@ to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made
 
 ## 2. The channel, and who may use it
 
-- A Unix socket in a 0700 folder that main makes and names as Kiso Computer's argument. Main looks for the socket only there.
-- JSON lines; one connection; Kiso Computer ends with it, or after 30 s with none.
+- A Unix socket in a 0700 folder that main makes and names as Kiso Computer Use's argument. Main looks for the socket only there.
+- JSON lines; one connection; Kiso Computer Use ends with it, or after 30 s with none.
 - One instance at a time: a lock in the user's temporary folder. A helper that another program started first holds it; main's then
   ends at once, and main says "could not start" within the time it allows and never connects to the other one.
 - Signals do not open a way in. It has no inspector. SIGUSR1, SIGINT and SIGTERM end it, and nothing opens a listener.
@@ -54,7 +54,7 @@ to the bundle, the icon included, gives it a new cdhash, so an ad hoc grant made
 At connect, from the socket's audit token, the peer must be all of these. Each check is run in turn; the first that fails is the
 answer, `PEER_REFUSED` with why:
 
-1. valid code with identifier `work.kiso.desktop`, and the same team as Kiso Computer when there is one;
+1. valid code with identifier `work.kiso.desktop`, and the same team as Kiso Computer Use when there is one;
 2. hardened, with no `get-task-allow` and no `allow-dyld-environment-variables`;
 3. started from the Kiso.app that holds this helper (or that main names to its copy), that bundle intact under a strict check, and its cdhash the running one;
 4. **every file of that Kiso.app but the helper and the app's own seal**, by SHA-256, as pinned at build time in the helper's sealed
@@ -82,7 +82,7 @@ answer, `PEER_REFUSED` with why:
 
 | Refused (or look only) | Told by |
 |---|---|
-| Kiso and Kiso Computer | `work.kiso.*`, or a path inside this Kiso.app |
+| Kiso and Kiso Computer Use | `work.kiso.*`, or a path inside this Kiso.app |
 | Terminals, code editors, script and automation tools | category `developer-tools`; document types that conform to source code, script, shell script or Unix executable; Apple's by bundle id (Terminal, Script Editor, Automator, Shortcuts, Xcode's, Activity Monitor, Console, Disk Utility) |
 | Web browsers | `http` or `https` among its URL schemes; Safari by bundle id |
 | System Settings, permission and administrator prompts, Installer | Apple's by bundle id |
@@ -153,13 +153,13 @@ on the mini (27.3, 2026-12-30) the ask listed the app under +, and Screen Record
 ## 4. What stays open
 
 - **While ad hoc:**
-  - A program of the person's account can edit Kiso Computer and sign it again. Its cdhash then changes, the grant does not carry
+  - A program of the person's account can edit Kiso Computer Use and sign it again. Its cdhash then changes, the grant does not carry
     over, and macOS asks the person.
   - It can change the data Kiso reads.
   - And root can do anything.
   - **Each new Kiso build asks for both permissions again:** the pins change the helper's cdhash, which an ad hoc grant is keyed to.
     `tccutil reset Accessibility work.kiso.desktop.computer` (and `ScreenCapture`) clears an old row.
-- **A fake Kiso Computer.** A process of the same user can bind a socket in main's folder first, or answer as the helper does. It
+- **A fake Kiso Computer Use.** A process of the same user can bind a socket in main's folder first, or answer as the helper does. It
   gains no permission, but it sees what the model asks for, the text it wants to type included, and can answer with false pictures and
   outlines. Accepted for PR 2. Closing it needs main to check the helper's code through a signed bridge over pipes.
 - **The engine** decides, with reasons, whether its calls into apps run in this process or in a child: a call into a hung app

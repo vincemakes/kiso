@@ -1,4 +1,4 @@
-// The bar under a window Kiso Computer holds (Overlay.swift draws it in its Mark): who has the window, and its keys, drawn as kiso's
+// The bar under a window Kiso Computer Use holds (Overlay.swift draws it in its Mark): who has the window, and its keys, drawn as kiso's
 // page draws its own. Words on it are plain text, never markup.
 import AppKit
 

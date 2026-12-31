@@ -36,7 +36,7 @@ export interface AppWork {
 	readonly icons: Readonly<Record<string, string>>;
 	/** by page (`a3`): who has it now */
 	readonly held: Readonly<Record<string, "agent" | "human">>;
-	/** a macOS permission Kiso Computer needs was taken away */
+	/** a macOS permission Kiso Computer Use needs was taken away */
 	readonly gone?: "accessibility" | "screenRecording";
 	/** how many times the person pressed Stop on an app's bar in this conversation */
 	readonly stops?: number;

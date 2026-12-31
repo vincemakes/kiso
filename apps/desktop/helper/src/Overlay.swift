@@ -1,4 +1,4 @@
-// What Kiso Computer draws over a window it holds (plan-computer-use, sections 7 and 16): an edge round the window in the logo's colours,
+// What Kiso Computer Use draws over a window it holds (plan-computer-use, sections 7 and 16): an edge round the window in the logo's colours,
 // Kiso's own cursor where it acts, and under the window a bar that says who has it, with Stop and Take over, or Return control. While
 // Kiso's window is beside the app and on screen here, its strip has those keys (main's `strip`), and the bar stands aside. Two panels per page,
 // ordered just above that window and nowhere else, so the person's own windows still cover them. They never become key, never raise the
@@ -211,7 +211,7 @@ final class Overlay {
 	}
 }
 
-/// A panel that is never key, never main, and lets the first click through without bringing Kiso Computer forward.
+/// A panel that is never key, never main, and lets the first click through without bringing Kiso Computer Use forward.
 private final class Panel: NSPanel {
 	override var canBecomeKey: Bool { false }
 	override var canBecomeMain: Bool { false }

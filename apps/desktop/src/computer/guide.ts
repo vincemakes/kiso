@@ -6,7 +6,7 @@ import type { Rect } from "./place.js";
 import { afterQuestion, asideWords, asks, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, left, NAME, pageOf, type Permissions, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
 
 /**
- * The permission guide (ADR-0071), on the model's first real use of Kiso Computer or when macOS asks again after an update. A card
+ * The permission guide (ADR-0071), on the model's first real use of Kiso Computer Use or when macOS asks again after an update. A card
  * (Not now / Continue); on Continue the helper asks macOS once (27.3: it is then under Recently Requested), and System Settings opens
  * at the page. A step card stands beside its window with that system's numbered steps; the guide sees each grant by itself (the
  * helper's status, read afresh), turns to the next page, and ends with both ticks. Nothing is drawn inside System Settings. Its page
@@ -14,8 +14,8 @@ import { afterQuestion, asideWords, asks, caller, cardPlace, cardWords, eraOf, f
  */
 export type Outcome = "done" | "not_now" | "failed";
 export interface GuideOptions {
-	/** main's own link to Kiso Computer, started again if it ended (macOS's "Quit & Reopen" after Screen Recording ends it). Only one
-	 *  Kiso Computer runs for a user (it holds a lock), so this is never a second one; closing it is the guide's end, not main's. */
+	/** main's own link to Kiso Computer Use, started again if it ended (macOS's "Quit & Reopen" after Screen Recording ends it). Only one
+	 *  Kiso Computer Use runs for a user (it holds a lock), so this is never a second one; closing it is the guide's end, not main's. */
 	connect: () => Promise<HelperLink | { failed: string }>;
 	/** The copy the permissions are for, linked into Applications while the guide runs (its chooser opens there). */
 	app: string;
@@ -60,7 +60,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			await sleep(50);
 		}
 	};
-	// macOS may end Kiso Computer at the Screen Recording grant ("Quit & Reopen"): connected again, and the guide goes on
+	// macOS may end Kiso Computer Use at the Screen Recording grant ("Quit & Reopen"): connected again, and the guide goes on
 	const helper = caller(await o.connect(), o.connect, sleep), call = helper.call as (req: Record<string, unknown>) => Promise<Answer>;
 	const guided = (req: Record<string, unknown> = {}): Promise<GuideState> => call({ call: "guide", ...req }) as Promise<GuideState>;
 	// the chooser behind + opens at Applications, so a link to the copy stands there while the guide runs. It is made only where

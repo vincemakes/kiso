@@ -34,7 +34,7 @@ enum Type {
 	static func within(_ text: String) -> Double { 2.5 + Double(pieces(String(text.prefix(most))).count) * 0.25 }
 
 	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate) -> [String: Any] {
-		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer never types into a password field."]) }
+		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer Use never types into a password field."]) }
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
 		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }

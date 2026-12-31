@@ -38,7 +38,7 @@ enum Keys {
 
 	/// Focus was set on the element, and then no key was sent: known, so a plain answer, never uncertain.
 	static func keyNotSent(_ why: String) -> [String: Any] {
-		Act.fail("KEY_NOT_SENT", ["why": why, "result": "not_sent", "focus_set": true, "message": "Kiso Computer moved focus to the control, then sent no key."])
+		Act.fail("KEY_NOT_SENT", ["why": why, "result": "not_sent", "focus_set": true, "message": "Kiso Computer Use moved focus to the control, then sent no key."])
 	}
 
 	/// Focus proven: the element reads focused itself, and its window is the app's focused window.
@@ -54,9 +54,9 @@ enum Keys {
 		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field"]) }
 		if let f = Act.fresh(held, window) { return f }
 		// as for a point: without macOS's leave to post events a key is dropped without a word
-		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer send keys: this needs Accessibility for Kiso Computer itself, not only for chosen apps."]) }
+		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send keys: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
 		if !focused(held, window, pid: pid) {
-			guard AX.settable(held.element, kAXFocusedAttribute) else { return Act.fail("REFUSED", ["why": "focus_unproven", "message": "Kiso Computer could not prove where the key would go."]) }
+			guard AX.settable(held.element, kAXFocusedAttribute) else { return Act.fail("REFUSED", ["why": "focus_unproven", "message": "Kiso Computer Use could not prove where the key would go."]) }
 			guard gate.claim() else { return Act.notSent }
 			_ = AXUIElementSetAttributeValue(held.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
 			_ = AX.reads(0.5) { focused(held, window, pid: pid) }

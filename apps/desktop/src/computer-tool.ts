@@ -4,7 +4,7 @@ import type { BrowserReply } from "./browser/steps.js";
 
 /**
  * The host's half of the model's `computer` tool (ADR-0073): its words, its fields, when the person is asked, and the way to main,
- * which holds Kiso Computer (computer/use.ts). Outside `computer/`, which the host's process never reaches. Made only with
+ * which holds Kiso Computer Use (computer/use.ts). Outside `computer/`, which the host's process never reaches. Made only with
  * KISO_DESKTOP_COMPUTER=1: without it nothing here is constructed and no request changes.
  */
 

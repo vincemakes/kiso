@@ -1,4 +1,4 @@
-// The model's `computer` tool (ADR-0073), with a double for Kiso Computer: nothing here starts the helper, asks macOS or opens a window.
+// The model's `computer` tool (ADR-0073), with a double for Kiso Computer Use: nothing here starts the helper, asks macOS or opens a window.
 // Off, the app's requests are the same byte for byte as without the tool: the web host is run with a recording model three times.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -97,7 +97,7 @@ const ROWS = [
 	{ element_index: 7, role: "AXButton", label: "OK", value: "", password: false, enabled: true },
 ];
 
-/** Kiso Computer as main sees it: answers by call, every request kept. */
+/** Kiso Computer Use as main sees it: answers by call, every request kept. */
 function helperDouble(answers = {}, state = {}) {
 	const calls = [];
 	const apps = [
@@ -584,9 +584,9 @@ test("only a regular file or a package folder is copied, 100 MB at most: never a
 	}
 });
 
-test("every call gets one answer: none from a Kiso Computer that is off, and a throw said, never left waiting", async () => {
+test("every call gets one answer: none from a Kiso Computer Use that is off, and a throw said, never left waiting", async () => {
 	const call = { op: "run", input: { action: "list" }, tier: "default" };
-	assert.match((await answerOf(undefined, "w", call)).text, /Kiso Computer is off/);
+	assert.match((await answerOf(undefined, "w", call)).text, /Kiso Computer Use is off/);
 	const broken = { answer: async () => { throw new Error("socket closed"); } };
 	const run = await answerOf(broken, "w", { ...call, input: { action: "click", page: "a7", snapshot: "s-1", target: "e3" } });
 	assert.deepEqual([run.error, /socket closed/.test(run.text), /may have taken effect/.test(run.text)], ["failed", true, true]);

@@ -155,7 +155,7 @@ await app.shotBoth("app-cards-4-picture-card");
 
 await emit([{ call: "c2", ...NUMBERS, act: "open", refused: "it runs code" }], { gone: "screenRecording" });
 check(await waitUntil(() => q(`document.querySelector("[data-kind=app-refused]")?.innerText === "Kiso doesn't use Numbers: it runs code."`), 5_000), "an app Kiso may not use: one line");
-check((await q(`document.querySelector("[data-kind=app-gone]")?.innerText ?? ""`)).startsWith("Kiso can't use apps: Screen Recording is off for Kiso Computer."), "a permission macOS took away: one line, with Turn on");
+check((await q(`document.querySelector("[data-kind=app-gone]")?.innerText ?? ""`)).startsWith("Kiso can't use apps: Screen Recording is off for Kiso Computer Use."), "a permission macOS took away: one line, with Turn on");
 await q(`(document.querySelector("[data-act=app-turn-on]").click(), true)`);
 check(await waitUntil(() => q(`window.__calls.some((x) => x.op === "computer-setup")`), 3_000), "Turn on opens the permission guide");
 
@@ -169,7 +169,7 @@ check(await waitUntil(() => q(`document.querySelectorAll("[data-app] img").lengt
 await q(`(window.__permitted = true, document.querySelector("[data-act=apps]").click(), true)`);
 await waitUntil(() => q(`document.body.innerText.includes("Takes effect when Kiso starts again.")`), 3_000);
 await q(`(document.querySelector("[data-act=apps]").click(), true)`);
-check(await waitUntil(() => q(`document.body.innerText.includes("Accessibility and Screen Recording are on for Kiso Computer.") && document.querySelector("[data-act=apps-setup]") === null && !document.body.innerText.includes("Takes effect")`), 3_000), "with both permissions on, it says so and has nothing to press; switched off and on again, nothing waits on a restart");
+check(await waitUntil(() => q(`document.body.innerText.includes("Accessibility and Screen Recording are on for Kiso Computer Use.") && document.querySelector("[data-act=apps-setup]") === null && !document.body.innerText.includes("Takes effect")`), 3_000), "with both permissions on, it says so and has nothing to press; switched off and on again, nothing waits on a restart");
 await app.shotBoth("app-cards-6-settings");
 await q(`(window.__permitted = false, true)`);
 await q(`(document.querySelector("[data-app='com.apple.Preview'] button").click(), true)`);

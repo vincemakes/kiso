@@ -54,7 +54,7 @@ enum Point {
 	static func editable(_ held: Held) -> Bool { editable(role: held.fields.role, text: AX.settable(held.element, kAXSelectedTextAttribute)) }
 	/// By index there is no other entry to send the model to: what Kiso does not send, in words already approved (main's WHY).
 	static func textByIndex(_ i: Int) -> [String: Any] {
-		Act.fail("REFUSED", ["why": "events_not_proven", "element_index": i, "message": "Kiso Computer does not send that to editable text."])
+		Act.fail("REFUSED", ["why": "events_not_proven", "element_index": i, "message": "Kiso Computer Use does not send that to editable text."])
 	}
 	static func useElement(_ i: Int?) -> [String: Any] {
 		Act.fail("REFUSED", ["why": "use_element", "element_index": i ?? NSNull(), "message": i == nil ? "A control is there that the outline did not reach: look again, and use it by its index." : "A control is there: use it by its index."])
@@ -176,8 +176,8 @@ enum Point {
 		if !pause() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person kept using the keyboard or mouse for 3 seconds: try again later."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
 		// without macOS's leave to post events they are dropped without a word (a per-app Accessibility grant, the lab 2026-12-29)
-		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer send clicks: this needs Accessibility for Kiso Computer itself, not only for chosen apps."]) }
-		if !Behind.ready { return Act.fail("NOT_SUPPORTED", ["why": "behind_unavailable", "result": "not_sent", "test": Behind.test, "message": "This macOS lacks what Kiso Computer needs to click an app behind yours: use the app's controls by their index instead."]) }
+		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send clicks: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }
+		if !Behind.ready { return Act.fail("NOT_SUPPORTED", ["why": "behind_unavailable", "result": "not_sent", "test": Behind.test, "message": "This macOS lacks what Kiso Computer Use needs to click an app behind yours: use the app's controls by their index instead."]) }
 		guard gate.claim() else { return Act.notSent }
 		// the window made key in its own app without raising it, for every point: a view that refuses the first mouse takes none otherwise
 		guard let back = Behind.borrow(pid: pid) else {
@@ -203,17 +203,17 @@ enum Point {
 				// the app took the front by itself: the person's app is put back, and this app gets no more points
 				lock.lock(); activates.insert(pid); lock.unlock()
 				let up = stopped(i + 1, [:])
-				return Act.fail("FRONT_APP_CHANGED", putBack(front, since: sent).merging(up.merging(["result": "uncertain", "sent": i + 1, "message": "The app came to the front by itself; Kiso Computer put your app back and will not send it events again."]) { a, _ in a }) { a, _ in a })
+				return Act.fail("FRONT_APP_CHANGED", putBack(front, since: sent).merging(up.merging(["result": "uncertain", "sent": i + 1, "message": "The app came to the front by itself; Kiso Computer Use put your app back and will not send it events again."]) { a, _ in a }) { a, _ in a })
 			}
 			if CGEvent(source: nil)?.location != pointer || personActive() && i + 1 < events.count {
-				return stopped(i + 1, Act.fail("PERSON_ACTIVE", ["result": "uncertain", "sent": i + 1, "message": "The person moved the mouse or used a key, so Kiso Computer stopped."]))
+				return stopped(i + 1, Act.fail("PERSON_ACTIVE", ["result": "uncertain", "sent": i + 1, "message": "The person moved the mouse or used a key, so Kiso Computer Use stopped."]))
 			}
 		}
 		return ["ok": true, "result": "uncertain", "effect": effect, "route": "event_to_pid", "message": "Sent to the app; nothing confirms it landed: look again to see."]
 	}
 
 	/// A double click on a held element: its AXOpen, which may open another window or file, or start another app. What came up is
-	/// said; Kiso Computer follows none of it (a new app needs its own grant), and an app that took the front is put back.
+	/// said; Kiso Computer Use follows none of it (a new app needs its own grant), and an app that took the front is put back.
 	static func open(_ held: Held, window: AXUIElement, pid: pid_t, gate: Gate) -> [String: Any]? {
 		guard AX.actions(held.element).contains("AXOpen") else { return nil }
 		if let f = Act.fresh(held, window) { return f }
@@ -259,7 +259,7 @@ enum Point {
 	}
 
 	/// A context menu holds the app's main thread while it is open (the mini, 2026-12-29): right click waits for its own proof.
-	static let noMenus = Act.fail("NOT_BUILT", ["why": "menus_not_proven", "message": "Kiso Computer does not yet right click: that waits for a proof."])
+	static let noMenus = Act.fail("NOT_BUILT", ["why": "menus_not_proven", "message": "Kiso Computer Use does not yet right click: that waits for a proof."])
 
 	/// A click (right, double, at a point) or a drag that Accessibility cannot do, as events to the app's process.
 	static func act(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
@@ -270,7 +270,7 @@ enum Point {
 	static func byIndex(_ out: [String: Any], _ req: [String: Any]) -> [String: Any] {
 		guard [req["target"], req["from"], req["to"]].contains(where: { $0 is Int }), ["focus_refused", "behind_unavailable", "use_element"].contains(out["why"] as? String ?? ""),
 			out["result"] as? String != "uncertain" else { return out }   // an uncertain answer is worded by main, without the message
-		var o = out; o["cause"] = out["why"]; o["why"] = "events_not_proven"; o["message"] = "Kiso Computer does not send that here."
+		var o = out; o["cause"] = out["why"]; o["why"] = "events_not_proven"; o["message"] = "Kiso Computer Use does not send that here."
 		return o
 	}
 	static func acted(_ call: String, _ req: [String: Any], id: Int, page: Page, snap: Snapshot, gate: Gate, cover: [CGRect]) -> [String: Any] {
@@ -289,8 +289,8 @@ enum Point {
 		#else
 		let uncovered = false
 		#endif
-		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer will not send it events again."]) }
-		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer could not tell this window from the app's others, so it sends no event."]) }
+		if refused(page.pid) { return Act.fail("REFUSED", ["why": "front_app_changed", "message": "This app came to the front by itself on an event before; Kiso Computer Use will not send it events again."]) }
+		guard let windowId = page.windowId else { return Act.fail("NO_ROUTE", ["why": "no_window_number", "message": "Kiso Computer Use could not tell this window from the app's others, so it sends no event."]) }
 		let window = frame(page.window)
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 		// a place in window points: an element's centre (still where it was looked at), or a point against the picture's look, whose
@@ -310,7 +310,7 @@ enum Point {
 			if let no = refusal(point: c, window: window, looked: snap.window, pictured: snap.pictured, top: uncovered ? windowId : top(at: on, in: list, of: page.pid)?.id, page: windowId, hit: found(at: on, pid: page.pid, snap: snap, drag: drag)) { return .failure(Refusal(no)) }
 			let square = Pixels.around(c, in: window.size), s = CGFloat(snap.scale)
 			guard let was = snap.image?.cropping(to: CGRect(x: square.minX * s, y: square.minY * s, width: square.width * s, height: square.height * s).integral),
-				let now = Picture.region(window: windowId, square, scale: s, cover: cover) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer could not check what lies at that point now."]))) }
+				let now = Picture.region(window: windowId, square, scale: s, cover: cover) else { return .failure(Refusal(Act.fail("REFUSED", ["why": "unchecked", "message": "Kiso Computer Use could not check what lies at that point now."]))) }
 			let changed = Pixels.changed(was, now)
 			if changed > Pixels.most { return .failure(Refusal(Act.fail("STALE_SNAPSHOT", ["why": "content_changed", "changed": (changed * 100).rounded() / 100, "message": "What lies at that point is not what the picture showed: look again."]))) }
 			return .success(c)

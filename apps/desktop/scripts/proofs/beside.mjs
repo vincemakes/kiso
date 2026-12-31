@@ -1,4 +1,4 @@
-// Kiso's window beside an app it uses (src/beside.ts), in the app itself. Kiso Computer is not needed for the window's half, and is not
+// Kiso's window beside an app it uses (src/beside.ts), in the app itself. Kiso Computer Use is not needed for the window's half, and is not
 // started: main tells the page that a page of an app is held, as hold.ts does. No app held, the menu's key does nothing; then the page's
 // key puts the window in a 380-point column at the right of its display, on top ("floating") on its own Space, its focus as it was; the
 // page draws the strip; the same key brings it back to exactly where it was, not on top; quit while beside keeps the place before, and the
