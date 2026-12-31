@@ -577,3 +577,18 @@ test("a card is judged where the act will click only on a page the model holds w
 		assert.ok(methods.includes("STAKES -"), `${why}: all its words are judged`);
 	}
 });
+
+test("a hand-over made during a call takes the page once that call has ended: the call's answer is its own, not 'taken over'", async () => {
+	const lease = new Lease();
+	const { tab } = liveTab({ getURL: () => "https://shop.example/a" }, lease);
+	// a refusal that hands the page over, and then a moment of the call's own (main reads the page's secrets) before it ends
+	const ended = await lease.run(async () => {
+		void tab.hand();
+		await new Promise((ok) => setTimeout(ok, 30));
+		return { text: "Page t1: nothing was done to e7: it is a password, one-time code or card field, and that is the person's to do.", error: "refused" };
+	});
+	assert.equal(ended.kind, "done", JSON.stringify(ended));
+	assert.match(ended.value.text, /card field, and that is the person's to do/);
+	await new Promise((ok) => setTimeout(ok, 60));
+	assert.equal(lease.holder, "human", "and then the person has the page");
+});
