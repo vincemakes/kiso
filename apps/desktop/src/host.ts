@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { app, utilityProcess, type UtilityProcess } from "electron";
 import type { BrowserReply, FromTools } from "./browser/steps.js";
 import type { FromHost, ToHost } from "./messages.js";
+import { withRelay } from "./relay.js";
 
 /** Beside `kiso web`'s 4317, and not 4318, where people run a second one. Fixed, so that the page keeps what it remembers (its address is its storage's name). */
 const PORT = Number(process.env["KISO_DESKTOP_PORT"] || 4377);
@@ -69,7 +70,7 @@ export class HostProcess {
 	}
 
 	async start(env: Readonly<Record<string, string | undefined>> = this.#env): Promise<void> {
-		this.#env = env;
+		this.#env = withRelay(env);
 		this.#ends = [];
 		this.#port ??= await freePort(PORT);
 		this.#fork();
