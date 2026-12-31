@@ -47,6 +47,9 @@ if (process.argv[2] === "setup" || process.argv[2] === "pads") {
 	if (!existsSync(C.app)) testApp(lab, apps, "Kiso Proof C", C.id, {}, "testpads");
 	// a sheet for Numbers whose cells say where they are: r1c1 to r12c6
 	if (!existsSync(CELLS)) writeFileSync(CELLS, `${Array.from({ length: 12 }, (_, r) => Array.from({ length: 6 }, (_, c) => `r${r + 1}c${c + 1}`).join(",")).join("\n")}\n`);
+	// E's page changed (2027-01-01: a <select> and a page menu button): E alone is built again, so the others and their grants stand.
+	// Its ad hoc cdhash changes with it; the rows grant E themselves (adhoc, no cdhash), so the person does nothing for it
+	if (existsSync(E.app) && !readFileSync(join(E.app, "Contents/Resources/app/index.html"), "utf8").includes('<select id="s">')) rmSync(E.app, { recursive: true, force: true });
 	if (!existsSync(E.app)) {
 		// Electron as it ships, with a page of its own: a window with a button and a counter. It comes to the front when it starts,
 		// even with open -g (the mini, 2026-12-29): the rows put another app in front first

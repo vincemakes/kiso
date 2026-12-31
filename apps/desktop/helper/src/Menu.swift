@@ -96,25 +96,32 @@ enum ContextMenu {
 		asks[pid] = ask
 		return true
 	}
-	/// The menu may be the person's, so Kiso closes nothing: they clicked since the act, or the app came to the front since, or was in
-	/// front and they typed since. Behind, keys that reach it are the very thing it is closed for.
+	/// The menu may be the person's, so Kiso closes nothing: they clicked in this app since the act, or it came to the front since, or
+	/// was in front and they typed since. Behind, keys that reach it are the very thing it is closed for.
 	static func theirs(wasFront: Bool, isFront: Bool, clicked: Bool, typed: Bool) -> Bool { clicked || isFront && (!wasFront || typed) }
 	static func theirs(_ pid: pid_t, _ a: Ask) -> Bool {
-		theirs(wasFront: a.front, isFront: AX.front(pid), clicked: acted(since: a.since, [.leftMouseDown, .rightMouseDown]), typed: acted(since: a.since, [.keyDown]))
+		theirs(wasFront: a.front, isFront: AX.front(pid), clicked: acted(since: a.since, [.leftMouseDown, .rightMouseDown]) && under(pid), typed: acted(since: a.since, [.keyDown]))
+	}
+	/// The topmost window under the pointer is this app's: a click there went to it.
+	static func under(_ pid: pid_t) -> Bool {
+		let at = CGEvent(source: nil)?.location ?? .zero, list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+		let top = list.first { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }?.contains(at) == true }
+		return top?[kCGWindowOwnerPID as String] as? Int32 == pid
 	}
 	/// The person pressed a key or a button since then.
 	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown]) -> Bool {
 		types.contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < Date().timeIntervalSince(since) }
 	}
 
-	/// The menu `ask` was for, closed by its owner, read back closed by its window: true when no menu of ours stands. One that may be
-	/// the person's is left; so is one of an act that holds the app now (false).
+	/// The menu `ask` was for, closed by its owner, read back closed by its window: true when none stands. One that may be the person's
+	/// is left, and never said closed (false); so is one of an act that holds the app now.
 	@discardableResult static func close(_ pid: pid_t, _ ask: Ask) -> Bool {
 		let mine = !theirs(pid, ask)
 		lock.lock(); let held = asks[pid]; if held?.id == ask.id { asks[pid] = nil }; lock.unlock()
 		guard held == nil || held?.id == ask.id else { return false }
 		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
-		guard mine, standsOpen(pid, before: ask.before) || ask.before.isEmpty && find(pid) != nil else { return true }
+		guard standsOpen(pid, before: ask.before) || ask.before.isEmpty && find(pid) != nil else { return true }
+		guard mine else { return false }
 		if let menu = find(pid) { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
 		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || escape(pid, before: ask.before)
 	}
