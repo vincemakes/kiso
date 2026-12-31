@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { isPhone } from "../state/phone.js";
 import type { WireInput } from "@vincemakes/kiso-protocol";
 import { fmt, t } from "../i18n/index.js";
 import { ArrowUp, I, Plus } from "./Icons.js";
@@ -118,7 +119,7 @@ export function Composer({ running, suggestion = null, onSend, onSteer, onStop, 
 	// one row until the line wraps (or something is attached); once grown it stays so until the box is empty, so the wrap cannot flicker
 	const [wrapped, setWrapped] = useState(false);
 	const grown = inline || wrapped || attached.length > 0 || fresh.length > 0 || notes.length > 0;
-	const placeholder = hint !== null ? (short ? t.declineHintShort : hint) : running ? t.inputRunning : (suggestion ?? t.inputPlaceholder);
+	const placeholder = hint !== null ? (short ? t.declineHintShort : hint) : running ? (isPhone() ? t.inputRunningTap : t.inputRunning) : (suggestion ?? t.inputPlaceholder);
 	useLayoutEffect(() => {
 		const el = box.current;
 		if (el === null) return;

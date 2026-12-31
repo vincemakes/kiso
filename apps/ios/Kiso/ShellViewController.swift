@@ -55,6 +55,11 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 	private func start() {
 		guard let computer = Phone.shared.computer else { return }
 		down.stop()
+		// the page names its computer as this phone paired with it, not by the address it is opened at (state/phone.ts hereName)
+		let name = String(data: (try? JSONEncoder().encode(computer.name)) ?? Data(), encoding: .utf8) ?? "\"\""
+		web.configuration.userContentController.removeAllUserScripts()
+		web.configuration.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.computer = \(name)",
+		                                                                   injectionTime: .atDocumentStart, forMainFrameOnly: true))
 		Task { @MainActor in
 			do {
 				try await signIn(computer)
@@ -194,11 +199,27 @@ final class ShellViewController: UIViewController, WKNavigationDelegate, WKUIDel
 
 	// MARK: what the page may ask of the app
 
-	/// `window.webkit.messageHandlers.kiso.postMessage({ open: "settings" })`; nothing else is read.
+	/// `window.webkit.messageHandlers.kiso.postMessage(…)` from the page's main frame: `{ open: "settings" }`, and `{ link: "down" }` when
+	/// the page's link to its computer has dropped; nothing else is read.
 	func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
 		guard Navigation.decide(message.frameInfo.request.url, origin: origin, mainFrame: true, tapped: false) == .allow,
-		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any], body["open"] as? String == "settings" else { return }
-		openSettings()
+		      message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
+		if body["open"] as? String == "settings" { openSettings() }
+		if body["link"] as? String == "down" { lost() }
+	}
+
+	/// The page lost its computer while the app is open: ask the computer once; if nobody is there, the same screen as at launch says
+	/// so by name, tries again by itself and on a tap, and offers another computer. The page alone keeps trying when the computer
+	/// answers this (its own link may come back first).
+	private func lost() {
+		guard down.isHidden, let computer = Phone.shared.computer else { return }
+		Task { @MainActor in
+			do {
+				try await signIn(computer)
+			} catch HostError.unreachable {
+				show(down: computer, why: .unreachable)
+			} catch {}
+		}
 	}
 }
 

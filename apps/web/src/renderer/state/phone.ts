@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { t } from "../i18n/index.js";
 
 /**
  * A phone's pages (styles/phone.css: a finger, under 864 px): the list, a conversation, Settings' list of pages and a page of it. Each is a
@@ -7,6 +8,10 @@ import { useEffect, useRef } from "react";
  */
 export const PHONE = "(pointer: coarse) and (max-width: 863px)";
 export const isPhone = (): boolean => matchMedia(PHONE).matches;
+/** The computer's own name: as Kiso for iPhone paired with it (it marks the page with it), else as the page was opened at it (a name on a
+ * network, not an address); "This computer" at a loopback or bare address. */
+export const hereName = (): string =>
+	document.documentElement.dataset["computer"] ?? ((n) => (/^(localhost|[\d[\]:]*)$/.test(n) ? t.railHere : n))(location.hostname.split(".")[0] ?? "");
 export const onPhone = (cb: () => void): (() => void) => {
 	const m = matchMedia(PHONE);
 	m.addEventListener("change", cb);

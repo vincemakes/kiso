@@ -1,4 +1,5 @@
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { isPhone } from "../state/phone.js";
 import type { TaskRow } from "../../shared/frames.js";
 import { ago, fmt, span, t, tokens } from "../i18n/index.js";
 import { split, type Ask, type Turn as TurnModel } from "../state/model.js";
@@ -135,7 +136,7 @@ function StallCard({ held, onStall }: { readonly held: Held; readonly onStall: (
 				<Warn />
 				{fmt(held.end === "deadline" ? t.stallDeadline : held.stalls === 1 ? t.stallOnce : t.stallTitle, { span: spanOf(held.boundMs), times: held.stalls === 2 ? t.stallTwice : fmt(t.stallTimes, { n: held.stalls }) })}
 			</div>
-			<p>{t.stallBody}</p>
+			<p>{isPhone() ? t.stallBodyTap : t.stallBody}</p>
 			<button className="btn pri" disabled={sent} onClick={() => choose("retry")} data-act="stall-retry">{t.stallRetry}</button>
 			{held.end === "deadline" ? null : <button className="btn" disabled={sent} onClick={() => choose("extend")} data-act="stall-extend">{t.stallExtend}</button>}
 			<button className="btn" disabled={sent} onClick={() => choose("switch")} data-act="stall-switch">{t.stallSwitch}</button>
