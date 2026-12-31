@@ -57,6 +57,10 @@ export class Lease {
 	get id(): number {
 		return this.#id;
 	}
+	/** the call of the model's that runs now, as a token: a hand-over waits for it to end (live.ts) */
+	get running(): object | undefined {
+		return this.#running;
+	}
 
 	/** A call of the model's, after every one before it. While the person has the lease it waits, and spends nothing, until it is given back
 	 *  or the tab is gone. `sent()` is called right before what cannot be undone; it throws when the person took over before that, or the
@@ -78,7 +82,7 @@ export class Lease {
 			const lease = this.#id;
 			this.#running = job;
 			const sent = (): void => {
-				if (over || this.#id !== lease || this.#holder !== "agent") throw new Taken();
+				if (over || stop?.aborted === true || this.#id !== lease || this.#holder !== "agent") throw new Taken();
 				job.sent = true;
 			};
 			const taken = { kind: "refused", why: TAKEN } as const;

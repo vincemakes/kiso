@@ -3,6 +3,7 @@ import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
 import { waitsOn } from "./browser/live.js";
+import { noCertificate } from "./browser/outside.js";
 import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
 import { guardPage, guardSession } from "./guard.js";
@@ -210,6 +211,7 @@ async function main(): Promise<void> {
 
 // the sites' views have guards of their own (browser/tabs.ts); every other page is kiso's
 app.on("web-contents-created", (_event, page) => isSite(page) || guardPage(page, () => origin));
+app.on("select-client-certificate", noCertificate(isSite));
 app.on("before-quit", (event) => {
 	if (quit === "done") return;
 	event.preventDefault();

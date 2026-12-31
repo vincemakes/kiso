@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_LOGGED, MAX_REQUESTS, PageRecord, refusals } from "../../dist/browser/record.js";
 import { cleaner, MAX_KEPT } from "../../dist/browser/redact.js";
+import { siteOf } from "../../dist/browser/outside.js";
 
 const PAGE = "http://localhost:3000/a";
 const said = (record, clean = cleaner()) => record.take(PAGE, clean).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));
@@ -155,4 +156,29 @@ test("whether a request asked for since a moment has no answer yet: failed, fini
 	assert.equal(r.waiting(since), true);
 	r.heard("Network.webSocketHandshakeResponseReceived", { requestId: "3", timestamp: 7, response: { status: 101 } });
 	assert.equal(r.waiting(since), false);
+});
+
+test("on an outside page, what failed, the page's own site, what is not a GET and what has no answer yet are listed; the rest only counted, once", () => {
+	const r = new PageRecord();
+	const page = "https://www.shop.test/orders";
+	const req = (id, url, method = "GET") => r.heard("Network.requestWillBeSent", { requestId: id, timestamp: 1, type: "Fetch", request: { url, method } });
+	const ok = (id) => (r.heard("Network.responseReceived", { requestId: id, response: { status: 200 } }), r.heard("Network.loadingFinished", { requestId: id, timestamp: 1.01, encodedDataLength: 50 }));
+	for (const [id, url] of [["1", "https://shop.test/api/orders"], ["2", "https://tracker.test/px"], ["3", "https://ads.test/a"], ["4", "https://cdn.test/f.js"]]) (req(id, url), ok(id));
+	req("5", "https://ads.test/b");
+	r.heard("Network.loadingFailed", { requestId: "5", timestamp: 1.01, errorText: "net::ERR_CONNECTION_REFUSED" });
+	// another site of the shop's own: a POST is listed, and so is a GET still waiting for its answer
+	req("6", "https://api.shop.test/orders", "POST");
+	req("7", "https://cdn.test/slow.js");
+	const take = () => r.take(page, cleaner(), siteOf).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));
+	assert.deepEqual(take(), ["Requests that failed:", "- TIME GET https://ads.test/b Fetch, net::ERR_CONNECTION_REFUSED, 10 ms", "Other requests:", "- GET https://shop.test/api/orders Fetch, 200, 10 ms, 50 bytes", "- POST https://api.shop.test/orders Fetch, no answer yet", "- GET https://cdn.test/slow.js Fetch, no answer yet", "- and 3 more, left out"]);
+	ok("6");
+	assert.deepEqual(take(), ["Other requests:", "- POST https://api.shop.test/orders Fetch, 200, 10 ms, 50 bytes", "- GET https://cdn.test/slow.js Fetch, no answer yet"], "what had no answer is said again, and what was counted is not counted again");
+	// counted alone, the count stands under its heading
+	(req("8", "https://tracker.test/px2"), ok("8"));
+	assert.deepEqual(take(), ["Other requests:", "- GET https://cdn.test/slow.js Fetch, no answer yet", "- and 1 more, left out"]);
+	// with nothing else to say, the count stands under its heading
+	(r.heard("Network.responseReceived", { requestId: "7", response: { status: 200 } }), r.heard("Network.loadingFinished", { requestId: "7", timestamp: 1.01, encodedDataLength: 50 }));
+	take();
+	(req("9", "https://tracker.test/px3"), ok("9"));
+	assert.deepEqual(take(), ["Other requests:", "- and 1 more, left out"]);
 });

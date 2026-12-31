@@ -67,11 +67,14 @@ export const handOver = (tab: Pick<Live, "hand">): Promise<void> => tab.hand();
 
 /** From now on kiso's page hears of the tab: what it shows, who has it, and each action as it begins. */
 export function liven(tab: Live, work: string, emit: (event: TabEvent) => void): void {
-	const tell = (): void => emit(eventOf(tab));
+	// a page nobody sees plays no sound while the model holds it; the person who takes it hears it
+	const tell = (): void => (tab.view.webContents.isDestroyed() || tab.view.webContents.setAudioMuted(tab.lease.holder !== "human"), emit(eventOf(tab)));
 	tab.work = work;
 	tab.lease.onChange = tab.told = tell;
 	tab.say = (said, then = false) => ((tab.named = named(tab.named, said, then)), tell());
-	tab.hand = () => new Promise((handed) => setTimeout(() => (tab.lease.holder === "agent" ? ((tab.handed += 1), void Promise.resolve(tab.lease.take()).then(handed)) : handed()), 0));
+	// once the call that hands it over has ended, whatever it awaits after: a take while it runs would answer it as taken over
+	const give = (handed: () => void, after: object | undefined): void => void (after !== undefined && tab.lease.running === after ? setTimeout(give, 10, handed, after) : tab.lease.holder === "agent" ? ((tab.handed += 1), void Promise.resolve(tab.lease.take()).then(handed)) : handed());
+	tab.hand = () => new Promise((handed) => setTimeout(give, 0, handed, tab.lease.running));
 	tab.wait = (on) => ((tab.waits = on), tell());
 	tab.point = (at, act, key, name) => ((tab.steps += 1), (tab.pointer = at === null ? null : { ...at, act, ...(key !== undefined ? { key } : {}), ...(name ? { name } : {}) }), tell());
 	for (const what of ["did-navigate", "did-navigate-in-page", "page-title-updated"] as const) tab.view.webContents.on(what as "did-navigate", tell);

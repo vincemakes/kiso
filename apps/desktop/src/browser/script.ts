@@ -1,5 +1,5 @@
 import type { WebContents } from "electron";
-import type { AxNode } from "./outline.js";
+import type { AxNode, DomSnapshot } from "./outline.js";
 import { thrown } from "./record.js";
 import { cleaner, secretField, type Clean } from "./redact.js";
 
@@ -112,13 +112,15 @@ export async function frame(page: WebContents, size: { width: number; readonly s
 }
 
 /** The picture and the outline of one document, and which document; `moved` when it was not one. */
-export async function seen(page: WebContents, wanted: boolean): Promise<{ readonly nodes: readonly AxNode[]; readonly picture?: Uint8Array; readonly moved: boolean; readonly doc: string }> {
+export async function seen(page: WebContents, wanted: boolean): Promise<{ readonly nodes: readonly AxNode[]; readonly dom?: DomSnapshot; readonly picture?: Uint8Array; readonly moved: boolean; readonly doc: string }> {
 	const ask = <T>(method: string, params?: object): Promise<T> => inTime(page.debugger.sendCommand(method, params) as Promise<T>);
 	const before = await docOf(page);
 	const shot = wanted ? await ask<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 70 }) : undefined;
 	const { nodes } = await ask<{ nodes: AxNode[] }>("Accessibility.getFullAXTree");
+	// what can be clicked that has no role (outline.ts `clickables`): 1 to 67 ms on pages of 50 to 15,685 nodes
+	const dom = await ask<DomSnapshot>("DOMSnapshot.captureSnapshot", { computedStyles: ["cursor"] }).catch(() => undefined);
 	const doc = await docOf(page);
-	return { nodes, ...(shot !== undefined ? { picture: Buffer.from(shot.data, "base64") } : {}), moved: doc !== before, doc };
+	return { nodes, ...(dom !== undefined ? { dom } : {}), ...(shot !== undefined ? { picture: Buffer.from(shot.data, "base64") } : {}), moved: doc !== before, doc };
 }
 
 const KEPT_SECRETS = 200;

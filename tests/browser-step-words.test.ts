@@ -26,6 +26,8 @@ suite("the browser tool's words in the conversation", () => {
 		expect(card({ action: "click", page: "t9", snapshot: "s1", target: "e5" }, { call: "c1", site: "localhost:5173", name: "Delete" }).detail.map((d) => d.text)).toEqual(['Click "Delete"']);
 		expect(card({ action: "press", page: "t9", snapshot: "s1", key: "Enter", target: "e12" }, { call: "c1", site: "shop.example", name: "Search", undo: true }).detail.map((d) => d.text)).toEqual(['Press Enter in "Search"', "This may not be undone."]);
 		expect(card({ action: "press", page: "t9", snapshot: "s1", key: "Tab" }, { call: "c1", site: "shop.example" }).detail[0]!.text).toBe("Press Tab");
+		// a key with no target goes to what has the focus: main names it, and the card says what the key acts on
+		expect(card({ action: "press", page: "t9", snapshot: "s1", key: "Enter" }, { call: "c1", site: "shop.example", name: "Delete account", undo: true }).detail[0]!.text).toBe('Press Enter in "Delete account"');
 	});
 	it("what is not known is said in words, never as a page id or an entry id", () => {
 		const blind = card({ action: "click", page: "t0123456789abcdef", snapshot: "s1", target: "e70" });

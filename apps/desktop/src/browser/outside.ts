@@ -6,6 +6,8 @@ import { isPrivate, localName, SiteProxy } from "./proxy.js";
 import type { BrowserCall, BrowserReply } from "./steps.js";
 import { FIRST_LEASE, queued, TAKEN, type Lease } from "./lease.js";
 import { handOver } from "./live.js";
+import { refusals } from "./record.js";
+import type { RefusedRequest } from "./tabs.js";
 
 /**
  * The model's outside sites (ADR-0069). Each conversation's outside tabs live in a partition of their own, `kiso-site-<session>`, in
@@ -61,9 +63,11 @@ export function marked(url: string, lines: readonly string[]): string[] {
  *  included. The page can lie here (it owns that world); it can only hide its own sign-in from Kiso, or hand its page over for nothing. */
 export const SIGN_IN = `(() => { const shown = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; }; const hit = (root) => [...root.querySelectorAll("*")].some((e) => (e.matches('input[type=password i], input[autocomplete~="one-time-code" i]') && shown(e)) || (e.shadowRoot !== null && hit(e.shadowRoot))); return hit(document); })()`;
 const ASK_MS = 2_000;
+const VISIBLE = `function () { return this.checkVisibility?.({ visibilityProperty: true }) ?? true; }`;
 
 interface DomNode {
 	readonly nodeId: number;
+	readonly backendNodeId?: number;
 	readonly nodeName: string;
 	readonly attributes?: readonly string[];
 	readonly children?: readonly DomNode[];
@@ -72,11 +76,11 @@ interface DomNode {
 }
 
 /** The sign-in fields of a document as the debugger has it: every shadow root, closed ones too, and the frames of the same process. */
-export function signInFields(node: DomNode, found: number[] = []): number[] {
+export function signInFields(node: DomNode, found: number[] = [], backend: number[] = []): number[] {
 	const pairs = node.attributes ?? [];
 	const at = (name: string): string => ((i) => (i < 0 ? "" : (pairs[i + 1] ?? "")))(pairs.findIndex((value, i) => i % 2 === 0 && value.toLowerCase() === name));
-	if (node.nodeName === "INPUT" && (/^password$/i.test(at("type")) || /(^|\s)one-time-code(\s|$)/i.test(at("autocomplete")))) found.push(node.nodeId);
-	for (const next of [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument !== undefined ? [node.contentDocument] : [])]) signInFields(next, found);
+	if (node.nodeName === "INPUT" && (/^password$/i.test(at("type")) || /(^|\s)one-time-code(\s|$)/i.test(at("autocomplete")))) (found.push(node.nodeId), backend.push(node.backendNodeId ?? -1));
+	for (const next of [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument !== undefined ? [node.contentDocument] : [])]) signInFields(next, found, backend);
 	return found;
 }
 
@@ -89,7 +93,12 @@ export async function signIn(page: Pick<WebContents, "debugger" | "mainFrame">):
 	const ask = <T>(method: string, params?: object): Promise<T> => page.debugger.sendCommand(method, params) as Promise<T>;
 	const own = late((async (): Promise<boolean> => {
 		const { root } = await ask<{ root: DomNode }>("DOM.getDocument", { depth: -1, pierce: true });
-		const boxes = await Promise.all(signInFields(root).map((nodeId) => ask<{ model: { width: number; height: number } }>("DOM.getBoxModel", { nodeId }).then(({ model }) => model.width > 0 && model.height > 0, () => false)));
+		const backend: number[] = [];
+		const fields = signInFields(root, [], backend);
+		// a box is not enough: a menu hidden by visibility keeps it. Asked in Kiso's own world; a field of another frame is not found there, and counts by its box
+		const world = fields.length === 0 ? 0 : await ask<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree").then(({ frameTree }) => ask<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frameTree.frame.id })).then(({ executionContextId }) => executionContextId, () => 0);
+		const seen = (node: number): Promise<boolean> => ask<{ object: { objectId: string } }>("DOM.resolveNode", { backendNodeId: node, executionContextId: world }).then(({ object }) => ask<{ result: { value?: unknown } }>("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: VISIBLE, returnByValue: true })).then(({ result }) => result.value !== false, () => true);
+		const boxes = await Promise.all(fields.map((nodeId, i) => ask<{ model: { width: number; height: number } }>("DOM.getBoxModel", { nodeId }).then(({ model }) => model.width > 0 && model.height > 0 && seen(backend[i]!), () => false)));
 		return boxes.includes(true);
 	})());
 	const others = page.mainFrame.framesInSubtree.filter((frame) => frame.processId !== page.mainFrame.processId).map((frame) => late(frame.executeJavaScript(SIGN_IN) as Promise<unknown>));
@@ -128,6 +137,12 @@ export function endSite(session: Session): void {
 	void session.clearStorageData().then(() => session.clearCache(), () => undefined);
 }
 
+/** What Kiso refused for a page since the last answer, as lines for the model: on an outside page inside its marks. */
+export function refusedHere(tab: { readonly page: WebContents; readonly refused: readonly RefusedRequest[] }, clean: (text: string) => string): string[] {
+	const said = [...refusals(tab.refused, clean, isOutside(tab.page)), ...proxyRefusals(tab.page)];
+	return isOutside(tab.page) && said.length > 0 ? marked(clean(tab.page.getURL()), said) : said;
+}
+
 /** The names the proxy refused since the last answer, as lines for the model: inside the page's marks (pages.ts), for a name is the
  *  page's to write. */
 export function proxyRefusals(page: WebContents): string[] {
@@ -158,7 +173,7 @@ export const shownAt = (page: { readonly session: Session; getURL(): string }, c
 	!isOutside(page) ? clean(page.getURL()) : allowedHere(page) ? originOf(clean(page.getURL())) : `${siteOf(page.getURL()) ?? "an address"} (not allowed in this conversation)`;
 
 export const originOf = (url: string): string => URL.parse(url)?.origin ?? "an address";
-const allowedHere = (page: { readonly session: Session; getURL(): string }): boolean => sites.get(page.session)?.allowed.has(siteOf(page.getURL()) ?? "") === true;
+export const allowedHere = (page: { readonly session: Session; getURL(): string }): boolean => sites.get(page.session)?.allowed.has(siteOf(page.getURL()) ?? "") === true;
 
 /** What was kept of a page while it was not the model's to read: dropped unread. */
 function drop(tab: Watched): void {
@@ -226,4 +241,22 @@ export async function signInFirst(tab: Watched): Promise<BrowserReply | undefine
 	handing.set(tab.lease, handOver(tab));
 	const host = siteOf(tab.page.getURL()) ?? "The page";
 	return { text: `Page ${tab.id}: ${host} shows a sign-in (a password or a one-time code). The person has the page now; Kiso read nothing else of it. Ask them to sign in on it in the Browser tab and to return control, then look again: until then, a call on this page waits.` };
+}
+
+/** A site that asks for a client certificate in the TLS handshake gets none, on the model's pages and the person's site tabs, and where
+ *  no page is named: else Electron sends the first one of the person's keychain, which names them and may sign them in, nobody asked. */
+export const noCertificate =
+	(isSite: (page: WebContents) => boolean) =>
+	(event: { preventDefault(): void }, page: WebContents | null, _url: string, _list: unknown, give: () => void): void => {
+		if (page !== null && !isSite(page)) return;
+		event.preventDefault();
+		give();
+	};
+
+/** Why a page could not be opened, for the model: an outside page whose address went on to a host not allowed (a redirect) says where
+ *  it went, which the model may open to ask the person; else what the load said. */
+export function failedWhy(tab: { readonly page: { readonly session: Session; getURL(): string }; readonly refused: readonly RefusedRequest[] }, failed: string): string {
+	const away = sites.has(tab.page.session) ? tab.refused.map((r) => siteOf(r.url)).filter((host) => host !== null).at(-1) : undefined;
+	if (away != null) return `it goes to ${away}, which was not allowed in this conversation. Open that address to ask the person`;
+	return /^ERR_(ABORTED|FAILED)$/.test(failed) ? "it answered with no page (a download is refused)" : failed;
 }
