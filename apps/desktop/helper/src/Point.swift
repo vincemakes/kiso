@@ -50,7 +50,8 @@ enum Point {
 
 	/// Editable text: one rule for it, whichever way it is named (the lead, 2026-12-30). At a point it is a control; by index a click
 	/// only focuses it through Accessibility, and a double, a right click or a drag is refused; never with "use its index", which by index would send it in a circle.
-	static func editable(role: String, text: Bool) -> Bool { text || ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) }
+	/// A pop-up or a menu button is no text, though a web page's may say its selected text is settable (the mini, step 14).
+	static func editable(role: String, text: Bool) -> Bool { ![kAXPopUpButtonRole, kAXMenuButtonRole].contains(role) && (text || ["AXTextField", "AXTextArea", "AXComboBox"].contains(role)) }
 	static func editable(_ held: Held) -> Bool { editable(role: held.fields.role, text: AX.settable(held.element, kAXSelectedTextAttribute)) }
 	/// By index there is no other entry to send the model to: what Kiso does not send, in words already approved (main's WHY).
 	static func textByIndex(_ i: Int?) -> [String: Any] {

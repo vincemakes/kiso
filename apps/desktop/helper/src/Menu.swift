@@ -9,7 +9,7 @@ import Foundation
 enum ContextMenu {
 	private static let lock = NSLock()
 	/// Who asked for a menu: its owner closes it, even after a stop took it off the list (the menu windows that stood before, too).
-	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date; let id = UUID() }
+	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date; var control: AXUIElement? = nil; let id = UUID() }   // and the control whose menu it is, its child
 	nonisolated(unsafe) private static var asks: [pid_t: Ask] = [:]   // the apps we asked for a menu, or whose menu a watch closes
 	nonisolated(unsafe) private static var watched: [String: [[String: Any]]] = [:]   // the items of a menu a watch closed, for its conversation's next look
 
@@ -84,8 +84,8 @@ enum ContextMenu {
 	}
 
 	/// Kept just before the menu is asked for, so that a deadline or a stop that comes while the app is inside its tracking closes it.
-	@discardableResult static func asked(_ pid: pid_t, conversation: String, before: Set<Int> = []) -> Ask {
-		let ask = Ask(conversation: conversation, before: before, front: AX.front(pid), since: Date())
+	@discardableResult static func asked(_ pid: pid_t, conversation: String, before: Set<Int> = [], control: AXUIElement? = nil) -> Ask {
+		let ask = Ask(conversation: conversation, before: before, front: AX.front(pid), since: Date(), control: control)
 		lock.lock(); asks[pid] = ask; lock.unlock()
 		return ask
 	}
@@ -128,7 +128,8 @@ enum ContextMenu {
 		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
 		guard standsOpen(pid, before: ask.before) || ask.before.isEmpty && find(pid) != nil else { return true }
 		guard mine else { return false }
-		if let menu = find(pid) { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
+		// a pop-up's menu is its control's child, never the app's (the mini, step 14): cancelled, not waited for and escaped
+		if let menu = find(pid) ?? ask.control.flatMap(shown(by:)) { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
 		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || escape(pid, before: ask.before)
 	}
 	/// The app's menu closed, if we asked for it.
@@ -149,7 +150,7 @@ enum ContextMenu {
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
 			// started before the act, as long as its deadline: a press is held while AppKit tracks the menu it opened (the mini, 954 to
 			// 993 ms); heard on the main run loop, as a pop-up's or a context menu's menu is no child of the app (computer-compare, step 12)
-			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date())
+			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date(), control: held?.element)
 			if ["click", "press"].contains(call) { watch(page.pid, ask, within: 2.5, heard: observe(page.pid, CFRunLoopGetMain()), gate: gate) }
 			return act()
 		}
@@ -173,7 +174,7 @@ enum ContextMenu {
 	static func opening(_ pid: pid_t, conversation: String, item: String?, right: Bool = true, stand: Bool = true, gate: Gate, from: AXUIElement? = nil, keep: (([AXUIElement]) -> Void)? = nil, _ act: () -> [String: Any]) -> [String: Any] {
 		if let open = busy(pid) { return open }
 		if Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
-		let ask = asked(pid, conversation: conversation)
+		let ask = asked(pid, conversation: conversation, control: from)
 		let o = observe(pid); defer { unobserve(o, pid) }
 		let since = Date(), out = act(), ok = out["ok"] as? Bool == true
 		// whatever the act answered, once anything was sent: a menu may come all the same, and is read and closed (nothing pressed)
@@ -190,7 +191,7 @@ enum ContextMenu {
 	static func select(_ pid: pid_t, _ control: AXUIElement, conversation: String, gate: Gate, found: () -> Void, _ act: () -> [String: Any]) -> [String: Any] {
 		if let open = busy(pid) { return open }
 		if Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
-		let ask = asked(pid, conversation: conversation), out = act()
+		let ask = asked(pid, conversation: conversation, control: control), out = act()
 		guard gate.sent, AX.reads(0.3, { standsOpen(pid, before: ask.before) }) else {
 			close(pid, ask)
 			if gate.sent { watch(pid, ask, within: 2, unread: true) }   // one that comes late is closed

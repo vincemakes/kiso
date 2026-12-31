@@ -953,6 +953,7 @@ expect(Point.hit(padChain) == .nothing && Point.hit([Point.Facts(role: "AXStatic
 // as it is by index: the same rule both ways, so a click there was refused at a point only once the role was read too
 expect(Point.hit([f("AXTextArea", [], false, 5), f("AXScrollArea", [], false, 4)]) == .text(5) && Point.hit([f("AXComboBox", [], false, 7)]) == .text(7) && Point.hit([f("AXStaticText", [], false, 2), f("AXGroup", [], false, 1)]) == .nothing, "at a point a text role is editable text whatever its selected text says, as it is by index")
 expect(Point.editable(role: "AXTextField", text: false) && Point.editable(role: "AXTextArea", text: false) && Point.editable(role: "AXComboBox", text: false) && Point.editable(role: "AXGroup", text: true) && !Point.editable(role: "AXStaticText", text: false) && !Point.editable(role: "AXButton", text: false) && !Point.editable(role: "AXCell", text: false), "editable text: the text roles, and anything whose selected text can be set (a cell in edit, a web field)")
+expect(!Point.editable(role: "AXPopUpButton", text: true) && !Point.editable(role: "AXMenuButton", text: true) && Point.editable(role: "AXGroup", text: true), "a pop-up or a menu button is no text, though a web page's says its selected text is settable (the mini, step 14): pressed, not focused")
 expect(why(Point.textByIndex(4)) == "events_not_proven" && (Point.textByIndex(4)["element_index"] as? Int) == 4 && why(Point.useElement(4)) == "use_element", "by index on editable text: refused as what Kiso does not send; at a point it is still use the entry")
 expect(["focus_refused", "behind_unavailable", "use_element"].allSatisfy { w in let o = Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": w, "message": "use the app's controls by their index instead"]), ["target": 3]); return why(o) == "events_not_proven" && o["cause"] as? String == w && !((o["message"] as? String ?? "").contains("index")) } && why(Point.byIndex(Act.fail("NOT_SUPPORTED", ["why": "focus_refused"]), ["x": 3, "y": 4])) == "focus_refused", "by index, a refusal that would say use the index says what Kiso does not send; at a point it is unchanged")
 expect([Point.textByIndex(1), Point.textByIndex(9)].allSatisfy { why($0) != "use_element" && !(($0["message"] as? String ?? "").lowercased().contains("index")) }, "no refusal by index ever tells the model to use the index")
@@ -1009,7 +1010,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 132 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 133 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1140,7 +1141,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal((calls.match(/ContextMenu\.around\(/g) ?? []).length, 6, "every act but the menu path goes through the menu rule: set, type, press, scroll, click and Point's");
 	assert.match(calls, /Act\.menu\([^\n]*conversation: page\.conversation\)/, "the menu path is registered under its conversation");
 	const menus = readFileSync(join(helper, "Menu.swift"), "utf8"), acts = readFileSync(join(helper, "Act.swift"), "utf8");
-	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation\)\n\t\tlet o = observe/, "the one call: refused while the person types, quiet for 2 s, then registered");
+	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)\n\t\tlet o = observe/, "the one call: refused while the person types, quiet for 2 s, then registered");
 	// the lab, 2027-01-01 (step 11): the right click by events, no key borrowed, the item pressed as soon as it is read, the menu standing
 	assert.doesNotMatch(menus, /static func show\(/, "no AXShowMenu: the right click goes as the lab ran it");
 	assert.doesNotMatch(point, /ContextMenu\.show\(/, "by events only");
@@ -1162,6 +1163,10 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /"menu_closed": \$0, "menu_window": standsOpen\(pid\)\]\)/, "the person's answer says whether a menu window stands, so a late one is still watched for (S1)");
 	assert.match(menus, /return after\(menu\.map \{[^\n]*\} \?\? out, since: ask\.since, sent: gate\.sent\)\n\t\}/, "every opening's answer, both forms, goes through after()");
 	assert.match(menus, /item_dead" \{ return after\(reread\(/, "the second opening's too");
+	assert.match(menus, /if let menu = find\(pid\) \?\? ask\.control\.flatMap\(shown\(by:\)\) \{ _ = AXUIElementPerformAction\(menu, kAXCancelAction as CFString\) \}/, "a menu that is only its control's child gets its cancel, read back by its window, no wait for an Escape (the mini, step 14)");
+	assert.match(menus, /let ask = asked\(pid, conversation: conversation, control: from\)/, "an opening's ask knows its control, so a stop, a take over or a deadline closes its menu too");
+	assert.match(menus, /since: Date\(\), control: held\?\.element\)/, "and a watch's");
+	assert.match(menus, /let ask = asked\(pid, conversation: conversation, control: control\), out = act\(\)/, "and a web pop-up's");
 	assert.match(menus, /clicked: acted\(since: a\.since, \[\.leftMouseDown, \.rightMouseDown\]\) && under\(pid\)/, "a click counts as the person's only in this app: the topmost window under the pointer is its");
 	assert.match(menus, /guard standsOpen\(pid, before: ask\.before\) \|\| ask\.before\.isEmpty && find\(pid\) != nil else \{ return true \}\n\t\tguard mine else \{ return false \}/, "a menu left as the person's is never said closed");
 	assert.match(menus, /return AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \} \|\| escape\(pid, before: ask\.before\)/, "closed is read from its window alone, not from an element that may outlive it (S1)");
@@ -1197,13 +1202,13 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /if let item = req\["item"\] as\? String, let kept = page\.kept\.first\(where: \{ CFEqual\(\$0\.control, held\.element\) \}\) \{\n\t\t\tif let f = Act\.ready\(held, page\.window\) \{ return f \}\n[^\n]*\n[^\n]*\n\t\t\tif held\.fields\.enabled, hits\.count == 1 \{ return press\(hits\[0\], item: item, route: "kept_item", gate: gate\) \}\n\t\t\tkeep\(id, held\.element, nil\)/, "a later choice: the kept element, no menu opened; stale, the kept ones dropped and it is opened again under the check");
 	assert.match(menus, /if web\(held\.element\) \{\n[^\n]*\n\t\t\tif req\["item"\] != nil \|\| page\.kept\.contains\(where: \{ CFEqual\(\$0\.control, held\.element\) \}\) \{ return Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "result": "not_sent"\]\) \}\n\t\t\treturn select\(page\.pid, held\.element, conversation: page\.conversation, gate: gate, found: \{ keep\(id, held\.element, \[\]\) \}, act\)/, "a pop-up in a web page: an item, or a <select> found before, refused unsent; else the window tells (S7)");
 	const select = menus.slice(menus.indexOf("static func select("), menus.indexOf("/// The second opening's answer"));
-	assert.match(select, /if let open = busy\(pid\) \{ return open \}\n\t\tif Point\.personActive\(quiet: 2\)[^\n]*\n\t\tlet ask = asked\(pid, conversation: conversation\), out = act\(\)/, "the same check: no menu standing, 2 s of quiet, registered");
+	assert.match(select, /if let open = busy\(pid\) \{ return open \}\n\t\tif Point\.personActive\(quiet: 2\)[^\n]*\n\t\tlet ask = asked\(pid, conversation: conversation, control: control\), out = act\(\)/, "the same check: no menu standing, 2 s of quiet, registered");
 	assert.match(select, /guard gate\.sent, AX\.reads\(0\.3, \{ standsOpen\(pid, before: ask\.before\) \}\) else \{\n\t\t\tclose\(pid, ask\)\n[^\n]*watch\(pid, ask, within: 2, unread: true\)[^\n]*\n\t\t\treturn after\(out, since: ask\.since, sent: gate\.sent\)/, "no window within a moment: the page's own menu, the act's answer; one that comes late is closed");
 	assert.match(select, /found\(\)\n\t\tif standsOpen\(pid, before: ask\.before\) \{ _ = AXUIElementPerformAction\(control, kAXPressAction as CFString\) \}\n\t\t_ = AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \}\n\t\tlet closed = close\(pid, ask\)\n\t\treturn after\(Act\.fail\("NO_ROUTE"/, "a <select>: remembered, pressed again only while its window stands, Escape only after, refused with nothing chosen");
 	assert.match(select, /return after\(out, since: ask\.since, sent: gate\.sent\)/, "a page's own menu: the act's answer through after()");
 	assert.match(select, /return after\(Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "menu_closed": closed\]\), since: ask\.since, sent: true\)/, "a <select> closed again: through after()");
 	assert.match(menus, /isMenu\(got\), AX\.get\(got, kAXRoleAttribute\)\.1 == \.success, standsOpen\(pid\) \{ return got \}/, "a notification's element counts only while a menu window stands (S1)");
-	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation\)/, "an opening asks for 2 s without input");
+	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)/, "an opening asks for 2 s without input");
 	assert.match(calls, /ContextMenu\.keep = \{ \[weak self\] p, control, items in/, "kept on the page: gone with it, however it goes");
 	assert.match(calls, /var kept: \[\(control: AXUIElement, items: \[AXUIElement\]\)\] = \[\]/, "the page's kept items");
 	assert.match(menus, /static func escape\(_ pid: pid_t, before: Set<Int> = \[\]\)/, "an Escape only while a menu stands that did not stand before");
