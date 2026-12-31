@@ -123,6 +123,7 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 <p><input type="search" aria-label="Search the site" value="how to pay council tax"> <input name="f1" aria-label="Card number"></p>
 <form action="#"><input aria-label="Sum"><button onclick="event.preventDefault(); fetch('/hash-sent')">Next</button></form>
 <div><span id="clock">ends in 0:42</span> <button onclick="fetch('/bid')">Place bid</button></div><script>let left = 42; setInterval(() => (left = (left + 59) % 60, clock.textContent = \`ends in 0:\${String(left).padStart(2, "0")}\`), 200);</script>
+<div><span id="bill">Bill for 1&#26376;, 40 EUR</span> <button onclick="fetch('/settle')">Approve</button></div>
 <div><span id="invn">Invoice 12, 40 EUR</span> <button onclick="fetch('/refund-' + invn.textContent.slice(8, 10))">Refund</button></div>
 <ul><li><span id="from">From Ana: lunch on Friday?</span> <button onclick="fetch('/del-' + from.textContent.slice(5, 8))">Delete</button></li></ul>
 <div class="r" style="margin-top: 1500px" onclick="fetch('/far')"><span style="width: 250px">Chairs 1043, sent to the warehouse</span><span style="width: 100px">Delete</span><span style="width: 250px">on Sunday</span></div>` },
@@ -282,6 +283,11 @@ customElements.define("closed-box", class extends HTMLElement { connectedCallbac
 		await tabs.get(at).view.webContents.executeJavaScript(`invn.textContent = "Invoice 13, 40 EUR"`);
 		const refunded = await run(refund, true, refundCard.seal);
 		check(refundCard.ask === true && refunded.error === "refused" && /has changed since/.test(refunded.text) && !docs.hits.some((h) => h.startsWith("/refund-")), `a yes to one invoice's Refund is no yes once the row says another (${refunded.text.slice(0, 120)})`);
+		const settle = entry("button", "Approve");
+		const settleCard = await judge(settle);
+		await tabs.get(at).view.webContents.executeJavaScript(`bill.textContent = "Bill for 2\u6708, 40 EUR"`);
+		const settled = await run(settle, true, settleCard.seal);
+		check(settleCard.ask === true && settled.error === "refused" && /has changed since/.test(settled.text) && !docs.hits.includes("/settle"), `a yes to the January bill is no yes for the February bill in its place (${settled.text.slice(0, 120)})`);
 		const mail = entry("button", "Delete");
 		const del = await judge(mail);
 		await tabs.get(at).view.webContents.executeJavaScript(`from.textContent = "From Ben: the contract, signed"`);
