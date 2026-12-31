@@ -114,8 +114,9 @@ export class ComputerUse {
 	/** the open calls the person is being asked about, and the level they chose on the card */
 	readonly #asked = new Set<string>();
 	readonly #chosen = new Map<string, "look" | "use">();
-	/** each conversation's stops so far, -1 once it is over: an open under way reads it after each wait */
-	readonly #halts = new Map<string, number>();
+	/** each conversation's stops and ends so far (`halts`, both raise it) and its ends alone: an open under way reads them after each
+	 *  wait. Counts only, never a state: a conversation archived (its end) and taken up again opens again */
+	readonly #halts = new Map<string, { halts: number; ends: number }>();
 
 	constructor(options: UseOptions) {
 		this.#o = options;
@@ -274,10 +275,10 @@ export class ComputerUse {
 		const find = async (): Promise<App | undefined> => (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
 		// a stop or an end meanwhile ends the open (should 10): nothing is looked at, so no marks come back with no run going; a window
 		// it opened is let go, and an ended conversation keeps no grant made after its end
-		const at = this.#halts.get(work) ?? 0, halted = (): boolean => (this.#halts.get(work) ?? 0) !== at;
+		const at = this.#halts.get(work) ?? { halts: 0, ends: 0 }, halted = (): boolean => (this.#halts.get(work)?.halts ?? 0) !== at.halts;
 		const halt = async (page?: unknown): Promise<BrowserReply> => {
 			if (page !== undefined) await this.#call({ call: "close", conversation: work, page });
-			if (this.#halts.get(work) === -1) this.end(work);
+			if ((this.#halts.get(work)?.ends ?? 0) !== at.ends) this.end(work);
 			return no("Stopped.");
 		};
 		let app = await find();
@@ -350,7 +351,8 @@ export class ComputerUse {
 
 	/** The conversation's steps not yet sent are not sent. */
 	stop(work: string): void {
-		if (this.#halts.get(work) !== -1) this.#halts.set(work, (this.#halts.get(work) ?? 0) + 1);
+		const h = this.#halts.get(work) ?? { halts: 0, ends: 0 };
+		this.#halts.set(work, { ...h, halts: h.halts + 1 });
 		void this.#link?.then((l) => void ("call" in l && l.call({ call: "stop", conversation: work })));
 	}
 
@@ -386,7 +388,8 @@ export class ComputerUse {
 
 	/** The conversation is over: its grants and pages go. */
 	end(work: string): void {
-		this.#halts.set(work, -1);
+		const h = this.#halts.get(work) ?? { halts: 0, ends: 0 };
+		this.#halts.set(work, { halts: h.halts + 1, ends: h.ends + 1 });
 		for (const [id, p] of this.#pages) if (p.work === work) this.#pages.delete(id);
 		const grants = this.#grants.get(work);
 		this.#grants.delete(work);

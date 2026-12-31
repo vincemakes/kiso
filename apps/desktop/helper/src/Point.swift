@@ -163,7 +163,7 @@ enum Point {
 
 	/// Posts the events to the app's process, each with the pointer and the front app read after it.
 	static func post(_ events: [CGEvent], pid: pid_t, gate: Gate, effect: String) -> [String: Any] {
-		if personActive() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person is using the keyboard or mouse: try again later."]) }
+		if personActive() { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent", "message": "The person is using the Mac now; try again shortly."]) }
 		let front = NSWorkspace.shared.frontmostApplication, pointer = CGEvent(source: nil)?.location
 		// without macOS's leave to post events they are dropped without a word (a per-app Accessibility grant, the lab 2026-12-29)
 		if !CGPreflightPostEventAccess() { return Act.fail("NOT_ALLOWED_BY_MACOS", ["why": "post_events", "result": "not_sent", "message": "macOS does not let Kiso Computer Use send clicks: this needs Accessibility for Kiso Computer Use itself, not only for chosen apps."]) }

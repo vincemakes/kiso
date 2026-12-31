@@ -166,6 +166,14 @@ test("a stop or an end while an open is under way ends it: no look puts the mark
 	w = wired();
 	await w.step({ action: "open", app: "Numbers" });
 	assert.equal(calls(w).includes("look"), true, "with neither, as before");
+	// a conversation archived (its end) and taken up again opens again, and a stop during a later open is still heard
+	let stopping = false;
+	w = wired({ answers: { open: () => (stopping && w.use.stop("w"), { ok: true, page: 7, window_id: 41, document: null }) } });
+	w.use.end("w");
+	await w.step({ action: "open", app: "Numbers" });
+	assert.equal(calls(w).includes("look"), true, "ended, then taken up again: it opens");
+	stopping = true;
+	assert.match((await w.step({ action: "open", app: "Numbers" })).result.content, /^Stopped\.$/, "and a stop during its next open is heard");
 });
 
 /** the description as the owner approved it on 2026-12-29 */
