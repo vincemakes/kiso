@@ -67,7 +67,8 @@ export const handOver = (tab: Pick<Live, "hand">): Promise<void> => tab.hand();
 
 /** From now on kiso's page hears of the tab: what it shows, who has it, and each action as it begins. */
 export function liven(tab: Live, work: string, emit: (event: TabEvent) => void): void {
-	const tell = (): void => emit(eventOf(tab));
+	// a page nobody sees plays no sound while the model holds it; the person who takes it hears it
+	const tell = (): void => (tab.view.webContents.isDestroyed() || tab.view.webContents.setAudioMuted(tab.lease.holder !== "human"), emit(eventOf(tab)));
 	tab.work = work;
 	tab.lease.onChange = tab.told = tell;
 	tab.say = (said, then = false) => ((tab.named = named(tab.named, said, then)), tell());

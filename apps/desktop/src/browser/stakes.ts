@@ -1,4 +1,4 @@
-import { mouseAt, mouseBack, on, targetName } from "./acts.js";
+import { FIRST_BOX, mouseAt, mouseBack, on, targetName } from "./acts.js";
 import { apart } from "./script.js";
 import { secretField } from "./redact.js";
 import { handOver, name } from "./live.js";
@@ -29,11 +29,13 @@ export interface Facts {
 	/** for Enter in a field: the names of what would submit its form; `card`: the form holds a card field */
 	readonly sends: string;
 	readonly card: boolean;
+	/** the words of the row or item it is in, whatever its hover shows: a yes is bound to them */
+	readonly row?: string;
 }
 
-/** a card field, by its autocomplete, name or id; one definition for the field typed into and the form it is in */
-const CARD = /\bcc-|cvc|cvv|card.?num/i;
-export const SECRET = new RegExp(`password|one-time-code|${CARD.source}`, "i");
+/** a card field, by its autocomplete, name, id or label; one definition for the field typed into and the form it is in */
+const CARD = /\bcc-|cvc|cvv|card.?num|security.?code/i;
+export const SECRET = new RegExp(`password|one.?time.?code|${CARD.source}`, "i");
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
@@ -42,16 +44,22 @@ export const STAKES = `function (point) {
 	const at = (e, n) => e?.getAttribute?.(n) ?? null, card = new RegExp(${JSON.stringify(CARD.source)}, "i");
 	const el = this.closest?.("button, a[href], input, select, textarea, [role=button], [role=link]") ?? this.closest?.("label")?.control ?? this;
 	const form = "form" in el && el.tagName !== "FORM" ? el.form : (el.closest?.("form") ?? null);
-	const named = (e) => [at(e, "aria-label"), e.tagName === "INPUT" ? e.value : null, e.innerText ?? e.textContent, at(e, "title")].filter(Boolean).join(" ").replace(/\\s+/g, " ").trim().slice(0, 300);
+	// a field is named by its labels, not by what is written in it; a button input by its value
+	const box = (e) => e.tagName === "TEXTAREA" || e.isContentEditable || (e.tagName === "INPUT" && !/^(submit|image|button|reset)$/i.test(e.type));
+	const labels = (e) => [...(e.labels ?? [])].map((l) => l.textContent).join(" ");
+	const named = (e) => (box(e) ? [at(e, "aria-label"), labels(e), at(e, "title")] : [at(e, "aria-label"), e.tagName === "INPUT" ? e.value : null, e.innerText ?? e.textContent, at(e, "title")]).filter(Boolean).join(" ").replace(/\\s+/g, " ").trim().slice(0, 300);
 	const submit = (e) => (e.tagName === "BUTTON" && !/^(button|reset)$/i.test(at(e, "type") ?? "")) || (e.tagName === "INPUT" && /^(submit|image)$/i.test(e.type));
-	const filled = (e) => [e.type ?? "", at(e, "autocomplete") ?? "", at(e, "name") ?? "", e.id ?? ""].join(" ");
+	const filled = (e) => [e.type ?? "", at(e, "autocomplete") ?? "", at(e, "name") ?? "", e.id ?? "", at(e, "aria-label") ?? "", labels(e)].join(" ");
 	const submits = form !== null && submit(el), all = form === null ? [] : [...form.elements];
 	const sent = (n) => (submits ? at(el, "form" + n) : null) ?? at(form, n);
+	const search = el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null;
+	// a form with neither a method nor an address is sent by the page's script, which may do anything: it is no GET, a search's aside
+	const method = sent("method") ?? (sent("action") === null && !search ? "script" : "get");
 	const field = el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !/^(submit|image|button|reset|checkbox|radio|file|range|color|hidden)$/i.test(el.type));
 	const whole = named(el), [x, y] = (point ?? "").split(" ").map(Number);
 	let hit = point && el === this && !this.hasAttribute("role") && whole.length > 40 ? (this.getRootNode().elementFromPoint?.(x, y) ?? null) : null;
 	while (hit !== null && hit !== this && this.contains(hit) && named(hit) === "") hit = hit.parentElement;
-	return { form: form === null ? null : { method: String(sent("method") ?? "get").toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search: el.type === "search" || at(el, "role") === "searchbox" || el.closest?.("[role=search]") !== null, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))) };
+	return { form: form === null ? null : { method: String(method).toLowerCase(), action: new URL(sent("action") ?? "", document.baseURI).href }, submits, words: hit !== null && this.contains(hit) ? \`\${named(hit)} | \${whole.slice(0, 40)}\` : whole, field, multi: el.tagName === "TEXTAREA" || el.isContentEditable, link: el.tagName === "A" && /^https?:/.test(el.href) && at(el, "role") !== "button", search, filled: filled(el), sends: all.filter(submit).map(named).filter(Boolean).join(" | "), card: all.some((e) => card.test(filled(e))), row: (this.closest?.("li, tr, article, [role=row], [role=listitem], [role=option]")?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 200) };
 }`;
 /** A key with no target goes to what has the focus, through open shadow roots; in a frame, or inside a custom element whose shadow
  *  root is closed (the focus stops at its host), it is not read (null). */
@@ -68,7 +76,7 @@ const PAYS = /\b(pay now|buy now|place (your )?order|complete (the |your )?(purc
 /** a name that is such a command and nothing more: a plain link is handed over only then */
 const COMMAND = new RegExp(`^(?:${PAYS.source})$`, "i");
 /** words of a step that sends, publishes or removes, or leads towards paying */
-const WORDS = /\b(send|submit|publish|post|reply|delete|remove|buy|order|checkout|check out|add to (cart|bag|basket)|confirm|cancel|refund|unsubscribe|merge|deploy|sign out|log out)\b|\u52a0\u5165\u8d2d\u7269\u8f66|\u53d1\u9001|\u63d0\u4ea4|\u53d1\u5e03|\u56de\u590d|\u5220\u9664|\u79fb\u9664|\u8d2d\u4e70|\u4e0b\u5355|\u7ed3\u8d26|\u7ed3\u7b97|\u786e\u8ba4|\u53d6\u6d88|\u9000\u8ba2|\u9000\u6b3e|\u5408\u5e76|\u90e8\u7f72|\u9000\u51fa/i;
+const WORDS = /\b(send|submit|publish|post|reply|delete|remove|buy|order|checkout|check out|add to (cart|bag|basket)|confirm|cancel|refund|unsubscribe|merge|deploy|sign out|log out|transfer|donate|withdraw|(place )?bid|approve|deactivate)\b|\u8f6c\u8ba9|\u6350\u6b3e|\u6350\u8d60|\u63d0\u73b0|\u64a4\u56de|\u51fa\u4ef7|\u6279\u51c6|\u505c\u7528|\u52a0\u5165\u8d2d\u7269\u8f66|\u53d1\u9001|\u63d0\u4ea4|\u53d1\u5e03|\u56de\u590d|\u5220\u9664|\u79fb\u9664|\u8d2d\u4e70|\u4e0b\u5355|\u7ed3\u8d26|\u7ed3\u7b97|\u786e\u8ba4|\u53d6\u6d88|\u9000\u8ba2|\u9000\u6b3e|\u5408\u5e76|\u90e8\u7f72|\u9000\u51fa/i;
 
 /** Why a step on an outside page is asked about first (`ask`), or is the person's alone (`never`); neither when it is plain. `facts`
  *  null: the target could not be read, which is asked. `host`: the page's own. Keys as acts.ts `keyOf` reads them. */
@@ -105,7 +113,8 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 }
 
 /** What main says of a step on an outside page, read on its target as the page has it now; a target that does not answer is not read.
- *  `seal`: what the person's yes is bound to, the host, the target, its name, and its form's method and host. */
+ *  It is judged by the name the model read as well, each name alone. `seal`: what the person's yes is bound to, the host, the page's
+ *  path, the target, its name, its row, and its form's method and host. */
 async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnType<typeof stakes> & { readonly seal: string; readonly facts: Facts | null; readonly host: string }> {
 	const node = /^e(\d+)$/.exec(step.target ?? "")?.[1];
 	const read = async (point?: string): Promise<Facts | null | undefined> => (node !== undefined ? on<Facts>(tab.page, Number(node), STAKES, point) : step.act === "press" ? (await apart(tab.page))<Facts | null>(FOCUSED) : undefined);
@@ -118,7 +127,10 @@ async function judged(tab: ModelTab, step: Step, at?: string): Promise<ReturnTyp
 	// the page left as the model last saw it, after a no as well; one whose hover words stay after the mouse left meets STALE once
 	if (hovered !== undefined && idle()) await mouseBack(tab.page, was);
 	const host = siteOf(tab.page.getURL()) ?? "";
-	return { ...stakes(step, facts, host), facts, host, seal: JSON.stringify([host, step.target, facts?.words, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
+	const known = step.snapshot !== undefined && step.target !== undefined && facts !== null ? targetName(tab, step.snapshot, step.target) : undefined;
+	const [byWords, byName] = [stakes(step, facts, host), known ? stakes(step, { ...facts!, words: known }, host) : {}];
+	const verdict = byWords.never !== undefined ? byWords : byName.never !== undefined ? byName : byWords.ask !== undefined ? byWords : byName;
+	return { ...verdict, facts, host, seal: JSON.stringify([host, URL.parse(tab.page.getURL())?.pathname, step.target, facts?.words, facts?.row, facts?.form?.method, siteOf(facts?.form?.action ?? "")]) };
 }
 
 /** The target brought into view and the mouse moved to its centre, as an act does before it presses: that point, "x y". */
@@ -133,7 +145,7 @@ async function hoverAt(tab: ModelTab, node: number, idle: () => boolean): Promis
 	mouseAt.set(tab.page, drawn);
 	return `${x} ${y}`;
 }
-const MIDDLE = `function () { const r = this.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }`;
+const MIDDLE = `function () { const r = ${FIRST_BOX}; return [r.left + r.width / 2, r.top + r.height / 2]; }`;
 
 /** A call on an outside page before main does it: a step is judged for its card (`ask`); the rest as outside.ts says. */
 export async function outsideCall(tab: ModelTab, call: BrowserCall): Promise<BrowserReply | undefined> {

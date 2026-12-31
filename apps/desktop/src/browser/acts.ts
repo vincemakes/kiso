@@ -91,11 +91,14 @@ export async function kinds(page: WebContents, targets: ReadonlyMap<number, Targ
 	return new Map([...targets].map(([id, t]) => [id, { ...t, kind: found.get(id) ?? "" }] as const));
 }
 
-/** In the page's own terms, of the target: where its centre is (or the point `at`, "x y"), and whether a person could use it there. */
+/** run on the target: its first box with a size, else its first label's, else its box */
+export const FIRST_BOX = `([...this.getClientRects(), ...[...(this.labels ?? [])].flatMap((l) => [...l.getClientRects()])].find((b) => b.width > 0 && b.height > 0) ?? this.getBoundingClientRect())`;
+/** In the page's own terms, of the target: where its centre is (or the point `at`, "x y"), and whether a person could use it there. Its
+ *  centre is its first box's (a link over two lines); a control of no size is used on its label. A frame under the point is no hit. */
 const STATE = `function (at) {
-	const r = this.getBoundingClientRect(), [x, y] = at ? at.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2], s = getComputedStyle(this);
+	const r = ${FIRST_BOX}, [x, y] = at ? at.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2], s = getComputedStyle(this);
 	const root = this.getRootNode(), hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
-	const on = hit !== null && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
+	const on = hit !== null && hit.tagName !== "IFRAME" && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;

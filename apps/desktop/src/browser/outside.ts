@@ -63,9 +63,11 @@ export function marked(url: string, lines: readonly string[]): string[] {
  *  included. The page can lie here (it owns that world); it can only hide its own sign-in from Kiso, or hand its page over for nothing. */
 export const SIGN_IN = `(() => { const shown = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; }; const hit = (root) => [...root.querySelectorAll("*")].some((e) => (e.matches('input[type=password i], input[autocomplete~="one-time-code" i]') && shown(e)) || (e.shadowRoot !== null && hit(e.shadowRoot))); return hit(document); })()`;
 const ASK_MS = 2_000;
+const VISIBLE = `function () { return this.checkVisibility?.({ visibilityProperty: true }) ?? true; }`;
 
 interface DomNode {
 	readonly nodeId: number;
+	readonly backendNodeId?: number;
 	readonly nodeName: string;
 	readonly attributes?: readonly string[];
 	readonly children?: readonly DomNode[];
@@ -74,11 +76,11 @@ interface DomNode {
 }
 
 /** The sign-in fields of a document as the debugger has it: every shadow root, closed ones too, and the frames of the same process. */
-export function signInFields(node: DomNode, found: number[] = []): number[] {
+export function signInFields(node: DomNode, found: number[] = [], backend: number[] = []): number[] {
 	const pairs = node.attributes ?? [];
 	const at = (name: string): string => ((i) => (i < 0 ? "" : (pairs[i + 1] ?? "")))(pairs.findIndex((value, i) => i % 2 === 0 && value.toLowerCase() === name));
-	if (node.nodeName === "INPUT" && (/^password$/i.test(at("type")) || /(^|\s)one-time-code(\s|$)/i.test(at("autocomplete")))) found.push(node.nodeId);
-	for (const next of [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument !== undefined ? [node.contentDocument] : [])]) signInFields(next, found);
+	if (node.nodeName === "INPUT" && (/^password$/i.test(at("type")) || /(^|\s)one-time-code(\s|$)/i.test(at("autocomplete")))) (found.push(node.nodeId), backend.push(node.backendNodeId ?? -1));
+	for (const next of [...(node.children ?? []), ...(node.shadowRoots ?? []), ...(node.contentDocument !== undefined ? [node.contentDocument] : [])]) signInFields(next, found, backend);
 	return found;
 }
 
@@ -91,7 +93,12 @@ export async function signIn(page: Pick<WebContents, "debugger" | "mainFrame">):
 	const ask = <T>(method: string, params?: object): Promise<T> => page.debugger.sendCommand(method, params) as Promise<T>;
 	const own = late((async (): Promise<boolean> => {
 		const { root } = await ask<{ root: DomNode }>("DOM.getDocument", { depth: -1, pierce: true });
-		const boxes = await Promise.all(signInFields(root).map((nodeId) => ask<{ model: { width: number; height: number } }>("DOM.getBoxModel", { nodeId }).then(({ model }) => model.width > 0 && model.height > 0, () => false)));
+		const backend: number[] = [];
+		const fields = signInFields(root, [], backend);
+		// a box is not enough: a menu hidden by visibility keeps it. Asked in Kiso's own world; a field of another frame is not found there, and counts by its box
+		const world = fields.length === 0 ? 0 : await ask<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree").then(({ frameTree }) => ask<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frameTree.frame.id })).then(({ executionContextId }) => executionContextId, () => 0);
+		const seen = (node: number): Promise<boolean> => ask<{ object: { objectId: string } }>("DOM.resolveNode", { backendNodeId: node, executionContextId: world }).then(({ object }) => ask<{ result: { value?: unknown } }>("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: VISIBLE, returnByValue: true })).then(({ result }) => result.value !== false, () => true);
+		const boxes = await Promise.all(fields.map((nodeId, i) => ask<{ model: { width: number; height: number } }>("DOM.getBoxModel", { nodeId }).then(({ model }) => model.width > 0 && model.height > 0 && seen(backend[i]!), () => false)));
 		return boxes.includes(true);
 	})());
 	const others = page.mainFrame.framesInSubtree.filter((frame) => frame.processId !== page.mainFrame.processId).map((frame) => late(frame.executeJavaScript(SIGN_IN) as Promise<unknown>));
@@ -235,3 +242,13 @@ export async function signInFirst(tab: Watched): Promise<BrowserReply | undefine
 	const host = siteOf(tab.page.getURL()) ?? "The page";
 	return { text: `Page ${tab.id}: ${host} shows a sign-in (a password or a one-time code). The person has the page now; Kiso read nothing else of it. Ask them to sign in on it in the Browser tab and to return control, then look again: until then, a call on this page waits.` };
 }
+
+/** A site that asks for a client certificate in the TLS handshake gets none, on the model's pages and the person's site tabs, and where
+ *  no page is named: else Electron sends the first one of the person's keychain, which names them and may sign them in, nobody asked. */
+export const noCertificate =
+	(isSite: (page: WebContents) => boolean) =>
+	(event: { preventDefault(): void }, page: WebContents | null, _url: string, _list: unknown, give: () => void): void => {
+		if (page !== null && !isSite(page)) return;
+		event.preventDefault();
+		give();
+	};

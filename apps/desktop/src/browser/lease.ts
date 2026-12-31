@@ -82,7 +82,7 @@ export class Lease {
 			const lease = this.#id;
 			this.#running = job;
 			const sent = (): void => {
-				if (over || this.#id !== lease || this.#holder !== "agent") throw new Taken();
+				if (over || stop?.aborted === true || this.#id !== lease || this.#holder !== "agent") throw new Taken();
 				job.sent = true;
 			};
 			const taken = { kind: "refused", why: TAKEN } as const;
