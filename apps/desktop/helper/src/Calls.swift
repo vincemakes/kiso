@@ -199,7 +199,7 @@ final class Helper {
 	/// Turned away by macOS: the app is not among those chosen, or macOS is asking about it ("ask every time"), which no public call
 	/// tells apart. Nothing of the no is kept, so the next call works once the person presses Allow; that allowance is for a while only.
 	static func notByMacos(_ name: String) -> [String: Any] {
-		["ok": false, "error": "NOT_ALLOWED_BY_MACOS", "app": name, "may_be_asking": true, "message": "macOS does not let Kiso Computer Use act on \(name) now. If a macOS window asks whether Kiso Computer Use may use it, press Allow, then try again; otherwise choose it in System Settings."]
+		["ok": false, "error": "NOT_ALLOWED_BY_MACOS", "app": Overlay.plain(name), "may_be_asking": true, "message": "macOS does not let Kiso Computer Use act on \(Overlay.plain(name)) now. If a macOS window asks whether Kiso Computer Use may use it, press Allow, then try again; otherwise choose it in System Settings."]
 	}
 
 	private func grant(_ req: [String: Any], _ conversation: String) -> [String: Any] {
@@ -328,7 +328,7 @@ final class Helper {
 		if call == "press" {
 			if mods.isEmpty ? !keys.contains(key) : !combos.contains((mods + [key]).joined(separator: "+")) { return err("REFUSED", ["why": "shortcut_not_on_list"]) }
 			let keys = keysCheck(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map { $0.processIdentifier }, target: page.pid)
-			unknownApps = keys.unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
+			unknownApps = keys.unknown.compactMap { NSRunningApplication(processIdentifier: $0)?.localizedName.map(Overlay.plain) }
 			if let why = keys.refusal { return err("REFUSED", ["why": why, "apps_unknown": unknownApps, "message": why == "keys_unprovable" ? Helper.keysMessage(unknownApps) : "macOS lets Kiso Computer Use act only on some apps, and a key could reach one it may not."]) }
 		}
 		guard let snap = page.snapshot, snap.id == snapId else { return permissionGone() ?? err("STALE_SNAPSHOT", ["why": "not_the_latest_look"]) }

@@ -114,6 +114,8 @@ export class ComputerUse {
 	/** the open calls the person is being asked about, and the level they chose on the card */
 	readonly #asked = new Set<string>();
 	readonly #chosen = new Map<string, "look" | "use">();
+	/** each conversation's stops so far, -1 once it is over: an open under way reads it after each wait */
+	readonly #halts = new Map<string, number>();
 
 	constructor(options: UseOptions) {
 		this.#o = options;
@@ -270,11 +272,20 @@ export class ComputerUse {
 		if (name.includes("/")) return no("Name the app, not a path.");
 		const open = this.#o.open ?? run;
 		const find = async (): Promise<App | undefined> => (await this.#apps(work)).find((a) => a.name.toLowerCase() === name.toLowerCase() || a.bundle_id === name);
+		// a stop or an end meanwhile ends the open (should 10): nothing is looked at, so no marks come back with no run going; a window
+		// it opened is let go, and an ended conversation keeps no grant made after its end
+		const at = this.#halts.get(work) ?? 0, halted = (): boolean => (this.#halts.get(work) ?? 0) !== at;
+		const halt = async (page?: unknown): Promise<BrowserReply> => {
+			if (page !== undefined) await this.#call({ call: "close", conversation: work, page });
+			if (this.#halts.get(work) === -1) this.end(work);
+			return no("Stopped.");
+		};
 		let app = await find();
 		if (app === undefined && need.grant !== undefined) {
 			await open(["-g", "-a", name]);
 			for (let i = 0; i < 20 && app === undefined; i++) (await sleep(250), (app = await find()));
 		}
+		if (halted()) return halt();
 		if (app === undefined) return no(`${name} is not running, and Kiso could not start it.`);
 		// the yes was for the app judged: another that answers to the name (started by it, or since) is not it
 		if (need.bundle !== undefined && app.bundle_id !== need.bundle) return no(rebuilt(app.name));
@@ -284,6 +295,7 @@ export class ComputerUse {
 		this.#asked.delete(key);
 		this.#chosen.delete(key);
 		const granted = need.grant === undefined ? undefined : await this.#grant(work, app.bundle_id, level, need.adhoc);
+		if (halted()) return halt();
 		if (granted === "rebuilt") return no(rebuilt(app.name));
 		if (granted === false && !this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} was not allowed: Kiso Computer Use refused it.`);
 		if (!this.#grants.get(work)?.has(app.bundle_id)) return no(`${app.name} is not allowed in this conversation.`);
@@ -303,6 +315,7 @@ export class ComputerUse {
 			if (a.error !== "NO_WINDOW") break;
 			await sleep(250);
 		}
+		if (halted()) return halt(a.ok ? a["page"] : undefined);
 		// the app the grant was for has been replaced under its name (a new build): its grant goes, and the next open asks again
 		if (!a.ok && a["why"] === "not_the_app_granted") {
 			this.revoke(work, app.bundle_id);
@@ -337,6 +350,7 @@ export class ComputerUse {
 
 	/** The conversation's steps not yet sent are not sent. */
 	stop(work: string): void {
+		if (this.#halts.get(work) !== -1) this.#halts.set(work, (this.#halts.get(work) ?? 0) + 1);
 		void this.#link?.then((l) => void ("call" in l && l.call({ call: "stop", conversation: work })));
 	}
 
@@ -372,6 +386,7 @@ export class ComputerUse {
 
 	/** The conversation is over: its grants and pages go. */
 	end(work: string): void {
+		this.#halts.set(work, -1);
 		for (const [id, p] of this.#pages) if (p.work === work) this.#pages.delete(id);
 		const grants = this.#grants.get(work);
 		this.#grants.delete(work);

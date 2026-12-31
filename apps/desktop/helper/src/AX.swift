@@ -107,11 +107,11 @@ enum AX {
 	/// The window server's own number for the AX window (`exact`) when it is a window of the app on the windows' layer; else the one
 	/// window of the app with its frame and title, where exactly one has them (two on one frame with no title to tell, none).
 	static func number(exact: Int?, list: [[String: Any]], pid: pid_t, position p: CGPoint, size s: CGSize, title: String) -> Int? {
-		let ours = { (w: [String: Any]) in (w[kCGWindowOwnerPID as String] as? Int32) == pid && (w[kCGWindowLayer as String] as? Int) == 0 }
-		if let exact, list.contains(where: { ours($0) && ($0[kCGWindowNumber as String] as? Int) == exact }) { return exact }
+		let ours = { (w: [String: Any], alert: Bool) in (w[kCGWindowOwnerPID as String] as? Int32) == pid && [0, alert ? 8 : 0].contains(w[kCGWindowLayer as String] as? Int ?? -1) }
+		if let exact, list.contains(where: { ours($0, true) && ($0[kCGWindowNumber as String] as? Int) == exact }) { return exact }   // 8: the app's own alert (should 12)
 		let near = { (a: CGFloat, b: CGFloat) in abs(a - b) <= 1 }
 		let same = list.filter { w in
-			guard ours(w), let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+			guard ours(w, false), let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
 			let name = w[kCGWindowName as String] as? String ?? ""
 			return near(b["X"] ?? -1, p.x) && near(b["Y"] ?? -1, p.y) && near(b["Width"] ?? -1, s.width) && near(b["Height"] ?? -1, s.height)
 				&& (name.isEmpty || title.isEmpty || name == title)

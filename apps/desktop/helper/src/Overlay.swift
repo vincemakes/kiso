@@ -145,7 +145,7 @@ final class Overlay {
 	/// the person's hand on the page's window (Hand.swift): taken, as if Take over were pressed; true then
 	func hand(page: Int) -> Bool {
 		lock.lock(); let s = states[page]; lock.unlock()
-		guard let s, s.holder == .agent, Hand.now(page, s.pid, s.windowId) else { return false }
+		guard let s, s.holder == .agent, Hand.now(page, s.pid, s.windowId) else { return s?.holder == .human }   // the person holds it: no send slips in (should 6)
 		pressed(page, "take")
 		return true
 	}

@@ -14,7 +14,7 @@ export const foreign = (language: string | undefined): boolean => language !== u
 /** the card's reason, and what the model reads when nobody was asked (the owner's words, 2026-12-30) */
 const FOREIGN = "Kiso reads only English and Chinese names, and this app shows another language";
 /** What stakes.ts reads of a target, from its outline entry: an app has no forms, so nothing submits one. */
-export const factsOf = (r: Row | undefined, words = r?.label ?? ""): Facts => ({ form: null, submits: false, words, field: FIELD.test(r?.role ?? ""), multi: r?.role === "AXTextArea", link: r?.role === "AXLink", search: r?.role === "AXSearchField", filled: r?.password === true ? "password" : "", sends: "", card: false });
+export const factsOf = (r: Row | undefined, words = r?.label ?? ""): Facts => ({ form: null, submits: false, words, field: FIELD.test(r?.role ?? ""), multi: r?.role === "AXTextArea", link: r?.role === "AXLink", search: r?.role === "AXSearchField", filled: r?.password === true ? "password" : FIELD.test(r?.role ?? "") ? (r?.label ?? "") : "", sends: "", card: false });
 
 /** A key as the helper names it: lower case, modifiers first and sorted, as `cmd+shift+z`. */
 export const keyName = (key: string): string => ((p) => [...p.slice(0, -1).sort(), ...p.slice(-1)].join("+"))(key.toLowerCase().split("+").map((k) => k.trim().replace(/^(command|meta)$/, "cmd").replace(/^enter$/, "return")));
@@ -45,7 +45,8 @@ export function risk(input: Readonly<Record<string, unknown>>, row: Row | undefi
 	const words = action === "menu" ? (path.at(-1) ?? "") : (row?.label ?? "");
 	const said = stakes({ act: action === "set" || action === "type" ? "type" : "click" }, factsOf(row, words), "");
 	if (said.never !== undefined || said.ask !== undefined) return said;
-	const more = action === "click" || action === "menu" ? (MORE.exec(words) ?? /^\s*(clear|\u6e05\u9664|\u8ba2\u9605)\s*$/i.exec(words)) : null; // Clear, and the Chinese for subscribe, only as the whole name
+	// Clear, and the Chinese for subscribe, only as the whole name; a menu's Paste and Cut, which use the person's clipboard, as Cmd+V and Cmd+X do
+	const more = action === "click" || action === "menu" ? (MORE.exec(words) ?? /^\s*(clear|\u6e05\u9664|\u8ba2\u9605)\s*$/i.exec(words) ?? (action === "menu" ? /^\s*(paste|cut)\b|^\s*(\u7c98\u8d34|\u526a\u5207)/i.exec(words) : null)) : null;
 	if (more !== null) return { ask: `its name says "${more[0]}"` };
 	if (foreign && (action === "click" || action === "menu")) return { ask: FOREIGN };
 	if ((action === "click" || action === "menu") && words.trim() === "") return { ask: "it has no name to judge it by" };
