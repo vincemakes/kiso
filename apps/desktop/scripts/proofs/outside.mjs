@@ -9,7 +9,9 @@ const { check, verdict } = checker("outside end");
 const child = spawn(program().file, [fileURLToPath(new URL("./outside-app", import.meta.url)), `--user-data-dir=${join(scratch("outside"), "profile")}`], { stdio: ["ignore", "pipe", "pipe"] });
 let said = "";
 let told = "";
-child.stdout.on("data", (d) => (told += d, process.stdout.write(d)));
+// after its verdict the app has 10 s to be gone: else it is ended here, and that is a failed line
+let late = false;
+child.stdout.on("data", (d) => (told += d, process.stdout.write(d), /RESULT outside:/.test(told) && !late && ((late = true), setTimeout(() => child.exitCode === null && (check(false, "the app ended by itself after its verdict"), child.kill("SIGKILL")), 10_000).unref())));
 child.stderr.on("data", (d) => (said += d));
 const kids = new Set();
 const watch = setInterval(() => below(child.pid).forEach((p) => kids.add(p.pid)), 200);

@@ -2,10 +2,12 @@
  * What the host asks of main for the model's `browser` tool, and what main answers: a part of messages.ts, which says who may send them.
  */
 
-/** How a page is looked at: its width and how far down (when not given, the width it has and where it stands), and whether a picture is wanted. */
+/** How a page is looked at: its width and how far down (when not given, the width it has and where it stands), and whether a picture is
+ *  wanted; `from`, for a look, the entry its outline starts at. */
 export interface View {
 	readonly width?: number;
 	readonly scroll?: number;
+	readonly from?: string;
 	readonly picture: boolean;
 }
 

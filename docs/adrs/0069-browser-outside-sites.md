@@ -319,3 +319,41 @@ model meanwhile, and a command of the same response runs to its end. `outside.mj
 sign-in first, the bound, Stop and a closed page. The waiting state: `signin.mjs` reads the row as waiting while the person has the
 page and not once it is given back; the web proof `sign-in-wait.mjs` checks the dot, the words, the line and the return; the unit
 check `outside.mjs` checks the mark and what the host is told, for a sign-in, a Take over and a closed page.
+
+## Amendment 4 (2026-12-31): what is judged, and what a yes is bound to, after two reviews
+
+This replaces the parts of section 9 that say otherwise.
+
+**Asked, beyond section 9.** A form with neither a method nor an address, or one whose address is "" or "#", is sent by a script,
+which may do anything: its submit asks, a search's aside. The words that ask gain transfer, donate, withdraw, bid, approve,
+deactivate, purchase, subscribe, start subscription and renew, each with its Chinese form; a bare "subscription" asks nothing.
+Accept, decline and reject are left out: every consent banner has them. A radio, checkbox or switch whose words say pay is asked,
+not handed over: it chooses, it pays nothing. A click in a text field is plain, whatever its label says: it only puts the caret there. A button or a link in an editable box is no
+field.
+
+**How a target is named.** A field is named by its labels, its `aria-label`, what `aria-labelledby` points to and its title, never by
+what is written in it; a button also by a picture's alt and an SVG's title. A step is judged by those words and again by the
+snapshot's accessible name, each alone, and the stricter answer counts. A box judged by the words under its click (section 9) is not
+judged again by its accessible name, which the engine makes from all its words, and a clickable known only by its words never is.
+A card, security-code, one-time-code or password field is also known by its label and its accessible name.
+
+**The yes is bound** to the host, the page's path, the target, its words, its form's method and the host it sends to, and its row:
+the nearest list item, table row, article or row role, else the nearest box with more words outside buttons than the target's own
+while that is short (300 characters). The row leaves out a running time: a `[role=timer]` with words, h:mm, and seconds, minutes and
+hours in English and in Chinese, also where the next element's words follow with no space; a `time` element's date stays. Never days, months or years, nor plain digits: "Invoice 12" becoming "Invoice 13", or the February
+bill in the January bill's place, is refused, while a countdown beside "Place bid" is not. A count that moves (3 watching) may still
+ask twice: the cheaper mistake.
+
+**Where a click lands.** A target is still only where three reads agree, over gaps of 100 and 70 ms: two reads a turn apart stand
+at the same place on what bounces evenly. At the 1 s limit it is moving only where two reads differ, so a slow page is not refused. A target's centre is its first box with a size; a control of no size is used on its label. A frame under
+the point is no hit, and in a label a link or a button under the point is no part of the control: both are refused as covered.
+
+**Never sent.** A site that asks for a client certificate gets none: on the model's pages, on the person's site tabs, and where no page
+is named. Once a call is stopped, no further part of it is sent. A sign-in field hidden by visibility is no sign-in.
+
+**Heard.** A model's page is muted while the model holds it, and heard while the person does.
+
+**Proved.** `scripts/checks/outside.mjs` holds each rule, red without it. `scripts/proofs/outside.mjs` holds the script form, the
+consent button, the bid beside a clock, the invoice row, the icon key and the mail row on a real page. `scripts/proofs/pages.mjs`
+holds the wrapped link, the styled checkbox, the label's link and the frame. The outside proof ends after its verdict: the app quits,
+and its runner ends it 10 s after its RESULT line, as a failed line.

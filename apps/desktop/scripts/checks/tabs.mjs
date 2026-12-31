@@ -13,6 +13,9 @@ class Contents {
 	url = "";
 	on = () => this;
 	isDestroyed = () => false;
+	setAudioMuted(on) {
+		this.muted = on;
+	}
 	getURL = () => this.url;
 	getTitle = () => "Drafts";
 	loadURL = async (url) => void (this.url = url);

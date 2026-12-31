@@ -9,7 +9,7 @@ const MAIL = ["ana", "example.com"].join("@");
 
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
-const { act, keyOf, kinds, remember } = await import("../../dist/browser/acts.js");
+const { act, keyOf, kinds, mouseAt, remember } = await import("../../dist/browser/acts.js");
 const { Lease, Taken } = await import("../../dist/browser/lease.js");
 
 /** a page of a few entries: a button, a field, a password field and a link; `extra` adds more */
@@ -45,9 +45,14 @@ function page(extra = []) {
 	const dom = (id) => { const n = node(id); return { backendNodeId: id, nodeName: n.tag, attributes: n.type === undefined ? [] : ["type", n.type] }; };
 	const fn = ({ objectId, functionDeclaration: f, arguments: args }) => {
 		const id = Number(objectId.slice(1));
-		if (f.includes("getBoundingClientRect")) return state.where(id);
+		if (f.includes("scrollIntoView")) return void (state.centred = (state.centred ?? 0) + 1);
+		if (f.includes("getBoundingClientRect")) return state.where(id, args?.[0]?.value);
 		if (f.includes("dispatchEvent")) return void (state.set.push([id, args[0].value]), state.values.set(id, state.keep(id, args[0].value)));
 		if (f.includes("innerText")) return node(id).options ? [state.values.get(id) ?? "", state.values.get(id) ?? ""] : state.values.get(id) ?? "";
+		// whether the focus is in the target: an element that cannot take it leaves it where it was
+		// `within`: the node that holds the focused one, as a combobox box holds its input; a walk upwards would meet it
+		if (f.includes("activeElement")) return state.focus === id || (f.includes("parentNode") && state.within?.get(state.focus) === id);
+		if (state.unfocusable?.has(id)) return;
 		state.focus = id;
 		state.onInput(f.includes("createRange") ? "select" : "focus");
 	};
@@ -62,6 +67,13 @@ function page(extra = []) {
 		"DOM.resolveNode": ({ backendNodeId }) => (node(backendNodeId), { object: { objectId: `o${backendNodeId}` } }),
 		"Runtime.callFunctionOn": (params) => ({ result: { value: fn(params) } }),
 		"Runtime.evaluate": () => ({ result: { value: 0 } }),
+		// each node with a text as an element holding it, drawn
+		"DOMSnapshot.captureSnapshot": () => {
+			const strings = [], at = (s) => (strings.includes(s) ? strings.indexOf(s) : strings.push(s) - 1);
+			const nodes = { parentIndex: [], nodeType: [], nodeName: [], nodeValue: [], backendNodeId: [] };
+			for (const [id, n] of state.nodes) if (n.text !== undefined) for (const [type, name, value, b] of [[1, n.tag, -1, id], [3, "#text", at(n.text), id + 10_000]]) (nodes.parentIndex.push(type === 1 ? -1 : nodes.backendNodeId.length - 1), nodes.nodeType.push(type), nodes.nodeName.push(at(name)), nodes.nodeValue.push(value), nodes.backendNodeId.push(b));
+			return { strings, documents: [{ nodes, layout: { nodeIndex: nodes.backendNodeId.map((_, i) => i), styles: nodes.backendNodeId.map(() => []) } }] };
+		},
 	};
 	const typed = (params) => {
 		if (params.text !== undefined && state.focus !== undefined && params.type !== "keyUp") state.values.set(state.focus, state.keep(state.focus, params.type === "keyDown" && params.key === "Backspace" ? "" : params.text));
@@ -80,15 +92,15 @@ function page(extra = []) {
 	};
 	const history = { canGoBack: () => state.entries.length > 1, goBack: () => state.back++, getActiveIndex: () => state.entries.length - 1, getEntryAtIndex: (i) => (i >= 0 ? { url: state.entries[i] } : undefined) };
 	const web = { debugger: debug, getURL: () => state.url, getTitle: () => state.title, isDestroyed: () => false, isLoading: () => false, navigationHistory: history };
-	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set(), waiting: () => false }, size: { width: 1280, scale: 1 }, pointed: [], point: (at, act, key) => tab.pointed.push([at, act, key]) };
+	const tab = { id: "t1", page: web, lease: new Lease(), record: { secrets: new Set(), waiting: () => false }, size: { width: 1280, scale: 1 }, pointed: [], point: (at, act, key, label) => (tab.pointed.push([at, act, key]), (tab.label = label)) };
 	const lines = () => [...state.nodes].map(([id, n]) => `[e${id}] ${n.role} "${n.name}"`);
-	const seen = async () => ({ doc: `F ${state.loader}`, lines: lines(), targets: await kinds(web, new Map([...state.nodes].map(([id, n]) => [id, { role: n.role, name: n.name }]))) });
+	const seen = async () => ({ doc: `F ${state.loader}`, lines: lines(), targets: await kinds(web, new Map([...state.nodes].map(([id, n]) => [id, { role: n.role, name: n.name, ...(n.text !== undefined ? { text: n.text } : {}) }]))) });
 	let sends = 0;
 	/** `taken`: from then on the lease is no longer the model's, as `sent` of lease.ts says */
 	const control = { taken: false, read: seen };
 	const run = async (call) => {
 		const snapshot = call.snapshot ?? (await snap()).id;
-		return act(tab, { op: "act", page: "t1", snapshot, ...call }, () => { if (control.taken) throw new Taken(); sends++; }, () => control.read());
+		return act(tab, { op: "act", page: "t1", snapshot, ...call }, () => { if (control.taken) throw new Taken(); sends++; }, () => control.read(), control.judge);
 	};
 	const snap = async () => remember(tab, await seen());
 	return { state, tab, run, snap, sends: () => sends, control };
@@ -438,4 +450,172 @@ test("after an act, the requests it started are waited for, up to a bound: a cli
 	await p.run({ act: "click", target: "e4" });
 	const took = Date.now() - t0;
 	assert.ok(took >= 5_000 && took < 6_500, `a page that never stops asking is bounded: ${took} ms`);
+});
+
+test("a target that moves is waited for until it stands still; one still moving after a second is refused with what to do", async () => {
+	const p = page();
+	let n = 0;
+	const plain = p.state.where;
+	p.state.where = (id) => ({ ...plain(id), x: 40 + Math.min(n++, 3) * 10 });
+	const settles = await p.run({ act: "click", target: "e4" });
+	assert.equal(settles.error, undefined, settles.text);
+	assert.deepEqual(p.state.input.at(-1).slice(1).map(({ x }) => x), [70], "clicked where it came to stand");
+	const q = page();
+	const moving = q.state.where;
+	q.state.where = (id) => ({ ...moving(id), x: 40 + n++ });
+	const t0 = Date.now();
+	const { text, error } = await q.run({ act: "click", target: "e4" });
+	assert.ok(Date.now() - t0 >= 1_000, "waited for a second");
+	assert.equal(error, "refused");
+	assert.equal(text, "NOT_ACTIONABLE: e4 is still moving after a second. Look again once it stands still. Nothing was done.");
+	assert.equal(q.state.input.length, 0);
+	// one that bounces evenly: two reads, a turn apart, stand at the same place (x, x, then x + 20); a third read, after a gap of
+	// another length, says it moves
+	const r = page();
+	let k = 0;
+	const bounce = r.state.where;
+	r.state.where = (id, at) => ({ ...bounce(id), x: at === undefined ? 40 + Math.floor(k++ / 2) * 20 : Number(at.split(" ")[0]) });
+	const bounced = await r.run({ act: "click", target: "e4" });
+	assert.equal(bounced.text, "NOT_ACTIONABLE: e4 is still moving after a second. Look again once it stands still. Nothing was done.", "an even bounce is not still");
+	assert.equal(r.state.input.length, 0);
+	// a page that answers slowly (half a second a read) and never moved: two reads by the limit, both alike, is no "moving"
+	const slow = page();
+	const answer = slow.state.where;
+	slow.state.where = (id, at) => { if (at === undefined) for (const until = Date.now() + 500; Date.now() < until; ); return answer(id, at); };
+	const slowly = await slow.run({ act: "click", target: "e4" });
+	assert.equal(slowly.error, undefined, `a slow page that never moved is not refused: ${slowly.text}`);
+});
+
+test("a target covered at first (a sticky header, a banner that fades) is scrolled to the middle and tried once more", async () => {
+	const p = page();
+	const plain = p.state.where;
+	p.state.where = (id) => ({ ...plain(id), on: (p.state.centred ?? 0) > 0 });
+	const { text, error } = await p.run({ act: "click", target: "e4" });
+	assert.equal(error, undefined, text);
+	assert.equal(p.state.centred, 1);
+	assert.match(text, /^Clicked e4\./);
+});
+
+test("covered for good, or not shown: refused with what to do next, and nothing sent", async () => {
+	for (const [state, said] of [[{ on: false }, "NOT_ACTIONABLE: e4 is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again. Nothing was done."], [{ shown: false }, "NOT_ACTIONABLE: e4 is not shown. It may be in a menu or tab that is closed: open that first, then look again. Nothing was done."]]) {
+		const p = page();
+		const plain = p.state.where;
+		p.state.where = (id) => ({ ...plain(id), ...state });
+		const { text } = await p.run({ act: "click", target: "e4" });
+		assert.equal(text, said);
+		assert.equal(p.state.centred, 1, "once more, in the middle");
+		assert.equal(p.state.input.length, 0);
+	}
+});
+
+test("a clickable box with no role is checked by its text: a row drawn again with other words is stale, and nothing is sent", async () => {
+	const p = page([[9, { role: "generic", name: "", tag: "DIV", text: "Order 1041 shipped" }]]);
+	const s = await p.snap();
+	// a list that reuses its rows by index: node 9 now says another order
+	p.state.nodes.get(9).text = "Order 1042 pending";
+	const { text, error } = await p.run({ act: "click", target: "e9", snapshot: s.id });
+	assert.equal(error, "refused");
+	assert.match(text, /^STALE_SNAPSHOT: e9 is gone, or is no longer the generic it was in s\d+\. Nothing was done\./);
+	assert.equal(p.state.input.length, 0);
+	// the same words: clicked, and the pointer is named by them
+	const again = await p.run({ act: "click", target: "e9" });
+	assert.match(again.text, /^Clicked e9\./, again.text);
+	assert.equal(p.tab.label, "Order 1042 pending");
+});
+
+test("after an act, a start that is gone is said as a look says it, and no outline is compared with another window of it", async () => {
+	const p = page();
+	const s = remember(p.tab, { ...(await p.control.read()), from: "e1401" });
+	p.control.read = async () => ({ doc: `F ${p.state.loader}`, lines: ["[e1] button \"Top\""], targets: new Map(), gone: true });
+	const { text } = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.match(text, /^Clicked e4\.\ne1401 is no longer on the page: the outline starts at its top\.\nSnapshot s\d+ of t1\.$/, text);
+});
+
+test("a click moves the mouse first, then reads what stands under the point again, judges it, and only then presses", async () => {
+	const p = page();
+	const s = await p.snap();
+	// a hover that puts something over the target: the existing answer, and no press
+	p.state.onInput = (what) => what === "mouseMoved" && (p.state.where = (id) => ({ x: 10 * id, y: 20, shown: true, off: false, on: false, tag: "BUTTON", type: "submit", ro: false, filled: "", options: [] }));
+	const covered = await p.run({ act: "click", target: "e4", snapshot: s.id });
+	assert.match(covered.text, /^NOT_ACTIONABLE: The pointer moved onto e4 and the page changed under it\. Nothing was pressed\. Look again\.$/);
+	assert.deepEqual(p.state.input.map(([, { type, x, y }]) => `${type} ${x} ${y}`), ["mouseMoved 40 20", "mouseMoved -1 -1"], "the mouse moved, nothing was pressed, and it went back off the page");
+	assert.ok(!/Clicked/.test(covered.text));
+	// on an outside page the step is judged after the hover, at the point pressed; its refusal presses nothing
+	const q = page();
+	const judged = [];
+	q.control.judge = async (at) => (judged.push([at, q.state.input.map(([, { type }]) => type).join(" ")]), judged.length === 1 ? { text: "Nothing was done: its name says \"Add to cart\".", error: "refused" } : undefined);
+	const refused = await q.run({ act: "click", target: "e4" });
+	assert.equal(refused.text, "Nothing was done: its name says \"Add to cart\".");
+	assert.deepEqual(judged[0], ["40 20", "mouseMoved"]);
+	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 0);
+	assert.deepEqual(q.state.input.map(([, { type, x, y }]) => `${type} ${x} ${y}`), ["mouseMoved 40 20", "mouseMoved -1 -1"], "after a no the page is left as it was seen: what the hover showed leaves");
+	q.state.input.length = 0;
+	const yes = await q.run({ act: "click", target: "e4" });
+	assert.match(yes.text, /^Clicked e4\./);
+	assert.equal(q.state.input.filter(([, { type }]) => type === "mousePressed").length, 1, "and once judged plain, pressed once");
+	assert.equal(judged[1][1].split(" ").at(-1), "mouseMoved", "with nothing between the judgement and the press");
+});
+
+test("after the hover, what counts is what stands under the point pressed: a lift or a growth is clicked there; one that jumps clear is placed again once", async () => {
+	/** a button 40 wide and 20 high, centred where `centre` says; with `veiled` nothing is under any point */
+	const button = (p, centre) => (p.state.where = (id, at) => {
+		const [cx, cy] = id === 4 ? centre() : [10 * id, 20];
+		const [x, y] = at === undefined ? [cx, cy] : at.split(" ").map(Number);
+		return { x, y, shown: true, off: false, on: p.state.veiled !== true && Math.abs(x - cx) <= 20 && Math.abs(y - cy) <= 10, tag: "BUTTON", type: "submit", ro: false, filled: "", options: [] };
+	});
+	const presses = (p) => p.state.input.filter(([, { type }]) => type === "mousePressed").map(([, { x, y }]) => [x, y]);
+	for (const outside of [false, true]) {
+		// lifts 4 pixels on hover, or grows: its centre moves, the point is still on it
+		const lift = page();
+		let hovered = false;
+		lift.state.onInput = (what) => what === "mouseMoved" && (hovered = true);
+		button(lift, () => [40, hovered ? 16 : 20]);
+		const judged = [];
+		if (outside) lift.control.judge = async (at) => void judged.push(at);
+		const lifted = await lift.run({ act: "click", target: "e4" });
+		assert.match(lifted.text, /^Clicked e4\./, lifted.text);
+		assert.deepEqual(presses(lift), [[40, 20]], "pressed where the mouse is, once");
+		if (outside) assert.deepEqual(judged, ["40 20"]);
+		// jumps clear of the point when hovered: placed again once at its new centre, hovered and judged there, pressed there
+		const jump = page();
+		let jumped = false;
+		jump.state.onInput = (what) => what === "mouseMoved" && (jumped = true);
+		button(jump, () => (jumped ? [240, 20] : [40, 20]));
+		const where = [];
+		if (outside) jump.control.judge = async (at) => void where.push(at);
+		const clicked = await jump.run({ act: "click", target: "e4" });
+		assert.match(clicked.text, /^Clicked e4\./, clicked.text);
+		assert.deepEqual(jump.state.input.map(([, { type, x }]) => `${type} ${x}`), ["mouseMoved 40", "mouseMoved 240", "mousePressed 240", "mouseReleased 240"]);
+		if (outside) assert.deepEqual(where, ["240 20"], "judged where it is pressed");
+		assert.deepEqual(mouseAt.get(jump.tab.page), { x: 240, y: 20 }, "the last point sent is the second one");
+		// covered on hover, also once placed again: refused, nothing pressed, no third try
+		const veil = page();
+		veil.state.onInput = (what) => what === "mouseMoved" && (veil.state.veiled = true);
+		button(veil, () => [40, 20]);
+		if (outside) veil.control.judge = async () => undefined;
+		const veiled = await veil.run({ act: "click", target: "e4" });
+		assert.match(veiled.text, /^NOT_ACTIONABLE: The pointer moved onto e4 and the page changed under it\. Nothing was pressed\. Look again\.$/);
+		assert.deepEqual(presses(veil), []);
+		assert.ok(veil.state.input.filter(([, { type }]) => type === "mouseMoved").length <= 2);
+	}
+});
+
+test("a key or text goes only to a target that took the focus: one that cannot take it is refused, and nothing reaches the page (M1)", async () => {
+	// Enter at a list's option while the focus stays in the box above it; text for a box an overlay took the focus from
+	for (const [call, nothing] of [[{ act: "press", target: "e4", key: "Enter" }, "pressed"], [{ act: "type", target: "e5", text: "Ana" }, "typed"]]) {
+		const p = page([[8, { role: "textbox", name: "Recipient", tag: "INPUT", type: "text" }]]);
+		p.state.focus = 8;
+		p.state.unfocusable = new Set([Number(call.target.slice(1))]);
+		const said = await p.run(call);
+		assert.equal(said.text, `NOT_ACTIONABLE: ${call.target} did not take the keyboard. Nothing was done.`, nothing);
+		assert.deepEqual(p.state.input.filter(([m]) => m !== "Input.dispatchMouseEvent"), [], `nothing ${nothing}`);
+		assert.equal(p.state.values.get(8) ?? "", "", "the field that had the focus holds nothing new");
+	}
+	// the older combobox: the box holds the input that has the focus; Enter on the box would send the form unasked
+	const p = page([[8, { role: "textbox", name: "City", tag: "INPUT", type: "text" }]]);
+	p.state.focus = 8;
+	p.state.unfocusable = new Set([4]);
+	p.state.within = new Map([[8, 4]]);
+	assert.equal((await p.run({ act: "press", target: "e4", key: "Enter" })).text, "NOT_ACTIONABLE: e4 did not take the keyboard. Nothing was done.");
+	assert.deepEqual(p.state.input.filter(([m]) => m !== "Input.dispatchMouseEvent"), [], "nothing pressed");
 });

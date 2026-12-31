@@ -35,7 +35,7 @@ export function describe(ask: Ask, named?: Named): { title: string; detail: { te
 		const title = fmt((t as unknown as Record<string, string>)[ASKS[action] ?? "askLook"]!, { page: named?.site || t.askNoPage });
 		const thing = named?.name !== undefined ? `"${line(named.name)}"` : t.askNoName;
 		// what `type` puts in a field only when main read it as a plain one: a password is never shown
-		const what = action === "eval" ? `${t.verb["browser_eval"]} ${str("expression")}` : action === "type" ? (named?.field === "plain" ? fmt(t.askTyped, { text: `"${line(str("text"))}"`, entry: thing }) : fmt(t.askTypedHidden, { entry: thing })) : action === "press" ? `${t.verb["browser_press"]} ${str("target") !== "" ? fmt(t.askKeyIn, { key: line(str("key"), 40), entry: thing }) : line(str("key"), 40)}` : action === "click" ? `${t.verb["browser_click"]} ${thing}` : (t.verb[`browser_${action}`] ?? action);
+		const what = action === "eval" ? `${t.verb["browser_eval"]} ${str("expression")}` : action === "type" ? (named?.field === "plain" ? fmt(t.askTyped, { text: `"${line(str("text"))}"`, entry: thing }) : fmt(t.askTypedHidden, { entry: thing })) : action === "press" ? `${t.verb["browser_press"]} ${str("target") !== "" || named?.name !== undefined ? fmt(t.askKeyIn, { key: line(str("key"), 40), entry: thing }) : line(str("key"), 40)}` : action === "click" ? `${t.verb["browser_click"]} ${thing}` : (t.verb[`browser_${action}`] ?? action);
 		return { title, detail: [{ text: what, mark: "" }, ...(named?.undo === true || (named === undefined && (action === "click" || action === "type" || action === "press")) ? [{ text: t.askNoUndo, mark: "" as const }] : [])] };
 	}
 	return { title: fmt(t.askOther, { name: ask.name }), detail: [{ text: JSON.stringify(i), mark: "" }] };

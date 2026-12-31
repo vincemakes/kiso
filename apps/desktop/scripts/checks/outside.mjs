@@ -5,15 +5,16 @@
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, elsewhere, endSite, handedBack, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
+import { decideSite, elsewhere, endSite, failedWhy, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
 import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
+import { mouseAt, remember } from "../../dist/browser/acts.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
 import { liven, waitsOn } from "../../dist/browser/live.js";
 import { Lease } from "../../dist/browser/lease.js";
 
 /** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
 function liveTab(page, lease) {
-	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0 };
+	const real = { id: "t1", view: { webContents: { on: () => undefined, setAudioMuted: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0, use: { calls: 0, at: 0 } };
 	liven(real, "w1", () => undefined);
 	return { real, tab: { ...real, page } };
 }
@@ -134,7 +135,8 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	let facts;
 	const taken = [];
 	// a page whose isolated world answers with `facts` for the target: what STAKES would read (acts.ts on)
-	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method) => ({ "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: facts } } })[method] } };
+	const sent = [];
+	const page = { getURL: () => "https://shop.example/a", debugger: { sendCommand: async (method, params) => (sent.push([method, params]), { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: facts } } }[method]) } };
 	const { real, tab } = liveTab(page, { holder: "agent", take: () => taken.push(1) });
 	const draft = { form: { method: "post", action: "https://shop.example/save" }, submits: true, words: "Save draft", field: false, search: false, filled: "", sends: "Save draft", card: false };
 	const step = { act: "click", target: "e5" };
@@ -142,6 +144,8 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	const card = await outsideCall(tab, { op: "judge", page: "t1", act: true, step, call: "c7" });
 	assert.equal(card.ask, true);
 	assert.equal(card.text, "it sends a form");
+	// its page stands on no site the conversation allows, so the card touches it not (where it is brought into view: the test below)
+	assert.ok(!sent.some(([m]) => m === "DOM.scrollIntoViewIfNeeded"));
 	// what the card shows (finding W1): the host and the name the seal binds, and that it may not be undone; never the target's id
 	assert.deepEqual(real.named, [{ call: "c7", site: "shop.example", name: "Save draft", undo: true }]);
 	const run = (over, call = {}) => ((facts = { ...draft, ...over }), beforeAct(tab, { ...step, allowed: true, seal: card.seal, ...call }));
@@ -150,6 +154,7 @@ test("the person's yes is bound to what its card showed: the host, the target, i
 	assert.match((await run({}, { target: "e6" }))?.text ?? "", /has changed since/, "another target");
 	// a yes main bound nothing to is no yes for a step that asks
 	assert.match((await run({}, { seal: undefined }))?.text ?? "", /has changed since/);
+	assert.equal((await run({}, { seal: undefined }))?.text, "Nothing was done: what the person said yes to has changed since (the host, the page, the target, its name, its row or where its form goes). Look again: it is asked again.", "the words name all that a yes is bound to");
 	assert.match((await run({}, { allowed: false }))?.text ?? "", /^Nothing was done: it sends a form/);
 	// a step that pays is the person's, a yes or not
 	assert.match((await run({ words: "Pay now" }))?.text ?? "", /says "Pay now", which pays or moves money/);
@@ -357,11 +362,13 @@ test("a sign-in field is found in the document, a frame of its process, an open 
 });
 
 test("whether a page shows a sign-in: by the field's box; another process's frame asked in its world; a page that does not answer is read as not known", async () => {
-	const doc = { root: { nodeId: 1, nodeName: "#document", children: [{ nodeId: 2, nodeName: "INPUT", attributes: ["type", "password"] }] } };
-	const page = ({ box = { width: 200, height: 30 }, answers = true, frames = [] } = {}) => {
+	const doc = { root: { nodeId: 1, nodeName: "#document", children: [{ nodeId: 2, backendNodeId: 12, nodeName: "INPUT", attributes: ["type", "password"] }] } };
+	const page = ({ box = { width: 200, height: 30 }, answers = true, frames = [], visible = true } = {}) => {
+		// what Kiso's own world says of the field: checkVisibility, which a hidden menu's field fails though it keeps its box
+		const world = { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o12" } }, "Runtime.callFunctionOn": { result: { value: visible } } };
 		const main = { processId: 1, framesInSubtree: [] };
 		main.framesInSubtree = [main, ...frames.map((said) => ({ processId: 2, executeJavaScript: () => (said === "never" ? new Promise(() => undefined) : Promise.resolve(said)) }))];
-		return { mainFrame: main, debugger: { sendCommand: (method) => (!answers ? new Promise(() => undefined) : method === "DOM.getDocument" ? Promise.resolve(doc) : box === null ? Promise.reject(new Error("no box")) : Promise.resolve({ model: box })) } };
+		return { mainFrame: main, debugger: { sendCommand: (method) => (!answers ? new Promise(() => undefined) : method === "DOM.getDocument" ? Promise.resolve(doc) : method in world ? Promise.resolve(world[method]) : box === null ? Promise.reject(new Error("no box")) : Promise.resolve({ model: box })) } };
 	};
 	assert.equal(await signIn(page()), "shown");
 	assert.equal(await signIn(page({ box: { width: 0, height: 0 } })), "none", "a field with no size");
@@ -369,6 +376,7 @@ test("whether a page shows a sign-in: by the field's box; another process's fram
 	assert.equal(await signIn(page({ box: null, frames: [true] })), "shown", "a frame of another site that shows one");
 	assert.equal(await signIn(page({ box: null, frames: ["never"] })), "silent", "a frame that never answers");
 	assert.equal(await signIn(page({ answers: false })), "silent", "a page whose debugger never answers");
+	assert.equal(await signIn(page({ visible: false })), "none", "a field in a menu hidden by visibility, which keeps its box");
 });
 
 test("the end of the conversation cuts every tunnel the proxy holds, and a server that never answers the connection is given up", async () => {
@@ -498,7 +506,7 @@ test("a call waiting for a sign-in is heard as waiting while the person has the 
 	const page = { session, getURL: () => "https://shop.example/login", debugger: { sendCommand: async (method) => (method === "DOM.getDocument" ? doc : { model: { width: 200, height: 30 } }) }, mainFrame: { processId: 1, framesInSubtree: [] } };
 	const [heard, told] = [[], []];
 	const host = waitsOn((work, on) => told.push(`${work} ${on}`));
-	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease: new Lease(), work: "", steps: 0, pointer: null, named: [], handed: 0, waits: false };
+	const real = { id: "t1", view: { webContents: { on: () => undefined, setAudioMuted: () => undefined, isDestroyed: () => false, getURL: page.getURL, getTitle: () => "" } }, size: { width: 1280, scale: 1 }, lease: new Lease(), work: "", steps: 0, pointer: null, named: [], handed: 0, waits: false };
 	liven(real, "x/w1", (event) => (heard.push(event), host(event)));
 	const tab = { ...real, page, refused: [], said: [], record: { take: () => [] } };
 	const waiting = () => heard.at(-1).waits === true && heard.at(-1).holder === "human";
@@ -547,4 +555,223 @@ test("the address a site's words are marked with is its origin outside the marks
 	assert.match(lines[1], /^<<page [0-9a-f]{6}>>$/);
 	assert.equal(lines[2], url);
 	assert.deepEqual(lines.slice(3, -1), ["x"]);
+});
+
+test("a card is judged where the act will click only on a page the model holds with nothing running: in view, the mouse there; else nothing is touched", async (t) => {
+	const sent = [];
+	const facts = { form: null, submits: false, words: "Oak chair | Add to cart", field: false, search: false, filled: "", sends: "", card: false };
+	// the target's centre, once in view, is (300, 40); STAKES answers with `facts`
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["shop.example"]));
+	t.after(() => endSite(session));
+	let url = "https://shop.example/a", scrolled = () => undefined;
+	const page = { session, getURL: () => url, debugger: { sendCommand: async (method, params) => (sent.push([method, params]), method === "DOM.scrollIntoViewIfNeeded" && scrolled(), { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: params?.functionDeclaration?.includes("closest") ? facts : [300, 40] } } }[method]) } };
+	const step = { act: "click", target: "e5" };
+	let lease;
+	const card = async (holder, calls) => {
+		sent.length = 0;
+		lease = { holder, take: () => undefined };
+		const { tab } = liveTab(page, lease);
+		tab.use.calls = calls;
+		const judged = await outsideCall(tab, { op: "judge", page: "t1", act: true, step });
+		return { judged, methods: sent.map(([m, p]) => (m === "Input.dispatchMouseEvent" ? `${m} ${p.type} ${p.x} ${p.y}` : m === "Runtime.callFunctionOn" && p.functionDeclaration.includes("closest") ? `STAKES ${p.arguments?.[0]?.value ?? "-"}` : m)) };
+	};
+	const idle = await card("agent", 0);
+	assert.equal(idle.judged.ask, true, "what the hover shows under the point is on the card");
+	const order = ["DOM.scrollIntoViewIfNeeded", "Input.dispatchMouseEvent mouseMoved 300 40", "STAKES 300 40"].map((m) => idle.methods.indexOf(m));
+	assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), idle.methods.join(", "));
+	for (const [holder, calls, why] of [["human", 0, "the person holds the page"], ["agent", 1, "a call runs or waits on it"]]) {
+		const { methods } = await card(holder, calls);
+		assert.ok(!methods.includes("DOM.scrollIntoViewIfNeeded") && !methods.some((m) => m.startsWith("Input.")), `${why}: nothing reaches the page (${methods.join(", ")})`);
+		assert.ok(methods.includes("STAKES -"), `${why}: all its words are judged`);
+	}
+	// the person takes the page while it scrolls: the mouse is not moved, and all its words are judged
+	scrolled = () => (lease.holder = "human");
+	const taken = await card("agent", 0);
+	assert.ok(!taken.methods.some((m) => m.startsWith("Input.")) && taken.methods.includes("STAKES -"), taken.methods.join(", "));
+	scrolled = () => undefined;
+	// a tab that stands on a site this conversation does not allow is not touched
+	url = "https://other.example/b";
+	const away = await card("agent", 0);
+	assert.ok(!away.methods.includes("DOM.scrollIntoViewIfNeeded") && !away.methods.some((m) => m.startsWith("Input.")), away.methods.join(", "));
+});
+
+test("a hand-over made during a call takes the page once that call has ended: the call's answer is its own, not 'taken over'", async () => {
+	const lease = new Lease();
+	const { tab } = liveTab({ getURL: () => "https://shop.example/a" }, lease);
+	// a refusal that hands the page over, and then a moment of the call's own (main reads the page's secrets) before it ends
+	const ended = await lease.run(async () => {
+		void tab.hand();
+		await new Promise((ok) => setTimeout(ok, 30));
+		return { text: "Page t1: nothing was done to e7: it is a password, one-time code or card field, and that is the person's to do.", error: "refused" };
+	});
+	assert.equal(ended.kind, "done", JSON.stringify(ended));
+	assert.match(ended.value.text, /card field, and that is the person's to do/);
+	await new Promise((ok) => setTimeout(ok, 60));
+	assert.equal(lease.holder, "human", "and then the person has the page");
+});
+
+test("a hand-over waiting for its call ends by itself when that call is stopped, its page is closed, or it fails, and never waits for ever", async () => {
+	let fail;
+	for (const [how, end] of [["stopped", (lease, stop) => stop.abort()], ["closed", (lease) => lease.end("the page was closed")], ["failed", () => fail(new Error("the page crashed"))]]) {
+		const lease = new Lease();
+		const { tab } = liveTab({ getURL: () => "https://shop.example/a" }, lease);
+		const stop = new AbortController();
+		let handed = false;
+		// a call that hands the page over and then never ends of itself
+		const ended = lease.run(async () => (void tab.hand().then(() => (handed = true)), new Promise((_, no) => (fail = no))), stop.signal);
+		await new Promise((ok) => setTimeout(ok, 30));
+		assert.equal(handed, false, `${how}: the hand-over waits while its call runs`);
+		end(lease, stop);
+		assert.equal((await ended).kind, "refused", how);
+		await new Promise((ok) => setTimeout(ok, 60));
+		assert.equal(handed, true, `${how}: and then it ends`);
+	}
+});
+
+test("after a card is judged the mouse goes back to the last point sent, or off the page, on every way out; never on a page the model no longer holds", async (t) => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["shop.example"]));
+	t.after(() => endSite(session));
+	const facts = { form: null, submits: false, words: "Oak chair | Add to cart", field: false, search: false, filled: "", sends: "", card: false };
+	const sent = [];
+	let onStakes = () => facts;
+	const page = { session, getURL: () => "https://shop.example/a", isDestroyed: () => false, debugger: { sendCommand: async (method, params) => {
+		sent.push([method, params]);
+		if (method === "Runtime.callFunctionOn" && params.functionDeclaration.includes("closest")) return { result: { value: onStakes() } };
+		return { "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: [300, 40] } } }[method];
+	} } };
+	const lease = { holder: "agent", take: () => undefined };
+	const judge = async () => {
+		sent.length = 0;
+		const { tab } = liveTab(page, lease);
+		await outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target: "e5" } });
+		return sent.filter(([m]) => m === "Input.dispatchMouseEvent").map(([, p]) => `${p.type} ${p.x} ${p.y}`);
+	};
+	// never sent one: off the page, where it hovers nothing
+	mouseAt.delete(page);
+	assert.deepEqual(await judge(), ["mouseMoved 300 40", "mouseMoved -1 -1"]);
+	// an act sent one before: back there
+	mouseAt.set(page, { x: 12, y: 34 });
+	assert.deepEqual(await judge(), ["mouseMoved 300 40", "mouseMoved 12 34"]);
+	assert.deepEqual(mouseAt.get(page), { x: 12, y: 34 });
+	// the target could not be read: back as well
+	onStakes = () => { throw new Error("gone"); };
+	assert.deepEqual(await judge(), ["mouseMoved 300 40", "mouseMoved 12 34"]);
+	// the person took the page while it was read: the mouse is theirs, it stays
+	onStakes = () => ((lease.holder = "human"), facts);
+	assert.deepEqual(await judge(), ["mouseMoved 300 40"]);
+});
+
+test("a site that asks for a client certificate gets none, on the model's pages and the person's site tabs; kiso's own pages are left as they are", () => {
+	const site = { site: true }, own = { site: false };
+	const choose = noCertificate((page) => page.site);
+	for (const [page, refused] of [[site, true], [own, false]]) {
+		let prevented = false, given;
+		choose({ preventDefault: () => (prevented = true) }, page, "https://bank.example/", [{ subjectName: "Ana" }], (...chosen) => (given = chosen));
+		assert.equal(prevented, refused);
+		assert.deepEqual(given, refused ? [] : undefined, "no certificate is sent");
+	}
+});
+
+test("a model's page plays no sound while the model holds it, and does while the person does", async () => {
+	const muted = [];
+	const lease = new Lease();
+	const real = { id: "t1", view: { webContents: { on: () => undefined, isDestroyed: () => false, getURL: () => "https://news.example/", getTitle: () => "", setAudioMuted: (on) => muted.push(on) } }, size: { width: 1280, scale: 1 }, lease, work: "", steps: 0, pointer: null, named: [], handed: 0, use: { calls: 0, at: 0 }, waits: false };
+	liven(real, "w1", () => undefined);
+	assert.equal(muted.at(-1), true, "made live: muted");
+	await lease.take();
+	assert.equal(muted.at(-1), false, "the person has it: its sound plays");
+	lease.give();
+	assert.equal(muted.at(-1), true, "given back: muted again");
+});
+
+/** a judge's page whose isolated world answers STAKES with `facts.now`, at the address `facts.url` */
+function judgePage(facts) {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	return { session, getURL: () => facts.url, isDestroyed: () => false, debugger: { sendCommand: async (method, params) => ({ "Page.getFrameTree": { frameTree: { frame: { id: "F" } } }, "Page.createIsolatedWorld": { executionContextId: 1 }, "DOM.resolveNode": { object: { objectId: "o5" } }, "Runtime.callFunctionOn": { result: { value: params?.functionDeclaration?.includes("closest") ? facts.now : [300, 40] } } })[method] } };
+}
+const plainFacts = { form: null, submits: false, words: "", field: false, multi: false, link: false, search: false, filled: "", sends: "", card: false, row: "" };
+
+test("a button is judged by the name the model read as well: a picture's label, aria-labelledby, an SVG's title; the plain-link rule on each name alone", async () => {
+	const facts = { url: "https://shop.example/a", now: plainFacts };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const { id } = remember(tab, { targets: new Map([[31, { role: "button", name: "Delete" }], [32, { role: "link", name: "Pay now" }], [33, { role: "link", name: "Pay your bill" }]]), lines: [], doc: "D" });
+	const judge = (target, now) => ((facts.now = now), outsideCall(tab, { op: "judge", page: "t1", act: true, step: { act: "click", target, snapshot: id } }));
+	assert.equal((await judge("e31", plainFacts)).text, 'its name says "Delete"', "the words STAKES read are empty: the name decides");
+	const link = { ...plainFacts, link: true };
+	facts.now = link;
+	const paid = await beforeAct(tab, { act: "click", target: "e32", snapshot: id, allowed: true, seal: "any" });
+	assert.match(paid?.text ?? "", /says "Pay now", which pays or moves money/, "a link named only for paying, by its name: the person's");
+});
+
+test("the person's yes is bound to the target's row and the page's path as well: another row's Delete in the same node refuses", async () => {
+	const facts = { url: "https://mail.example/inbox", now: { ...plainFacts, words: "Delete", row: "From Ana: lunch on Friday? Delete" } };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const step = { act: "click", target: "e40" };
+	const card = await outsideCall(tab, { op: "judge", page: "t1", act: true, step });
+	assert.equal(card.ask, true);
+	const run = () => beforeAct(tab, { ...step, allowed: true, seal: card.seal });
+	assert.equal(await run(), undefined, "the same row runs");
+	facts.now = { ...facts.now, row: "From Ben: the contract, signed Delete" };
+	assert.match((await run())?.text ?? "", /has changed since/, "another row in the same node");
+	facts.now = { ...facts.now, row: "From Ana: lunch on Friday? Delete" };
+	facts.url = "https://mail.example/archive";
+	assert.match((await run())?.text ?? "", /has changed since/, "another page of the same host");
+});
+
+test("a form that a script handles (no method, no action) sends a form; money and approval words ask, each in English and in Chinese", () => {
+	const click = { act: "click", target: "e9" };
+	const script = { ...plainFacts, form: { method: "script", action: "https://bank.example/app" }, submits: true, words: "Continue", sends: "Continue" };
+	assert.equal(stakes(click, script, "bank.example").ask, "it sends a form");
+	assert.equal(stakes({ act: "press", key: "Enter", target: "e8" }, { ...script, submits: false, field: true }, "bank.example").ask, "it sends a form");
+	// the pairs the computer tool got: an English word without its Chinese one fails here
+	for (const [en, zh] of [["Transfer", "\u8f6c\u8ba9"], ["Donate", "\u6350\u6b3e"], ["Donate", "\u6350\u8d60"], ["Withdraw", "\u63d0\u73b0"], ["Withdraw", "\u64a4\u56de"], ["Place bid", "\u51fa\u4ef7"], ["Approve", "\u6279\u51c6"], ["Deactivate", "\u505c\u7528"], ["Purchase", "\u8d2d\u4e70"], ["Purchase for $9.99", "\u8d2d\u4e70"], ["Subscribe", "\u8ba2\u9605"], ["Start subscription", "\u5f00\u59cb\u8ba2\u9605"], ["Renew", "\u7eed\u8ba2"], ["Renew", "\u7eed\u8d39"]]) {
+		for (const words of [en, zh]) assert.ok(stakes(click, { ...plainFacts, words }, "bank.example").ask !== undefined, words);
+	}
+	// a consent banner's buttons are left plain: accept, decline and reject would ask on every page
+	// a subscription that is only named is no step: a bare "subscription" asks nothing
+	assert.deepEqual(stakes(click, { ...plainFacts, words: "Your subscription" }, "news.example"), {});
+	for (const words of ["Accept all", "Reject all", "Decline"]) assert.deepEqual(stakes(click, { ...plainFacts, words }, "news.example"), {}, words);
+});
+
+test("a clickable known only by its words is judged by the words under its click, never by its whole words again: the snapshot's name counts only where it is an accessible name", async () => {
+	const facts = { url: "https://docs.example/rows", now: { ...plainFacts, words: "Invoice 12 | Invoice 12, sent to Ana on 1", row: "" } };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const { id } = remember(tab, { targets: new Map([[8, { role: "generic", name: "", text: "Invoice 12, sent to Ana on 1 Dec, pay by 3 Jan, 40 EUR" }]]), lines: [], doc: "D" });
+	const step = { act: "click", target: "e8", snapshot: id };
+	assert.equal((await outsideCall(tab, { op: "judge", page: "t1", act: true, step })).ask, false);
+	assert.equal(await beforeAct(tab, { ...step, allowed: false }), undefined, "and the act runs: nothing is handed over");
+});
+
+test("second read: a click in a field is plain, a radio or checkbox asks; a row judged by its point is not judged again by its name; a card field by its name", async () => {
+	const click = { act: "click", target: "e9" };
+	// should 1: a click only puts the caret in a field, whatever its label says; a choice that says "pay" asks, never hands over
+	assert.deepEqual(stakes(click, { ...plainFacts, words: "Amount to pay", field: true }, "shop.example"), {});
+	assert.deepEqual(stakes(click, { ...plainFacts, words: "Post code", field: true }, "shop.example"), {});
+	assert.equal(stakes(click, { ...plainFacts, words: "Pay in store", choice: true }, "shop.example").never, undefined);
+	assert.ok(stakes(click, { ...plainFacts, words: "Pay in store", choice: true }, "shop.example").ask !== undefined);
+	// should 2: a focusable row that STAKES judged by the words under its click keeps that judgement; the engine's name is its content
+	const facts = { url: "https://docs.example/rows", now: { ...plainFacts, words: "Invoice 12 | Invoice 12, sent to Ana on 1", pointed: true } };
+	const page = judgePage(facts);
+	const { tab } = liveTab(page, { holder: "human", take: () => undefined, id: 1 });
+	const { id } = remember(tab, { targets: new Map([[8, { role: "row", name: "Invoice 12, sent to Ana on 1 Dec, pay by 3 Jan, 40 EUR" }], [9, { role: "textbox", name: "Card number" }]]), lines: [], doc: "D" });
+	assert.equal(await beforeAct(tab, { act: "click", target: "e8", snapshot: id, allowed: false }), undefined, "a focusable row is opened unasked");
+	// should 6: a field named for a card only by its placeholder or aria-labelledby (its accessible name) is never typed into
+	facts.now = { ...plainFacts, field: true, filled: "text f1" };
+	assert.match((await beforeAct(tab, { act: "type", target: "e9", snapshot: id, allowed: true, seal: "any", text: "4111" }))?.text ?? "", /card field, and that is the person's to do/);
+});
+
+test("a page whose address went on to a host not allowed says where it went, and how to ask for it (S8)", async (t) => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["short.example"]));
+	t.after(() => endSite(session));
+	const tab = { page: { session, getURL: () => "about:blank" }, refused: [{ url: "https://www.real.example/", at: 0 }] };
+	assert.equal(failedWhy(tab, "ERR_ABORTED"), "it goes to real.example, which was not allowed in this conversation. Open that address to ask the person");
+	// a page of this computer, or one that refused nothing, says what it said before
+	assert.equal(failedWhy({ page: { session: {}, getURL: () => "about:blank" }, refused: [] }, "ERR_ABORTED"), "it answered with no page (a download is refused)");
+	assert.equal(failedWhy({ ...tab, refused: [] }, "no answer in 10 seconds"), "no answer in 10 seconds");
 });

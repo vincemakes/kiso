@@ -148,17 +148,21 @@ export class PageRecord {
 		return this.#logged.filter((l) => l.last > count).map((l) => line(l, clean));
 	}
 
-	/** Everything since the last time, in words, what failed first; it is not said again. A request with no answer yet stays. */
-	take(page: string, clean: Clean): string[] {
+	/** Everything since the last time, in words, what failed first; it is not said again. A request with no answer yet stays. On an
+	 *  outside page (`siteOf` given) the rest are listed only when to the page's own site, not a GET, or with no answer yet: others
+	 *  (trackers, a CDN) are counted, once. */
+	take(page: string, clean: Clean, siteOf?: (url: string) => string | null): string[] {
 		const all = [...this.#requests.values()];
 		const bad = all.filter((r) => (r.failed !== undefined && r.canceled !== true) || (r.status ?? 0) >= 400);
-		const rest = all.filter((r) => !bad.includes(r));
+		const others = all.filter((r) => !bad.includes(r)), site = siteOf?.(page);
+		const rest = siteOf === undefined ? others : others.filter((r) => siteOf(r.url) === site || r.method !== "GET" || (r.status === undefined && r.failed === undefined));
+		this.#requestsLeft += others.length - rest.length;
+		for (const [id, r] of this.#requests) if (!rest.includes(r) && others.includes(r)) this.#requests.delete(id);
 		const more = (n: number): string[] => (n > 0 ? [`- and ${n} more, left out`] : []);
 		const out = [
 			...(this.#logged.length > 0 ? ["Errors and warnings of the page:", ...this.#logged.map((l) => line(l, clean)), ...more(this.#logsLeft)] : []),
 			...(bad.length > 0 ? ["Requests that failed:", ...bad.map((r) => `- ${clock(r.at)} ${asked(r, page, clean)}`)] : []),
-			...(rest.length > 0 ? ["Other requests:", ...rest.map((r) => `- ${asked(r, page, clean)}`)] : []),
-			...more(this.#requestsLeft),
+			...(rest.length + this.#requestsLeft > 0 ? ["Other requests:", ...rest.map((r) => `- ${asked(r, page, clean)}`), ...more(this.#requestsLeft)] : []),
 		];
 		this.#logged = [];
 		this.#logsLeft = this.#requestsLeft = 0;

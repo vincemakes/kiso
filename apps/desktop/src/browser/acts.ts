@@ -1,8 +1,8 @@
 import type { WebContents } from "electron";
-import { brief, outlineOf, text, type AxNode, type Target } from "./outline.js";
+import { brief, clickables, clickText, outlineOf, text, type AxNode, type DomSnapshot, type Target } from "./outline.js";
 import { name } from "./live.js";
 import { siteOf } from "./outside.js";
-import { lined, oneLine, secretField } from "./redact.js";
+import { cutTo, lined, oneLine, secretField } from "./redact.js";
 import { apart, cleanOf, docOf, inTime, loaded, pause } from "./script.js";
 import type { Clean } from "./redact.js";
 import type { Act, BrowserCall, BrowserReply } from "./steps.js";
@@ -23,6 +23,8 @@ export interface Snapshot {
 	readonly lease: number;
 	readonly lines: readonly string[];
 	readonly targets: ReadonlyMap<number, Target & { readonly kind: string }>;
+	/** the node its outline starts at, when not the top: an act on it reads the page again from there */
+	readonly from?: string;
 }
 /** What a page reads as now, for a new snapshot (pages.ts makes it). */
 export type Seen = Omit<Snapshot, "id" | "lease">;
@@ -37,7 +39,12 @@ const snapshots = new WeakMap<object, { next: number; readonly all: Snapshot[] }
 
 /** The name of a snapshot's entry as its outline gave it; undefined when that snapshot is no longer kept. */
 export const targetName = (tab: Pick<ModelTab, "lease">, snapshot: string, target: string): string | undefined =>
-	snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN))?.name;
+	nameOf(snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN)));
+/** An entry's accessible name in a snapshot, never a clickable's words, which are judged where the click lands (stakes.ts). */
+export const accessibleName = (tab: Pick<ModelTab, "lease">, snapshot: string, target: string): string | undefined =>
+	snapshots.get(tab.lease)?.all.find((s) => s.id === snapshot)?.targets.get(Number(/^e(\d+)$/.exec(target)?.[1] ?? Number.NaN))?.name || undefined;
+/** an entry's name, or a clickable's words */
+const nameOf = (t: Target | undefined): string | undefined => (t?.name || t?.text) ?? t?.name;
 
 /** A new snapshot of the tab, under its lease now; the last few are kept. */
 export function remember(tab: ModelTab, seen: Seen): Snapshot {
@@ -50,10 +57,14 @@ export function remember(tab: ModelTab, seen: Seen): Snapshot {
 }
 
 /** The outline of what was seen, cleaned, and what a snapshot keeps of it. */
-export async function outlined(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly doc: string }): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly clean: Clean; readonly seen: Seen }> {
+export async function outlined(tab: ModelTab, got: { readonly nodes: readonly AxNode[]; readonly dom?: DomSnapshot; readonly doc: string }, from?: string): Promise<{ readonly lines: readonly string[]; readonly left: number; readonly next?: number; readonly gone: boolean; readonly clean: Clean; readonly seen: Seen }> {
 	const clean = await cleanOf(tab);
-	const { lines, left, targets } = outlineOf(got.nodes, clean, (name, value) => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value));
-	return { lines, left, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets) } };
+	const secret = (name: string, value: string): boolean => secretField(name) || /^•+$/.test(value) || [...tab.record.secrets].some((s) => s.replace(/\s+/g, " ").trim() === value);
+	// read once for what is an entry on the whole page, then again with what can be clicked besides, from where it starts
+	const clickable = got.dom === undefined ? new Map<number, string>() : clickables(got.dom, outlineOf(got.nodes, clean, secret).entries);
+	const start = from === undefined ? undefined : Number(/^e(\d+)$/.exec(from)?.[1] ?? -1);
+	const { lines, left, next, gone, targets } = outlineOf(got.nodes, clean, secret, { ...(start !== undefined ? { from: start } : {}), clickable });
+	return { lines, left, ...(next !== undefined ? { next } : {}), gone, clean, seen: { doc: got.doc, lines, targets: await kinds(tab.page, targets), ...(from !== undefined && !gone ? { from } : {}) } };
 }
 
 const ask = <T>(page: WebContents, method: string, params?: object): Promise<T> => inTime(page.debugger.sendCommand(method, params) as Promise<T>);
@@ -83,23 +94,61 @@ export async function kinds(page: WebContents, targets: ReadonlyMap<number, Targ
 	return new Map([...targets].map(([id, t]) => [id, { ...t, kind: found.get(id) ?? "" }] as const));
 }
 
-/** In the page's own terms, of the target: where its centre is, and whether a person could use it there. */
-const STATE = `function () {
-	const r = this.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, s = getComputedStyle(this);
+/** run on the target: its first box with a size, else its first label's, else its box */
+export const FIRST_BOX = `([...this.getClientRects(), ...[...(this.labels ?? [])].flatMap((l) => [...l.getClientRects()])].find((b) => b.width > 0 && b.height > 0) ?? this.getBoundingClientRect())`;
+/** In the page's own terms, of the target: where its centre is (or the point `at`, "x y"), and whether a person could use it there. Its
+ *  centre is its first box's (a link over two lines); a control of no size is used on its label. A frame under the point is no hit. */
+const STATE = `function (at) {
+	const r = ${FIRST_BOX}, [x, y] = at ? at.split(" ").map(Number) : [r.left + r.width / 2, r.top + r.height / 2], s = getComputedStyle(this);
 	const root = this.getRootNode(), hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
-	const on = hit !== null && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some((l) => l === hit || l.contains(hit)));
+	// in a label, a link or a button is no part of the control: it would open "Terms" instead of ticking the box
+	const act = hit?.closest?.("a[href], button, [role=link], [role=button]"), labelled = (l) => (l === hit || l.contains(hit)) && !(act && act !== this && l.contains(act));
+	const on = hit !== null && hit.tagName !== "IFRAME" && (hit === this || this.contains(hit) || [...(this.labels ?? [])].some(labelled));
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
+/** whether the target itself has the focus, in its own document or shadow root: one that only holds the focused field has not */
+const FOCUSED_IN = `function () { return this.getRootNode().activeElement === this; }`;
+const CENTRE = `function () { this.scrollIntoView({ block: "center", inline: "center" }); }`;
+/** the last point a mouse event was sent at on each page, in its drawn pixels: a hover that pressed nothing goes back there */
+export const mouseAt = new WeakMap<WebContents, { readonly x: number; readonly y: number }>();
+/** The mouse back where it was before a hover that pressed nothing, or off the page, where it hovers nothing: what it showed leaves. */
+export async function mouseBack(page: WebContents, was: { readonly x: number; readonly y: number } | undefined): Promise<void> {
+	await Promise.resolve().then(() => page.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...(was ?? { x: -1, y: -1 }), button: "none" })).catch(() => undefined);
+	if (was === undefined) mouseAt.delete(page);
+	else mouseAt.set(page, was);
+}
+
+/** a target is still once its centre stands where it stood over the last two gaps, STILL_MS and then a shorter one: one gap alone
+ *  passes what bounces evenly (two reads a turn apart stand at the same place); it is waited for up to STILL_FOR_MS */
+const [STILL_MS, STILL_FOR_MS] = [100, 1_000];
+
+/** Where the target is once it stands still, and `moving` when it did not within STILL_FOR_MS; with `usable`, also until it is shown and
+ *  nothing covers it, for that long. Read from main, between two reads: a page in a tab behind others has no animation frames. */
+async function placed(page: WebContents, node: number, usable = false): Promise<(Where & { readonly moving: boolean }) | undefined> {
+	const end = Date.now() + STILL_FOR_MS;
+	const same = (a: Where | undefined, b: Where | undefined): boolean => a !== undefined && b !== undefined && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
+	for (let last: Where | undefined, before: Where | undefined, gap = 0; ; gap++) {
+		const now = await on<Where>(page, node, STATE);
+		const still = same(now, last) && same(last, before);
+		// at the limit, moving only where two reads differ: a slow page may give no third read in time
+		if (now === undefined || (still && (!usable || (now.shown && now.on))) || Date.now() >= end) return now && { ...now, moving: last !== undefined && !(same(now, last) && (before === undefined || same(last, before))) };
+		[before, last] = [last, now];
+		await pause(gap % 2 === 0 ? STILL_MS : STILL_MS * 0.7);
+	}
+}
 const SELECT = `function () { this.focus(); if (this.select) this.select(); else { const r = document.createRange(); r.selectNodeContents(this); getSelection().removeAllRanges(); getSelection().addRange(r); } }`;
 /** a native list's option, or a date's value: its popup or its parts take no typing from the debugger */
 /** the value is set through its prototype: a framework keeps its own setter on a field it controls, and would not hear the change */
 const SET = `function (v) { this.focus(); if (this.tagName === "SELECT") v = [...this.options].find((o) => o.label.trim() === v.trim() || o.value === v).value; Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), "value").set.call(this, v); for (const t of ["input", "change"]) this.dispatchEvent(new Event(t, { bubbles: true })); }`;
 const VALUE = `function () { return this.isContentEditable ? this.innerText : this.tagName === "SELECT" ? [this.selectedOptions[0]?.label ?? "", this.value] : this.value; }`;
 
+type Point = { readonly x: number; readonly y: number };
 type Where = { readonly x: number; readonly y: number; readonly shown: boolean; readonly off: boolean; readonly on: boolean; readonly tag: string; readonly type: string; readonly ro: boolean; readonly filled: string; readonly options: readonly (readonly [string, string, boolean?])[] };
 
 const stale = (why: string): BrowserReply => ({ text: `STALE_SNAPSHOT: ${why} Nothing was done. Look again, and act on the new snapshot.`, error: "refused" });
+/** after the pointer moved onto a target, the page's hover scripts ran: a refusal then says so, covered or gone from the pointer alike */
+const hoverMoved = (target: string): BrowserReply => ({ text: `NOT_ACTIONABLE: The pointer moved onto ${target} and the page changed under it. Nothing was pressed. Look again.`, error: "refused" });
 const notActionable = (why: string, quoted?: readonly string[]): BrowserReply => ({ text: `NOT_ACTIONABLE: ${why} Nothing was done.`, error: "refused", ...(quoted !== undefined ? { quoted } : {}) });
 
 /** How `type` puts text in: typed, or set (a native list, a date); or why it cannot. */
@@ -135,13 +184,13 @@ export function keyOf(written: string): { readonly key: string; readonly code: n
  * gets no more of it), then the page read again by `read`, which says instead why it may not be read, when it went to an address that
  * is not the conversation's.
  */
-export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: () => Promise<Seen | string>): Promise<BrowserReply> {
+export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" }>, sent: () => void, read: (from?: string) => Promise<(Seen & { readonly gone?: boolean }) | string>, judge?: (at?: string) => Promise<BrowserReply | undefined>): Promise<BrowserReply> {
 	const { page } = tab;
 	const snapshot = snapshots.get(tab.lease)?.all.find((s) => s.id === call.snapshot);
 	if (snapshot === undefined) return stale(`${call.snapshot} is not a snapshot of ${tab.id} that is kept.`);
 	if (snapshot.lease !== tab.lease.id) return stale(`The person had control of the page since ${snapshot.id}.`);
 	if ((await docOf(page)) !== snapshot.doc) return stale(`The page is another document than in ${snapshot.id}.`);
-	let where: Where | undefined;
+	let where: (Where & { readonly moving?: boolean }) | undefined;
 	let node: number | undefined;
 	if (call.target !== undefined) {
 		node = /^e(\d+)$/.exec(call.target)?.[1] !== undefined ? Number(call.target.slice(1)) : undefined;
@@ -149,12 +198,20 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 		if (was === undefined || node === undefined) return stale(`${call.target} is not an entry of ${snapshot.id} that can be acted on.`);
 		const now = await ask<{ nodes: { role?: { value?: unknown }; name?: { value?: unknown } }[] }>(page, "Accessibility.getPartialAXTree", { backendNodeId: node, fetchRelatives: false }).catch(() => ({ nodes: [] }));
 		const kind = await ask<{ node: DomNode }>(page, "DOM.describeNode", { backendNodeId: node }).then(({ node: n }) => kindOf(n), () => "");
-		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
+		// a clickable is known by its words: a list that reuses its rows by index puts other words in the same node
+		const wordsNow = (): Promise<string> => ask<DomSnapshot>(page, "DOMSnapshot.captureSnapshot", { computedStyles: [] }).then((d) => clickText(d, node!), () => "");
+		let words = was.text === undefined ? undefined : await wordsNow();
+		// hover words that leave with a short transition (stakes.ts moved the mouse back): waited for, as a target that moves is
+		for (const end = Date.now() + STILL_FOR_MS; words !== was.text && words !== "" && Date.now() < end; ) (await pause(STILL_MS), (words = await wordsNow()));
+		if (now.nodes[0] === undefined || text(now.nodes[0].role) !== was.role || text(now.nodes[0].name) !== was.name || words !== was.text || (was.kind !== "" && kind !== "" && kind !== was.kind)) return stale(`${call.target} is gone, or is no longer the ${was.role} it was in ${snapshot.id}.`);
 		await ask(page, "DOM.scrollIntoViewIfNeeded", { backendNodeId: node }).catch(() => undefined);
-		where = await on(page, node, STATE);
-		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown.`);
+		where = await placed(page, node);
+		// covered (a fixed header, a banner that fades) or not shown yet: once more, in the middle of the view
+		if (where !== undefined && !where.moving && (!where.shown || !where.on)) where = (await on(page, node, CENTRE), await placed(page, node, true));
+		if (where?.moving === true) return notActionable(`${call.target} is still moving after a second. Look again once it stands still.`);
+		if (where === undefined || !where.shown) return notActionable(`${call.target} is not shown. It may be in a menu or tab that is closed: open that first, then look again.`);
 		if (where.off) return notActionable(`${call.target} is disabled.`);
-		if (!where.on) return notActionable(`${call.target} is covered by something else at its centre.`);
+		if (!where.on) return notActionable(`${call.target} is covered by something else at its centre, also when scrolled to the middle. Close what covers it (a banner or a dialog) or scroll, then look again.`);
 	}
 	const route = call.act === "type" && where !== undefined ? routeOf(where) : undefined;
 	if (route !== undefined && route !== "typed" && route !== "set") return notActionable(`${call.target} ${route}.`);
@@ -171,15 +228,32 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	const key = call.key === undefined ? undefined : keyOf(call.key);
 	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key Kiso knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
+	// an outside page's step is judged where it lands, once the target stands there (stakes.ts); a click once the mouse is there, which
+	// may show what was hidden (a card's "Add to cart"), and the point is read again: nothing comes between that and the press
+	const hovering = call.act === "click" && node !== undefined && where !== undefined;
+	const barred = hovering ? undefined : await judge?.(where === undefined ? undefined : `${where.x} ${where.y}`);
+	if (barred !== undefined) return barred;
+	// what is under the point pressed must be the target, whatever the hover did to it (a lift, a growth); one that left the point is
+	// placed once more, at its new centre, and hovered and judged there: the point to go to next is the answer
+	const hovered = async (at: Point, first: boolean): Promise<BrowserReply | Point | undefined> => {
+		if ((await on<Where>(page, node!, STATE, `${at.x} ${at.y}`))?.on === true) return judge?.(`${at.x} ${at.y}`);
+		const again = first ? await placed(page, node!, true) : undefined;
+		return again !== undefined && !again.moving && again.shown && again.on ? { x: again.x, y: again.y } : hoverMoved(call.target!);
+	};
 	// from here the page is changed: a field that takes the focus runs the page's own scripts
 	sent();
-	const named = node === undefined ? undefined : snapshot.targets.get(node)?.name;
+	const named = node === undefined ? undefined : nameOf(snapshot.targets.get(node));
 	// what runs now is named on kiso's page by what main read, as its card was (live.ts)
 	if (call.call !== undefined) name(tab, { call: call.call, site: siteOf(from.url) ?? URL.parse(from.url)?.host ?? "", ...(named ? { name: named } : {}) }, true);
 	tab.point(where === undefined ? null : { x: where.x, y: where.y }, call.act, call.key, named?.slice(0, 40));
-	if (node !== undefined && (call.act === "type" || call.act === "press")) await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
+	if (node !== undefined && (call.act === "type" || call.act === "press")) {
+		await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
+		// a key or text goes to what has the focus: an element that cannot take it left it elsewhere, a field the act was not judged on
+		if (route !== "set" && (await on<boolean>(page, node, FOCUSED_IN).catch(() => false)) !== true) return notActionable(`${call.target} did not take the keyboard.`);
+	}
 	const since = Date.now();
-	await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined);
+	const refused = await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined, hovering ? hovered : undefined);
+	if (refused !== undefined) return refused;
 	await pause(SETTLE_MS);
 	// what a click fetched is read, not "Nothing changed" before it came; once it came, the page is given time to draw it
 	if (tab.record.waiting(since)) {
@@ -188,7 +262,9 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	}
 	await loaded(page, LOAD_MS);
 	const holds = call.act === "type" && node !== undefined ? await on<string | readonly string[]>(page, node, VALUE).catch(() => undefined) : undefined;
-	const seen = await read();
+	const got = await read(snapshot.from);
+	// where its outline started is gone: the new one is the page's top, which no diff with the old window would say
+	const [seen, gone] = typeof got === "string" ? [got, false] : [(({ gone: _, ...s }) => s)(got), got.gone === true];
 	const what = { click: "Clicked", type: secret ? `Typed ${[...call.text!].length} characters into` : route === "set" ? "Set" : "Typed into", press: `Pressed ${call.key} in`, scroll: `Scrolled ${call.by} pixels at`, back: "Went back, leaving" }[call.act];
 	const first = `${what} ${call.target ?? (call.act === "back" ? from.url : "the page")}${secret ? " (a secret field: what was typed is not shown)" : ""}.`;
 	const kept = holds === undefined || [holds].flat().some((h) => h.replace(/\s+/g, " ").trim() === call.text!.replace(/\s+/g, " ").trim());
@@ -206,7 +282,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 			...modified,
 			...(seen.doc !== snapshot.doc ? [`A new document: ${page.getURL()} "${lined(page.getTitle())}".`] : page.getURL() !== from.url || page.getTitle() !== from.title ? [`Now at ${page.getURL()} "${lined(page.getTitle())}".`] : []),
 			...(call.act === "scroll" ? [`The page stands at ${await (await apart(page))<number>("Math.round(scrollY)").catch(() => "?")} from its top.`] : []),
-			...(added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed.map(brief))] : ["Nothing changed in the outline."]),
+			...(gone ? [`${lined(cutTo(snapshot.from!, 40))} is no longer on the page: the outline starts at its top.`] : added.length + removed.length > 0 ? ["What changed in the outline:", ...list("+", added), ...list("-", removed.map(brief))] : ["Nothing changed in the outline."]),
 			`Snapshot ${next.id} of ${tab.id}.`,
 		].join("\n"),
 	};
@@ -222,10 +298,15 @@ export async function on<T>(page: WebContents, node: number, fn: string, arg?: s
 }
 
 /** The input, each part only while the model still has the page (`still`); a button or a key that went down always comes up. */
-async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>): Promise<void> {
+async function send(page: WebContents, action: Act, at: { x: number; y: number }, size: { readonly scale: number }, call: { readonly text?: string; readonly by?: number }, still: () => void, key?: NonNullable<ReturnType<typeof keyOf>>, set?: () => Promise<unknown>, hovered?: (at: Point, first: boolean) => Promise<BrowserReply | Point | undefined>): Promise<BrowserReply | undefined> {
 	// at the size the page is drawn now, read at each input: it may be moved between the windows in the middle of an action (live.ts)
-	const input = (method: string, params: object): Promise<unknown> => (page.isDestroyed() ? Promise.resolve() : page.debugger.sendCommand(method, "x" in params ? { ...params, x: at.x * size.scale, y: at.y * size.scale } : params));
-	const { x, y } = at;
+	const input = (method: string, params: { readonly [k: string]: unknown; readonly x?: number; readonly y?: number }): Promise<unknown> => {
+		if (page.isDestroyed()) return Promise.resolve();
+		const drawn = params.x !== undefined && params.y !== undefined ? { x: params.x * size.scale, y: params.y * size.scale } : undefined;
+		if (drawn !== undefined && method === "Input.dispatchMouseEvent") mouseAt.set(page, drawn);
+		return page.debugger.sendCommand(method, drawn !== undefined ? { ...params, ...drawn } : params);
+	};
+	let { x, y } = at;
 	const pair = async (down: () => Promise<unknown>, up: () => Promise<unknown>): Promise<void> => {
 		still();
 		try {
@@ -236,7 +317,15 @@ async function send(page: WebContents, action: Act, at: { x: number; y: number }
 	};
 	if (action === "click") {
 		still();
-		await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+		const was = mouseAt.get(page);
+		for (let first = true; ; first = false) {
+			await input("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" });
+			const next = await hovered?.({ x, y }, first);
+			if (next === undefined) break;
+			// refused after the hover: the page is left as it was seen, while it is still the model's
+			if ("text" in next) return (await Promise.resolve().then(still).then(() => mouseBack(page, was), () => undefined), next);
+			({ x, y } = next);
+		}
 		const mouse = (type: string) => () => input("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
 		await pair(mouse("mousePressed"), mouse("mouseReleased"));
 	} else if (action === "scroll") (still(), await input("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: call.by }));
