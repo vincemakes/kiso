@@ -180,13 +180,15 @@ export class Phones {
 		return { status: 200, body: { ok: true } };
 	}
 
-	/** A notice of the host's (approvals.ts), for the phones: with the decision it is about, while it still waits. A question no longer
-	 * waiting is not sent at all: answered between the poll and here (as a run restored by a restart can be), its notice would come
+	/** A notice of the host's (approvals.ts), for the phones: with the decision it is about, while it still waits. A question the look shows
+	 * no longer waiting is not sent at all: answered between the poll and here (as a run restored by a restart can be), its notice would come
 	 * after its own "answered" and stand on the lock screen asking what nobody asks. Never throws. */
 	async tell(notice: Notice, space: Space | undefined): Promise<void> {
-		const pending = notice.decisionId === undefined || space === undefined ? [] : await space.service.pendingApprovals(notice.sessionId).catch(() => []);
-		const approval = pending.find((p) => p.decisionId === notice.decisionId);
-		if (notice.kind === "approval" && approval === undefined) return;
+		// null: not known (no Work, or the look failed), and the notice goes as before, without its command; a missed question
+		// is worse than a late one
+		const pending = notice.decisionId === undefined || space === undefined ? null : await space.service.pendingApprovals(notice.sessionId).catch(() => null);
+		const approval = pending?.find((p) => p.decisionId === notice.decisionId);
+		if (notice.kind === "approval" && pending !== null && approval === undefined) return;
 		await this.send(notice, approval, space?.workspace ?? "").catch(() => undefined);
 	}
 

@@ -192,6 +192,22 @@ describe("the second review of the computer's side", () => {
 		await new Promise<void>((r) => relay.close(() => r()));
 		expect(requests).toBe(1);
 	});
+	it("a failed look at the questions, or no Work to look in, still sends the notice, without its command", async () => {
+		const got: { kind: string }[] = [];
+		const relay = createServer((req, res) => {
+			let body = "";
+			req.on("data", (d) => (body += d)).on("end", () => (got.push(JSON.parse(body)), res.end("{}")));
+		});
+		await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
+		const dir = home(), auth = new Auth(dir, 1, undefined), phones = new Phones(dir, auth, null, `http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
+		await pair(dir, auth, phones);
+		const failing = { key: "w1", workspace: "/w/garden", service: { pendingApprovals: async () => Promise.reject(new Error("read failed")) } };
+		const notice = { seq: 1, kind: "approval" as const, key: "w1", sessionId: "s1", decisionId: "d-2", tool: "shell", folder: "garden" };
+		await phones.tell(notice, failing as never);
+		await phones.tell({ ...notice, sessionId: "s2" }, undefined);
+		await new Promise<void>((r) => relay.close(() => r()));
+		expect(got.map((g) => g.kind)).toEqual(["approval", "approval"]);
+	});
 	it("with a relay named but no phone paired, nothing reaches the relay", async () => {
 		let requests = 0;
 		const relay = createServer((_req, res) => (requests++, res.end("{}")));
