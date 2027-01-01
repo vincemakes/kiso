@@ -1035,6 +1035,11 @@ KeyTap.create = { CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil) }
 let guarded = NSLock()   // a stop appends from its own thread
 KeyTap.enable = { _, on in guarded.lock(); enabled.append(on); guarded.unlock() }
 func en() -> [Bool] { guarded.lock(); defer { guarded.unlock() }; return enabled }
+func down(within s: Double) -> Double {   // seconds until the last enable is a disable; main held all the while
+	let start = Date()
+	while en().last != false && Date().timeIntervalSince(start) < s { Thread.sleep(forTimeInterval: 0.005) }
+	return Date().timeIntervalSince(start)
+}
 KeyTap.send = { _, pid in sent.append(pid) }
 KeyTap.front = { 41 }
 expect(KeyTap.on(7) && KeyTap.on(7) && !KeyTap.on(8) && en() == [true, false, true], "never shared: its own app's second opening takes the first down and has its own; another app's is refused")
@@ -1053,8 +1058,9 @@ expect(KeyTap.callback(proxy, .tapDisabledByUserInput, key, nil) != nil, "one di
 KeyTap.off(7)
 Thread.sleep(forTimeInterval: 0.15)
 expect(en().last == false && KeyTap.on(8), "down by its opening, off the answer's path: free for the next")
-Thread.sleep(forTimeInterval: 1.15)
-expect(en().last == false && KeyTap.on(9), "never up more than a second: the cap takes it down")
+Thread.sleep(forTimeInterval: 0.9)
+let capped = down(within: 1.1) + 0.9
+expect(capped > 0.95 && capped < 1.5 && KeyTap.on(9), "never up more than a second, with main held the whole time: the cap takes it down (\\(Int(capped * 1000)) ms)")
 KeyTap.off(9)
 Thread.sleep(forTimeInterval: 0.15)
 let firstTap = KeyTap.on(9)
@@ -1078,6 +1084,13 @@ expect(own && en().count == before, "an off() on another thread, a watch's or an
 KeyTap.off(9)
 Thread.sleep(forTimeInterval: 0.15)
 expect(en().last == false, "its own off() takes it down")
+let blocked = DispatchGroup()
+for _ in 0..<300 { DispatchQueue.global().async(group: blocked) { Thread.sleep(forTimeInterval: 2.5) } }   // the pool full of waits, as watches and closes block it
+let loaded = KeyTap.on(9)
+Thread.sleep(forTimeInterval: 0.9)
+let stillUp = en().last == true, late = down(within: 2) + 0.9
+expect(loaded && stillUp && late < 1.5, "with the global queue full of blocked work: still up at 0.9 s, down by the second all the same (\\(Int(late * 1000)) ms)")
+blocked.wait()
 let w0 = Date()
 expect(AX.reads(0.5, { Date().timeIntervalSince(w0) > 0.05 }) && AX.reads(0.5, { Date().timeIntervalSince(w0) > 0.35 }) && !AX.reads(0.5, { false }), "a menu's window 50 or 300 ms after it read is waited for; none in 0.5 s is none")
 _ = KeyTap.elsewhere()   // run, not judged: whether a panel holds the keyboard is the person's
@@ -1093,7 +1106,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 166 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 167 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");

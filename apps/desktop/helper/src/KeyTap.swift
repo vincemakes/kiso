@@ -11,9 +11,8 @@ enum KeyTap {
 	nonisolated(unsafe) private static var ending = false   // set by its owner's off(): every key let by, and never shared again
 	nonisolated(unsafe) static var taken = Date.distantPast   // the last key it took: any key after it may have reached the app
 	nonisolated(unsafe) static var passed = Date.distantPast   // the last key it let by while it stood
-	// made, enabled, sent and asked through these, so that a check runs every closure with no live tap over the person's typing
 	nonisolated(unsafe) static var create: () -> CFMachPort? = { CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue), callback: callback, userInfo: nil) }
-	nonisolated(unsafe) static var enable: (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) }
+	nonisolated(unsafe) static var enable: (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) }   // these four: a check runs every one with no live tap
 	nonisolated(unsafe) static var send: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
 	nonisolated(unsafe) static var front: () -> pid_t = { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
 	/// A panel (Spotlight, a launcher) holds the keyboard, its app neither in front nor `besides`, whose menu tracks. A failed read is none.
@@ -52,16 +51,17 @@ enum KeyTap {
 		lock.lock(); port = p; behind = pid; ending = false; generation += 1; let g = generation; lock.unlock()
 		Thread.current.threadDictionary[tag] = g   // its off() comes on this thread: an opening's defer, a watch's block
 		enable(p, true)
-		DispatchQueue.global().asyncAfter(deadline: .now() + 1) { stop(g) }   // never more than a second, whatever happens to the opening
+		Thread.detachNewThread { stop(g, after: 1) }   // a second at most, on a thread of its own: no pool our waits block, nor main
 		return true
 	}
 	/// Down by its opening, once its menu is closed; the answer does not wait for it. Only the tap this thread put up: never another's.
 	static func off(_ pid: pid_t) {
 		lock.lock(); let g = generation, mine = port != nil && behind == pid && Thread.current.threadDictionary[tag] as? Int == g; if mine { ending = true }; lock.unlock()
-		if mine { DispatchQueue.global().async { stop(g) } }
+		if mine { Thread.detachNewThread { stop(g) } }
 	}
 	/// Keys let by first, the port's queue answered, and only then gone: none is caught or dropped as it goes (the lab lost one there).
-	static func stop(_ g: Int) {
+	static func stop(_ g: Int, after: Double = 0) {
+		Thread.sleep(forTimeInterval: after)
 		turn.lock(); defer { turn.unlock() }
 		lock.lock()
 		guard generation == g, let p = port else { lock.unlock(); return }

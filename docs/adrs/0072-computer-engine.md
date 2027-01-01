@@ -185,7 +185,8 @@ can land in the app behind, as a menu choice or as text.
 **What it does.** Just before an opening's act (a right click, a pop-up, a pull-down, a page's `<select>`), the helper puts up a
 session-level key tap. Each key down and key up goes straight to the app that is in front at that key, read afresh for every key,
 and is not delivered to the menu. The tap comes down when the opening is done and its menu is closed, and never stays up more
-than 1 s. It goes with the helper's process if that ends. Taking it down lets every key by first, and waits for the keys already
+than 1 s: the second is kept, and the tap taken down, on a thread of its own, so neither a pool full of the helper's
+waiting work nor a held main thread can hold it (CI, 2027-01-01: on the default global queue it came late on a loaded runner). It goes with the helper's process if that ends. Taking it down lets every key by first, and waits for the keys already
 on their way, so that none is lost as it goes.
 
 A menu that comes late after a plain click, and that a watch closes once it has found it to be Kiso's, is held the same way
