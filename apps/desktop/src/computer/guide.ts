@@ -1,10 +1,10 @@
 import { BrowserWindow, nativeImage, screen, shell } from "electron";
 import { execFile } from "node:child_process";
-import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
+import { symlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { afterQuestion, arrival, arrive, cameBy, settledAt, asideWords, asking, asks, barOf, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
+import { afterQuestion, arrival, arrive, cameBy, settledAt, asideWords, asking, asks, barOf, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone, unlinkOurs } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer Use or when macOS asks again after an update. A card
@@ -70,7 +70,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	const guided = (req: Record<string, unknown> = {}): Promise<GuideState> => call({ call: "guide", ...req }) as Promise<GuideState>;
 	// the chooser behind + opens at Applications, so a link to the copy stands there while the guide runs. It is made only where
 	// nothing lies, and only a link to this copy is ever removed
-	const LINK = `/Applications/${NAME}.app`, unlink = (): void => void ((() => { try { return readlinkSync(LINK) === o.app; } catch { return false; } })() && unlinkSync(LINK));
+	const LINK = `/Applications/${NAME}.app`, unlink = (): void => void unlinkOurs(LINK, o.app);
 	unlink();
 	const known: Partial<Record<Step, string>> = {};
 	const end = async (out: Outcome): Promise<Outcome> => {

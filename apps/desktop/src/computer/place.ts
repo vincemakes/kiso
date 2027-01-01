@@ -1,4 +1,5 @@
 /** The permission guide's choices that need no window (ADR-0071): where its bar stands, where the logo points, the next step. */
+import { readlinkSync, unlinkSync } from "node:fs";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 type Reply = Record<string, unknown> & { ok?: boolean; error?: string };
@@ -184,3 +185,14 @@ export function arrive(a: Arrival, s: { window: boolean; down: boolean; page: bo
 export const cameBy = (before: readonly number[], now: readonly number[], warm: boolean): boolean => now.some((p) => !before.includes(p)) || (warm && before.length > 0 && now.some((p) => before.includes(p)));
 /** The title that names the guide's page in the Mac's language: one read a second after the page came, and only once it came. */
 export const settledAt = (a: Arrival, t: number): boolean => a.came !== null && t - a.came > 1_200;
+/** The + link in Applications removed, only when it is a link to this copy (`app`). One that cannot be removed is left: an
+ *  administrator's link, for a standard user, failed with EACCES and the throw failed every `computer` call. Nothing throws. */
+export function unlinkOurs(link: string, app: string): boolean {
+	try {
+		if (readlinkSync(link) !== app) return false;
+		unlinkSync(link);
+		return true;
+	} catch {
+		return false;
+	}
+}

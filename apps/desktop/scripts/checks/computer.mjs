@@ -217,7 +217,25 @@ test("the permission guide: the next step, and no drag, no logo, no bar: the ask
 	assert.doesNotMatch(guideJs + html, /ghost|startDrag|dragstart|id="bar"|id="way"/, "no bar, no see-through logo, no drag in the guide");
 	assert.ok(guideJs.includes('view("steps"') && guideJs.includes("cardPlace("), "the step card, placed beside System Settings");
 	// the + link stays until the real grant is seen: made where nothing lies, removed only when it is a link to this copy
-	assert.ok(guideJs.includes("readlinkSync(LINK) === o.app") && /symlinkSync\(o\.app, LINK\)/.test(guideJs) && guideJs.includes("/Applications/${NAME}.app"));
+	assert.ok(guideJs.includes("unlinkOurs(LINK, o.app)") && /symlinkSync\(o\.app, LINK\)/.test(guideJs) && guideJs.includes("/Applications/${NAME}.app"));
+});
+
+test("the + link that cannot be removed is left: a standard user's link made by an administrator threw EACCES, and every computer call failed", async () => {
+	const { unlinkOurs } = await import("../../dist/computer/place.js");
+	const dir = mkdtempSync(join(tmpdir(), "kiso-link-")), app = join(dir, "copy.app"), held = join(dir, "held"), link = join(held, "Kiso Computer Use.app");
+	mkdirSync(app); mkdirSync(held); symlinkSync(app, link);
+	chmodSync(held, 0o555);   // the link's folder not the user's to change: its removal fails with EACCES
+	try {
+		assert.doesNotThrow(() => unlinkOurs(link, app), "a removal that fails throws nothing");
+		assert.equal(unlinkOurs(link, app), false, "left, and said so");
+		assert.ok(lstatSync(link).isSymbolicLink(), "the link stands as it was");
+	} finally { chmodSync(held, 0o755); }
+	assert.equal(unlinkOurs(link, join(dir, "other.app")), false, "a link to another copy: never removed");
+	assert.ok(lstatSync(link).isSymbolicLink());
+	assert.equal(unlinkOurs(join(dir, "none.app"), app), false, "nothing there: nothing done");
+	assert.equal(unlinkOurs(link, app), true, "a link to this copy that can be removed: removed");
+	assert.equal(lstatSync(link, { throwIfNoEntry: false }), undefined);
+	rmSync(dir, { recursive: true, force: true });
 });
 
 test("the permission guide's steps follow the macOS version, in the words the owner approved for 27.3 (2026-12-31)", async () => {
