@@ -1084,12 +1084,13 @@ expect(own && en().count == before, "an off() on another thread, a watch's or an
 KeyTap.off(9)
 Thread.sleep(forTimeInterval: 0.15)
 expect(en().last == false, "its own off() takes it down")
-let blocked = DispatchGroup()
-for _ in 0..<300 { DispatchQueue.global().async(group: blocked) { Thread.sleep(forTimeInterval: 2.5) } }   // the pool full of waits, as watches and closes block it
+let blocked = DispatchGroup(), pool = DispatchSemaphore(value: 0)
+for _ in 0..<300 { DispatchQueue.global().async(group: blocked) { pool.wait() } }   // the pool full of waits, as watches and closes block it
 let loaded = KeyTap.on(9)
 Thread.sleep(forTimeInterval: 0.9)
 let stillUp = en().last == true, late = down(within: 2) + 0.9
 expect(loaded && stillUp && late < 1.5, "with the global queue full of blocked work: still up at 0.9 s, down by the second all the same (\\(Int(late * 1000)) ms)")
+for _ in 0..<300 { pool.signal() }
 blocked.wait()
 let w0 = Date()
 expect(AX.reads(0.5, { Date().timeIntervalSince(w0) > 0.05 }) && AX.reads(0.5, { Date().timeIntervalSince(w0) > 0.35 }) && !AX.reads(0.5, { false }), "a menu's window 50 or 300 ms after it read is waited for; none in 0.5 s is none")
