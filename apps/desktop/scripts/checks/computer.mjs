@@ -1057,8 +1057,8 @@ expect(KeyTap.callback(proxy, .keyDown, key, nil) != nil && KeyTap.callback(prox
 expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && en() == [true, false, true, true], "a tap macOS disabled for slowness is enabled again")
 expect(KeyTap.callback(proxy, .tapDisabledByUserInput, key, nil) != nil, "one disabled for the person's input sees no key: those after the last it took count as the person's")
 KeyTap.off(7)
-Thread.sleep(forTimeInterval: 0.15)
-expect(en().last == false && KeyTap.on(8), "down by its opening, off the answer's path: free for the next")
+let offDown = down(within: 0.9)
+expect(offDown < 0.9 && KeyTap.on(8), "down by its opening, before any cap, off the answer's path: free for the next (\\(Int(offDown * 1000)) ms)")
 Thread.sleep(forTimeInterval: 0.9)
 let capped = down(within: 1.1) + 0.9
 expect(capped > 0.95 && capped < 1.5 && KeyTap.on(9), "never up more than a second, with main held the whole time: the cap takes it down (\\(Int(capped * 1000)) ms)")
@@ -1083,8 +1083,8 @@ elsewhereOff.start()
 Thread.sleep(forTimeInterval: 0.15)
 expect(own && en().count == before, "an off() on another thread, a watch's or an opening's, leaves this one's tap up (review 8)")
 KeyTap.off(9)
-Thread.sleep(forTimeInterval: 0.15)
-expect(en().last == false, "its own off() takes it down")
+let ownDown = down(within: 0.9)
+expect(ownDown < 0.9, "its own off() takes it down, before any cap (\\(Int(ownDown * 1000)) ms)")
 let blocked = DispatchGroup(), pool = DispatchSemaphore(value: 0)
 for _ in 0..<300 { DispatchQueue.global().async(group: blocked) { pool.wait() } }   // the pool full of waits, as watches and closes block it
 let loaded = KeyTap.on(9)
@@ -1156,8 +1156,9 @@ expect(Scroll.target(0, view: view, way: .up, read: readPage) == 3975, "up: the 
 expect(Scroll.moved(CGPoint(x: 0, y: 100), CGPoint(x: 0, y: 100), "wheel_to_pid")["error"] as? String == "NO_EFFECT", "nothing moved is not scrolled")
 // judged by the reads and the deadline as a lower bound, not a tight clock: a loaded Desktop runner (PR 716, 4b1d10d2) stretched 0.3 s past 0.4
 var smoothReads = 0
-let smooth = Scroll.settled(CGPoint(x: 0, y: 100)) { smoothReads += 1; return smoothReads < 4 ? CGPoint(x: 0, y: 100) : CGPoint(x: 0, y: -300) }
-expect(Scroll.moved(CGPoint(x: 0, y: 100), smooth, "scroll_to_visible")["ok"] as? Bool == true && smoothReads == 4, "a page that scrolls smoothly, moving a few reads later: scrolled, not NO_EFFECT")
+let smoothStart = Date()   // the page moves 90 ms on, by the clock as a page does, not by how many reads a loaded runner fits in
+let smooth = Scroll.settled(CGPoint(x: 0, y: 100)) { smoothReads += 1; return Date().timeIntervalSince(smoothStart) < 0.09 ? CGPoint(x: 0, y: 100) : CGPoint(x: 0, y: -300) }
+expect(Scroll.moved(CGPoint(x: 0, y: 100), smooth, "scroll_to_visible")["ok"] as? Bool == true && smoothReads >= 2, "a page that scrolls smoothly, moving a few reads later: scrolled, not NO_EFFECT")
 let stillFrom = Date()
 expect(Scroll.settled(CGPoint(x: 0, y: 100)) { CGPoint(x: 0, y: 100) } == CGPoint(x: 0, y: 100) && Date().timeIntervalSince(stillFrom) >= 0.3 && Date().timeIntervalSince(stillFrom) < 5, "a page that never moves is read until about 300 ms, and no longer")
 var slowReads = 0
