@@ -1090,7 +1090,9 @@ func down(within s: Double) -> Double {   // seconds until the last enable is a 
 }
 KeyTap.send = { _, pid in sent.append(pid) }
 KeyTap.front = { 41 }
-expect(KeyTap.on(7) && KeyTap.on(7) && !KeyTap.on(8) && en() == [true, false, true], "never shared: its own app's second opening takes the first down and has its own; another app's is refused")
+expect(KeyTap.on(7) && KeyTap.on(7) && !KeyTap.on(8) && en() == [true, true], "never shared, and no gap: its own app's second opening (a watch's close) puts its own up while the first still takes keys; another app's is refused")
+Thread.sleep(forTimeInterval: 0.1)
+expect(en() == [true, true, false], "then the first goes down, off the caller's thread: a key between the two went into the menu (the lab, 2027-01-02)")
 let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!, proxy = OpaquePointer(bitPattern: 1)!
 key.setIntegerValueField(.eventSourceUnixProcessID, value: 4242)
 expect(KeyTap.callback(proxy, .keyDown, key, nil) == nil && sent == [41] && KeyTap.passed < t0 && KeyTap.taken > t0, "a letter is taken, sent to the app in front, and is no input of the person's here")
@@ -1101,7 +1103,7 @@ key.flags = []
 expect(KeyTap.callback(proxy, .keyUp, key, nil) == nil && sent == [41, 43], "the app in front is followed when it changes")
 key.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(getpid()))
 expect(KeyTap.callback(proxy, .keyDown, key, nil) != nil && KeyTap.callback(proxy, .flagsChanged, key, nil) != nil && sent.count == 2, "our own posts pass, and so does a flag")
-expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && en() == [true, false, true, true], "a tap macOS disabled for slowness is enabled again")
+expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && en() == [true, true, false, true], "a tap macOS disabled for slowness is enabled again")
 expect(KeyTap.callback(proxy, .tapDisabledByUserInput, key, nil) != nil, "one disabled for the person's input sees no key: those after the last it took count as the person's")
 KeyTap.off(7)
 let offDown = down(within: 0.9)
@@ -1115,11 +1117,11 @@ let firstTap = KeyTap.on(9)
 KeyTap.off(9)
 let again = KeyTap.on(9)
 Thread.sleep(forTimeInterval: 0.15)
-expect(firstTap && again && en().suffix(2) == [false, true], "off, then on at once: a new live tap, not the old one on its way out (its late stop takes nothing down)")
+expect(firstTap && again && en().suffix(2) == [true, false], "off, then on at once: a new live tap up first, then the old one on its way out goes (its late stop takes nothing down)")
 Thread.sleep(forTimeInterval: 0.8)
 let lateTap = KeyTap.on(9)
 Thread.sleep(forTimeInterval: 0.35)
-expect(lateTap && en().suffix(2) == [false, true], "an opening at the old tap's 0.95th second gets its own, and the old cap takes nothing down")
+expect(lateTap && en().suffix(2) == [true, false], "an opening at the old tap's 0.95th second gets its own up first, and the old cap takes nothing down")
 let count = en().count
 KeyTap.off(9)
 expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && en().count == count, "a timeout while it ends enables nothing again")
@@ -1155,7 +1157,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 167 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 168 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");

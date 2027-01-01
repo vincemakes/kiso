@@ -38,19 +38,16 @@ enum KeyTap {
 		return nil
 	}
 	/// Up for an opening in `pid`, before its act, on the main run loop; false where another app's opening holds one or macOS refuses it.
-	/// Never shared: one on its way out, or this app's own (an opening inside an opening), is taken down, and a new one has its own second.
+	/// Never shared: one on its way out, or this app's own (a watch's close), is replaced by one up first, with its own second (the lab, 2027-01-02).
 	static func on(_ pid: pid_t) -> Bool {
 		turn.lock(); defer { turn.unlock() }
-		lock.lock(); let held = port.map { _ in behind }, leaving = ending, old = generation; lock.unlock()
-		if let held {
-			guard held == pid || leaving else { return false }
-			stop(old)
-		}
-		guard let p = create() else { return false }
+		lock.lock(); let held = port.map { _ in behind }, leaving = ending, old = port; lock.unlock()
+		guard held == nil || held == pid || leaving, let p = create() else { return false }
 		CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, p, 0), .commonModes)
 		lock.lock(); port = p; behind = pid; ending = false; generation += 1; let g = generation; lock.unlock()
 		Thread.current.threadDictionary[tag] = g   // its off() comes on this thread: an opening's defer, a watch's block
 		enable(p, true)
+		if let old { Thread.detachNewThread { retire(old) } }   // it routes as the new one does until it is gone
 		Thread.detachNewThread { stop(g, after: 1) }   // a second at most, on a thread of its own: no pool our waits block, nor main
 		return true
 	}
@@ -59,7 +56,6 @@ enum KeyTap {
 		lock.lock(); let g = generation, mine = port != nil && behind == pid && Thread.current.threadDictionary[tag] as? Int == g; if mine { ending = true }; lock.unlock()
 		if mine { Thread.detachNewThread { stop(g) } }
 	}
-	/// Keys let by first, the port's queue answered, and only then gone: none is caught or dropped as it goes (the lab lost one there).
 	static func stop(_ g: Int, after: Double = 0) {
 		Thread.sleep(forTimeInterval: after)
 		turn.lock(); defer { turn.unlock() }
@@ -67,11 +63,15 @@ enum KeyTap {
 		guard generation == g, let p = port else { lock.unlock(); return }
 		ending = true   // the cap's too
 		lock.unlock()
+		retire(p)
+		lock.lock(); port = nil; generation += 1; lock.unlock()
+	}
+	/// Keys let by first, the port's queue answered, and only then gone: none is caught or dropped as it goes (the lab lost one there).
+	static func retire(_ p: CFMachPort) {
 		usleep(20_000)
 		enable(p, false)
 		usleep(20_000)
 		CFMachPortInvalidate(p)   // its source leaves the run loop with it
-		lock.lock(); port = nil; generation += 1; lock.unlock()
 	}
 	/// Seconds since the person's last input of `type` that may have reached the app: a key the tap took went to the app in front.
 	static func last(_ type: CGEventType) -> Double {

@@ -246,6 +246,18 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
 - **A known limit: a menu that comes more than a second after a plain click.** The app takes the keyboard as its menu starts,
   100 to 150 ms before the menu's window is listed, and no tap goes up before Kiso knows the menu is its own. Under a typist who
   never pauses: 3 of 10 tries, 5 letters lost and 2 landed. Nothing is built for it.
+- **A gap between two taps let the person's keys into a right click's menu (fixed, the lab, 2027-01-02).** Around a right click,
+  the watch that closes a late menu put up its own tap for the same app as the menu came. The old tap was taken down first, about
+  40 ms of letting keys by and then none, and only then the new one went up. Keys in that gap went into our menu: 3 of 4,000 on
+  the sitting copy and under the lab host, each at the menu's first moment, some answered ok. A Return or a Space there chose the
+  item under the person's pointer, whenever it stood where the menu opened (6 of 6, each answered `uncertain`). A letter only
+  moves the highlight. A lab tap at the HID level saw every lost key, and the session tap had let the first by as ending and never
+  seen the next. Now the new tap goes up before the old one goes, and the old one routes as the new one does until it is gone.
+  Under the lab host, with a typist of its own process and keys every 18 ms: 0 of 480 letters lost in 20 right clicks, 0 Returns
+  in the menu and nothing chosen in 20 with the pointer where it opens. The native pop-up and the `<select>` never had the gap:
+  0 keys in 40 openings.
+- **The cap is where the guard ends.** With the lab's close held back 1.3 s (an injected delay, not load), 72 of 2,000 keys went
+  into the menu, every one after the tap's first second while the menu still stood.
 - An opening's own menu is never left to the person because they typed: a key opens no menu, it only goes into ours, which is
   closed (the lab: one left open took 63 letters and their keys chose an item). A click of theirs in the app, or the app come to
   the front, still leaves it, until the mini shows whether that is ever right.
