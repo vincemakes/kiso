@@ -1,9 +1,10 @@
 import { BrowserWindow, nativeImage, screen, shell } from "electron";
+import { execFile } from "node:child_process";
 import { readlinkSync, symlinkSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Answer, HelperLink } from "./helper.js";
 import type { Rect } from "./place.js";
-import { afterQuestion, asideWords, asking, asks, barOf, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
+import { afterQuestion, arrival, arrive, cameBy, settledAt, asideWords, asking, asks, barOf, caller, cardPlace, cardWords, eraOf, follow, fresh, type GuideState, HOLD, left, light, litFrom, NAME, pageOf, type Permissions, questionOf, seenOf, type Settings, type Step, stepOf, stepsFor, questionDone } from "./place.js";
 
 /**
  * The permission guide (ADR-0071), on the model's first real use of Kiso Computer Use or when macOS asks again after an update. A card
@@ -25,12 +26,15 @@ export interface GuideOptions {
 	open?: (url: string) => Promise<unknown>;
 	/** Each state shown, for the proofs' pictures. */
 	shown?: (state: string, windows: Record<string, BrowserWindow>) => Promise<void>;
+	/** The pids of Settings' Privacy & Security extension now: the one sign, before any grant, that the page opened has come. */
+	extension?: () => Promise<number[]>;
 }
 
 const PANE: Record<Exclude<Step, "done">, string> = { accessibility: "Privacy_Accessibility", screenRecording: "Privacy_ScreenCapture" };
 const page = fileURLToPath(new URL("./guide.html", import.meta.url));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const STEPS = { width: 380, height: 420 };
+const extension = (): Promise<number[]> => new Promise((r) => execFile("/usr/bin/pgrep", ["-x", "-U", String(process.getuid?.()), "SecurityPrivacyExtension"], { timeout: 2_000 }, (_e, out) => r(String(out ?? "").split("\n").filter((l) => l !== "").map(Number))));
 
 function view(name: "card" | "steps", width: number, height: number): BrowserWindow {
 	const card = name === "card";
@@ -120,8 +124,13 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	const asked = new Set<Step>();
 	let last: Settings["window"] = null;
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
-		let opened = 0;
-		const open = (): Promise<unknown> => ((opened = Date.now()), (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`));
+		// opened is not arrived: the extension's pids before the first open, the sign read until the page came (place.ts `arrive`)
+		let prior: number[] = [], come = arrival(), read = 0;
+		const pids = o.extension ?? extension;
+		const open = async (again = false): Promise<unknown> => {
+			if (!again) (prior = await pids(), (come = arrival()));
+			return (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
+		};
 		// the one ask of this permission, before the page opens, as the page may read its list only then (ADR-0071 §3a)
 		const kind = asked.has(step) ? null : asks(step, era);
 		if (kind !== null) (asked.add(step), await guided({ ask: step }));
@@ -157,13 +166,19 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 				await open();
 				watch = fresh();
 			}
+			if (come.came === null && Date.now() - read >= 300) {
+				read = Date.now();
+				let again: boolean;
+				[come, again] = arrive(come, { window: s.window != null, down: s.down === true, page: cameBy(prior, await pids()) }, read);
+				if (again) await open(true);
+			}
 			if (said !== "here" || s.window == null) {
 				await sleep(100);
 				continue;
 			}
 			const g = await guided();
-			// a title seen a second after the guide opened the page is that page's, in the Mac's language; until then none is known
-			const settled = Date.now() - opened > 1_200;
+			// a title seen a second after the page came is that page's, in the Mac's language; until then none is known
+			const settled = settledAt(come, Date.now());
 			if (settled && typeof g.page === "string" && g.page !== "" && known[step] === undefined) known[step] = g.page;
 			const where = settled ? pageOf(g.page, known) : null, aside = where !== null && where !== step ? asideWords("away", stepsFor(step, era).page, String(g.page ?? "")) : null;
 			// the lit step from what stands over the page; one going back may be the grant itself, so that is read first

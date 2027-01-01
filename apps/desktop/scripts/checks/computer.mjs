@@ -69,6 +69,32 @@ test("after macOS's question the guide waits for it to come and go, then opens t
 	assert.ok(guideJs.indexOf('said === "none" ? questionDone') < guideJs.indexOf("await open();"), "then the page is opened, whatever was answered");
 });
 
+test("opened is not arrived: a cold start that lost the address (his visit of 2027-01-01) is opened again, twice at most, never once the page came", async () => {
+	const { arrival, arrive, cameBy, settledAt, AGAIN, AGAIN_MS } = await import("../../dist/computer/place.js");
+	assert.deepEqual([AGAIN, AGAIN_MS], [2, 2_500]);
+	// one read every 300 ms from the open: whether Settings' window stands, a press, the sign; the times it was opened again
+	const run = (frames) => {
+		let a = arrival(), t = 0, again;
+		const at = [];
+		for (const [f, n = 1] of frames) for (let i = 0; i < n; i++, t += 300) ([a, again] = arrive(a, f, t), again && at.push(t));
+		return { at, came: a.came };
+	};
+	const none = { window: false, down: false, page: false }, general = { window: true, down: false, page: false }, page = { window: true, down: false, page: true };
+	assert.deepEqual(run([[none, 4], [general, 30]]), { at: [3_900, 6_600], came: null }, "on General, no sign: opened again 2.5 s after the window came, and again, then never");
+	assert.deepEqual(run([[none, 4], [general, 10], [page, 5], [general, 30]]), { at: [3_900], came: 4_200 }, "the page came after the first again: nothing more, even once the sign is gone");
+	assert.deepEqual(run([[none, 3], [page, 1], [general, 30]]), { at: [], came: 900 }, "came at once: never opened again, whatever shows after");
+	assert.deepEqual(run([[general, 3], [{ ...general, down: true }], [general, 30]]), { at: [], came: null }, "the person pressed before it came: he may have gone elsewhere, never turned back");
+	assert.deepEqual(run([[none, 60]]), { at: [], came: null }, "no window at all: nothing opened again (the closed case is the guide's own)");
+	// the sign: the extension started since the open; running already before it, Settings was warm
+	assert.deepEqual([cameBy([], []), cameBy([], [10837]), cameBy([500], [500]), cameBy([500], []), cameBy([], [0].slice(1))], [false, true, true, false, false]);
+	// a title learned only a second after the page came: General at 1.3 s after the open, with no sign, is not learned
+	assert.equal(settledAt(arrival(), 1_300), false, "opened 1.3 s ago, not come: no title is the page's");
+	assert.deepEqual([settledAt({ ...arrival(), came: 4_200 }, 5_000), settledAt({ ...arrival(), came: 4_200 }, 5_500)], [false, true]);
+	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
+	assert.ok(guideJs.includes("settledAt(come, Date.now())") && !/opened/.test(guideJs.replace(/\/\/.*$/gm, "")), "the guide learns a title from the arrival, never from the open");
+	assert.match(guideJs, /\[come, again\] = arrive\(come, \{ window: s\.window != null, down: s\.down === true, page: cameBy\(prior, await pids\(\)\) \}, read\);\s*if \(again\)\s*await open\(true\);/, "an again opens the same address, the pids before kept");
+});
+
 test("the guide's helper ended half way (macOS's Quit & Reopen) is connected again, and the guide ends done with the grant seen", async () => {
 	const { caller, stepOf } = await import("../../dist/computer/place.js");
 	const asked = [];

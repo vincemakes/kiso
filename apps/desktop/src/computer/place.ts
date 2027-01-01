@@ -165,3 +165,21 @@ export const barOf = (step: Exclude<Step, "done">, part: number, p: Permissions)
 export const HOLD = 1_000;
 /** macOS asks: its question, or a sheet over Settings' page (Touch ID, a warning, Quit & Reopen). Nothing seen yet: no sheet. */
 export const asking = (s: Settings, base: number): boolean => questionOf(s) !== null || seenOf(s).windows > base;
+/** Whether the page the guide opened has come: System Settings is told only an address, and a cold start may lose it and stay on
+ *  General (his visit of 2027-01-01). Before Accessibility no title can be read, so the sign is the page's extension running, started
+ *  since the open (or running before it: Settings warm). With no sign 2.5 s after the window came, the address is opened again, twice
+ *  at most; never once the page came, nor once the person pressed anything himself, as he may have gone to another page. */
+export type Arrival = { came: number | null; touched: boolean; since: number | null; again: number };
+export const arrival = (): Arrival => ({ came: null, touched: false, since: null, again: 0 });
+export const AGAIN = 2, AGAIN_MS = 2_500;
+export function arrive(a: Arrival, s: { window: boolean; down: boolean; page: boolean }, t: number): [Arrival, boolean] {
+	if (a.came !== null) return [a, false];
+	if (s.page) return [{ ...a, came: t }, false];
+	const n = { ...a, touched: a.touched || s.down, since: s.window ? (a.since ?? t) : null };
+	if (n.touched || n.since === null || n.again >= AGAIN || t - n.since < AGAIN_MS) return [n, false];
+	return [{ ...n, since: t, again: n.again + 1 }, true];
+}
+/** The sign itself, from the extension's processes before the open and now. */
+export const cameBy = (before: readonly number[], now: readonly number[]): boolean => now.some((p) => !before.includes(p)) || (before.length > 0 && now.length > 0);
+/** The title that names the guide's page in the Mac's language: one read a second after the page came, and only once it came. */
+export const settledAt = (a: Arrival, t: number): boolean => a.came !== null && t - a.came > 1_200;
