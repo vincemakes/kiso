@@ -16,7 +16,7 @@ export const OFFERS: Offers = { right: true, double: true, point: true, drag: tr
 /** The tool's words and schema for what is offered. */
 export function words(o: Offers = OFFERS): { readonly description: string; readonly parameters: object } {
 	// the owner's words for E3, 2026-12-29, with the leader's correction (a point is in the picture); each clause only when offered
-	// with both, one clause says `item` for the two (the owner's words of 2027-01-01, pending): the right click's and a pop-up's
+	// with both, one clause says `item` for the two (the owner's words of 2027-01-01): the right click's and a pop-up's
 	const both = o.right && o.item === true;
 	const first = [o.right ? `\`button: "right"\`${both ? "" : " (then `item`, a name from the menu it read)"}` : "", o.double ? "`count: 2`" : ""].filter((w) => w !== "").join(" or ");
 	const more = `${first}${o.point ? `${first !== "" ? ", or" : ""}, for a control the outline lacks, a point \`x\`, \`y\` in the picture of the last look` : ""}${o.item === true ? `, or, ${both ? "with a right click or " : ""}on a control that opens a menu, \`item\`, a name from ${both ? "that" : "its"} menu` : ""}`;

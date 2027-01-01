@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BUDGET = 7000;
-const HELPER_BUDGET = 3600; // the owner, 2027-01-01 (was 3,500): the fresh review's shoulds, and room kept for the right click
+const HELPER_BUDGET = 3800; // the owner, 2027-01-01 (was 3,600): the key tap during an opening, and the sixth reading's fixes
 const FILE_CAP = 400;
 const OWN = ["@vincemakes/kiso-web/dist/main/env.js", "@vincemakes/kiso-secrets"];
 const root = fileURLToPath(new URL("../../..", import.meta.url));

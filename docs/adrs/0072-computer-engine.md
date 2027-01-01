@@ -176,6 +176,46 @@ which element has focus; nothing changed is `UNCERTAIN` (`nothing_changed`), nev
   on one (rows: an AppKit, a SwiftUI and an Electron test app, Numbers and Preview, at least 20 posted events each, with another
   app in front); whether Accessibility answers inside a context menu's tracking, and how long `AXShowMenu` holds.
 
+## 2b. The person's keys while our menu is open (`KeyTap.swift`)
+
+The owner decided on 2027-01-01 that while a menu Kiso asked for may be open, the person's keys go to the app they are typing in,
+not into that menu. A menu takes the keyboard while it is open, so without this a letter typed into another app can be lost, or
+can land in the app behind, as a menu choice or as text.
+
+**What it does.** Just before an opening's act (a right click, a pop-up, a pull-down, a page's `<select>`), the helper puts up a
+session-level key tap. Each key down and key up goes straight to the app that is in front at that key, read afresh for every key,
+and is not delivered to the menu. The tap comes down when the opening is done and its menu is closed, and never stays up more
+than 1 s. It goes with the helper's process if that ends. Taking it down lets every key by first, and waits for the keys already
+on their way, so that none is lost as it goes.
+
+**What it does not do.** Nothing of a key is kept, written, logged or put in an answer. The tap keeps one time: that of the last
+key it let by. It lets by, untouched: our own events; every key with Command or Control held (Cmd-C, Cmd-Tab and Cmd-Space work
+as always); the modifier and lock keys themselves; every key when the menu's own app, or no app, is in front. It never takes a
+click, a scroll or a volume key. No opening starts while a secure field (a password) is in front: macOS gives a tap no keys
+then, so it could not keep them from the menu.
+
+**What it changes in the answers.** An answer after an opening is uncertain (`person_active`) when the person pressed a key
+since the act that may have reached the app: one the tap let by, or one after it came down. A key the tap sent to the app in
+front is not one. A click in the app still is. Before the opening, 0.5 s without input is asked, as for every other event; where
+macOS refuses the tap, 2 s, as before it.
+
+**Permission.** An active tap needs Accessibility, which the helper already has (Apple, WWDC19 701); Input Monitoring is for a
+tap that only listens. Where the tap cannot be made, the opening falls back to the 2 s of quiet.
+
+**Measured on the mini (2027-01-01, the lab's engine with the same tap; kiso-doc computer-compare, steps 14 to 17).**
+- Without the tap: 5 letters landed and 3 were lost in 14 openings (step 14); 3 landed and 3 were lost in 112 (step 16); under a
+  typist who never pauses, 45 of 500 lost, 12 changes in the app behind and 1 wrong item in 85 openings.
+- With the tap: 1 letter lost in 554, typed about 3 ms after its call answered as the tap came down (that act answered
+  uncertain); the way down above was written for it. Otherwise 0 lost and 0 landed: 500 of 500 under the hard typist, twice
+  (pop-up and Numbers); 1,422 of 1,422 and 554 of 554 under a person-like one; 362 of 362 at 0.5 s of quiet.
+- A secure field in front: not clean with the tap (250 typed, 232 received, one change behind), so no opening starts then.
+- With a Chinese input method (Pinyin), the keys the tap sends go through it as typed ones do: 52 of 52 raw letters in order,
+  no digit left, no composition left open; without the tap, 49 of 52 and 2 wrong items.
+- The helper killed while the tap was up: gone 27 to 37 ms later in 6 of 6, no key lost, no menu left.
+- While the menu's answer counted every key as the person's, a third to a half of the openings answered uncertain (29 of 84, 47
+  of 101) though the tap had kept those keys from the menu; so a key it takes is not counted.
+- Still to read on the mini: this build's tap, live (the checks here only ever run it on stubs, never over the person's typing).
+
 ## 3. Proofs
 
 - **`scripts/checks/computer.mjs`** compiles the engine's files with a test program of their own, with no permission and no window:

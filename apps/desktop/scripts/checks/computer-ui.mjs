@@ -22,6 +22,7 @@ test("who holds a page is the helper's alone, across runs: marks back at the nex
 		const sources = readdirSync(helper).filter((f) => f.endsWith(".swift") && f !== "main.swift").map((f) => join(helper, f));
 		writeFileSync(join(dir, "main.swift"), String.raw`import AppKit
 func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what) }
+KeyTap.create = { nil }   // no check makes a live tap over the person's typing (ADR-0072)
 Overlay.draws = false
 // calls come on another thread, as the helper answers them; the main queue runs, so nothing waits forever
 Thread.detachNewThread {

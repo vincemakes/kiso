@@ -362,6 +362,7 @@ import CoreText
 import Foundation
 var failed = 0
 func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what); if !ok { failed += 1 } }
+KeyTap.create = { nil }   // no check makes a live tap over the person's typing: a probe's own stub, or none (ADR-0072)
 `;
 
 test("asking whether macOS allows an app never waits on one that does not answer; an answer is written whole", () => {
@@ -1015,6 +1016,45 @@ let holder = ContextMenu.asked(getpid(), conversation: "k"); ContextMenu.opened[
 expect(ContextMenu.opened[getpid()] != nil, "but not while an act holds the app: that menu is the act's")
 _ = ContextMenu.close(getpid(), holder); _ = ContextMenu.asked(-9, conversation: "o")
 expect(ContextMenu.opened[-9] == nil && ContextMenu.cancel(-9), "an act's ask drops it as it registers")
+// the key tap (ADR-0072): its pure parts, then every closure of it on stubs, with no live tap over the person's typing
+func to(own: Bool = false, _ flags: CGEventFlags = [], key: Int64 = 0, front: pid_t = 41, ending: Bool = false) -> pid_t? { KeyTap.route(own: own, flags: flags, key: key, front: front, behind: 7, ending: ending) }
+expect(to() == 41, "a letter goes to the app in front, not into the menu")
+expect([to(own: true), to(.maskCommand), to(.maskControl), to(key: 57), to(key: 56), to(front: 7), to(front: 0), to(ending: true)].allSatisfy { $0 == nil }, "let by: ours, a Cmd or Ctrl chord, a lock or modifier key, the menu's own app in front or none, and as the tap ends")
+let t0 = Date(), s0 = t0.addingTimeInterval(-1), u0 = t0.addingTimeInterval(-2)
+expect(KeyTap.keyed(hid: 0.1, now: t0, since: s0, up: nil, down: nil, passed: .distantPast) == 0.1, "asked with no tap: the keyboard's own clock, as before")
+expect(KeyTap.keyed(hid: 0.1, now: t0, since: s0, up: u0, down: nil, passed: .distantPast) > 1e9 && KeyTap.keyed(hid: 0.1, now: t0, since: s0, up: u0, down: nil, passed: t0.addingTimeInterval(-0.3)) < 0.31, "under the tap a key it took is none; one it let by is the person's")
+expect(KeyTap.keyed(hid: 0.1, now: t0, since: s0, up: u0, down: t0.addingTimeInterval(-0.5), passed: .distantPast) == 0.1 && KeyTap.keyed(hid: 0.7, now: t0, since: s0, up: u0, down: t0.addingTimeInterval(-0.5), passed: .distantPast) > 1e9, "a key after it came down is the person's; one inside it, taken, is not")
+expect(ContextMenu.after(["ok": true], since: s0, sent: true, last: { $0 == .keyDown ? KeyTap.keyed(hid: 0.1, now: Date(), since: s0, up: u0, down: nil, passed: .distantPast) : 9 })["why"] == nil, "after() with only keys the tap took: as answered (the lab: 29 of 84 uncertain when they counted)")
+nonisolated(unsafe) var sent: [pid_t] = []
+nonisolated(unsafe) var enabled: [Bool] = []
+expect(!KeyTap.on(7) && KeyTap.up == nil && ContextMenu.ready(-9).map { $0["why"] as? String == "person_active" } ?? true, "a tap macOS refuses: not up, and the guard falls back to 2 s of quiet")
+KeyTap.create = { CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil) }
+KeyTap.enable = { _, on in enabled.append(on) }
+KeyTap.send = { _, pid in sent.append(pid) }
+KeyTap.front = { 41 }
+expect(KeyTap.on(7) && KeyTap.on(7) && !KeyTap.on(8) && enabled == [true], "up once for its app, shared within it, refused to another app's opening")
+let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!, proxy = OpaquePointer(bitPattern: 1)!
+key.setIntegerValueField(.eventSourceUnixProcessID, value: 4242)
+expect(KeyTap.callback(proxy, .keyDown, key, nil) == nil && sent == [41] && KeyTap.passed < t0, "a letter is taken, sent to the app in front, and is no input of the person's here")
+key.flags = .maskCommand
+expect(KeyTap.callback(proxy, .keyDown, key, nil) != nil && sent == [41] && KeyTap.passed > t0, "a chord is let by untouched, and is the person's")
+KeyTap.front = { 43 }
+key.flags = []
+expect(KeyTap.callback(proxy, .keyUp, key, nil) == nil && sent == [41, 43], "the app in front is followed when it changes")
+key.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(getpid()))
+expect(KeyTap.callback(proxy, .keyDown, key, nil) != nil && KeyTap.callback(proxy, .flagsChanged, key, nil) != nil && sent.count == 2, "our own posts pass, and so does a flag")
+expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && enabled == [true, true], "a tap macOS disabled for slowness is enabled again")
+expect(KeyTap.callback(proxy, .tapDisabledByUserInput, key, nil) != nil && KeyTap.down != nil, "one disabled for the person's input sees no key: after() reads the keyboard's clock from then")
+KeyTap.off(7)
+Thread.sleep(forTimeInterval: 0.15)
+expect(enabled.last == false && KeyTap.down != nil && KeyTap.on(8), "down by its opening, off the answer's path: free for the next")
+Thread.sleep(forTimeInterval: 1.15)
+expect(KeyTap.down! > KeyTap.up! && KeyTap.on(9), "never up more than a second: the cap takes it down")
+KeyTap.off(9)
+Thread.sleep(forTimeInterval: 0.15)
+_ = KeyTap.secure()   // run, not judged: whether a field in front is secure is the person's
+expect(KeyTap.last(since: t0)(.keyDown) >= 0 && !ContextMenu.acted(since: Date().addingTimeInterval(1)), "the clock acted() reads by default")
+KeyTap.create = { nil }
 ContextMenu.watch(getpid(), ContextMenu.Ask(conversation: "h", before: [], front: false, since: Date()), within: 0.2, heard: ContextMenu.observe(getpid(), CFRunLoopGetMain()), gate: Gate())
 Thread.sleep(forTimeInterval: 0.5)
 expect(ContextMenu.taken(getpid(), conversation: "h") == nil && ContextMenu.cancel(getpid()), "a watch where nothing was sent and no menu came: nothing noted, nothing held")
@@ -1022,7 +1062,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 139 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 156 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1153,7 +1193,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.equal((calls.match(/ContextMenu\.around\(/g) ?? []).length, 6, "every act but the menu path goes through the menu rule: set, type, press, scroll, click and Point's");
 	assert.match(calls, /Act\.menu\([^\n]*conversation: page\.conversation\)/, "the menu path is registered under its conversation");
 	const menus = readFileSync(join(helper, "Menu.swift"), "utf8"), acts = readFileSync(join(helper, "Act.swift"), "utf8");
-	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)\n\t\tlet o = observe/, "the one call: refused while the person types, quiet for 2 s, then registered");
+	assert.match(menus, /if let no = ready\(pid\) \{ return no \}\n\t\tdefer \{ KeyTap\.off\(pid\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)\n\t\tlet o = observe/, "the one call: the shared guard, the tap down by its owner, then registered");
+	assert.match(menus, /if KeyTap\.secure\(\) \|\| Point\.personActive\(\) \|\| !KeyTap\.on\(pid\) && Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}/, "the guard: no secure input, 0.5 s of quiet, the key tap up, else 2 s of quiet as before (the owner, 2027-01-01)");
 	// the lab, 2027-01-01 (step 11): the right click by events, no key borrowed, the item pressed as soon as it is read, the menu standing
 	assert.doesNotMatch(menus, /static func show\(/, "no AXShowMenu: the right click goes as the lab ran it");
 	assert.doesNotMatch(point, /noMenus|proof\.contains\("menu"\)/, "the right click on: no proof flag for menus");
@@ -1217,13 +1258,13 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /if let item = req\["item"\] as\? String, let kept = page\.kept\.first\(where: \{ CFEqual\(\$0\.control, held\.element\) \}\) \{\n\t\t\tif let f = Act\.ready\(held, page\.window\) \{ return f \}\n[^\n]*\n[^\n]*\n\t\t\tif held\.fields\.enabled, hits\.count == 1 \{ return press\(hits\[0\], item: item, route: "kept_item", gate: gate\) \}\n\t\t\tkeep\(id, held\.element, nil\)/, "a later choice: the kept element, no menu opened; stale, the kept ones dropped and it is opened again under the check");
 	assert.match(menus, /if web\(held\.element\) \{\n[^\n]*\n\t\t\tif req\["item"\] != nil \|\| page\.kept\.contains\(where: \{ CFEqual\(\$0\.control, held\.element\) \}\) \{ return Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "result": "not_sent"\]\) \}\n\t\t\treturn select\(page\.pid, held\.element, conversation: page\.conversation, gate: gate, found: \{ keep\(id, held\.element, \[\]\) \}, act\)/, "a pop-up in a web page: an item, or a <select> found before, refused unsent; else the window tells (S7)");
 	const select = menus.slice(menus.indexOf("static func select("), menus.indexOf("/// The second opening's answer"));
-	assert.match(select, /if let open = busy\(pid\) \{ return open \}\n\t\tif Point\.personActive\(quiet: 2\)[^\n]*\n\t\tlet ask = asked\(pid, conversation: conversation, control: control\), out = act\(\)/, "the same check: no menu standing, 2 s of quiet, registered");
+	assert.match(select, /if let no = ready\(pid\) \{ return no \}\n\t\tdefer \{ KeyTap\.off\(pid\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: control\), out = act\(\)/, "the same guard and tap, registered");
 	assert.match(select, /guard gate\.sent, AX\.reads\(0\.3, \{ standsOpen\(pid, before: ask\.before\) \}\) else \{\n\t\t\tclose\(pid, ask\)\n[^\n]*watch\(pid, ask, within: 2, unread: true\)[^\n]*\n\t\t\treturn after\(out, since: ask\.since, sent: gate\.sent\)/, "no window within a moment: the page's own menu, the act's answer; one that comes late is closed");
 	assert.match(select, /found\(\)\n\t\tif standsOpen\(pid, before: ask\.before\) \{ _ = AXUIElementPerformAction\(control, kAXPressAction as CFString\) \}\n\t\t_ = AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \}\n\t\tlet closed = close\(pid, ask\)\n\t\treturn after\(Act\.fail\("NO_ROUTE"/, "a <select>: remembered, pressed again only while its window stands, Escape only after, refused with nothing chosen");
 	assert.match(select, /return after\(out, since: ask\.since, sent: gate\.sent\)/, "a page's own menu: the act's answer through after()");
 	assert.match(select, /return after\(Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "menu_closed": closed\]\), since: ask\.since, sent: true\)/, "a <select> closed again: through after()");
 	assert.match(menus, /isMenu\(got\), AX\.get\(got, kAXRoleAttribute\)\.1 == \.success, standsOpen\(pid\) \{ return got \}/, "a notification's element counts only while a menu window stands (S1)");
-	assert.match(menus, /if Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)/, "an opening asks for 2 s without input");
+	assert.match(menus, /static func ready\(_ pid: pid_t\) -> \[String: Any\]\? \{\n\t\tif let open = busy\(pid\) \{ return open \}/, "an opening asks that no menu stands first");
 	assert.match(calls, /ContextMenu\.keep = \{ \[weak self\] p, control, items in/, "kept on the page: gone with it, however it goes");
 	assert.match(calls, /var kept: \[\(control: AXUIElement, items: \[AXUIElement\]\)\] = \[\]/, "the page's kept items");
 	assert.match(menus, /static func escape\(_ pid: pid_t, before: Set<Int> = \[\]\)/, "an Escape only while a menu stands that did not stand before");

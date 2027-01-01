@@ -119,12 +119,14 @@ enum ContextMenu {
 		return top?[kCGWindowOwnerPID as String] as? Int32 == pid
 	}
 	/// The person pressed a key or a button since then.
-	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown], last: (CGEventType) -> Double = { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }) -> Bool {
-		types.contains { last($0) < Date().timeIntervalSince(since) }
+	/// A key the key tap took is not one: it went to the app in front (ADR-0072).
+	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown], last: ((CGEventType) -> Double)? = nil) -> Bool {
+		let last = last ?? KeyTap.last(since: since)
+		return types.contains { last($0) < Date().timeIntervalSince(since) }
 	}
 	/// After the closing: the person's key or button since the ask may have gone where the menu was (the lab: a letter landed in a
 	/// Numbers cell as the menu closed), so an answer that was sent never reads as plain done, nor as nothing chosen.
-	static func after(_ out: [String: Any], since: Date, sent: Bool, last: (CGEventType) -> Double = { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }) -> [String: Any] {
+	static func after(_ out: [String: Any], since: Date, sent: Bool, last: ((CGEventType) -> Double)? = nil) -> [String: Any] {
 		guard sent, out["result"] as? String != "uncertain", acted(since: since, last: last) else { return out }
 		return out.merging(["ok": false, "error": "UNCERTAIN", "result": "uncertain", "why": "person_active"]) { $1 }
 	}
@@ -182,8 +184,8 @@ enum ContextMenu {
 	/// One call where a menu is expected: refused while the person types, as events are, or while a menu stands; registered, so that a
 	/// stop, a take over, sleep or a deadline closes it; then `item` pressed or the items read, and closed. No menu came: the act's answer.
 	static func opening(_ pid: pid_t, conversation: String, item: String?, right: Bool = true, stand: Bool = true, gate: Gate, from: AXUIElement? = nil, keep: (([AXUIElement]) -> Void)? = nil, _ act: () -> [String: Any]) -> [String: Any] {
-		if let open = busy(pid) { return open }
-		if Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		if let no = ready(pid) { return no }
+		defer { KeyTap.off(pid) }
 		let ask = asked(pid, conversation: conversation, control: from)
 		let o = observe(pid); defer { unobserve(o, pid) }
 		let since = Date(), out = act(), ok = out["ok"] as? Bool == true
@@ -199,8 +201,8 @@ enum ContextMenu {
 	/// stands. A window is a <select>'s: pressed once more while it stands (it opens again otherwise), which closes it where a cancel
 	/// cannot, Escape only after that; refused, with nothing chosen, and remembered with the page.
 	static func select(_ pid: pid_t, _ control: AXUIElement, conversation: String, gate: Gate, found: () -> Void, _ act: () -> [String: Any]) -> [String: Any] {
-		if let open = busy(pid) { return open }
-		if Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		if let no = ready(pid) { return no }
+		defer { KeyTap.off(pid) }
 		let ask = asked(pid, conversation: conversation, control: control), out = act()
 		guard gate.sent, AX.reads(0.3, { standsOpen(pid, before: ask.before) }) else {
 			close(pid, ask)
@@ -248,6 +250,13 @@ enum ContextMenu {
 	}
 
 	/// Refused before a right click: the app shows a menu already, which may be the person's.
+	/// Before a menu is asked for, an opening's and a <select>'s alike: the app not busy, no secure input in front, the 0.5 s of quiet
+	/// every event waits for, and the key tap up; where it cannot be made, 2 s of quiet, as before it (the owner, 2027-01-01).
+	static func ready(_ pid: pid_t) -> [String: Any]? {
+		if let open = busy(pid) { return open }
+		if KeyTap.secure() || Point.personActive() || !KeyTap.on(pid) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		return nil
+	}
 	static func busy(_ pid: pid_t) -> [String: Any]? {
 		find(pid) == nil && !standsOpen(pid) ? nil : Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer Use leaves it alone."])
 	}
