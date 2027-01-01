@@ -19,8 +19,7 @@ enum ContextMenu {
 	nonisolated(unsafe) static var opened: [pid_t: AXUIElement] = [:]   // the menu the app's menu-opened notification handed over (a check puts one in)
 	private static func isMenu(_ e: AXUIElement) -> Bool { (AX.get(e, kAXRoleAttribute).0 as? String) == kAXMenuRole }
 
-	/// The app's open menu: the one its notification handed over, else among its children. A context menu of a control may be in
-	/// neither the app's children nor the control's (macOS 27, the lab 2026-12-29), and is then only witnessed by its window.
+	/// The app's open menu: the one its notification handed over, else among its children; else only its window witnesses it.
 	static func find(_ pid: pid_t) -> AXUIElement? {
 		lock.lock(); let got = opened[pid]; lock.unlock()
 		// only while a menu window stands: a closed menu's element answers its role for seconds (computer-compare, 2027-01-01)
@@ -118,14 +117,12 @@ enum ContextMenu {
 		if top?[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.mainMenuWindow)) { return front }
 		return top?[kCGWindowOwnerPID as String] as? Int32 == pid
 	}
-	/// The person pressed a key or a button since then.
-	/// A key the key tap took is not one: it went to the app in front (ADR-0072).
+	/// The person pressed a key or a button since then; a key the key tap took went to the app in front, and is not one (ADR-0072).
 	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown], last: ((CGEventType) -> Double)? = nil) -> Bool {
 		let last = last ?? KeyTap.last(since: since)
 		return types.contains { last($0) < Date().timeIntervalSince(since) }
 	}
-	/// After the closing: the person's key or button since the ask may have gone where the menu was (the lab: a letter landed in a
-	/// Numbers cell as the menu closed), so an answer that was sent never reads as plain done, nor as nothing chosen.
+	/// After the closing: a key or button of the person's since the ask may have gone into the menu, so a sent answer is never plain done.
 	static func after(_ out: [String: Any], since: Date, sent: Bool, last: ((CGEventType) -> Double)? = nil) -> [String: Any] {
 		guard sent, out["result"] as? String != "uncertain", acted(since: since, last: last) else { return out }
 		return out.merging(["ok": false, "error": "UNCERTAIN", "result": "uncertain", "why": "person_active"]) { $1 }
@@ -133,15 +130,16 @@ enum ContextMenu {
 
 	/// The menu `ask` was for, closed by its owner, read back closed by its window: true when none stands. One that may be the person's
 	/// is left, and never said closed (false); so is one of an act that holds the app now.
-	@discardableResult static func close(_ pid: pid_t, _ ask: Ask) -> Bool {
+	@discardableResult static func close(_ pid: pid_t, _ ask: Ask, read: AXUIElement? = nil) -> Bool {
 		let mine = !theirs(pid, ask)
 		lock.lock(); let held = asks[pid]; if held?.id == ask.id { asks[pid] = nil }; lock.unlock()
 		guard held == nil || held?.id == ask.id else { return false }
 		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
+		// cancelled whether or not its window is on screen yet; a pop-up's menu is its control's child, never the app's
+		let menu = mine ? find(pid) ?? read ?? ask.control.flatMap(shown(by:)) : nil
+		if let menu { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
 		guard standsOpen(pid, before: ask.before) || ask.before.isEmpty && find(pid) != nil else { return true }
 		guard mine else { return false }
-		// a pop-up's menu is its control's child, never the app's (the mini, step 14): cancelled, not waited for and escaped
-		if let menu = find(pid) ?? ask.control.flatMap(shown(by:)) { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
 		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || escape(pid, before: ask.before)
 	}
 	/// The app's menu closed, if we asked for it.
@@ -160,8 +158,7 @@ enum ContextMenu {
 			if req["item"] != nil, req["button"] == nil { return Act.fail("NO_TARGET", ["result": "not_sent"]) }
 			// a double click or a drag from a pop-up: its menu would open outside the rule
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
-			// started before the act, as long as its deadline: a press is held while AppKit tracks the menu it opened (the mini, 954 to
-			// 993 ms); heard on the main run loop, as a pop-up's or a context menu's menu is no child of the app (computer-compare, step 12)
+			// started before the act and as long as its deadline (AppKit holds a press while it tracks), heard on the main run loop
 			let ask = fresh(page, control: held?.element)
 			if ["click", "press"].contains(call) { watch(page.pid, ask, within: 2.5, heard: observe(page.pid, CFRunLoopGetMain()), gate: gate) }
 			return act()
@@ -250,8 +247,7 @@ enum ContextMenu {
 	}
 
 	/// Refused before a right click: the app shows a menu already, which may be the person's.
-	/// Before a menu is asked for, an opening's and a <select>'s alike: the app not busy, no secure input in front, the 0.5 s of quiet
-	/// every event waits for, and the key tap up; where it cannot be made, 2 s of quiet, as before it (the owner, 2027-01-01).
+	/// Before an opening or a <select>: not busy, no secure input, 0.5 s of quiet, the key tap up, else 2 s of quiet (ADR-0072).
 	static func ready(_ pid: pid_t) -> [String: Any]? {
 		if let open = busy(pid) { return open }
 		if KeyTap.secure() || Point.personActive() || !KeyTap.on(pid) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
@@ -281,7 +277,7 @@ enum ContextMenu {
 		}
 		// perhaps theirs now, or they typed or clicked while it stood: nothing pressed, and never "nothing was chosen"
 		let touched = { theirs(pid, ask) || acted(since: ask.since) }, person = { Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active", "menu_closed": $0, "menu_window": standsOpen(pid)]) }
-		if touched() { return person(close(pid, ask)) }
+		if touched() { return person(close(pid, ask, read: menu)) }
 		guard let menu else {
 			// unseen by Accessibility: the window list witnesses it, and it is closed by an Escape to the app; never left open
 			let stood = standsOpen(pid), closed = close(pid, ask)
@@ -289,16 +285,18 @@ enum ContextMenu {
 				? "A menu was asked for, and Kiso Computer Use cannot read it; it was closed again. Right click is not available in this app."
 				: stands])
 		}
+		// a menu reads up to 19 ms before its window is on screen (the mini, 140 of 140): no close or press runs ahead of the window
+		if !AX.reads(0.5, { standsOpen(pid, before: ask.before) }) { watch(pid, ask, within: 2, unread: true) }
 		let all = items(menu)
 		let named = all.map { i -> [String: Any] in var o: [String: Any] = ["name": i.name, "enabled": i.enabled]; if i.submenu { o["refused"] = "has_submenu" }; return o }
 		let ms = Int(Date().timeIntervalSince(opened) * 1000), hits = all.filter { $0.name == item && $0.enabled && !$0.submenu }, hit = hits.count == 1 ? hits.first : nil
 		// a context menu, or items that die with it: pressed as soon as it is read, while the menu stands (the lab, 2027-01-01)
 		if stand, !gate.isCancelled, let item, let hit {
 			var out = press(hit.element, item: item, route: route, gate: nil)
-			out["menu_open_ms"] = ms; out["menu_closed"] = close(pid, ask)
+			out["menu_open_ms"] = ms; out["menu_closed"] = close(pid, ask, read: menu)
 			return out
 		}
-		let closed = close(pid, ask)
+		let closed = close(pid, ask, read: menu)
 		if closed, !stand { keep?(all.map { $0.element }) }   // its items, kept with the page and that control
 		guard closed else { return Act.fail("UNCERTAIN", ["result": "uncertain", "why": "menu_open", "menu_closed": false, "message": stands]) }
 		if touched() { return person(true) }

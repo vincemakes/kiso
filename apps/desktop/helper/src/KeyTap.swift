@@ -4,11 +4,11 @@ import Carbon.HIToolbox
 /// While our menu may be up, the person's keys go to the app in front, not into it (ADR-0072). Only the last let-by key's time is kept.
 enum KeyTap {
 	private static let lock = NSLock()
-	private static let turn = NSLock()   // one tap goes up or down at a time
+	private static let turn = NSRecursiveLock()   // one tap goes up or down at a time; on() takes an old one down itself
 	nonisolated(unsafe) private static var port: CFMachPort?
 	nonisolated(unsafe) private static var behind: pid_t = 0
 	nonisolated(unsafe) private static var generation = 0
-	nonisolated(unsafe) private static var ending = false   // every key let by, so that none is caught as the port goes
+	nonisolated(unsafe) private static var ending = false   // set by its owner's off(): every key let by, and never shared again
 	nonisolated(unsafe) static var up: Date?
 	nonisolated(unsafe) static var down: Date?
 	nonisolated(unsafe) static var passed = Date.distantPast   // the last key it let by: input the app may have had
@@ -23,7 +23,7 @@ enum KeyTap {
 		own || ending || !flags.isDisjoint(with: [.maskCommand, .maskControl]) || (54...63).contains(key) || front <= 0 || front == behind || front == getpid() ? nil : front
 	}
 	static let callback: CGEventTapCallBack = { _, type, event, _ in
-		if type == .tapDisabledByTimeout { KeyTap.lock.lock(); let p = KeyTap.port; KeyTap.lock.unlock(); if let p { KeyTap.enable(p, true) } }
+		if type == .tapDisabledByTimeout { KeyTap.lock.lock(); let p = KeyTap.ending ? nil : KeyTap.port; KeyTap.lock.unlock(); if let p { KeyTap.enable(p, true) } }
 		if type == .tapDisabledByUserInput { KeyTap.lock.lock(); KeyTap.down = Date(); KeyTap.lock.unlock() }   // it sees no key now: the keyboard's clock again (the lab, Cmd-Space)
 		guard type == .keyDown || type == .keyUp else { return Unmanaged.passUnretained(event) }
 		let own = event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
@@ -35,12 +35,15 @@ enum KeyTap {
 		KeyTap.send(copy, to)   // at once, inside the callback: the next key waits for it, so none overtakes another
 		return nil
 	}
-	/// Up for an opening in `pid`, before its act, on the main run loop; false where another app's opening has it or macOS refuses it.
-	/// An opening inside it (its items read again) shares it, and its end ends it: nothing of the outer one's menu is left by then.
+	/// Up for an opening in `pid`, before its act, on the main run loop; false where another app's opening holds one or macOS refuses it.
+	/// Never shared: one on its way out, or this app's own (an opening inside an opening), is taken down, and a new one has its own second.
 	static func on(_ pid: pid_t) -> Bool {
 		turn.lock(); defer { turn.unlock() }
-		lock.lock(); let held = port.map { _ in behind }; lock.unlock()
-		if let held { return held == pid }
+		lock.lock(); let held = port.map { _ in behind }, leaving = ending, old = generation; lock.unlock()
+		if let held {
+			guard held == pid || leaving else { return false }
+			stop(old)
+		}
 		guard let p = create() else { return false }
 		CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, p, 0), .commonModes)
 		lock.lock(); port = p; behind = pid; ending = false; up = Date(); down = nil; generation += 1; let g = generation; lock.unlock()
@@ -50,7 +53,7 @@ enum KeyTap {
 	}
 	/// Down by its opening, once its menu is closed; the answer does not wait for it.
 	static func off(_ pid: pid_t) {
-		lock.lock(); let mine = port != nil && behind == pid, g = generation; lock.unlock()
+		lock.lock(); let mine = port != nil && behind == pid, g = generation; if mine { ending = true }; lock.unlock()
 		if mine { DispatchQueue.global().async { stop(g) } }
 	}
 	/// Keys let by first, the port's queue answered, and only then gone: none is caught or dropped as it goes (the lab lost one there).
@@ -58,7 +61,7 @@ enum KeyTap {
 		turn.lock(); defer { turn.unlock() }
 		lock.lock()
 		guard generation == g, let p = port else { lock.unlock(); return }
-		ending = true
+		ending = true   // the cap's too
 		lock.unlock()
 		usleep(20_000)
 		enable(p, false)

@@ -214,6 +214,10 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
 - The helper killed while the tap was up: gone 27 to 37 ms later in 6 of 6, no key lost, no menu left.
 - While the menu's answer counted every key as the person's, a third to a half of the openings answered uncertain (29 of 84, 47
   of 101) though the tap had kept those keys from the menu; so a key it takes is not counted.
+- A menu can be read up to 19 ms before its window is on screen (140 of 140 openings). An opening that closed it in that gap
+  took "no window" for "closed", sent no cancel, and answered chosen in 55 ms while the menu came up after it: 2 letters landed.
+  So a read menu is always cancelled, its window is waited for (at most 0.5 s) before any close or press, and the tap stays up
+  until then.
 - Still to read on the mini: this build's tap, live (the checks here only ever run it on stubs, never over the person's typing).
 
 ## 3. Proofs
