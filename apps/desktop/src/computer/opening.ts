@@ -51,16 +51,17 @@ export async function opening(o: Opening, input: Readonly<Record<string, unknown
 }
 
 /** An Electron app builds its tree for Accessibility only once asked (the helper asks at open), and a look right after may read it
- *  before it is built: a window with almost no controls (the mini, 2027-01-01: each look 6 to 28 ms, no pop-up read). A first look
- *  of an Electron app with fewer than SKELETON rows is read again, with no picture, every 200 ms for 3 s at most, until it has more;
- *  then once more as asked (the picture with it), and that is the page the model gets. Another app, or a tree already built, has the
- *  one look. `look(true)` is the look as asked, `look(false)` one with no picture; `rows` is what the last look gave. */
-export const SKELETON = 4;
-export async function built<R>(look: (asked: boolean) => Promise<R>, rows: () => number, path: () => Promise<unknown>, halted: () => boolean, sleep: (ms: number) => Promise<unknown>, clock = Date.now): Promise<R> {
+ *  before it is built: the window's frame and buttons, with no web area in it (Proof E on the mini, 2027-01-01, 10 of 10 opens:
+ *  11 or 12 rows and no AXWebArea at once, 21 rows with the web area and its <select> about 2.0 s later). An Electron app's first look
+ *  with no web area is read again, with no picture, every 200 ms for 3 s at most, until one is read; then once more as asked (the
+ *  picture with it), and that is the page the model gets. Another app, or a tree already built, has the one look. `look(true)` is the
+ *  look as asked, `look(false)` one with no picture; `roles` are the roles of what the last look gave. */
+export async function built<R>(look: (asked: boolean) => Promise<R>, roles: () => readonly (string | undefined)[], path: () => Promise<unknown>, halted: () => boolean, sleep: (ms: number) => Promise<unknown>, clock = Date.now): Promise<R> {
+	const web = (): boolean => roles().includes("AXWebArea");
 	const first = await look(true);
-	if (rows() >= SKELETON) return first;
+	if (web()) return first;
 	const where = await path();
 	if (typeof where !== "string" || !existsSync(join(where, "Contents/Frameworks/Electron Framework.framework"))) return first;
-	for (const until = clock() + 3_000; rows() < SKELETON && clock() < until && !halted(); ) (await sleep(200), await look(false));
+	for (const until = clock() + 3_000; !web() && clock() < until && !halted(); ) (await sleep(200), await look(false));
 	return halted() ? first : look(true);
 }

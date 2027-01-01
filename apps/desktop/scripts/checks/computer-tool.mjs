@@ -170,16 +170,18 @@ test("main tells the helper a step was asked (its row is checked) and which butt
 test("an Electron app's first look right after open, read before its tree was built (the mini, 2027-01-01), is read again: the model never gets the skeleton", async () => {
 	const app = mkdtempSync(join(tmpdir(), "kiso-electron-")), plain = mkdtempSync(join(tmpdir(), "kiso-native-"));
 	mkdirSync(join(app, "Contents/Frameworks/Electron Framework.framework"), { recursive: true });
-	const bare = [{ element_index: 1, role: "AXButton", label: "Close", value: "", password: false, enabled: true }];
+	// as Proof E read on the mini: 12 rows of the window's frame (groups and its three buttons) and no web area; built, the web area came
+	const bare = [...Array.from({ length: 9 }, (_, i) => ({ element_index: 100 + i, role: "AXGroup", label: "", value: "", password: false, enabled: true })), ...["Close", "Minimize", "Zoom"].map((label, i) => ({ element_index: 110 + i, role: "AXButton", label, value: "", password: false, enabled: true }))];
+	const web = [{ element_index: 120, role: "AXWebArea", label: "Numbers", value: "", password: false, enabled: true }, ...ROWS];
 	const world = (path, skeletons) => {
 		let looks = 0;
 		const pictures = [];
-		const w = wired({ answers: { judge: () => ({ ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: (r) => (pictures.push(r.picture), { ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : ROWS, ...(r.picture ? { images: [{ data: "cG5n", width: 800, height: 600 }] } : {}), window_size: [400, 300], document: null, default_button: null }) } });
+		const w = wired({ answers: { judge: () => ({ ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: (r) => (pictures.push(r.picture), { ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : web, ...(r.picture ? { images: [{ data: "cG5n", width: 800, height: 600 }] } : {}), window_size: [400, 300], document: null, default_button: null }) } });
 		return { w, looks: () => looks, pictures };
 	};
 	const e = world(app, 3);
 	const opened = (await e.w.step({ action: "open", app: "Numbers" })).result.content;
-	assert.equal(e.looks(), 5, "three skeletons, the built tree, then the look as asked");
+	assert.equal(e.looks(), 5, "three skeletons of 12 rows each, the built tree, then the look as asked");
 	assert.deepEqual(e.pictures, [true, false, false, false, true], "the looks again take no picture: one picture at the first look, one with the page the model gets");
 	assert.match(opened, /snapshot s-5/, "the page the model gets is the look after the tree came");
 	assert.match(opened, /Total/);
