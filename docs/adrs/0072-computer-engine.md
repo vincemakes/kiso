@@ -230,6 +230,19 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
   A stop, a take over, sleep, quitting Kiso and SIGTERM all close the menu first: the helper ends by `finish`, which waits for
   the closes it started, a second at most. A menu still to come from a plain click when the helper ends has no owner yet,
   and stays, as after a SIGKILL.
+- **A menu of another app refuses every opening of ours.** macOS tracks one menu at a time: a menu Kiso opened in an app behind
+  closed the person's context menu in the app in front, every time, within about 0.2 s (the mini, 2027-01-01: a `<select>` in a web
+  page, and by the code a native pop-up and a right click the same way). So before any opening (a `<select>`, a pop-up or menu
+  button, a right click) the helper refuses while any process but the app and the helper has a window at the menu level, as the
+  person's work (`person_active`, no new words). Under the lab engine: 9 of 9 openings refused while his menu stood, and it stood
+  each time until his own click; with no menu of his, none refused so.
+- **A known limit: his menu opening in the moment after that check.** Between the check and the send there are about 10 ms; a
+  menu of his that opens inside them is closed by ours, which is read and closed as usual. Nothing is built for it. The lab could
+  not produce it: its calls run one at a time, so an opening sent with his click always came after it.
+- **Not measured: an input method's candidate window and the menu bar's status menus.** At rest the mini had no window at the menu
+  level (60 s and 20 s sampled; Notification Center stands at a level of its own). A status menu open is the person's, and
+  refusing then is right; a candidate window at the menu level would stop every opening while it stands. Neither was read, as the
+  mini keeps its ABC input source.
 - **A known limit: a menu that comes more than a second after a plain click.** The app takes the keyboard as its menu starts,
   100 to 150 ms before the menu's window is listed, and no tap goes up before Kiso knows the menu is its own. Under a typist who
   never pauses: 3 of 10 tries, 5 letters lost and 2 landed. Nothing is built for it.
