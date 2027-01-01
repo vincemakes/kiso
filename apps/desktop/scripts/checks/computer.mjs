@@ -349,8 +349,8 @@ function compiled(probe) {
 		const sources = readdirSync(helper).filter((f) => f.endsWith(".swift") && f !== "main.swift").map((f) => join(helper, f));
 		writeFileSync(join(dir, "main.swift"), probe);
 		execFileSync("xcrun", ["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos15", "-module-cache-path", join(dir, "mc"), ...sources, join(dir, "main.swift"), "-o", join(dir, "probe")], { stdio: ["ignore", "ignore", "pipe"] });
-		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 60_000 });
-		return { out: run.stdout ?? "", status: run.status };
+		const run = spawnSync(join(dir, "probe"), [], { encoding: "utf8", timeout: 120_000 });   // ends a hang only: the rows hold their own bounds
+		return { out: (run.stdout ?? "") + (run.signal ? `\nKILLED by ${run.signal} at the limit, after the rows above` : ""), status: run.status };
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -361,6 +361,7 @@ import ApplicationServices
 import CoreText
 import Foundation
 var failed = 0
+setvbuf(stdout, nil, _IOLBF, 0)   // a line at a time: a run killed at its limit still shows the rows it got to
 func expect(_ ok: Bool, _ what: String) { print((ok ? "ok " : "FAIL ") + what); if !ok { failed += 1 } }
 KeyTap.create = { nil }   // no check makes a live tap over the person's typing: a probe's own stub, or none (ADR-0072)
 `;
