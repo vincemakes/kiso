@@ -68,10 +68,13 @@ enum ContextMenu {
 		if let o { CFRunLoopRemoveSource(loop, AXObserverGetRunLoopSource(o), .defaultMode) }
 	}
 	/// The app's windows at the pop-up menu level, by number, as the window server lists them: the witness that a menu stands open.
-	static func windows(_ pid: pid_t) -> Set<Int> {
+	/// With `others`, those of every process but the app and the helper: macOS tracks one menu at a time, so a menu Kiso opens in a
+	/// window behind closed the person's in the app in front (the mini, 2027-01-01: every time, within 0.2 s). `ready` refuses then.
+	static func windows(_ pid: pid_t, others: Bool = false) -> Set<Int> {
 		let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-		return Set(list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
+		let counts = { (o: Int32?) in others ? o != pid && o != getpid() : o == pid }
+		return Set(list.filter { counts($0[kCGWindowOwnerPID as String] as? Int32) && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
 	}
 	/// A menu of the app stands open that did not stand before (`before`).
 	static func standsOpen(_ pid: pid_t, before: Set<Int> = []) -> Bool { !windows(pid).subtracting(before).isEmpty }
@@ -252,13 +255,10 @@ enum ContextMenu {
 	/// Before an opening or a <select>: not busy, no secure input, 0.5 s of quiet, no panel holding the keyboard, and the key tap up; with
 	/// the app itself in front (the tap lets its keys by) or no tap, 2 s of quiet, as without it (ADR-0072, review 7).
 	static func ready(_ pid: pid_t) -> [String: Any]? {
-		if let open = busy(pid) { return open }
+		if find(pid) != nil || standsOpen(pid) { return Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer Use leaves it alone."]) }
 		if Keys.secureInput() { return Act.fail("REFUSED", ["why": "secure_input", "result": "not_sent", "message": "A password field is focused somewhere on this Mac, so macOS drops typed keys."]) }
-		if Point.personActive() || KeyTap.elsewhere() || (AX.front(pid) || !KeyTap.on(pid)) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		if Point.personActive() || KeyTap.elsewhere() || !windows(pid, others: true).isEmpty || (AX.front(pid) || !KeyTap.on(pid)) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
 		return nil
-	}
-	static func busy(_ pid: pid_t) -> [String: Any]? {
-		find(pid) == nil && !standsOpen(pid) ? nil : Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer Use leaves it alone."])
 	}
 
 	/// The items of a menu as the model is shown them: an item with a menu of its own is listed as refused.
