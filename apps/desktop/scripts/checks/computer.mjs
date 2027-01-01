@@ -1118,10 +1118,11 @@ KeyTap.off(9)
 let again = KeyTap.on(9)
 Thread.sleep(forTimeInterval: 0.15)
 expect(firstTap && again && en().suffix(2) == [true, false], "off, then on at once: a new live tap up first, then the old one on its way out goes (its late stop takes nothing down)")
+let n0 = en().count   // counted before the wait: on a slow machine the old cap may come before the opening (CI, 2027-01-02)
 Thread.sleep(forTimeInterval: 0.8)
-let n0 = en().count, lateTap = KeyTap.on(9)
+let lateTap = KeyTap.on(9)
 Thread.sleep(forTimeInterval: 0.35)
-// the old one replaced (up, then the old down), or its cap first on a slow machine (CI, 2027-01-02): never a second down after
+// the old one replaced (up, then the old down), or its cap first: one down and one up either way, never a second down after
 expect(lateTap && [[true, false], [false, true]].contains(Array(en().dropFirst(n0))), "an opening at the old tap's 0.95th second gets its own up, and the old cap takes nothing down (\\(Array(en().dropFirst(n0))))")
 let count = en().count
 KeyTap.off(9)
