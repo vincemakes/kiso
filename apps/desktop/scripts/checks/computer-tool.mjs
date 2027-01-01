@@ -167,6 +167,32 @@ test("main tells the helper a step was asked (its row is checked) and which butt
 	assert.equal(k.helper.calls.at(-1).default_button, 7, "OK known: the button it was judged by");
 });
 
+test("an Electron app's first look right after open, read before its tree was built (the mini, 2027-01-01), is read again: the model never gets the skeleton", async () => {
+	const app = mkdtempSync(join(tmpdir(), "kiso-electron-")), plain = mkdtempSync(join(tmpdir(), "kiso-native-"));
+	mkdirSync(join(app, "Contents/Frameworks/Electron Framework.framework"), { recursive: true });
+	const bare = [{ element_index: 1, role: "AXButton", label: "Close", value: "", password: false, enabled: true }];
+	const world = (path, skeletons) => {
+		let looks = 0;
+		const w = wired({ answers: { judge: () => ({ ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: () => ({ ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : ROWS, images: [{ data: "cG5n", width: 800, height: 600 }], window_size: [400, 300], document: null, default_button: null }) } });
+		return { w, looks: () => looks };
+	};
+	const e = world(app, 3);
+	const opened = (await e.w.step({ action: "open", app: "Numbers" })).result.content;
+	assert.equal(e.looks(), 4, "three skeletons, then the built tree");
+	assert.match(opened, /snapshot s-4/, "the page the model gets is the look after the tree came");
+	assert.match(opened, /Total/);
+	const n = world(plain, 3);
+	await n.w.step({ action: "open", app: "Numbers" });
+	assert.equal(n.looks(), 1, "not Electron: one look, as it was");
+	const t0 = Date.now(), never = world(app, Infinity);
+	assert.match((await never.w.step({ action: "open", app: "Numbers" })).result.content, /Close/, "never built: the last look, after the bound");
+	assert.ok(Date.now() - t0 < 4_500 && never.looks() <= 16, `bounded: ${Date.now() - t0} ms, ${never.looks()} looks`);
+	const full = world(app, 0);
+	await full.w.step({ action: "open", app: "Numbers" });
+	assert.equal(full.looks(), 1, "a tree already built: one look");
+	for (const d of [app, plain]) rmSync(d, { recursive: true, force: true });
+});
+
 test("a menu item not there: the menu's own names between the app's marks (should 15, words for the owner)", async () => {
 	const w = wired({ answers: { menu: () => ({ ok: false, error: "NO_TARGET", why: "no_menu_item", item: "Export", menu_items: [{ name: "Export\u2026", enabled: true }, { name: "Print\u2026", enabled: false }] }) } });
 	await w.step({ action: "open", app: "Numbers" });

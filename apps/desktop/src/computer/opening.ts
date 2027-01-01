@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { plain } from "../browser/live.js";
 import type { ComputerCall } from "../computer-tool.js";
 import { notDocument } from "./documents.js";
@@ -46,4 +48,18 @@ export async function opening(o: Opening, input: Readonly<Record<string, unknown
 	if (granted) return { ask: `Kiso would open ${where}, in ${who}`, seal, ...judged, named: card };
 	const unsigned = adhoc !== undefined ? { adhoc: true as const, no: adhocNo(who) } : {};
 	return { ask: `Kiso would use ${who}${outside ? `, with ${where}` : ""}`, grant: "use", ...judged, ...(adhoc !== undefined ? { adhoc } : {}), seal, named: { ...card, ...(app?.at_most === "look" ? { level: "look" as const, lookOnly: true as const } : { level: "use" as const }), ...unsigned } };
+}
+
+/** An Electron app builds its tree for Accessibility only once asked (the helper asks at open), and a look right after may read it
+ *  before it is built: a window with almost no controls (the mini, 2027-01-01: each look 6 to 28 ms, no pop-up read). A first look
+ *  of an Electron app with fewer than SKELETON rows is read again every 200 ms, 3 s at most, until it has more; the page the model
+ *  gets is the last look read. Another app, or a tree already built, has the one look. `rows` is what the last look gave. */
+export const SKELETON = 4;
+export async function built<R>(look: () => Promise<R>, rows: () => number, path: () => Promise<unknown>, halted: () => boolean, sleep: (ms: number) => Promise<unknown>, clock = Date.now): Promise<R> {
+	let r = await look();
+	if (rows() >= SKELETON) return r;
+	const where = await path();
+	if (typeof where !== "string" || !existsSync(join(where, "Contents/Frameworks/Electron Framework.framework"))) return r;
+	for (const until = clock() + 3_000; rows() < SKELETON && clock() < until && !halted(); ) (await sleep(200), (r = await look()));
+	return r;
 }
