@@ -228,6 +228,12 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
   is built for it: it needs the helper's own death within about 50 ms of a menu, and a watchdog would cost more than the case.
   A stop, a take over, sleep, quitting Kiso and SIGTERM all close the menu first: the helper ends by `finish`, which waits for
   the closes it started, a second at most.
+- **A known limit: a menu that comes more than a second after a plain click.** The app takes the keyboard as its menu starts,
+  100 to 150 ms before the menu's window is listed, and no tap goes up before Kiso knows the menu is its own. Under a typist who
+  never pauses: 3 of 10 tries, 5 letters lost and 2 landed. Nothing is built for it.
+- An opening's own menu is never left to the person because they typed: a key opens no menu, it only goes into ours, which is
+  closed (the lab: one left open took 63 letters and their keys chose an item). A click of theirs in the app, or the app come to
+  the front, still leaves it, until the mini shows whether that is ever right.
 - Still to read on the mini: this build's tap, live (the checks here only ever run it on stubs, never over the person's typing).
 
 ## 3. Proofs

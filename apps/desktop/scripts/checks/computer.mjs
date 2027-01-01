@@ -876,6 +876,8 @@ expect(ContextMenu.expects(call: "click", role: "AXPopUpButton", key: nil, butto
 // typed since; behind, keys that reach it are what is closed for
 expect(ContextMenu.theirs(wasFront: false, isFront: true, clicked: false, typed: false) && ContextMenu.theirs(wasFront: true, isFront: true, clicked: false, typed: true) && !ContextMenu.theirs(wasFront: true, isFront: true, clicked: false, typed: false) && !ContextMenu.theirs(wasFront: false, isFront: false, clicked: false, typed: true), "the person's menu is left alone; behind, their keys are what it is closed for")
 expect(ContextMenu.theirs(wasFront: false, isFront: false, clicked: true, typed: false) && ContextMenu.theirs(wasFront: true, isFront: true, clicked: true, typed: false), "a click by the person in that app since the act, in front or behind: the menu may be theirs and is left (S8)")
+expect(!ContextMenu.theirs(wasFront: true, isFront: true, clicked: false, typed: true, asked: true) && ContextMenu.theirs(wasFront: true, isFront: true, clicked: false, typed: true), "the app in front and a key since: an opening's own menu is still ours and closed (the mini: 24 s, 63 letters into it); after a plain click, left")
+expect(ContextMenu.theirs(wasFront: true, isFront: true, clicked: true, typed: false, asked: true) && ContextMenu.theirs(wasFront: false, isFront: true, clicked: false, typed: false, asked: true), "a click of theirs in the app, or the app come to the front, still makes even an opening's menu theirs (kept until the mini says)")
 expect(!ContextMenu.theirs(wasFront: false, isFront: false, clicked: false, typed: false) && !ContextMenu.theirs(wasFront: true, isFront: true, clicked: false, typed: false) && !ContextMenu.under(-7), "a click elsewhere, in the person's front app, is not one in this app: the menu is ours and closed")
 // any other act is answered at once: the watch goes off the worker, and only after something was sent
 let mp = Page(conversation: "c", bundleId: "b", pid: 1, window: AXUIElementCreateApplication(1), windowId: nil, snapshot: nil)
@@ -1083,7 +1085,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 162 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 164 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1244,7 +1246,8 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /let ask = fresh\(page, control: held\?\.element\)/, "and a watch's");
 	assert.match(menus, /\/\/ a menu reads up to 19 ms before its window is on screen[^\n]*\n\t\tif !AX\.reads\(0\.5, \{ standsOpen\(pid, before: ask\.before\) \}\) \{ watch\(pid, ask, within: 2, unread: true\) \}\n\t\tlet all = items\(menu\)/, "settle waits for a read menu's window before any close or press, and leaves the late watch on where none came (the mini, f1063597)");
 	assert.match(menus, /let menu = mine \? find\(pid\) \?\? read \?\? ask\.control\.flatMap\(shown\(by:\)\) : nil\n\t\tif let menu \{ _ = AXUIElementPerformAction\(menu, kAXCancelAction as CFString\) \}\n\t\tguard standsOpen/, "close cancels the menu read, window or not, before it asks whether one stands");
-	assert.match(menus, /let tapped = !left && !Keys\.secureInput\(\) && !KeyTap\.elsewhere\(\) && !AX\.front\(pid\) && KeyTap\.on\(pid\)[^\n]*\n\t\t\tdefer \{ if tapped \{ KeyTap\.off\(pid\) \} \}\n\t\t\tguard close\(pid, ask\), !left else \{ return \}/, "a watch closing a menu of ours holds the key tap as an opening does, once it is found ours; none, it closes as before (the mini: 4 letters into a late menu)");
+	assert.match(menus, /let tapped = !left && !Keys\.secureInput\(\) && !KeyTap\.elsewhere\(besides: pid\) && !AX\.front\(pid\) && KeyTap\.on\(pid\)[^\n]*\n\t\t\tdefer \{ if tapped \{ KeyTap\.off\(pid\) \} \}\n\t\t\tguard close\(pid, ask\), !left else \{ return \}/, "a watch closing a menu of ours holds the key tap as an opening does, once it is found ours; none, it closes as before (the mini: 4 letters into a late menu)");
+	assert.match(menus, /since: Date\(\), control: control, asked: true\)/, "an opening's, a select's and Act.menu's ask is marked asked: a key never makes that menu the person's");
 	assert.match(menus, /AX\.reads\(within, \{ gate\?\.sent != false && standsOpen\(pid, before: ask\.before\) && \(unread \|\| menu\(\) != nil\) \}\), watching\(pid, ask\)/, "a watch waits for the window and its menu together, the control's own included: a notification after the window still counts (review 6, must 1)");
 	assert.match(menus, /asks\[pid\] = ask; opened\[pid\] = nil; lock\.unlock\(\)/, "an ask drops an old menu's element as it registers, before its observer is made (review 6)");
 	assert.match(menus, /let ask = asked\(pid, conversation: conversation, control: control\), out = act\(\)/, "and a web pop-up's");

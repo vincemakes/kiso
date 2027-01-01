@@ -9,7 +9,7 @@ import Foundation
 enum ContextMenu {
 	private static let lock = NSLock()
 	/// Who asked for a menu: its owner closes it, even after a stop took it off the list (the menu windows that stood before, too).
-	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date; var control: AXUIElement? = nil; let id = UUID() }   // and the control whose menu it is, its child
+	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date; var control: AXUIElement? = nil; var asked = false; let id = UUID() }   // its control; asked: an opening's own
 	nonisolated(unsafe) private static var asks: [pid_t: Ask] = [:]   // the apps we asked for a menu, or whose menu a watch closes
 	nonisolated(unsafe) private static var watched: [String: [[String: Any]]] = [:]   // the items of a menu a watch closed, for its conversation's next look
 
@@ -84,7 +84,7 @@ enum ContextMenu {
 
 	/// Kept just before the menu is asked for, so that a deadline or a stop that comes while the app is inside its tracking closes it.
 	@discardableResult static func asked(_ pid: pid_t, conversation: String, before: Set<Int> = [], control: AXUIElement? = nil) -> Ask {
-		let ask = Ask(conversation: conversation, before: before, front: AX.front(pid), since: Date(), control: control)
+		let ask = Ask(conversation: conversation, before: before, front: AX.front(pid), since: Date(), control: control, asked: true)
 		lock.lock(); asks[pid] = ask; opened[pid] = nil; lock.unlock()   // an old menu's element goes with the old ask, before the observer is made
 		return ask
 	}
@@ -100,11 +100,11 @@ enum ContextMenu {
 		asks[pid] = ask
 		return true
 	}
-	/// The menu may be the person's, so Kiso closes nothing: they clicked in this app since the act, or it came to the front since, or
-	/// was in front and they typed since. Behind, keys that reach it are the very thing it is closed for.
-	static func theirs(wasFront: Bool, isFront: Bool, clicked: Bool, typed: Bool) -> Bool { clicked || isFront && (!wasFront || typed) }
+	/// The menu may be the person's, so Kiso closes nothing: they clicked in this app since, or it came to the front since, or, after a
+	/// plain click, it was in front while they typed. A key opens no menu we asked for: it only goes into it, so that one is closed.
+	static func theirs(wasFront: Bool, isFront: Bool, clicked: Bool, typed: Bool, asked: Bool = false) -> Bool { clicked || isFront && (!wasFront || typed && !asked) }
 	static func theirs(_ pid: pid_t, _ a: Ask) -> Bool {
-		theirs(wasFront: a.front, isFront: AX.front(pid), clicked: acted(since: a.since, [.leftMouseDown, .rightMouseDown]) && under(pid), typed: acted(since: a.since, [.keyDown]))
+		theirs(wasFront: a.front, isFront: AX.front(pid), clicked: acted(since: a.since, [.leftMouseDown, .rightMouseDown]) && under(pid), typed: acted(since: a.since, [.keyDown]), asked: a.asked)
 	}
 	/// The topmost window under the pointer is this app's: a click there went to it.
 	static func under(_ pid: pid_t) -> Bool {
@@ -229,7 +229,7 @@ enum ContextMenu {
 			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) && (unread || menu() != nil) }), watching(pid, ask) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
-			let tapped = !left && !Keys.secureInput() && !KeyTap.elsewhere() && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
+			let tapped = !left && !Keys.secureInput() && !KeyTap.elsewhere(besides: pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
 			defer { if tapped { KeyTap.off(pid) } }
 			guard close(pid, ask), !left else { return }
 			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()

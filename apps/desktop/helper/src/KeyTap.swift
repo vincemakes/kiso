@@ -15,10 +15,11 @@ enum KeyTap {
 	nonisolated(unsafe) static var enable: (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) }
 	nonisolated(unsafe) static var send: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
 	nonisolated(unsafe) static var front: () -> pid_t = { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
-	/// A panel holds the keyboard while its app is not in front (Spotlight, a launcher): its keys would go behind it. A failed read is none.
-	static func elsewhere() -> Bool {
+	/// A panel holds the keyboard while its app is not in front (Spotlight, a launcher): its keys would go behind it. A failed read is none,
+	/// and so is `besides`, the app whose menu is tracking (the keyboard is then its menu's, the very thing the tap is for).
+	static func elsewhere(besides: pid_t = 0) -> Bool {
 		var p: pid_t = 0
-		return AX.element(AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute).0).map { AXUIElementGetPid($0, &p) == .success && p != front() } ?? false
+		return AX.element(AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute).0).map { AXUIElementGetPid($0, &p) == .success && p != front() && p != besides } ?? false
 	}
 	/// nil lets a key by (ours, a Cmd or Ctrl chord, a modifier or lock key, the menu's app or none in front, the end); else the front app, read each key.
 	static func route(own: Bool, flags: CGEventFlags, key: Int64, front: pid_t, behind: pid_t, ending: Bool) -> pid_t? {
