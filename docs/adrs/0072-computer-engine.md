@@ -191,15 +191,17 @@ on their way, so that none is lost as it goes.
 A menu that comes late after a plain click, and that a watch closes once it has found it to be Kiso's, is held the same way
 while it closes (the lab: a late menu stood about 270 ms after its cancel, and 4 letters landed).
 
-**What it does not do.** Nothing of a key is kept, written, logged or put in an answer. The tap keeps one time: that of the last
-key it let by. It lets by, untouched: our own events; every key with Command or Control held (Cmd-C, Cmd-Tab and Cmd-Space work
+**What it does not do.** Nothing of a key is kept, written, logged or put in an answer. The tap keeps two times, never a key: that
+of the last key it took and that of the last it let by. It lets by, untouched: our own events; every key with Command or Control held (Cmd-C, Cmd-Tab and Cmd-Space work
 as always); the modifier and lock keys themselves; every key when the menu's own app, or no app, is in front. It never takes a
 click, a scroll or a volume key. No opening starts while a secure field (a password) is in front: macOS gives a tap no keys
-then, so it could not keep them from the menu.
+then, so it could not keep them from the menu (`secure_input`, in the words a key press already uses). Nor while a panel holds
+the keyboard without its app in front (Spotlight, a launcher): its keys would go to the app behind it. With the app Kiso works in
+itself in front, the tap would let every key by, so none goes up there and 2 s of quiet are asked, as without it.
 
 **What it changes in the answers.** An answer after an opening is uncertain (`person_active`) when the person pressed a key
-since the act that may have reached the app: one the tap let by, or one after it came down. A key the tap sent to the app in
-front is not one. A click in the app still is. Before the opening, 0.5 s without input is asked, as for every other event; where
+since the act that may have reached the app: any key after the last one the tap took, whatever the reason the tap did not see it,
+or one it let by. A key the tap sent to the app in front is not one. A click in the app still is. Before the opening, 0.5 s without input is asked, as for every other event; where
 macOS refuses the tap, 2 s, as before it.
 
 **Permission.** An active tap needs Accessibility, which the helper already has (Apple, WWDC19 701); Input Monitoring is for a
@@ -221,6 +223,11 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
   took "no window" for "closed", sent no cancel, and answered chosen in 55 ms while the menu came up after it: 2 letters landed.
   So a read menu is always cancelled, its window is waited for (at most 0.5 s) before any close or press, and the tap stays up
   until then.
+- **A known limit: the helper killed while its menu stands.** A SIGKILL leaves no moment to close the menu, so it stays up and
+  takes the person's keys until it closes: 6 of 6 kills in the instant the menu stood, 22 letters (the lab, step 20). Nothing
+  is built for it: it needs the helper's own death within about 50 ms of a menu, and a watchdog would cost more than the case.
+  A stop, a take over, sleep, quitting Kiso and SIGTERM all close the menu first: the helper ends by `finish`, which waits for
+  the closes it started, a second at most.
 - Still to read on the mini: this build's tap, live (the checks here only ever run it on stubs, never over the person's typing).
 
 ## 3. Proofs

@@ -39,7 +39,7 @@ final class Helper {
 	private func err(_ code: String, _ extra: [String: Any] = [:]) -> [String: Any] { var o = extra; o["ok"] = false; o["error"] = code; return o }
 
 	// the state first, then the flights: an action that arrives between the two finds the state already gone
-	func willSleep() { locked { asleep = true; pages.removeAll() }; Seam.droppedAll(nil); flights.cancel(); ContextMenu.cancelAll(); restoreManual() }
+	func willSleep(wait: Double = 0) { locked { asleep = true; pages.removeAll() }; Seam.droppedAll(nil); flights.cancel(); ContextMenu.cancelAll(wait: wait); restoreManual() }
 	func didWake() { locked { asleep = false } }
 	func ended(_ pid: pid_t) { allowed.forget(pid); workers.forget(pid); _ = locked { manual.remove(pid) } }
 

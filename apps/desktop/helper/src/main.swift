@@ -50,7 +50,7 @@ let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.
 guard bound == 0, chmod(socketPath, 0o600) == 0, listen(server, 4) == 0 else { exit(73) }
 
 func finish(_ code: Int32) -> Never {
-	helper.willSleep()   // as a sleep does (should 7): the flights cancelled, so a drag's button comes up, a menu is closed, a borrowed focus given back
+	helper.willSleep(wait: 1)   // as a sleep does (should 7), and waits a second at most for the menus it closes: the flights cancelled, so a drag's button comes up, a menu is closed, a borrowed focus given back
 	Thread.sleep(forTimeInterval: 0.1)   // and a moment for their last events to land
 	unlink(socketPath)
 	exit(code)

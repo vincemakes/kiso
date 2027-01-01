@@ -231,6 +231,7 @@ private final class Panel: NSPanel {
 	override var canBecomeMain: Bool { false }
 	init(clicks: Bool) {
 		super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+		title = clicks ? "" : Mark.through   // how a click under it is told to be the app's (ContextMenu.under)
 		isOpaque = false; backgroundColor = .clear; hasShadow = false; hidesOnDeactivate = false; isFloatingPanel = false
 		level = .normal; sharingType = .none; ignoresMouseEvents = !clicks; isReleasedWhenClosed = false
 		collectionBehavior = [.ignoresCycle, .fullScreenAuxiliary, .transient]
@@ -240,6 +241,7 @@ private final class Panel: NSPanel {
 
 /// One held window's two panels: the edge with the cursor over the window, and the bar under it.
 final class Mark {
+	static let through = "Kiso Computer Use frame"
 	let page: Int, conversation: String, windowId: Int
 	private let edge = Panel(clicks: false), bar = Panel(clicks: true)
 	/// the edge: a line in the logo's colours and a soft glow of them, never moving (so nothing pulses, reduced motion or not)

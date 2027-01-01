@@ -111,19 +111,18 @@ enum ContextMenu {
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 		return under(list, at: CGEvent(source: nil)?.location ?? .zero, pid: pid, own: getpid(), front: AX.front(pid))
 	}
-	/// Our own windows are left out: the frame over the app lets clicks through to it (review 6). The menu bar is the front app's.
+	/// Our frame over the app lets clicks through, and is left out, told by its name; our bar takes them (review 7). The menu bar is the front app's.
 	static func under(_ list: [[String: Any]], at: CGPoint, pid: pid_t, own: pid_t, front: Bool) -> Bool {
-		let top = list.first { $0[kCGWindowOwnerPID as String] as? Int32 != own && ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }?.contains(at) == true }
+		let top = list.first { !($0[kCGWindowOwnerPID as String] as? Int32 == own && $0[kCGWindowName as String] as? String == Mark.through) && ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }?.contains(at) == true }
 		if top?[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.mainMenuWindow)) { return front }
 		return top?[kCGWindowOwnerPID as String] as? Int32 == pid
 	}
 	/// The person pressed a key or a button since then; a key the key tap took went to the app in front, and is not one (ADR-0072).
-	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown], last: ((CGEventType) -> Double)? = nil) -> Bool {
-		let last = last ?? KeyTap.last(since: since)
-		return types.contains { last($0) < Date().timeIntervalSince(since) }
+	static func acted(since: Date, _ types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown], last: (CGEventType) -> Double = KeyTap.last) -> Bool {
+		types.contains { last($0) < Date().timeIntervalSince(since) }
 	}
 	/// After the closing: a key or button of the person's since the ask may have gone into the menu, so a sent answer is never plain done.
-	static func after(_ out: [String: Any], since: Date, sent: Bool, last: ((CGEventType) -> Double)? = nil) -> [String: Any] {
+	static func after(_ out: [String: Any], since: Date, sent: Bool, last: (CGEventType) -> Double = KeyTap.last) -> [String: Any] {
 		guard sent, out["result"] as? String != "uncertain", acted(since: since, last: last) else { return out }
 		return out.merging(["ok": false, "error": "UNCERTAIN", "result": "uncertain", "why": "person_active"]) { $1 }
 	}
@@ -230,7 +229,7 @@ enum ContextMenu {
 			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) && (unread || menu() != nil) }), watching(pid, ask) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
-			let tapped = !left && !KeyTap.secure() && KeyTap.on(pid)   // ours, closing: the person's keys to the app in front meanwhile
+			let tapped = !left && !Keys.secureInput() && !KeyTap.elsewhere() && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
 			defer { if tapped { KeyTap.off(pid) } }
 			guard close(pid, ask), !left else { return }
 			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()
@@ -243,16 +242,20 @@ enum ContextMenu {
 	}
 
 	/// The menus we left open, of one app, of one conversation, or all, cancelled off the caller's thread (a stop, a take over, sleep).
-	static func cancelAll(_ pid: pid_t? = nil, conversation: String? = nil) {
+	static func cancelAll(_ pid: pid_t? = nil, conversation: String? = nil, wait: Double = 0) {
 		lock.lock(); let held = asks.filter { (pid == nil || $0.key == pid) && (conversation == nil || $0.value.conversation == conversation) }; lock.unlock()
-		if !held.isEmpty { DispatchQueue.global().async { for (p, a) in held { close(p, a) } } }
+		let done = DispatchSemaphore(value: 0)
+		DispatchQueue.global().async { for (p, a) in held { close(p, a) }; done.signal() }
+		_ = done.wait(timeout: .now() + wait)   // quitting waits for them, a second at most
 	}
 
 	/// Refused before a right click: the app shows a menu already, which may be the person's.
-	/// Before an opening or a <select>: not busy, no secure input, 0.5 s of quiet, the key tap up, else 2 s of quiet (ADR-0072).
+	/// Before an opening or a <select>: not busy, no secure input, 0.5 s of quiet, no panel holding the keyboard, and the key tap up; with
+	/// the app itself in front (the tap lets its keys by) or no tap, 2 s of quiet, as without it (ADR-0072, review 7).
 	static func ready(_ pid: pid_t) -> [String: Any]? {
 		if let open = busy(pid) { return open }
-		if KeyTap.secure() || Point.personActive() || !KeyTap.on(pid) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+		if Keys.secureInput() { return Act.fail("REFUSED", ["why": "secure_input", "result": "not_sent", "message": "A password field is focused somewhere on this Mac, so macOS drops typed keys."]) }
+		if Point.personActive() || KeyTap.elsewhere() || (AX.front(pid) || !KeyTap.on(pid)) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
 		return nil
 	}
 	static func busy(_ pid: pid_t) -> [String: Any]? {
