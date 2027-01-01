@@ -230,6 +230,8 @@ enum ContextMenu {
 			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) && (unread || menu() != nil) }), watching(pid, ask) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
+			let tapped = !left && !KeyTap.secure() && KeyTap.on(pid)   // ours, closing: the person's keys to the app in front meanwhile
+			defer { if tapped { KeyTap.off(pid) } }
 			guard close(pid, ask), !left else { return }
 			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()
 		}

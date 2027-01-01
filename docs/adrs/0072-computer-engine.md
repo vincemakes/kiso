@@ -188,6 +188,9 @@ and is not delivered to the menu. The tap comes down when the opening is done an
 than 1 s. It goes with the helper's process if that ends. Taking it down lets every key by first, and waits for the keys already
 on their way, so that none is lost as it goes.
 
+A menu that comes late after a plain click, and that a watch closes once it has found it to be Kiso's, is held the same way
+while it closes (the lab: a late menu stood about 270 ms after its cancel, and 4 letters landed).
+
 **What it does not do.** Nothing of a key is kept, written, logged or put in an answer. The tap keeps one time: that of the last
 key it let by. It lets by, untouched: our own events; every key with Command or Control held (Cmd-C, Cmd-Tab and Cmd-Space work
 as always); the modifier and lock keys themselves; every key when the menu's own app, or no app, is in front. It never takes a
