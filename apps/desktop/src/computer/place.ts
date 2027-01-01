@@ -167,7 +167,7 @@ export const HOLD = 1_000;
 export const asking = (s: Settings, base: number): boolean => questionOf(s) !== null || seenOf(s).windows > base;
 /** Whether the page the guide opened has come: System Settings is told only an address, and a cold start may lose it and stay on
  *  General (his visit of 2027-01-01). Before Accessibility no title can be read, so the sign is the page's extension running, started
- *  since the open (or running before it: Settings warm). With no sign 2.5 s after the window came, the address is opened again, twice
+ *  since the open (or running before it while Settings ran: warm). With no sign 2.5 s after the window came, the address is opened again, twice
  *  at most; never once the page came, nor once the person pressed anything himself, as he may have gone to another page. */
 export type Arrival = { came: number | null; touched: boolean; since: number | null; again: number };
 export const arrival = (): Arrival => ({ came: null, touched: false, since: null, again: 0 });
@@ -179,7 +179,8 @@ export function arrive(a: Arrival, s: { window: boolean; down: boolean; page: bo
 	if (n.touched || n.since === null || n.again >= AGAIN || t - n.since < AGAIN_MS) return [n, false];
 	return [{ ...n, since: t, again: n.again + 1 }, true];
 }
-/** The sign itself, from the extension's processes before the open and now. */
-export const cameBy = (before: readonly number[], now: readonly number[]): boolean => now.some((p) => !before.includes(p)) || (before.length > 0 && now.length > 0);
+/** The sign itself, from the extension's processes before the open and now: a new one, or one already running while System Settings
+ *  itself ran before the open (warm). An extension that outlives a Settings quit is not the page of the next cold start. */
+export const cameBy = (before: readonly number[], now: readonly number[], warm: boolean): boolean => now.some((p) => !before.includes(p)) || (warm && before.length > 0 && now.some((p) => before.includes(p)));
 /** The title that names the guide's page in the Mac's language: one read a second after the page came, and only once it came. */
 export const settledAt = (a: Arrival, t: number): boolean => a.came !== null && t - a.came > 1_200;

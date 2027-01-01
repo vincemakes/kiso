@@ -173,20 +173,23 @@ test("an Electron app's first look right after open, read before its tree was bu
 	const bare = [{ element_index: 1, role: "AXButton", label: "Close", value: "", password: false, enabled: true }];
 	const world = (path, skeletons) => {
 		let looks = 0;
-		const w = wired({ answers: { judge: () => ({ ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: () => ({ ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : ROWS, images: [{ data: "cG5n", width: 800, height: 600 }], window_size: [400, 300], document: null, default_button: null }) } });
-		return { w, looks: () => looks };
+		const pictures = [];
+		const w = wired({ answers: { judge: () => ({ ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: (r) => (pictures.push(r.picture), { ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : ROWS, ...(r.picture ? { images: [{ data: "cG5n", width: 800, height: 600 }] } : {}), window_size: [400, 300], document: null, default_button: null }) } });
+		return { w, looks: () => looks, pictures };
 	};
 	const e = world(app, 3);
 	const opened = (await e.w.step({ action: "open", app: "Numbers" })).result.content;
-	assert.equal(e.looks(), 4, "three skeletons, then the built tree");
-	assert.match(opened, /snapshot s-4/, "the page the model gets is the look after the tree came");
+	assert.equal(e.looks(), 5, "three skeletons, the built tree, then the look as asked");
+	assert.deepEqual(e.pictures, [true, false, false, false, true], "the looks again take no picture: one picture at the first look, one with the page the model gets");
+	assert.match(opened, /snapshot s-5/, "the page the model gets is the look after the tree came");
 	assert.match(opened, /Total/);
 	const n = world(plain, 3);
 	await n.w.step({ action: "open", app: "Numbers" });
 	assert.equal(n.looks(), 1, "not Electron: one look, as it was");
 	const t0 = Date.now(), never = world(app, Infinity);
 	assert.match((await never.w.step({ action: "open", app: "Numbers" })).result.content, /Close/, "never built: the last look, after the bound");
-	assert.ok(Date.now() - t0 < 4_500 && never.looks() <= 16, `bounded: ${Date.now() - t0} ms, ${never.looks()} looks`);
+	assert.ok(Date.now() - t0 < 4_500 && never.looks() <= 17, `bounded: ${Date.now() - t0} ms, ${never.looks()} looks`);
+	assert.equal(never.pictures.filter(Boolean).length, 2, "never built: two pictures, the first look's and the last");
 	const full = world(app, 0);
 	await full.w.step({ action: "open", app: "Numbers" });
 	assert.equal(full.looks(), 1, "a tree already built: one look");

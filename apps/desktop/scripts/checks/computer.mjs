@@ -85,14 +85,17 @@ test("opened is not arrived: a cold start that lost the address (his visit of 20
 	assert.deepEqual(run([[none, 3], [page, 1], [general, 30]]), { at: [], came: 900 }, "came at once: never opened again, whatever shows after");
 	assert.deepEqual(run([[general, 3], [{ ...general, down: true }], [general, 30]]), { at: [], came: null }, "the person pressed before it came: he may have gone elsewhere, never turned back");
 	assert.deepEqual(run([[none, 60]]), { at: [], came: null }, "no window at all: nothing opened again (the closed case is the guide's own)");
-	// the sign: the extension started since the open; running already before it, Settings was warm
-	assert.deepEqual([cameBy([], []), cameBy([], [10837]), cameBy([500], [500]), cameBy([500], []), cameBy([], [0].slice(1))], [false, true, true, false, false]);
+	// the sign: the extension started since the open; running already before it, only while Settings itself ran (warm)
+	assert.deepEqual([cameBy([], [], false), cameBy([], [10837], false), cameBy([500], [500], true), cameBy([500], [], true), cameBy([500], [500, 612], false)], [false, true, true, false, true]);
+	assert.equal(cameBy([500], [500], false), false, "Settings quit, its extension still running: the next cold start that lost the address is not taken as come");
+	assert.equal(cameBy([500], [612], true), true, "warm, the extension started again: come");
 	// a title learned only a second after the page came: General at 1.3 s after the open, with no sign, is not learned
 	assert.equal(settledAt(arrival(), 1_300), false, "opened 1.3 s ago, not come: no title is the page's");
 	assert.deepEqual([settledAt({ ...arrival(), came: 4_200 }, 5_000), settledAt({ ...arrival(), came: 4_200 }, 5_500)], [false, true]);
 	const guideJs = readFileSync(new URL("../../dist/computer/guide.js", import.meta.url), "utf8");
 	assert.ok(guideJs.includes("settledAt(come, Date.now())") && !/opened/.test(guideJs.replace(/\/\/.*$/gm, "")), "the guide learns a title from the arrival, never from the open");
-	assert.match(guideJs, /\[come, again\] = arrive\(come, \{ window: s\.window != null, down: s\.down === true, page: cameBy\(prior, await pids\(\)\) \}, read\);\s*if \(again\)\s*await open\(true\);/, "an again opens the same address, the pids before kept");
+	assert.match(guideJs, /\[come, again\] = arrive\(come, \{ window: s\.window != null, down: s\.down === true, page: cameBy\(prior, await pids\(\), warm\) \}, read\);\s*if \(again\)\s*await open\(true\);/, "an again opens the same address, the pids before kept");
+	assert.match(guideJs, /warm = \(await \(o\.processes \?\? processes\)\("System Settings"\)\)\.length > 0/, "warm only when System Settings itself ran before the open");
 });
 
 test("the guide's helper ended half way (macOS's Quit & Reopen) is connected again, and the guide ends done with the grant seen", async () => {

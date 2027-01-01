@@ -26,15 +26,16 @@ export interface GuideOptions {
 	open?: (url: string) => Promise<unknown>;
 	/** Each state shown, for the proofs' pictures. */
 	shown?: (state: string, windows: Record<string, BrowserWindow>) => Promise<void>;
-	/** The pids of Settings' Privacy & Security extension now: the one sign, before any grant, that the page opened has come. */
-	extension?: () => Promise<number[]>;
+	/** The pids of a process of this user by its name (Settings' Privacy & Security extension, System Settings itself): the one sign,
+	 *  before any grant, that the page opened has come. */
+	processes?: (name: string) => Promise<number[]>;
 }
 
 const PANE: Record<Exclude<Step, "done">, string> = { accessibility: "Privacy_Accessibility", screenRecording: "Privacy_ScreenCapture" };
 const page = fileURLToPath(new URL("./guide.html", import.meta.url));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const STEPS = { width: 380, height: 420 };
-const extension = (): Promise<number[]> => new Promise((r) => execFile("/usr/bin/pgrep", ["-x", "-U", String(process.getuid?.()), "SecurityPrivacyExtension"], { timeout: 2_000 }, (_e, out) => r(String(out ?? "").split("\n").filter((l) => l !== "").map(Number))));
+const processes = (name: string): Promise<number[]> => new Promise((r) => execFile("/usr/bin/pgrep", ["-x", "-U", String(process.getuid?.()), name], { timeout: 2_000 }, (_e, out) => r(String(out ?? "").split("\n").filter((l) => l !== "").map(Number))));
 
 function view(name: "card" | "steps", width: number, height: number): BrowserWindow {
 	const card = name === "card";
@@ -125,10 +126,10 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 	let last: Settings["window"] = null;
 	for (let step = stepOf(perms); step !== "done"; step = stepOf(perms)) {
 		// opened is not arrived: the extension's pids before the first open, the sign read until the page came (place.ts `arrive`)
-		let prior: number[] = [], come = arrival(), read = 0;
-		const pids = o.extension ?? extension;
+		let prior: number[] = [], warm = false, come = arrival(), read = 0;
+		const pids = (): Promise<number[]> => (o.processes ?? processes)("SecurityPrivacyExtension");
 		const open = async (again = false): Promise<unknown> => {
-			if (!again) (prior = await pids(), (come = arrival()));
+			if (!again) (prior = await pids(), (warm = (await (o.processes ?? processes)("System Settings")).length > 0), (come = arrival()));
 			return (o.open ?? shell.openExternal)(`x-apple.systempreferences:com.apple.preference.security?${PANE[step]}`);
 		};
 		// the one ask of this permission, before the page opens, as the page may read its list only then (ADR-0071 §3a)
@@ -169,7 +170,7 @@ export async function guide(o: GuideOptions): Promise<Outcome> {
 			if (come.came === null && Date.now() - read >= 300) {
 				read = Date.now();
 				let again: boolean;
-				[come, again] = arrive(come, { window: s.window != null, down: s.down === true, page: cameBy(prior, await pids()) }, read);
+				[come, again] = arrive(come, { window: s.window != null, down: s.down === true, page: cameBy(prior, await pids(), warm) }, read);
 				if (again) await open(true);
 			}
 			if (said !== "here" || s.window == null) {

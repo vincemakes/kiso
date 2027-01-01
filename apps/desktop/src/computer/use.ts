@@ -331,7 +331,7 @@ export class ComputerUse {
 		if (copy !== undefined && a["found_by"] !== "new_window" && (typeof a["document"] !== "string" || real(a["document"]) !== real(copy))) return await this.#call({ call: "close", conversation: work, page: a["page"] }), no(notCopy(app.name));
 		const id = `a${String(a["page"])}`;
 		this.#pages.set(id, { work, app: app.name, bundle: app.bundle_id, ...(copy !== undefined ? { copy } : {}), marked: typeof a["window_id"] === "number", foreign: foreign(typeof a["language"] === "string" ? a["language"] : this.#o.languages?.()[0]), ours: false, button: undefined, lookOnly: app.at_most !== "use", rows: [] });
-		const looked = await built(() => this.#look(work, id, call.input["picture"] !== false, call.call, budgetFor(call.model)), () => this.#pages.get(id)?.rows.length ?? 0, async () => (await this.#call({ call: "judge", bundle_id: app.bundle_id }))["path"], halted, sleep);
+		const looked = await built((asked) => this.#look(work, id, asked && call.input["picture"] !== false, call.call, budgetFor(call.model)), () => this.#pages.get(id)?.rows.length ?? 0, async () => (await this.#call({ call: "judge", bundle_id: app.bundle_id }))["path"], halted, sleep);
 		return copy === undefined || doc === undefined || "refused" in doc ? looked : { ...looked, text: `A copy of ${doc.full} is open: ${copy}. The person's own file is not touched; put the copy in its place with a command when the work is done.\n${looked.text}` };
 	}
 
