@@ -1003,6 +1003,18 @@ expect(hooked.pages[7] != nil && hooked.pages[7]?.focused == nil, "the take over
 // the closures of settle and of a watch, run where no menu comes: an answer, and the watch's observer taken off on its way out
 let settled = ContextMenu.settle(pid: getpid(), ask: ContextMenu.asked(getpid(), conversation: "h"), item: nil, route: "r", gate: Gate(), opened: Date())
 expect(["menu_unseen", "person_active"].contains(settled["why"] as? String ?? "") && settled["menu_closed"] != nil, "settle with no menu: unseen, or the person's input since; closed said either way")
+func win(_ pid: Int32, _ layer: Int = 0) -> [String: Any] { [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 100, height: 100).dictionaryRepresentation] }
+expect(ContextMenu.under([win(getpid()), win(41)], at: CGPoint(x: 5, y: 5), pid: 41, own: getpid(), front: false), "our own frame over the app is left out: a click through it is the app's (review 6)")
+expect(!ContextMenu.under([win(getpid()), win(42), win(41)], at: CGPoint(x: 5, y: 5), pid: 41, own: getpid(), front: true) && !ContextMenu.under([win(41)], at: CGPoint(x: 500, y: 5), pid: 41, own: getpid(), front: true), "another app's window on top, or none under the pointer: not this app's")
+expect(ContextMenu.under([win(0, Int(CGWindowLevelForKey(.mainMenuWindow))), win(41)], at: CGPoint(x: 5, y: 5), pid: 41, own: getpid(), front: true) && !ContextMenu.under([win(0, Int(CGWindowLevelForKey(.mainMenuWindow))), win(41)], at: CGPoint(x: 5, y: 5), pid: 41, own: getpid(), front: false), "the menu bar is the front app's: a click there is this app's only when it is in front")
+ContextMenu.opened[-9] = AXUIElementCreateApplication(getpid())
+_ = ContextMenu.fresh(hooked.pages[7]!, control: nil); ContextMenu.opened[getpid()] = AXUIElementCreateApplication(getpid())
+let gone = ContextMenu.fresh(hooked.pages[7]!, control: nil)
+expect(ContextMenu.opened[getpid()] == nil && gone.control == nil, "a watch's ask drops an old menu's element, made before its observer (review 6)")
+let holder = ContextMenu.asked(getpid(), conversation: "k"); ContextMenu.opened[getpid()] = AXUIElementCreateApplication(getpid()); _ = ContextMenu.fresh(hooked.pages[7]!, control: nil)
+expect(ContextMenu.opened[getpid()] != nil, "but not while an act holds the app: that menu is the act's")
+_ = ContextMenu.close(getpid(), holder); _ = ContextMenu.asked(-9, conversation: "o")
+expect(ContextMenu.opened[-9] == nil && ContextMenu.cancel(-9), "an act's ask drops it as it registers")
 ContextMenu.watch(getpid(), ContextMenu.Ask(conversation: "h", before: [], front: false, since: Date()), within: 0.2, heard: ContextMenu.observe(getpid(), CFRunLoopGetMain()), gate: Gate())
 Thread.sleep(forTimeInterval: 0.5)
 expect(ContextMenu.taken(getpid(), conversation: "h") == nil && ContextMenu.cancel(getpid()), "a watch where nothing was sent and no menu came: nothing noted, nothing held")
@@ -1010,7 +1022,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 133 + acting.length, out);
+	assert.equal(out.trim().split("\n").length, 139 + acting.length, out);
 	// the window server refused to make the window key: no event went, so nothing may have taken effect (S6, 2026-12-30)
 	assert.doesNotMatch(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "uncertain"/, "a refused focus sent nothing");
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /"focus_refused", "result": "not_sent"/, "a refused focus sent nothing");
@@ -1158,14 +1170,15 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /if menu == nil \{ close\(pid, ask\) \}/, "the opening's own ask, never the app's entry (M1)");
 	assert.match(menus, /static func close\(_ pid: pid_t, _ ask: Ask\) -> Bool \{\n\t\tlet mine = !theirs\(pid, ask\)\n[^\n]*\n\t\tguard held == nil \|\| held\?\.id == ask\.id else \{ return false \}/, "a stop, a take over, sleep or a deadline closes ours by its owner, never the person's nor another act's");
 	assert.match(menus, /if \["click", "press"\]\.contains\(call\) \{ watch\(page\.pid, ask, within: 2\.5, heard: observe\(page\.pid, CFRunLoopGetMain\(\)\), gate: gate\) \}\n\t\t\treturn act\(\)/, "the watch starts before the act, as long as its deadline, and hears the menu-opened notification on the main run loop: a press is held while AppKit tracks its menu (the mini, 954-993 ms), and a pop-up's or a context menu's menu is no child of the app (step 12)");
-	assert.match(menus, /AX\.reads\(within, \{ gate\?\.sent != false && standsOpen\(pid, before: ask\.before\) \}\)/, "it acts only once the gate was sent and a new menu window stands");
 	assert.match(menus, /DispatchQueue\.global\(\)\.async \{\n\t\t\tdefer \{ unobserve\(heard, pid, CFRunLoopGetMain\(\)\) \}/, "and stops hearing when the watch ends, on every path");
 	assert.match(menus, /"menu_closed": \$0, "menu_window": standsOpen\(pid\)\]\)/, "the person's answer says whether a menu window stands, so a late one is still watched for (S1)");
 	assert.match(menus, /return after\(menu\.map \{[^\n]*\} \?\? out, since: ask\.since, sent: gate\.sent\)\n\t\}/, "every opening's answer, both forms, goes through after()");
 	assert.match(menus, /item_dead" \{ return after\(reread\(/, "the second opening's too");
 	assert.match(menus, /if let menu = find\(pid\) \?\? ask\.control\.flatMap\(shown\(by:\)\) \{ _ = AXUIElementPerformAction\(menu, kAXCancelAction as CFString\) \}/, "a menu that is only its control's child gets its cancel, read back by its window, no wait for an Escape (the mini, step 14)");
 	assert.match(menus, /let ask = asked\(pid, conversation: conversation, control: from\)/, "an opening's ask knows its control, so a stop, a take over or a deadline closes its menu too");
-	assert.match(menus, /since: Date\(\), control: held\?\.element\)/, "and a watch's");
+	assert.match(menus, /let ask = fresh\(page, control: held\?\.element\)/, "and a watch's");
+	assert.match(menus, /AX\.reads\(within, \{ gate\?\.sent != false && standsOpen\(pid, before: ask\.before\) && \(unread \|\| menu\(\) != nil\) \}\), watching\(pid, ask\)/, "a watch waits for the window and its menu together, the control's own included: a notification after the window still counts (review 6, must 1)");
+	assert.match(menus, /asks\[pid\] = ask; opened\[pid\] = nil; lock\.unlock\(\)/, "an ask drops an old menu's element as it registers, before its observer is made (review 6)");
 	assert.match(menus, /let ask = asked\(pid, conversation: conversation, control: control\), out = act\(\)/, "and a web pop-up's");
 	assert.match(menus, /clicked: acted\(since: a\.since, \[\.leftMouseDown, \.rightMouseDown\]\) && under\(pid\)/, "a click counts as the person's only in this app: the topmost window under the pointer is its");
 	assert.match(menus, /guard standsOpen\(pid, before: ask\.before\) \|\| ask\.before\.isEmpty && find\(pid\) != nil else \{ return true \}\n\t\tguard mine else \{ return false \}/, "a menu left as the person's is never said closed");
@@ -1183,7 +1196,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /call == "drag" \|\| req\["count"\] != nil \{ return Act\.fail\("NO_ROUTE", \["why": "events_not_proven", "result": "not_sent"\]\) \}/, "a double click or a drag from a pop-up: refused before anything is sent (S2)");
 	assert.match(calls, /ContextMenu\.around\(call, \(target \?\? req\["from"\] as\? Int\)\.flatMap/, "a drag's start is the control the rule sees");
 	assert.match(menus, /if \["click", "press"\]\.contains\(call\) \{ watch\(/, "no watch around set, type or scroll, where a new window may be a list of completions (M2)");
-	assert.match(menus, /guard AX\.reads\(within, \{ gate\?\.sent != false && standsOpen\(pid, before: ask\.before\) \}\), unread \|\| find\(pid\) != nil, watching\(pid, ask\) else \{ return \}/, "an Escape only for a menu Accessibility reads (M2), and none over an act that holds the app (S1)");
+	assert.match(menus, /guard AX\.reads\(within, \{ gate\?\.sent != false && standsOpen\(pid, before: ask\.before\) && \(unread \|\| menu\(\) != nil\) \}\), watching\(pid, ask\) else \{ return \}/, "an Escape only for a menu Accessibility reads (M2), and none over an act that holds the app (S1)");
 	assert.match(menus, /guard standsOpen\(pid, before: ask\.before\) \|\| ask\.before\.isEmpty && find\(pid\) != nil else \{ return true \}/, "with menus there before, only one outside them is closed (S3)");
 	assert.match(menus, /watched\["\\\(pid\) \\\(ask\.conversation\)"\] = names/, "kept for its own conversation's look, never another's (S4)");
 	assert.match(menus, /button: \(req\["button"\] \?\? req\["count"\]\)\.map/, "a double click expects no menu either");

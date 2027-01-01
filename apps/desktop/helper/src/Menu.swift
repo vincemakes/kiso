@@ -16,7 +16,7 @@ enum ContextMenu {
 	static let stands = "A menu stands open in this app and Kiso Computer Use cannot close it: stop, and ask the person to press Escape."
 	/// Kept on the page by Calls: the items of a pop-up's menu, with its control; none, items that die with it; nil drops them.
 	nonisolated(unsafe) static var keep: (_ page: Int, _ control: AXUIElement, _ items: [AXUIElement]?) -> Void = { _, _, _ in }
-	nonisolated(unsafe) private static var opened: [pid_t: AXUIElement] = [:]   // the menu the app's menu-opened notification handed over
+	nonisolated(unsafe) static var opened: [pid_t: AXUIElement] = [:]   // the menu the app's menu-opened notification handed over (a check puts one in)
 	private static func isMenu(_ e: AXUIElement) -> Bool { (AX.get(e, kAXRoleAttribute).0 as? String) == kAXMenuRole }
 
 	/// The app's open menu: the one its notification handed over, else among its children. A context menu of a control may be in
@@ -86,8 +86,13 @@ enum ContextMenu {
 	/// Kept just before the menu is asked for, so that a deadline or a stop that comes while the app is inside its tracking closes it.
 	@discardableResult static func asked(_ pid: pid_t, conversation: String, before: Set<Int> = [], control: AXUIElement? = nil) -> Ask {
 		let ask = Ask(conversation: conversation, before: before, front: AX.front(pid), since: Date(), control: control)
-		lock.lock(); asks[pid] = ask; lock.unlock()
+		lock.lock(); asks[pid] = ask; opened[pid] = nil; lock.unlock()   // an old menu's element goes with the old ask, before the observer is made
 		return ask
+	}
+	/// A watch's ask, made before its observer: an old menu's element is dropped, unless an act holds the app (that one is its own).
+	static func fresh(_ page: Page, control: AXUIElement?) -> Ask {
+		lock.lock(); if asks[page.pid] == nil { opened[page.pid] = nil }; lock.unlock()
+		return Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date(), control: control)
 	}
 	/// A watch's: only where no act holds the app.
 	static func watching(_ pid: pid_t, _ ask: Ask) -> Bool {
@@ -104,8 +109,13 @@ enum ContextMenu {
 	}
 	/// The topmost window under the pointer is this app's: a click there went to it.
 	static func under(_ pid: pid_t) -> Bool {
-		let at = CGEvent(source: nil)?.location ?? .zero, list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-		let top = list.first { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }?.contains(at) == true }
+		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+		return under(list, at: CGEvent(source: nil)?.location ?? .zero, pid: pid, own: getpid(), front: AX.front(pid))
+	}
+	/// Our own windows are left out: the frame over the app lets clicks through to it (review 6). The menu bar is the front app's.
+	static func under(_ list: [[String: Any]], at: CGPoint, pid: pid_t, own: pid_t, front: Bool) -> Bool {
+		let top = list.first { $0[kCGWindowOwnerPID as String] as? Int32 != own && ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }?.contains(at) == true }
+		if top?[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.mainMenuWindow)) { return front }
 		return top?[kCGWindowOwnerPID as String] as? Int32 == pid
 	}
 	/// The person pressed a key or a button since then.
@@ -150,7 +160,7 @@ enum ContextMenu {
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
 			// started before the act, as long as its deadline: a press is held while AppKit tracks the menu it opened (the mini, 954 to
 			// 993 ms); heard on the main run loop, as a pop-up's or a context menu's menu is no child of the app (computer-compare, step 12)
-			let ask = Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date(), control: held?.element)
+			let ask = fresh(page, control: held?.element)
 			if ["click", "press"].contains(call) { watch(page.pid, ask, within: 2.5, heard: observe(page.pid, CFRunLoopGetMain()), gate: gate) }
 			return act()
 		}
@@ -215,8 +225,11 @@ enum ContextMenu {
 	static func watch(_ pid: pid_t, _ ask: Ask, within: TimeInterval = 0.5, unread: Bool = false, heard: AXObserver? = nil, gate: Gate? = nil) {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
-			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) }), unread || find(pid) != nil, watching(pid, ask) else { return }
-			let names = find(pid).map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
+			let menu = { find(pid) ?? ask.control.flatMap(shown(by:)) }
+			// the window and its menu in one wait: a notification after the window still counts (review 6). A window still unread at the
+			// end is left: a plain click's own effect may be that window (a panel, a page's pop-over), and Kiso closes only a menu it read.
+			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) && (unread || menu() != nil) }), watching(pid, ask) else { return }
+			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
 			guard close(pid, ask), !left else { return }
 			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()
