@@ -227,7 +227,8 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
   takes the person's keys until it closes: 6 of 6 kills in the instant the menu stood, 22 letters (the lab, step 20). Nothing
   is built for it: it needs the helper's own death within about 50 ms of a menu, and a watchdog would cost more than the case.
   A stop, a take over, sleep, quitting Kiso and SIGTERM all close the menu first: the helper ends by `finish`, which waits for
-  the closes it started, a second at most.
+  the closes it started, a second at most. A menu still to come from a plain click when the helper ends has no owner yet,
+  and stays, as after a SIGKILL.
 - **A known limit: a menu that comes more than a second after a plain click.** The app takes the keyboard as its menu starts,
   100 to 150 ms before the menu's window is listed, and no tap goes up before Kiso knows the menu is its own. Under a typist who
   never pauses: 3 of 10 tries, 5 letters lost and 2 landed. Nothing is built for it.

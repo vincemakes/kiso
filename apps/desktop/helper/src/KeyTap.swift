@@ -7,6 +7,7 @@ enum KeyTap {
 	nonisolated(unsafe) private static var port: CFMachPort?
 	nonisolated(unsafe) private static var behind: pid_t = 0
 	nonisolated(unsafe) private static var generation = 0
+	private static let tag = "work.kiso.desktop.computer.tap"
 	nonisolated(unsafe) private static var ending = false   // set by its owner's off(): every key let by, and never shared again
 	nonisolated(unsafe) static var taken = Date.distantPast   // the last key it took: any key after it may have reached the app
 	nonisolated(unsafe) static var passed = Date.distantPast   // the last key it let by while it stood
@@ -15,11 +16,10 @@ enum KeyTap {
 	nonisolated(unsafe) static var enable: (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) }
 	nonisolated(unsafe) static var send: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
 	nonisolated(unsafe) static var front: () -> pid_t = { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
-	/// A panel holds the keyboard while its app is not in front (Spotlight, a launcher): its keys would go behind it. A failed read is none,
-	/// and so is `besides`, the app whose menu is tracking (the keyboard is then its menu's, the very thing the tap is for).
+	/// A panel (Spotlight, a launcher) holds the keyboard, its app neither in front nor `besides`, whose menu tracks. A failed read is none.
 	static func elsewhere(besides: pid_t = 0) -> Bool {
 		var p: pid_t = 0
-		return AX.element(AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute).0).map { AXUIElementGetPid($0, &p) == .success && p != front() && p != besides } ?? false
+		return AX.element(AX.get(AX.timed(AXUIElementCreateSystemWide()), kAXFocusedApplicationAttribute).0).map { AXUIElementGetPid($0, &p) == .success && p != front() && p != besides } ?? false
 	}
 	/// nil lets a key by (ours, a Cmd or Ctrl chord, a modifier or lock key, the menu's app or none in front, the end); else the front app, read each key.
 	static func route(own: Bool, flags: CGEventFlags, key: Int64, front: pid_t, behind: pid_t, ending: Bool) -> pid_t? {
@@ -50,13 +50,14 @@ enum KeyTap {
 		guard let p = create() else { return false }
 		CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, p, 0), .commonModes)
 		lock.lock(); port = p; behind = pid; ending = false; generation += 1; let g = generation; lock.unlock()
+		Thread.current.threadDictionary[tag] = g   // its off() comes on this thread: an opening's defer, a watch's block
 		enable(p, true)
 		DispatchQueue.global().asyncAfter(deadline: .now() + 1) { stop(g) }   // never more than a second, whatever happens to the opening
 		return true
 	}
-	/// Down by its opening, once its menu is closed; the answer does not wait for it.
+	/// Down by its opening, once its menu is closed; the answer does not wait for it. Only the tap this thread put up: never another's.
 	static func off(_ pid: pid_t) {
-		lock.lock(); let mine = port != nil && behind == pid, g = generation; if mine { ending = true }; lock.unlock()
+		lock.lock(); let g = generation, mine = port != nil && behind == pid && Thread.current.threadDictionary[tag] as? Int == g; if mine { ending = true }; lock.unlock()
 		if mine { DispatchQueue.global().async { stop(g) } }
 	}
 	/// Keys let by first, the port's queue answered, and only then gone: none is caught or dropped as it goes (the lab lost one there).

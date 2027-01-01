@@ -134,8 +134,8 @@ enum ContextMenu {
 		lock.lock(); let held = asks[pid]; if held?.id == ask.id { asks[pid] = nil }; lock.unlock()
 		guard held == nil || held?.id == ask.id else { return false }
 		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
-		// cancelled whether or not its window is on screen yet; a pop-up's menu is its control's child, never the app's
-		let menu = mine ? find(pid) ?? read ?? ask.control.flatMap(shown(by:)) : nil
+		// one it read, cancelled whether or not its window is on screen yet; else only with a window (a page's own role=menu has none)
+		let menu = mine && (read != nil || standsOpen(pid, before: ask.before)) ? find(pid) ?? read ?? ask.control.flatMap(shown(by:)) : nil
 		if let menu { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
 		guard standsOpen(pid, before: ask.before) || ask.before.isEmpty && find(pid) != nil else { return true }
 		guard mine else { return false }
@@ -229,7 +229,7 @@ enum ContextMenu {
 			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) && (unread || menu() != nil) }), watching(pid, ask) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
-			let tapped = !left && !Keys.secureInput() && !KeyTap.elsewhere(besides: pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
+			let tapped = !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(besides: pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
 			defer { if tapped { KeyTap.off(pid) } }
 			guard close(pid, ask), !left else { return }
 			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()
@@ -249,7 +249,6 @@ enum ContextMenu {
 		_ = done.wait(timeout: .now() + wait)   // quitting waits for them, a second at most
 	}
 
-	/// Refused before a right click: the app shows a menu already, which may be the person's.
 	/// Before an opening or a <select>: not busy, no secure input, 0.5 s of quiet, no panel holding the keyboard, and the key tap up; with
 	/// the app itself in front (the tap lets its keys by) or no tap, 2 s of quiet, as without it (ADR-0072, review 7).
 	static func ready(_ pid: pid_t) -> [String: Any]? {

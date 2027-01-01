@@ -125,6 +125,6 @@ center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue:
 center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: nil) { note in
 	if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { helper.ended(app.processIdentifier) }
 }
-for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
+for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s, queue: .global()); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
 Overlay.install()
 NSApplication.shared.run()   // not RunLoop.main: the overlay's bar needs an application to take its clicks (LSUIElement: no Dock icon, never active)
