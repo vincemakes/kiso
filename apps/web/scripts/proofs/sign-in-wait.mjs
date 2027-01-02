@@ -5,6 +5,14 @@
 import { checker, launchApp, pageUrl, scratch, sleep, waitUntil } from "./lib.mjs";
 
 const { check, verdict } = checker("sign-in-wait");
+// A new conversation may be listed idle before its run opens: the host's list can be read between its creation and its run, before
+// the page has its own state (App.tsx, ownState). So its states are judged from the first "running" on, with only that idle before
+// it: never a row drawn without its state, and never idle or blank once it has run (main's Web run at 80906bff, 2027-01-02).
+const drawn = (states) => {
+	const first = states.findIndex((s) => s.startsWith("running|"));
+	return first >= 0 && states.slice(0, first).every((s) => s === "idle|") && states.slice(first).every((s) => /^(running|waiting)\|dot (run|amber)/.test(s));
+};
+check(drawn(["idle|", "running|dot run", "waiting|dot amber"]) && !drawn([]) && !drawn(["idle|"]) && !drawn(["|", "running|dot run"]) && !drawn(["running|dot run", "idle|"]) && !drawn(["running|dot run", "|"]) && !drawn(["running|dot run", "running|"]), "the row's states are judged from its first run: idle only before it, no row without a state, none idle or blank after it");
 const STUB = `(() => {
 	const heard = [];
 	window.__emit = (e) => heard.forEach((f) => f(e));
@@ -48,6 +56,6 @@ await sleep(600);
 check(/^Running/.test((await line()) ?? "") && (await row()).startsWith("running|"), `the person took the page themselves (no sign-in): the normal line and row (${await line()}; ${await row()})`);
 
 const states = await q("window.__states");
-check(states.length > 0 && states.every((s) => /^(running|waiting)\|dot (run|amber)/.test(s)), `the row was never drawn without its state: ${states.join(" → ")}`);
+check(drawn(states), `the row was never drawn without its state, nor idle once it ran: ${states.join(" → ")}`);
 await app.close();
 verdict();
