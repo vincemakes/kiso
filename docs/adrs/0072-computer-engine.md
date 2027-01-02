@@ -246,10 +246,12 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
   each time until his own click; with no menu of his, none refused so. A plain click or press, and the menu path (whose submenu
   may be built only when it is opened), are refused the same way, but only for a menu-level window of the app in front (not the
   helper's, not the app acted in): a window that always stands there for another process (an overlay utility) would otherwise
-  refuse every click. A window of alpha 0 is no menu (the last reading, should B).
+  refuse every click. A window of alpha 0 is no menu (the last reading, should B). The menu path asks it first, before anything
+  else: every menu path waits while the app in front has a menu open, also one whose menus are all built already.
 - **A known limit: a click refused only for the app in front.** A menu of the person's in an app not in front (a status menu, a
   panel's menu) is not seen by a click's check, and a click that opens a menu behind may close it. A click that opens no menu
-  cannot be told from one that does before it is sent, so the check is the front app's alone.
+  cannot be told from one that does before it is sent, so the check is the front app's alone. As for an opening, a menu the
+  person opens between the check and the click, or the menu path's press, is closed by ours; nothing is built for it.
 - **A known limit: his menu opening in the moment after that check.** Between the check and the send there are about 10 ms; a
   menu of his that opens inside them is closed by ours, which is read and closed as usual. Nothing is built for it. The lab could
   not produce it: its calls run one at a time, so an opening sent with his click always came after it.
