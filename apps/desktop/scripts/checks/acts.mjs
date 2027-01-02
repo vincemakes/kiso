@@ -14,7 +14,7 @@ const MAIL = ["ana", "example.com"].join("@");
 
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
-const { act, keyOf, kinds, mouseAt, remember } = await import("../../../../packages/browser/dist/acts.js");
+const { act, FOCUSED_IN, keyOf, kinds, mouseAt, NOT_KEPT, remember } = await import("../../../../packages/browser/dist/acts.js");
 const { Lease, Taken } = await import("../../../../packages/browser/dist/lease.js");
 
 /** a page of a few entries: a button, a field, a password field and a link; `extra` adds more */
@@ -614,7 +614,7 @@ test("a key or text goes only to a target that took the focus: one that cannot t
 		p.state.focus = 8;
 		p.state.unfocusable = new Set([Number(call.target.slice(1))]);
 		const said = await p.run(call);
-		assert.equal(said.text, `NOT_ACTIONABLE: ${call.target} did not take the keyboard. Nothing was done.`, nothing);
+		assert.equal(said.text, `NOT_ACTIONABLE: ${call.target} ${NOT_KEPT}`, nothing);
 		assert.deepEqual(p.state.input.filter(([m]) => m !== "Input.dispatchMouseEvent"), [], `nothing ${nothing}`);
 		assert.equal(p.state.values.get(8) ?? "", "", "the field that had the focus holds nothing new");
 	}
@@ -623,6 +623,24 @@ test("a key or text goes only to a target that took the focus: one that cannot t
 	p.state.focus = 8;
 	p.state.unfocusable = new Set([4]);
 	p.state.within = new Map([[8, 4]]);
-	assert.equal((await p.run({ act: "press", target: "e4", key: "Enter" })).text, "NOT_ACTIONABLE: e4 did not take the keyboard. Nothing was done.");
+	assert.equal((await p.run({ act: "press", target: "e4", key: "Enter" })).text, `NOT_ACTIONABLE: e4 ${NOT_KEPT}`);
 	assert.deepEqual(p.state.input.filter(([m]) => m !== "Input.dispatchMouseEvent"), [], "nothing pressed");
+});
+
+test("a target that may have passed the focus on says the page may have changed, and to look again (fresh read M1; words pending the owner)", () => {
+	assert.equal(NOT_KEPT, "did not keep the keyboard, and the page may have changed when it was focused. Nothing was typed or pressed. Look again.");
+});
+
+test("a custom element whose own open shadow root holds the focused field has not the focus itself; one with a closed root is still taken (fresh read S6)", () => {
+	const focusedIn = new Function(`return ${FOCUSED_IN}`)();
+	const host = (shadowRoot) => {
+		const el = { shadowRoot };
+		el.getRootNode = () => ({ activeElement: el });
+		return el;
+	};
+	assert.equal(focusedIn.call(host({ activeElement: { tagName: "INPUT" } })), false, "open root, the inner input focused");
+	assert.equal(focusedIn.call(host({ activeElement: null })), true, "open root, nothing inside focused");
+	assert.equal(focusedIn.call(host(null)), true, "closed root (or none): the host is accepted, as before");
+	const other = { shadowRoot: null, getRootNode: () => ({ activeElement: {} }) };
+	assert.equal(focusedIn.call(other), false, "another element has the focus");
 });

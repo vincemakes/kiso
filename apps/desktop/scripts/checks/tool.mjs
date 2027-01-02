@@ -402,3 +402,40 @@ test("an outside site through the whole chain and main's own judge: asked in Ful
 		endSite(session);
 	}
 });
+
+test("a call the person refused leaves no yes for the next one, even when the host gives no call id (fresh read S3)", async () => {
+	for (const callId of [undefined, "c1"]) {
+		const { told, state, decide, run } = made("default", { judge: { text: "", ask: true, seal: "s" }, open: { text: "opened" } });
+		const ctx = { ...(callId !== undefined ? { callId } : {}), signal: new AbortController().signal };
+		assert.equal((await decide({ action: "open", target: "https://a.example/" }, ctx)).action, "ask");
+		// the person said no: the kernel never runs it. Then, in plan, another site
+		state.tier = "plan";
+		assert.equal((await decide({ action: "open", target: "https://b.example/" }, ctx)).action, "allow");
+		await run({ action: "open", target: "https://b.example/" }, ctx);
+		const opened = told.filter((m) => m.type === "browser" && m.call.op === "open");
+		assert.deepEqual(opened.map((m) => [m.call.url, m.call.allowed]), [["https://b.example/", false]], String(callId));
+	}
+});
+
+test("main hears every message of the tool through one door: a call and its reply, a stop, commands and Full access, a conversation's end (fresh read S2)", async () => {
+	const tabs = { sites: () => new Set(), endSites: () => undefined, grant: () => undefined, close: () => undefined, modelTabs: () => [], openModel: async () => ({ error: "a stand-in" }) };
+	const pages = new ModelPages(tabs, () => new Set(), () => undefined, async () => null);
+	const heard = [];
+	pages.answer = async (...args) => (heard.push(["answer", ...args]), { text: "done" });
+	pages.cancel = (id) => heard.push(["cancel", id]);
+	pages.commands = (...args) => heard.push(["commands", ...args]);
+	pages.end = (id) => heard.push(["end", id]);
+	try {
+		const replies = [];
+		const call = { op: "look", page: "t1", allowed: false, picture: false };
+		pages.hear({ type: "browser", id: 4, work: "w", call, commands: [{ pid: 7 }], full: true }, (r) => replies.push(r));
+		pages.hear({ type: "cancel", work: "w", id: 4 }, () => assert.fail("a stop has no reply"));
+		pages.hear({ type: "commands", work: "w", commands: [], full: false }, () => assert.fail("no reply"));
+		pages.hear({ type: "work-ended", work: "w" }, () => assert.fail("no reply"));
+		await settled();
+		assert.deepEqual(heard, [["answer", "w", call, [{ pid: 7 }], true, 4], ["cancel", 4], ["commands", "w", [], false], ["end", "w"]]);
+		assert.deepEqual(replies, [{ text: "done" }]);
+	} finally {
+		pages.stop();
+	}
+});

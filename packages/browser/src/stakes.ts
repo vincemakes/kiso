@@ -45,7 +45,7 @@ export const SECRET = new RegExp(`password|one.?time.?code|${CARD.source}`, "i")
 /** what a row says of a running time, which moves between the card and the yes: a clock (h:mm), seconds, minutes and hours, in
  *  English and in Chinese. Never days, months or years, nor plain digits: they tell one bill, plan or invoice from another. */
 // a clock or a unit may run straight into the next element's words ("0:42Place bid"): it ends where a digit or a lower-case letter does not follow
-const TIMES = /\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![a-z])|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/g;
+export const TIMES = /\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![a-z])|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/g;
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40
