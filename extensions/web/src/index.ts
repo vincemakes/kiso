@@ -20,7 +20,7 @@
  * inlined: zero runtime dependencies.
  */
 import { randomBytes } from "node:crypto";
-import type { AbortSignalLike, KisoExtension, Tool, ToolResult } from "@vincemakes/kiso-core";
+import type { AbortSignalLike, KisoExtension, Tool, ToolErrorKind, ToolResult } from "@vincemakes/kiso-core";
 import { findSecret } from "@vincemakes/kiso-secrets";
 
 export interface WebExtensionOptions {
@@ -58,7 +58,12 @@ interface Hit {
 	readonly summary: string;
 }
 
-const failed = (content: string, errorKind: "precondition" | "transient"): ToolResult => ({ content, isError: true, errorKind });
+const failed = (content: string, errorKind: ToolErrorKind): ToolResult => ({ content, isError: true, errorKind });
+
+/** What a repeat could change. A timeout, 408, 429 and 5xx may pass on a later try; another 4xx needs another query; a wrong key,
+ *  no balance, a redirect or a body this tool cannot read need the person. The kernel passes the kind through to the host. */
+const kindOf = (status: number): ToolErrorKind =>
+	status === 408 || status === 429 || status >= 500 ? "transient" : status >= 400 && ![401, 402, 403].includes(status) ? "invalid_input" : "fatal";
 
 /** One line of the site's text: no control characters or line breaks, no mark of ours, capped. */
 function clean(value: unknown, cap: number): string {
@@ -114,13 +119,22 @@ async function readCapped(res: Response): Promise<string | null> {
 	return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Why DeepSeek refused, in its own words when it gave some, on one short line. */
-function reasonOf(status: number, statusText: string, text: string): string {
+/** The key, or any four characters of it in a row (a provider may echo its head or tail), and whatever findSecret sees, hidden. */
+function hide(text: string, apiKey: string): string {
+	const windows = new Set([...Array(Math.max(0, apiKey.length - 3)).keys()].map((i) => apiKey.slice(i, i + 4)));
+	let out = text.split(apiKey).join("[hidden]").replace(/\S+/g, (word) => ([...windows].some((w) => word.includes(w)) ? "[hidden]" : word));
+	for (let m = findSecret(out); m !== null; m = findSecret(out)) out = `${out.slice(0, m.start)}[hidden]${out.slice(m.end)}`;
+	return out;
+}
+
+/** Why DeepSeek refused, in its own words when it gave some, on one short line, with no key in it. */
+function reasonOf(status: number, statusText: string, text: string, apiKey: string): string {
 	let message: unknown;
 	try {
 		message = (JSON.parse(text) as { error?: { message?: unknown } }).error?.message;
 	} catch {}
-	return clean(message, 200) || clean(statusText, 200) || (status >= 300 && status < 400 ? "a redirect, not followed" : "no reason given");
+	const said = clean(message, 200) || clean(statusText, 200);
+	return said === "" ? (status >= 300 && status < 400 ? "a redirect, not followed" : "no reason given") : hide(said, apiKey);
 }
 
 async function search(apiKey: string, endpoint: string, query: string, count: number, signal: AbortSignalLike): Promise<ToolResult> {
@@ -131,7 +145,7 @@ async function search(apiKey: string, endpoint: string, query: string, count: nu
 	const stop = (): void => timeout.abort();
 	if (signal.aborted) stop();
 	signal.addEventListener("abort", stop, { once: true });
-	const answered = (status: number, reason: string): ToolResult => failed(`Search failed: DeepSeek answered ${status} (${reason}). Nothing was found.`, "transient");
+	const answered = (status: number, reason: string): ToolResult => failed(`Search failed: DeepSeek answered ${status} (${reason}). Nothing was found.`, kindOf(status));
 	try {
 		const res = await fetch(endpoint, {
 			method: "POST",
@@ -144,7 +158,7 @@ async function search(apiKey: string, endpoint: string, query: string, count: nu
 		});
 		const text = await readCapped(res);
 		if (text === null) return answered(res.status, "more than 256 KB");
-		if (res.status !== 200) return answered(res.status, reasonOf(res.status, res.statusText, text));
+		if (res.status !== 200) return answered(res.status, reasonOf(res.status, res.statusText, text, apiKey));
 		let body: unknown;
 		try {
 			body = JSON.parse(text);
@@ -186,6 +200,15 @@ export function createWebExtension(options: WebExtensionOptions): KisoExtension 
 		approvals: [{ decide: (call) => (call.name === "web_search" ? { action: "allow" } : { action: "abstain" }) }],
 		tools: [tool as Tool],
 	};
+}
+
+/** The hosts' one rule (the terminal and the web host alike): built only when the config names it and the variable it names is
+ *  set, so off is not constructed at all and adds no byte to a request. Either way configured, the line the terminal's opening shows. */
+export function webSearchFrom(cfg: { readonly provider: "deepseek"; readonly apiKeyEnv: string } | undefined, env: Readonly<Record<string, string | undefined>>): { readonly extension?: KisoExtension; readonly line?: string } {
+	if (cfg === undefined) return {};
+	const apiKey = env[cfg.apiKeyEnv];
+	if (apiKey === undefined || apiKey === "") return { line: `web search: ${cfg.apiKeyEnv} is not set — not loaded` };
+	return { extension: createWebExtension({ provider: cfg.provider, apiKey }), line: "web search: DeepSeek" };
 }
 
 export default createWebExtension;

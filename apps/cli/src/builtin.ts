@@ -24,7 +24,6 @@ import createMcp from "@vincemakes/kiso-mcp-ext";
 import createSkills from "@vincemakes/kiso-skills-ext";
 import createSubagent from "@vincemakes/kiso-subagent-ext";
 import createAsk, { type AskUI } from "@vincemakes/kiso-ask-ext";
-import { createWebExtension } from "@vincemakes/kiso-web-ext";
 import type { KisoExtension } from "@vincemakes/kiso-runtime";
 import { getDontAsk } from "./mode.js";
 import { bindingFor, codingToolOptions, tasksFor } from "./state.js";
@@ -83,15 +82,6 @@ export async function builtInLayer(
 		}
 	}
 	return all.filter((b) => !shadowed.includes(b));
-}
-
-/** Web search (owner, 2027-01-02): built only when the user config names it and the variable it names is set, so off is not
- *  constructed at all and adds no byte to a request. Either way configured, one line for the opening. */
-export function webSearchFrom(cfg: { readonly provider: "deepseek"; readonly apiKeyEnv: string } | undefined, env: NodeJS.ProcessEnv): { readonly extension?: KisoExtension; readonly line?: string } {
-	if (cfg === undefined) return {};
-	const apiKey = env[cfg.apiKeyEnv];
-	if (apiKey === undefined || apiKey === "") return { line: `web search: ${cfg.apiKeyEnv} is not set — not loaded` };
-	return { extension: createWebExtension({ provider: cfg.provider, apiKey }), line: "web search: DeepSeek" };
 }
 
 /** 0.49.0 A: a reader delegation waits as long as a shell command does —

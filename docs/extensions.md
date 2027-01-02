@@ -436,10 +436,12 @@ address, and a query can carry project context.
 When on, every request carries the tool's definition (622 bytes on an
 openai-compat request). One host is reached, no redirect is followed, 15 s,
 a 256 KB read cap, an 8 KB result cap, and a query that looks like it
-carries a secret is refused before it is sent. This works in the terminal
-(`kiso`) for now; the web page and the desktop app build their own tool
-list. Another host passes `createWebExtension({ provider: "deepseek",
-apiKey })` from `@vincemakes/kiso-web-ext`.
+carries a secret is refused before it is sent. The terminal, the web page
+and the desktop app read the same entry by the same rule (`webSearchFrom`):
+a Work opened after the change has it. The page shows no line about it.
+Plan mode refuses it, as it refuses every tool but the reads. Another host
+passes `createWebExtension({ provider: "deepseek", apiKey })` from
+`@vincemakes/kiso-web-ext`.
 
 ## Task — retired in 0.44.0
 

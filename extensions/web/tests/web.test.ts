@@ -95,11 +95,7 @@ describe("the request", () => {
 		expect(seen[0]!.headers.authorization).toBe(`Bearer ${DECOY}`);
 		expect(seen[0]!.headers.cookie).toBeUndefined();
 		expect(seen[0]!.body).toBe('{"query":"node 26 release date","count":3,"localization":"","need_content":false}');
-	});
-
-	it("asks for 5 when the model names no count", async () => {
-		answer = json(200, { results: [] });
-		await run({ query: "q" });
+		await run({ query: "q" }); // no count named: 5
 		expect(JSON.parse(seen[0]!.body).count).toBe(5);
 	});
 
@@ -168,12 +164,31 @@ describe("the result", () => {
 describe("the failures, stated and never padded", () => {
 	it("a refusal, in DeepSeek's own words", async () => {
 		answer = json(402, { error: { message: "Insufficient Balance", type: "invalid_request_error", param: null, code: "invalid_request_error" } });
-		expect(await run({ query: "q" })).toEqual({ isError: true, errorKind: "transient", content: "Search failed: DeepSeek answered 402 (Insufficient Balance). Nothing was found." });
-		answer = (_q, res) => {
-			res.writeHead(500, "Internal Server Error");
-			res.end("oops");
+		expect(await run({ query: "q" })).toEqual({ isError: true, errorKind: "fatal", content: "Search failed: DeepSeek answered 402 (Insufficient Balance). Nothing was found." });
+	});
+
+	it("a kind by what a repeat could change: later, another query, or the person", async () => {
+		const kinds: Record<number, string> = { 400: "invalid_input", 413: "invalid_input", 422: "invalid_input", 401: "fatal", 402: "fatal", 403: "fatal", 302: "fatal", 408: "transient", 429: "transient", 500: "transient", 504: "transient" };
+		for (const [status, kind] of Object.entries(kinds)) {
+			answer = json(Number(status), { error: { message: "m" } });
+			expect((await run({ query: "q" })) as { errorKind?: string }, status).toMatchObject({ isError: true, errorKind: kind });
+		}
+		answer = (_q, res) => res.end("<html>");
+		expect(await run({ query: "q" })).toMatchObject({ errorKind: "fatal" });
+	});
+
+	it("never repeats the key DeepSeek echoes, whole or in part, or anything else that looks like a secret", async () => {
+		const key = "sk-decoy0123456789abcdefghijklmnop";
+		const tool = createWebExtension({ provider: "deepseek", apiKey: key, endpoint: `${base}/v1/tools/search` }).tools![0]!;
+		const said = async (message: string) => {
+			answer = json(401, { error: { message } });
+			return (await tool.execute({ query: "q" }, { signal: new AbortController().signal })).content;
 		};
-		expect((await run({ query: "q" })).content).toBe("Search failed: DeepSeek answered 500 (Internal Server Error). Nothing was found.");
+		expect(await said(`Authentication Fails, Your api key: ${key} is invalid`)).toBe("Search failed: DeepSeek answered 401 (Authentication Fails, Your api key: [hidden] is invalid). Nothing was found.");
+		expect(await said(`Incorrect API key provided: ****${key.slice(-4)}.`)).toBe("Search failed: DeepSeek answered 401 (Incorrect API key provided: [hidden]). Nothing was found.");
+		expect(await said(`key sk-dec***mnop refused`)).toBe("Search failed: DeepSeek answered 401 (key [hidden] refused). Nothing was found.");
+		const other = `ghp_${"Ab1".repeat(12)}`;
+		expect(await said(`token ${other} was refused`)).toBe("Search failed: DeepSeek answered 401 (token [hidden] was refused). Nothing was found.");
 	});
 
 	it("an answer that is not JSON, has no results list, or is larger than 256 KB", async () => {

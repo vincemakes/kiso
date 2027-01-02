@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createFauxProvider } from "@vincemakes/kiso-evals";
+import type { Adapter, StreamOptions } from "@vincemakes/kiso-core";
+import type { Agent } from "@vincemakes/kiso-runtime";
+import { SessionStore } from "@vincemakes/kiso-runtime";
+import { Settings } from "../../web/src/main/settings.js";
 import { fileURLToPath } from "node:url";
 import { isolatedEnv } from "../../../tests/helpers/isolated-cli.mjs";
 import { ConfigError, mergeConfigs, parseConfig } from "../src/config.js";
@@ -78,6 +84,51 @@ describe("web search on the wire", () => {
 		// the rent when on, every request: the tool's entry and its comma
 		expect(Buffer.byteLength(on.body) - Buffer.byteLength(raw)).toBe(622);
 		expect(on.stderr).toContain("web search: DeepSeek\n");
+	}, 60_000);
+});
+
+// the web host's built factory, the one its server opens Works with (the page and the desktop app); no declarations ship
+const { createWebAgent } = (await import("../../web/dist/main/agent.js" as string)) as { createWebAgent: (options: Record<string, unknown>) => Agent };
+
+/** The first request the web host hands its adapter, serialized, and the host's secret names, under a home whose config is `webSearch` (or none). */
+async function webRequest(webSearch: unknown, home: string, workspace: string, key?: string): Promise<[string, readonly string[]]> {
+	writeFileSync(join(home, "config.json"), JSON.stringify(webSearch === undefined ? {} : { webSearch }));
+	const saved = { home: process.env.KISO_HOME, key: process.env.WEB_DECOY_SEARCH_KEY };
+	process.env.KISO_HOME = home;
+	if (key === undefined) delete process.env.WEB_DECOY_SEARCH_KEY;
+	else process.env.WEB_DECOY_SEARCH_KEY = key;
+	const seen: string[] = [];
+	let secrets: readonly string[] = [];
+	const faux = createFauxProvider([{ events: [{ type: "stop", reason: "end_turn" }] }]);
+	const adapter: Adapter = { stream: (o: StreamOptions) => (seen.push(JSON.stringify({ ...o, signal: undefined })), faux.stream(o)) };
+	try {
+		const agent = createWebAgent({ store: new SessionStore(mkdtempSync(join(home, "sessions-"))), workspace, model: { kind: "adapter", adapter, model: "m", route: "faux" }, tier: () => "default", sessionId: "w", tasks: { shellTasks: () => undefined } });
+		const session = await agent.session({ id: "w" });
+		for await (const ev of session.run("hello")) void ev;
+		await agent.close();
+		secrets = new Settings(home, null, "default").secretEnvNames();
+	} finally {
+		for (const [name, value] of [["KISO_HOME", saved.home], ["WEB_DECOY_SEARCH_KEY", saved.key]] as const) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	}
+	expect(seen.length, "the web host sent no request").toBeGreaterThan(0);
+	return [seen[0]!, secrets];
+}
+
+describe("web search in the web host (the page and the desktop app)", () => {
+	it("off, and named with its variable unset: the same first request, byte for byte; on: one more tool", async () => {
+		// one home and one workspace for the three: the prompt names both
+		const [home, workspace] = [mkdtempSync(join(tmpdir(), "kiso-web-search-home-")), mkdtempSync(join(tmpdir(), "kiso-web-search-ws-"))];
+		const [none] = await webRequest(undefined, home, workspace);
+		expect((await webRequest(ON, home, workspace))[0]).toBe(none);
+		const [text, secrets] = await webRequest(ON, home, workspace, "decoy-not-a-key");
+		const on = JSON.parse(text) as StreamOptions;
+		const off = JSON.parse(none) as StreamOptions;
+		expect(on.tools!.map((t) => t.name)).toEqual([...off.tools!.map((t) => t.name), "web_search"]);
+		expect({ ...on, tools: on.tools!.slice(0, -1) }).toEqual(off);
+		expect(secrets, "the variable is kept from that host's shell children too").toEqual(["WEB_DECOY_SEARCH_KEY"]);
 	}, 60_000);
 });
 
