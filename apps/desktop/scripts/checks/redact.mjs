@@ -5,6 +5,11 @@ import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { cleaner, cleanJson, cutTo, HIDDEN, keptAddress, lined, MIN_VALUE, secretField, secretName } from "../../../../packages/browser/dist/redact.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 const clean = cleaner();
 const GH = `gh${"p_"}${"a1B2".repeat(9)}`;

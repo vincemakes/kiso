@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { productName } from "./names.js";
 
 /**
  * What a model's tab may load (plan-desktop-browser-2026-12-20, section 4.3). Pure: no Electron here, so every rule is tested without it
@@ -63,7 +64,7 @@ function server(u: URL, context: PolicyContext): Decision {
 	if (u.username !== "" || u.password !== "") return no("an address with a user name or password is refused");
 	if (!LOOPBACK.has(u.hostname)) return no(`${u.hostname} is not a literal loopback name`);
 	const port = u.port === "" ? defaultPort(scheme) : Number(u.port);
-	if (context.kisoPorts.has(port)) return no("kiso's own host is refused");
+	if (context.kisoPorts.has(port)) return no(`${productName().toLowerCase()}'s own host is refused`);
 	const key = `${scheme}//${u.hostname}:${port}`;
 	return context.grants.has(key) ? yes : no(`${key} is not granted`);
 }
@@ -98,7 +99,7 @@ export function decidePersonRequest(request: RequestFacts, kisoPorts: ReadonlySe
 	if (u.protocol === "about:" || u.protocol === "data:" || u.protocol === "blob:") return yes;
 	const scheme = SERVER.get(u.protocol);
 	if (scheme === undefined) return no(`the scheme ${u.protocol} is refused`);
-	return kisoPorts.has(u.port === "" ? defaultPort(scheme) : Number(u.port)) ? no("kiso's own host is refused") : yes;
+	return kisoPorts.has(u.port === "" ? defaultPort(scheme) : Number(u.port)) ? no(`${productName().toLowerCase()}'s own host is refused`) : yes;
 }
 
 /** An address a page or a tool names before it is opened, as a main frame: the same rules, and `javascript:` never reaches a request. */

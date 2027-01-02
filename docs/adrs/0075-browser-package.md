@@ -70,7 +70,28 @@ app alone). Both are counted by `apps/desktop/scripts/gates.mjs`, each file unde
   the same before and after.
 - Every existing check (`npm test`) and proof (`npm run proofs`, and the same proofs on the built app) runs against the moved code.
 
-## 6. Not in this decision
+## 6. The names (PR 2)
+
+- A host sets three kinds of name and nothing else: the product's, in the sentences the model reads; the pane's, where the person
+  takes the model's page; and the four in-memory partitions'. `packages/browser/src/names.ts` holds them, set once a process: by
+  `openBrowser` in main, all of them; by `new BrowserTools(tell, { product })` in the agent host, the product's. A sentence said before
+  they are set throws, and there are no defaults, so no host speaks with Kiso's words. Setting one again to another value throws; a
+  partition starting with `persist:`, or one starting with another's, is refused, so sign-ins stay in memory and the person's tab is
+  never a conversation's.
+- Kiso passes `Kiso`, `the Browser tab` and `kiso-person`, `kiso-output-`, `kiso-agent-`, `kiso-site-`
+  (`apps/desktop/src/browser/names.ts`). Every sentence is then the same bytes as before the package: 26 literals change, each to a
+  template that says the name where it said `Kiso`, `kiso` or `the Browser tab`, and nothing else changes
+  (`apps/desktop/scripts/checks/names.mjs`, and a comparison of every literal with 30a984b1 in the PR).
+- `openBrowser(options)` makes the tabs and, when `model`, the model's pages, and installs the client-certificate refusal once. Kiso
+  installed that refusal when main started; it is installed now when the window's tabs are made. Before that no page of Kiso's exists
+  and main makes no request through Chromium, so nothing a certificate could be asked for happens in between.
+- `./main` exports the classes as types only. What else it gives as values is pinned (`packages/browser/main-surface.json`,
+  `host-surface.json`, checked by the app's gates): `isSite`, `waitsOn`, `plain` and `stakes`, and, in one group, the five helpers a host
+  reads a page of its own with (`cleaner`, `keptAddress`, `inTime`, `READ_FIELDS`, `secretsIn`), so that whatever a host shows or
+  sends of a page is cleaned the way the model's reading is. Kiso's `annotate.ts` stays in the app and uses them (the leader, 2027-01-02).
+- `PARAMETERS` is pinned literally beside `DESCRIPTION` (`checks/tool.mjs`).
+
+## 7. Not in this decision
 
 Lasting sign-ins: they need a `persist:` partition shared across conversations, which would reverse ADR-0069 §5, and a signed app with
 the cookie-encryption fuse (ADR-0070). They wait for team signing and a decision of their own. The computer tool stays in the app.

@@ -7,7 +7,8 @@ import { liven, place, type Live } from "./live.js";
 import { PageRecord } from "./record.js";
 import { kept, keptAddress } from "./redact.js";
 import { after, loaded } from "./script.js";
-import { decideSite, endSite, isOutside, siteOf, siteSession, SITE_PARTITION } from "./outside.js";
+import { decideSite, endSite, isOutside, siteOf, siteSession } from "./outside.js";
+import { partitionNames } from "./names.js";
 
 /**
  * The sites' views in the window (plan-desktop-browser-2026-12-20, sections 4.2 and 4.3). Two kinds of partition, both in memory:
@@ -22,7 +23,6 @@ import { decideSite, endSite, isOutside, siteOf, siteSession, SITE_PARTITION } f
  * into the person's only while its tab is in front (live.ts). Its page is told that it is visible and in focus.
  */
 
-export const PERSON_PARTITION = "kiso-person";
 /** model tabs open at once, per session */
 export const MODEL_TAB_LIMIT = 6;
 /** and over all of them (pages.ts makes room) */
@@ -118,7 +118,7 @@ export class BrowserTabs {
 
 	#personSession(): Session {
 		if (this.#person !== undefined) return this.#person;
-		const session = (this.#person = sessions.fromPartition(PERSON_PARTITION));
+		const session = (this.#person = sessions.fromPartition(partitionNames().person));
 		closeDoors(session);
 		session.webRequest.onBeforeRequest((details, answer) => answer({ cancel: !decidePersonRequest(details, this.#kisoPorts()).allow }));
 		return session;
@@ -128,7 +128,7 @@ export class BrowserTabs {
 	#output(key: string): Session {
 		const known = this.#outputs.get(key);
 		if (known !== undefined) return known;
-		const session = sessions.fromPartition(`kiso-output-${key}`);
+		const session = sessions.fromPartition(`${partitionNames().output}${key}`);
 		closeDoors(session);
 		session.webRequest.onBeforeRequest((details, answer) => answer({ cancel: !decidePersonRequest(details, this.#kisoPorts()).allow }));
 		this.#outputs.set(key, session);
@@ -137,9 +137,9 @@ export class BrowserTabs {
 
 	/** The model's partition for a kiso session, made once; its storage is cleared when its last tab closes. */
 	#agent(key: string, site = false): Agent {
-		const known = this.#agents.get(site ? `${SITE_PARTITION}${key}` : key);
+		const known = this.#agents.get(site ? `${partitionNames().site}${key}` : key);
 		if (known !== undefined) return known;
-		const session = sessions.fromPartition(site ? `${SITE_PARTITION}${key}` : `kiso-agent-${key}`);
+		const session = sessions.fromPartition(site ? `${partitionNames().site}${key}` : `${partitionNames().agent}${key}`);
 		closeDoors(session);
 		const agent: Agent = { session, grants: new Set(), site };
 		// no filter: every request of the partition, each redirect hop asking again
@@ -152,7 +152,7 @@ export class BrowserTabs {
 		});
 		// refused, as in every partition (closeDoors); the page that tried hears of it
 		session.on("will-download", (_event, item, from) => note([...this.#tabs.values()].find((t) => t.view.webContents === from), `It tried to download ${kept(item.getFilename())}, which is refused`));
-		this.#agents.set(site ? `${SITE_PARTITION}${key}` : key, agent);
+		this.#agents.set(site ? `${partitionNames().site}${key}` : key, agent);
 		return agent;
 	}
 
@@ -161,8 +161,8 @@ export class BrowserTabs {
 	/** A host the person allowed for a session's outside tabs (outside.ts); and the end of all of them, with their sign-ins. */
 	sites = (key: string): Set<string> => this.#agent(safeKey(key), true).grants;
 	endSites(key: string): void {
-		const agent = this.#agents.get(`${SITE_PARTITION}${safeKey(key)}`);
-		if (agent !== undefined) (this.#agents.delete(`${SITE_PARTITION}${safeKey(key)}`), endSite(agent.session));
+		const agent = this.#agents.get(`${partitionNames().site}${safeKey(key)}`);
+		if (agent !== undefined) (this.#agents.delete(`${partitionNames().site}${safeKey(key)}`), endSite(agent.session));
 	}
 
 	/** The exact origins the model's tabs of a session may load from now on, and no other (policy.ts `originKey`). The source of grants is

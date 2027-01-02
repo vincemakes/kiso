@@ -11,6 +11,11 @@ import { mouseAt, remember } from "../../../../packages/browser/dist/acts.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../../../packages/browser/dist/proxy.js";
 import { liven, waitsOn } from "../../../../packages/browser/dist/live.js";
 import { Lease } from "../../../../packages/browser/dist/lease.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 /** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
 function liveTab(page, lease) {

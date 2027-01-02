@@ -4,9 +4,13 @@
 import { createServer } from "node:http";
 import { readdirSync } from "node:fs";
 import { app, BaseWindow, session, WebContentsView } from "electron";
-import { BrowserTabs, MODEL_TAB_LIMIT, PERSON_PARTITION } from "../../../../../packages/browser/dist/tabs.js";
+import { BrowserTabs, MODEL_TAB_LIMIT } from "../../../../../packages/browser/dist/tabs.js";
 import { safeKey } from "../../../../../packages/browser/dist/policy.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
+import { setNames } from "../../../../../packages/browser/dist/names.js";
+import { KISO } from "../../../dist/browser/names.js";
+
+setNames(KISO);
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const { check: checked, verdict } = checker("browser");
@@ -136,10 +140,10 @@ for (let i = count(); i < MODEL_TAB_LIMIT; i++) await tabs.openModel("s1", `${A}
 check(count() === MODEL_TAB_LIMIT && !("tab" in (await tabs.openModel("s1", `${A}/seventh`))), `at most ${MODEL_TAB_LIMIT} model tabs`);
 
 // partitions: the person's storage and the model's never meet; a closed tab is gone, and the last one takes the storage
-await session.fromPartition(PERSON_PARTITION).cookies.set({ url: A, name: "person", value: "1" });
+await session.fromPartition(KISO.partitions.person).cookies.set({ url: A, name: "person", value: "1" });
 await run(`localStorage.setItem("model", "1"); document.cookie = "model=1"; 0`);
 check(!(await run("document.cookie")).includes("person"), "the model's tab does not see the person's cookie");
-check(!(await session.fromPartition(PERSON_PARTITION).cookies.get({ url: A })).some((c) => c.name === "model"), "the person's partition does not see the model's");
+check(!(await session.fromPartition(KISO.partitions.person).cookies.get({ url: A })).some((c) => c.name === "model"), "the person's partition does not see the model's");
 const pid = wc.getOSProcessId();
 tabs.close(id);
 check((await waitUntil(() => wc.isDestroyed(), 5_000)) && modelPage(id) === undefined, "a closed tab's page is destroyed");
@@ -152,7 +156,7 @@ check((await modelPage(again.tab).executeJavaScript("localStorage.getItem('model
 // the person's partition: any site, but never kiso's own host, under any name
 const open = await server();
 const personTab = tabs.openPerson(`http://127.0.0.1:${open.port}/`).tab;
-const person = window.contentView.children.find((v) => v.webContents?.session === session.fromPartition(PERSON_PARTITION)).webContents;
+const person = window.contentView.children.find((v) => v.webContents?.session === session.fromPartition(KISO.partitions.person)).webContents;
 await waitUntil(() => !person.isLoading() && person.getURL().startsWith("http"), 5_000);
 const personTried = await person.executeJavaScript(`(async () => {
 	const out = {};

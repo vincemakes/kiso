@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { startFromEnv } from "@vincemakes/kiso-web/dist/main/env.js";
 import { BrowserTools } from "@vincemakes/kiso-browser/host";
+import { KISO } from "./browser/names.js";
 import { ComputerTools, desktopTools } from "./computer-tool.js";
 import type { FromHost, ToHost } from "./messages.js";
 
@@ -35,7 +36,7 @@ function inWords(error: unknown): string {
 }
 
 /** Main said whether the model gets the browser tool (KISO_DESKTOP_BROWSER); the commands the model runs need not know. */
-const browser = process.env["KISO_DESKTOP_BROWSER"] === "1" ? new BrowserTools(tell) : undefined;
+const browser = process.env["KISO_DESKTOP_BROWSER"] === "1" ? new BrowserTools(tell, KISO) : undefined;
 delete process.env["KISO_DESKTOP_BROWSER"];
 /** And the computer tool (KISO_DESKTOP_COMPUTER). */
 const computer = process.env["KISO_DESKTOP_COMPUTER"] === "1" ? new ComputerTools(tell) : undefined;

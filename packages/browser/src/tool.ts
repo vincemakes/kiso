@@ -1,5 +1,6 @@
 import type { BrowserWork, Extension, ToolContext, ToolResult } from "./host-types.js";
 import { leftBy } from "./owner.js";
+import { productName, setNames, type BrowserNames } from "./names.js";
 import type { Act, BrowserCall, BrowserReply, Command, FromTools, View } from "./steps.js";
 
 /**
@@ -96,7 +97,9 @@ export class BrowserTools {
 	readonly #known = new Map<string, Known>();
 	#nextId = 0;
 
-	constructor(tell: (message: FromTools) => void) {
+	/** `names`: the product's, which the host's sentences say (names.ts) */
+	constructor(tell: (message: FromTools) => void, names: Pick<BrowserNames, "product">) {
+		setNames(names);
 		this.#tell = tell;
 	}
 
@@ -214,7 +217,7 @@ export class BrowserTools {
 					execute: async (input, ctx): Promise<ToolResult> => {
 						const step = await call(input as Input, ctx);
 						if (typeof step === "string") return { content: step, isError: true, errorKind: "precondition" };
-						const stopped = new Promise<BrowserReply>((resolve) => ctx.signal.addEventListener("abort", () => resolve({ text: step.op === "eval" ? "Stopped. The script may have taken effect, and may still run." : step.op === "act" ? "Stopped. If it was sent, it may have taken effect; Kiso does not repeat it: look before you act again." : "Stopped.", error: "failed" })));
+						const stopped = new Promise<BrowserReply>((resolve) => ctx.signal.addEventListener("abort", () => resolve({ text: step.op === "eval" ? "Stopped. The script may have taken effect, and may still run." : step.op === "act" ? `Stopped. If it was sent, it may have taken effect; ${productName()} does not repeat it: look before you act again.` : "Stopped.", error: "failed" })));
 						// a signal that was given while the address was looked up is not given again
 						const { text, error, picture } = ctx.signal.aborted ? { text: "Stopped.", error: "refused" as const, picture: undefined } : await Promise.race([ask(step, ctx.signal), stopped]);
 						return error !== undefined ? { content: text, isError: true, ...(error === "refused" ? { errorKind: "precondition" } : {}) } : { content: text, isError: false, ...(picture !== undefined ? { pictures: [{ bytes: picture }] } : {}) };

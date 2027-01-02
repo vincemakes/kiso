@@ -8,6 +8,7 @@
  * what it did is `uncertain` if it does not end in time. Nothing is ever run again by itself.
  */
 import type { BrowserReply } from "./steps.js";
+import { productName } from "./names.js";
 
 export type Holder = "agent" | "transferring" | "human";
 
@@ -139,8 +140,8 @@ export class Lease {
 export async function queued(page: string, lease: Lease, call: (sent: () => void) => Promise<BrowserReply>, stop?: AbortSignal, reads?: "open" | "look"): Promise<BrowserReply> {
 	const ended = await lease.run(call, stop);
 	if (ended.kind === "done") return ended.taken === true ? { ...ended.value, text: `${ended.value.text}\nThe person took over ${page} as it ended: what it did stands. Look again once it is given back.` } : ended.value;
-	if (ended.kind === "uncertain") return { text: `It was sent, and ${page} was taken over or ended before it was through: it may have taken effect, in part or in whole. Kiso does not repeat it: look before you act again.`, error: "failed" };
-	if (ended.why === TAKEN && reads === "open") return { text: `Page ${page} is open, and the person took it over before Kiso looked at it. Look at ${page} once they give it back.` };
+	if (ended.kind === "uncertain") return { text: `It was sent, and ${page} was taken over or ended before it was through: it may have taken effect, in part or in whole. ${productName()} does not repeat it: look before you act again.`, error: "failed" };
+	if (ended.why === TAKEN && reads === "open") return { text: `Page ${page} is open, and the person took it over before ${productName()} looked at it. Look at ${page} once they give it back.` };
 	if (ended.why === TAKEN && reads === "look") return { text: `The look at ${page} was cut short: the person took it over. Look again once they give it back.`, error: "refused" };
 	return { text: `Nothing was done: ${ended.why}.`, error: "refused" };
 }

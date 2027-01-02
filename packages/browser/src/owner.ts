@@ -25,6 +25,12 @@ export interface System {
 	readonly processes: ReadonlyMap<number, ProcessRow>;
 }
 
+/** An answer of the system's, and which question it answers: they can come out of order (pages.ts). */
+export interface Answer {
+	readonly asked: number;
+	readonly system: System | null;
+}
+
 /** The root that `pid` is or is below, in this table of the system's processes. A loop in the table ends the walk. */
 export function rootOf(pid: number, roots: ReadonlySet<number>, processes: ReadonlyMap<number, ProcessRow>): number | undefined {
 	const seen = new Set<number>();

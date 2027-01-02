@@ -3,6 +3,11 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 /** anything not asked for answers with more of itself, and is not a promise */
 const any = () => new Proxy(function () {}, { get: (_t, key) => (key === "then" ? undefined : any()), apply: () => any(), construct: () => any() });

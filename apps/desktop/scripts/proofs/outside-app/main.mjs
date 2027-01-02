@@ -15,6 +15,10 @@ import { HAND_BACK_MS, handBack } from "../../../../../packages/browser/dist/out
 import { dialing } from "../../../../../packages/browser/dist/proxy.js";
 import { BrowserTabs } from "../../../../../packages/browser/dist/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
+import { setNames } from "../../../../../packages/browser/dist/names.js";
+import { KISO } from "../../../dist/browser/names.js";
+
+setNames(KISO);
 
 const { check, verdict } = checker("outside");
 /** a call's bound, and the proof's own end, before the runner's 300 s cut it short without a verdict */

@@ -2,6 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Lease, queued } from "../../../../packages/browser/dist/lease.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /** a call that sends at once and ends when told */

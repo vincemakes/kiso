@@ -1,0 +1,14 @@
+[
+  "BrowserCall",
+  "BrowserNames",
+  "BrowserReply",
+  "BrowserTools",
+  "BrowserWork",
+  "Command",
+  "DESCRIPTION",
+  "Extension",
+  "FromTools",
+  "PARAMETERS",
+  "ToolContext",
+  "ToolResult"
+]

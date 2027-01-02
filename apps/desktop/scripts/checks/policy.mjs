@@ -3,6 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkEntry, decidePersonRequest, decideRequest, originKey } from "../../../../packages/browser/dist/policy.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 const context = { grants: new Set(["http://127.0.0.1:5173", "http://localhost:3000", "http://[::1]:8080"]), kisoPorts: new Set([4377]) };
 const ask = (url, resourceType = "mainFrame", ctx = context) => decideRequest({ url, resourceType }, ctx);

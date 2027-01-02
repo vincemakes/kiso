@@ -5,6 +5,11 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
 import { leftBy, leftIn, ownedPorts, readSystem, rootOf, Roots, systemOf } from "../../../../packages/browser/dist/owner.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 // A machine where nothing else listens is one that did not answer (readSystem): kiso's host always does, and here this stands for it.
 const always = createServer();
