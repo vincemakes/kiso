@@ -184,10 +184,10 @@ test("an Electron app's first look right after open, read before its tree was bu
 	// as Proof E read on the mini: 12 rows of the window's frame (groups and its three buttons) and no web area; built, the web area came
 	const bare = [...Array.from({ length: 9 }, (_, i) => ({ element_index: 100 + i, role: "AXGroup", label: "", value: "", password: false, enabled: true })), ...["Close", "Minimize", "Zoom"].map((label, i) => ({ element_index: 110 + i, role: "AXButton", label, value: "", password: false, enabled: true }))];
 	const web = [{ element_index: 120, role: "AXWebArea", label: "Numbers", value: "", password: false, enabled: true }, ...ROWS];
-	const world = (path, skeletons) => {
+	const world = (path, skeletons, judged = () => {}) => {
 		let looks = 0;
 		const pictures = [];
-		const w = wired({ answers: { judge: () => ({ ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: (r) => (pictures.push(r.picture), { ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : web, ...(r.picture ? { images: [{ data: "cG5n", width: 800, height: 600 }] } : {}), window_size: [400, 300], document: null, default_button: null }) } });
+		const w = wired({ answers: { judge: () => (judged(looks), { ok: true, name: "Numbers", bundle_id: "com.apple.iWork.Numbers", path, at_most: "use", refused: null, running: true }), look: (r) => (pictures.push(r.picture), { ok: true, snapshot: `s-${++looks}`, rows: looks <= skeletons ? bare : web, ...(r.picture ? { images: [{ data: "cG5n", width: 800, height: 600 }] } : {}), window_size: [400, 300], document: null, default_button: null }) } });
 		return { w, looks: () => looks, pictures };
 	};
 	const e = world(app, 3);
@@ -206,6 +206,10 @@ test("an Electron app's first look right after open, read before its tree was bu
 	const full = world(app, 0);
 	await full.w.step({ action: "open", app: "Numbers" });
 	assert.equal(full.looks(), 1, "a tree already built: one look");
+	// a stop in the 200 ms between the first look and the next (the last reading, should A): no look after it, the window let go
+	const s = world(app, 3, (looks) => looks === 1 && setTimeout(() => s.w.use.stop("w"), 100));
+	assert.match((await s.w.step({ action: "open", app: "Numbers" })).result.content, /^Stopped\.$/, "a stop between two looks: Stopped, not the first look");
+	assert.deepEqual([s.looks(), s.w.helper.calls.at(-1).call], [1, "close"], "no look after the stop, and the page it opened is let go");
 	for (const d of [app, plain]) rmSync(d, { recursive: true, force: true });
 });
 

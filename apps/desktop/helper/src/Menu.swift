@@ -69,12 +69,14 @@ enum ContextMenu {
 	}
 	/// The app's windows at the pop-up menu level, by number, as the window server lists them: the witness that a menu stands open.
 	/// With `others`, those of every process but the app and the helper: macOS tracks one menu at a time, so a menu Kiso opens in a
-	/// window behind closed the person's in the app in front (the mini, 2027-01-01: every time, within 0.2 s). `ready` refuses then.
-	static func windows(_ pid: pid_t, others: Bool = false) -> Set<Int> {
+	/// window behind closed the person's in the app in front (the mini, 2027-01-01: every time, within 0.2 s). `ready` refuses then; a
+	/// click or press refuses for the app in front's only (`of`), so that one that always stands cannot refuse them all. Alpha 0 is none.
+	static func windows(_ pid: pid_t, others: Bool = false, of front: pid_t? = nil) -> Set<Int> {
 		let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
-		let counts = { (o: Int32?) in others ? o != pid && o != getpid() : o == pid }
-		return Set(list().filter { counts($0[kCGWindowOwnerPID as String] as? Int32) && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
+		let counts = { (w: [String: Any]) in let o = w[kCGWindowOwnerPID as String] as? Int32; return others ? o != pid && o != getpid() && (front == nil || o == front) && w[kCGWindowAlpha as String] as? Double != 0 : o == pid }
+		return Set(list().filter { counts($0) && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
 	}
+	static func personMenu(_ pid: pid_t) -> [String: Any]? { windows(pid, others: true, of: KeyTap.front()).isEmpty ? nil : Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
 	nonisolated(unsafe) static var list = { CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] }   // these three: a check runs a watch with no app
 	nonisolated(unsafe) static var perform = { (e: AXUIElement, action: String) in AXUIElementPerformAction(e, action as CFString) }
 	/// A menu of the app stands open that did not stand before (`before`).
@@ -133,17 +135,17 @@ enum ContextMenu {
 
 	/// The menu `ask` was for, closed by its owner, read back closed by its window: true when none stands. One that may be the person's
 	/// is left, and never said closed (false); so is one of an act that holds the app now.
-	@discardableResult static func close(_ pid: pid_t, _ ask: Ask, read: AXUIElement? = nil) -> Bool {
+	@discardableResult static func close(_ pid: pid_t, _ ask: Ask, read: AXUIElement? = nil, only: Bool = false) -> Bool {
 		let mine = !theirs(pid, ask)
 		lock.lock(); let held = asks[pid]; if held?.id == ask.id { asks[pid] = nil }; lock.unlock()
 		guard held == nil || held?.id == ask.id else { return false }
 		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
 		// one it read, cancelled whether or not its window is on screen yet; else only with a window (a page's own role=menu has none)
-		let menu = mine && (read != nil || standsOpen(pid, before: ask.before)) ? find(pid) ?? read ?? ask.control.flatMap(shown) : nil
+		let menu = mine && (read != nil || standsOpen(pid, before: ask.before)) ? only ? read : find(pid) ?? read ?? ask.control.flatMap(shown) : nil
 		if let menu { _ = perform(menu, kAXCancelAction) }
 		guard standsOpen(pid, before: ask.before) || ask.before.isEmpty && find(pid) != nil else { return true }
 		guard mine else { return false }
-		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || escape(pid, before: ask.before)
+		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || !only && escape(pid, before: ask.before)
 	}
 	/// The app's menu closed, if we asked for it.
 	@discardableResult static func cancel(_ pid: pid_t) -> Bool {
@@ -161,6 +163,7 @@ enum ContextMenu {
 			if req["item"] != nil, req["button"] == nil { return Act.fail("NO_TARGET", ["result": "not_sent"]) }
 			// a double click or a drag from a pop-up: its menu would open outside the rule
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
+			if ["click", "press"].contains(call), let no = personMenu(page.pid) { return no }
 			// started before the act and as long as its deadline (AppKit holds a press while it tracks), heard on the main run loop
 			let ask = fresh(page, control: held?.element)
 			if ["click", "press"].contains(call) { watch(page.pid, ask, within: 2.5, heard: observe(page.pid, CFRunLoopGetMain()), gate: gate) }
@@ -228,14 +231,18 @@ enum ContextMenu {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
 			let menu = { find(pid) ?? ask.control.flatMap(shown) }
+			var panel = false   // a panel held the keyboard before the menu came: its reading then reads the menu's app (the last reading, M2a)
 			// the window and its menu in one wait: a notification after the window still counts (review 6). A window still unread at the
 			// end is left: a plain click's own effect may be that window (a panel, a page's pop-over), and Kiso closes only a menu it read.
-			guard AX.reads(within, { gate?.sent != false && standsOpen(pid, before: ask.before) && (unread || menu() != nil) }), watching(pid, ask) else { return }
+			guard AX.reads(within, { let up = gate?.sent != false && standsOpen(pid, before: ask.before); if !up { panel = KeyTap.elsewhere(0) }; return up && (unread || menu() != nil) }) else { return }
+			// after an opening, in front with a key since: the person's may be open too, so only its control's menu, never by Escape (M1)
+			let only = unread && ask.asked && AX.front(pid) && acted(since: ask.since, [.keyDown]), own = only ? ask.control.flatMap(shown) : nil
+			guard !only || own != nil, watching(pid, ask) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
-			let tapped = !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
+			let tapped = !panel && !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
 			defer { if tapped { KeyTap.off(pid) } }
-			guard close(pid, ask), !left else { return }
+			guard close(pid, ask, read: own, only: only), !left, !acted(since: ask.since) else { return }   // a key during the close may have chosen (M4)
 			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()
 		}
 	}
