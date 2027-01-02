@@ -8,7 +8,7 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DESCRIPTION, PARAMETERS } from "../../dist/browser/tool.js";
+import { DESCRIPTION, PARAMETERS } from "../../../../packages/browser/dist/tool.js";
 import { launch } from "../../../web/scripts/proofs/lib.mjs";
 import { alive, below, checker, freePort, scratch, sleep, start, waitUntil } from "./lib.mjs";
 

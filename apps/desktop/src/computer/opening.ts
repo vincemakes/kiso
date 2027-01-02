@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { plain } from "../browser/live.js";
+import { plain } from "@vincemakes/kiso-browser/main";
 import type { ComputerCall } from "../computer-tool.js";
 import { notDocument } from "./documents.js";
 import { adhocNo, away, named, REFUSED } from "./lines.js";

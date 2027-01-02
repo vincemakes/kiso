@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { startFromEnv } from "@vincemakes/kiso-web/dist/main/env.js";
-import { BrowserTools } from "./browser/tool.js";
+import { BrowserTools } from "@vincemakes/kiso-browser/host";
 import { ComputerTools, desktopTools } from "./computer-tool.js";
 import type { FromHost, ToHost } from "./messages.js";
 

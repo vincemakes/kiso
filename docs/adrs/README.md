@@ -263,6 +263,10 @@ not another recalibration)
   phone through a relay that sees only ciphertext, Allow on a notice only
   for a drawable shell command and held to the exact act; reverses parts of
   0066 — PROPOSED, 2026-12-30
+- 0075 — The model's browser as a package: `packages/browser`, two entries
+  (`./host` with no Electron, `./main`), the desktop app its first host
+  through the same entries; moved unchanged, every text the same bytes;
+  narrows 0069's Layer — PROPOSED, 2027-01-02
 
 - 0054 — The default tool table: what is always present, and what deferral
   is reserved for — PROPOSED, 2026-09-16, awaiting the owner's

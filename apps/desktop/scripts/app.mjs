@@ -39,6 +39,8 @@ const fromNpm = Object.fromEntries(Object.entries(own.dependencies).filter(([nam
 const staging = join(here, "staging");
 rmSync(staging, { recursive: true, force: true });
 mkdirSync(join(staging, "packs"), { recursive: true });
+// the browser package is built against the Electron types installed here, so the root build does not build it (ADR-0075)
+run(join(root, "node_modules/.bin/tsc"), ["-p", "packages/browser/tsconfig.build.json"], root);
 step(`packing ${needed.size} kiso packages`);
 const dependencies = { ...fromNpm, ...Object.fromEntries([...needed].map((name) => [name, `file:packs/${run("npm", ["pack", "--loglevel=error", "-w", name, "--pack-destination", join(staging, "packs")], root).trim().split("\n").at(-1)}`])) };
 
@@ -104,7 +106,9 @@ rmSync(join(resources, "default_app.asar"), { force: true });
 const archive = readFileSync(join(resources, "app.asar"));
 const listed = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)).toString());
 const inArchive = (path) => path.split("/").reduce((dir, name) => dir?.files?.[name], listed) !== undefined;
-for (const name of Object.keys(own.dependencies)) if (!inArchive(join("node_modules", name, name in fromNpm ? "package.json" : "dist/index.js"))) throw new Error(`${name} is not in the built app`);
+// each by its entry: a kiso package by what its `exports` name (most have one "."), one from npm by its manifest
+const entries = (name) => (name in fromNpm ? ["package.json"] : Object.values(json(join(folders.get(name), "package.json")).exports).map((e) => e.default.replace(/^\.\//, "")));
+for (const name of Object.keys(own.dependencies)) if (!entries(name).every((file) => inArchive(join("node_modules", name, file)))) throw new Error(`${name} is not in the built app`);
 if (!said("plutil", ["-extract", "ElectronAsarIntegrity", "json", "-o", "-", join(app, "Contents/Info.plist")]).includes("app.asar")) throw new Error("Info.plist holds no hash of the archive");
 const unpacked = join(resources, "app.asar.unpacked");
 for (const file of ["node_modules/node-pty/prebuilds/darwin-arm64/pty.node", `${runner}/dist/task-runner.js`]) if (!existsSync(join(unpacked, file))) throw new Error(`${file} is not out of the archive`);

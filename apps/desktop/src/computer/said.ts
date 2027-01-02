@@ -1,5 +1,4 @@
-import { plain } from "../browser/live.js";
-import type { BrowserReply } from "../browser/steps.js";
+import { plain, type BrowserReply } from "@vincemakes/kiso-browser/main";
 import type { Answer } from "./helper.js";
 import { marked, named } from "./lines.js";
 

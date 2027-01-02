@@ -1,16 +1,16 @@
-// The model's outside sites without a window (src/browser/outside.ts, proxy.ts; ADR-0069): the host the person allows, the outside
+// The model's outside sites without a window (packages/browser/src/outside.ts, proxy.ts; ADR-0069): the host the person allows, the outside
 // partition's rule for each request, the marks around a site's words, what is done on an outside page, and the proxy, through real
 // sockets: every private range refused, a name that resolves to this computer refused while its server sees nothing, and a public one
 // tunnelled. scripts/proofs/outside.mjs proves the same through Chromium's own requests.
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
-import { decideSite, elsewhere, endSite, failedWhy, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../dist/browser/outside.js";
-import { beforeAct, FOCUSED, outsideCall, stakes } from "../../dist/browser/stakes.js";
-import { mouseAt, remember } from "../../dist/browser/acts.js";
-import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../dist/browser/proxy.js";
-import { liven, waitsOn } from "../../dist/browser/live.js";
-import { Lease } from "../../dist/browser/lease.js";
+import { decideSite, elsewhere, endSite, failedWhy, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../../../packages/browser/dist/outside.js";
+import { beforeAct, FOCUSED, outsideCall, stakes } from "../../../../packages/browser/dist/stakes.js";
+import { mouseAt, remember } from "../../../../packages/browser/dist/acts.js";
+import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../../../packages/browser/dist/proxy.js";
+import { liven, waitsOn } from "../../../../packages/browser/dist/live.js";
+import { Lease } from "../../../../packages/browser/dist/lease.js";
 
 /** A model's tab made live as tabs.ts makes it (`real`), and the copy of it that pages.ts holds (`tab`, tabs.ts `modelTabs`) */
 function liveTab(page, lease) {

@@ -1,6 +1,6 @@
 import type { WebContents } from "electron";
 import type { BrowserCall, BrowserReply, Command, View } from "./steps.js";
-import type { TabEvent } from "./calls.js";
+import type { TabEvent } from "./events.js";
 import { answers, ownedPorts, readSystem, Roots, type System } from "./owner.js";
 import { refusals } from "./record.js";
 import { cleaner, cleanJson, cutTo, lined, withNote, type Clean } from "./redact.js";

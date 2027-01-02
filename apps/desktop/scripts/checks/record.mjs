@@ -1,9 +1,9 @@
-// What a page logged and asked for (src/browser/record.ts), from messages as the debugger sends them.
+// What a page logged and asked for (packages/browser/src/record.ts), from messages as the debugger sends them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_LOGGED, MAX_REQUESTS, PageRecord, refusals } from "../../dist/browser/record.js";
-import { cleaner, MAX_KEPT } from "../../dist/browser/redact.js";
-import { siteOf } from "../../dist/browser/outside.js";
+import { MAX_LOGGED, MAX_REQUESTS, PageRecord, refusals } from "../../../../packages/browser/dist/record.js";
+import { cleaner, MAX_KEPT } from "../../../../packages/browser/dist/redact.js";
+import { siteOf } from "../../../../packages/browser/dist/outside.js";
 
 const PAGE = "http://localhost:3000/a";
 const said = (record, clean = cleaner()) => record.take(PAGE, clean).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));

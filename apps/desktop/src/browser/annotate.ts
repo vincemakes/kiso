@@ -1,8 +1,6 @@
 import type { WebContents } from "electron";
 import type { Call } from "./calls.js";
-import { cleaner, keptAddress } from "./redact.js";
-import { inTime, READ_FIELDS, secretsIn } from "./script.js";
-import type { Tab } from "./tabs.js";
+import { cleaner, inTime, keptAddress, READ_FIELDS, secretsIn, type Tab } from "@vincemakes/kiso-browser/main";
 
 /**
  * The person's comments on a page (Annotate): which element is under their pointer, where the elements they commented on are now, and a

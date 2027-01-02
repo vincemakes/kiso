@@ -4,8 +4,8 @@
 import { createServer } from "node:http";
 import { readdirSync } from "node:fs";
 import { app, BaseWindow, session, WebContentsView } from "electron";
-import { BrowserTabs, MODEL_TAB_LIMIT, PERSON_PARTITION } from "../../../dist/browser/tabs.js";
-import { safeKey } from "../../../dist/browser/policy.js";
+import { BrowserTabs, MODEL_TAB_LIMIT, PERSON_PARTITION } from "../../../../../packages/browser/dist/tabs.js";
+import { safeKey } from "../../../../../packages/browser/dist/policy.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";

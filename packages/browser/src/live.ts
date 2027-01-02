@@ -1,5 +1,5 @@
 import type { BaseWindow, Rectangle, WebContentsView } from "electron";
-import type { TabEvent } from "./calls.js";
+import type { TabEvent } from "./events.js";
 import type { Lease } from "./lease.js";
 import { metrics } from "./script.js";
 import type { Named } from "./steps.js";

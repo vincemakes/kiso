@@ -1,10 +1,10 @@
-// Server ownership (src/browser/owner.ts): a port is a conversation's when all of its listeners descend from commands it runs.
+// Server ownership (packages/browser/src/owner.ts): a port is a conversation's when all of its listeners descend from commands it runs.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
-import { leftBy, leftIn, ownedPorts, readSystem, rootOf, Roots, systemOf } from "../../dist/browser/owner.js";
+import { leftBy, leftIn, ownedPorts, readSystem, rootOf, Roots, systemOf } from "../../../../packages/browser/dist/owner.js";
 
 // A machine where nothing else listens is one that did not answer (readSystem): kiso's host always does, and here this stands for it.
 const always = createServer();

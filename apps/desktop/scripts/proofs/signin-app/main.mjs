@@ -12,11 +12,11 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, BaseWindow, WebContentsView } from "electron";
-import { waitsOn } from "../../../dist/browser/live.js";
-import { ModelPages } from "../../../dist/browser/pages.js";
-import { dialing } from "../../../dist/browser/proxy.js";
-import { BrowserTabs } from "../../../dist/browser/tabs.js";
-import { BrowserTools } from "../../../dist/browser/tool.js";
+import { waitsOn } from "../../../../../packages/browser/dist/live.js";
+import { ModelPages } from "../../../../../packages/browser/dist/pages.js";
+import { dialing } from "../../../../../packages/browser/dist/proxy.js";
+import { BrowserTabs } from "../../../../../packages/browser/dist/tabs.js";
+import { BrowserTools } from "../../../../../packages/browser/dist/tool.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
 
 const { check, verdict } = checker("sign-in wait");

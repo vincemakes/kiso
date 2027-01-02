@@ -1,4 +1,4 @@
-import type { BrowserWork, Extension, ToolContext, ToolResult } from "@vincemakes/kiso-web/dist/main/env.js";
+import type { BrowserWork, Extension, ToolContext, ToolResult } from "./host-types.js";
 import { leftBy } from "./owner.js";
 import type { Act, BrowserCall, BrowserReply, Command, FromTools, View } from "./steps.js";
 

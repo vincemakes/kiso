@@ -3,10 +3,10 @@
  * here (scripts/checks/calls.mjs forges each check). bridge.ts reads the facts off the IPC event and acts only on what `admit` lets through.
  */
 
+import type { Go, Owner as BrowserOwner, Rect, TabEvent as BrowserEvent } from "@vincemakes/kiso-browser/main";
 import type { ComputerNamed } from "../computer/use.js";
-import type { Named } from "./steps.js";
 
-export type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+export type { Go, Rect };
 
 export type Call =
 	| { readonly op: "open"; readonly url: string }
@@ -49,24 +49,18 @@ export type Call =
 	/** the panel's colours, from kiso's tokens, for the terminals */
 	| { readonly op: "theme"; readonly dark: boolean; readonly ground: string; readonly ink: string; readonly mute: string; readonly line: string };
 
-export type Go = "back" | "forward" | "reload" | "stop";
 const GO: ReadonlySet<string> = new Set(["back", "forward", "reload", "stop"]);
 
-/** What the page hears of its tab. */
+/** What the page hears: of its tabs (the browser's), its terminals, the computer tool and the window. */
 export type TabEvent =
-	| { readonly type: "navigated"; readonly tab: string; readonly url: string; readonly title: string; readonly canBack: boolean; readonly canForward: boolean }
-	| { readonly type: "loading"; readonly tab: string; readonly loading: boolean }
-	| { readonly type: "failed"; readonly tab: string; readonly url: string; readonly reason: string }
-	| { readonly type: "closed"; readonly tab: string; readonly reason: string }
+	| BrowserEvent
 	/** a terminal's: what runs in front of its shell (empty when nothing), or a link in it to open in the Browser tab */
 	| { readonly type: "term"; readonly tab: string; readonly running: string }
 	| { readonly type: "term-link"; readonly tab: string; readonly url: string }
-	/** a model's page, as the person sees it live: whose it is, who has it, its steps, and where its last action was, in the page's pixels */
 	/** the model's `computer` steps of a conversation, for their cards (computer/use.ts) */
 	| { readonly type: "computer"; readonly work: string; readonly named: readonly ComputerNamed[]; readonly gone?: "accessibility" | "screenRecording"; readonly icons?: Readonly<Record<string, string>>; readonly held?: Readonly<Record<string, "agent" | "human">>; readonly stops?: number; readonly apps?: Readonly<Record<string, string>> }
 	/** Kiso's window went beside an app or back (src/beside.ts); `small`: the display has no room for it */
-	| { readonly type: "beside"; readonly on: boolean; readonly why?: "small" }
-	| { readonly type: "model"; readonly tab: string; readonly work: string; readonly url: string; readonly title: string; readonly holder: "agent" | "transferring" | "human"; readonly step: number; readonly width: number; readonly pointer: { readonly x: number; readonly y: number; readonly act: string; readonly key?: string; readonly name?: string } | null; readonly named: readonly Named[]; readonly handed: number; readonly waits?: true };
+	| { readonly type: "beside"; readonly on: boolean; readonly why?: "small" };
 
 /** Far more than any screen, in the page's own pixels. */
 const MAX_SIDE = 16_384;
@@ -157,7 +151,7 @@ export interface Sender {
 
 export type Admitted = { readonly ok: true; readonly call: Call } | { readonly ok: false; readonly reason: string };
 
-export type Owner = "person" | "output" | "model" | "terminal";
+export type Owner = BrowserOwner | "terminal";
 
 /**
  * The four checks, then the tab: `ownerOf` is main's registry, and only a tab it made for kiso's page (the person's, or an output's)

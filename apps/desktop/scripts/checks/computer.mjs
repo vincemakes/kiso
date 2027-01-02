@@ -7,11 +7,16 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+// the computer tool's files reach `plain` and `stakes` through the browser package's ./main, whose tabs.js imports Electron: a stand-in for
+// that one file, since nothing here opens a tab
+const tabsElectron = `data:text/javascript,${encodeURIComponent("export const BaseWindow = class {}, WebContentsView = class {}, session = {}, shell = {};")}`;
+registerHooks({ resolve: (name, context, next) => (name === "electron" && context.parentURL?.endsWith("/packages/browser/dist/tabs.js") ? { url: tabsElectron, shortCircuit: true } : next(name, context)) });
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
 test("Kiso Computer Use asks macOS for a permission in one place only: the guide's asks, once a permission, while it is off (ADR-0071)", async () => {

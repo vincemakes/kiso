@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { plain } from "../browser/live.js";
+import { plain } from "@vincemakes/kiso-browser/main";
 import type { Row } from "./risk.js";
 
 /** What the model reads of the `computer` tool in main's own words (ADR-0073): why an app is refused, and the lines of a look. */

@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, utilityProcess, type UtilityProcess } from "electron";
-import type { BrowserReply, FromTools } from "./browser/steps.js";
+import type { BrowserReply, FromTools } from "@vincemakes/kiso-browser/host";
 import type { FromComputer } from "./computer-tool.js";
 import type { FromHost, ToHost } from "./messages.js";
 import { withRelay } from "./relay.js";

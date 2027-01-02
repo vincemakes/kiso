@@ -5,13 +5,19 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
+import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ComputerTools, DESCRIPTION, OFFERS, PARAMETERS, desktopTools, words, wrongFields } from "../../dist/computer-tool.js";
-import { ADHOC_LINE, answerOf, ComputerUse, risk, said } from "../../dist/computer/use.js";
 import { holds } from "../../dist/computer/hold.js";
 import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
+
+// the computer tool's files reach `plain` and `stakes` through the browser package's ./main, whose tabs.js imports Electron: a stand-in for
+// that one file, since nothing here opens a tab
+const tabsElectron = `data:text/javascript,${encodeURIComponent("export const BaseWindow = class {}, WebContentsView = class {}, session = {}, shell = {};")}`;
+registerHooks({ resolve: (name, context, next) => (name === "electron" && context.parentURL?.endsWith("/packages/browser/dist/tabs.js") ? { url: tabsElectron, shortCircuit: true } : next(name, context)) });
+const { ADHOC_LINE, answerOf, ComputerUse, risk, said } = await import("../../dist/computer/use.js");
 
 /** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */
 const folders = () => ({ folder: mkdtempSync(join(tmpdir(), "kiso-folder-")), dir: mkdtempSync(join(tmpdir(), "kiso-sessions-")) });
@@ -782,7 +788,7 @@ test("irreversible names in English and Chinese, more of them: discard, trash, e
 	// the browser's words judge an app's names too (stakes, after 740): these are asked by them, and so are left out of risk.ts's own list;
 	// their rows below still prove each one asks, in English and Chinese
 	const browser = ["approve", "withdraw", "transfer", "deactivate", "purchase", "subscribe", "start subscription", "renew", "donate"];
-	const words = /const WORDS = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../src/browser/stakes.ts", import.meta.url), "utf8"))?.[1] ?? "";
+	const words = /const WORDS = \/\\b\((.*?)\)\\b\|/.exec(readFileSync(new URL("../../../../packages/browser/src/stakes.ts", import.meta.url), "utf8"))?.[1] ?? "";
 	for (const alt of browser) assert.ok(new RegExp(`^(?:${words})$`, "i").test(alt), `${alt}: in the browser's words`);
 	assert.deepEqual(alternatives, pairs.map(([alt]) => alt).filter((alt) => !browser.includes(alt)), "each English name in risk.ts has its row here, in order");
 	for (const item of ["Share\u2026", "Upload", "\u5206\u4eab"]) assert.match(risk({ action: "menu", path: ["File", item] }, undefined, true).ask ?? "", /its name says/, `${item}, on Kiso's copy`);

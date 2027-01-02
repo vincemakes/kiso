@@ -3,10 +3,7 @@ import { join } from "node:path";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
-import { waitsOn } from "./browser/live.js";
-import { noCertificate } from "./browser/outside.js";
-import { ModelPages } from "./browser/pages.js";
-import { BrowserTabs, isSite } from "./browser/tabs.js";
+import { BrowserTabs, isSite, ModelPages, noCertificate, waitsOn } from "@vincemakes/kiso-browser/main";
 import { guide } from "./computer/guide.js";
 import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
 import { choose, chosen, iconOf } from "./computer/apps.js";
@@ -227,7 +224,7 @@ async function main(): Promise<void> {
 	await host.start(await shellEnv());
 }
 
-// the sites' views have guards of their own (browser/tabs.ts); every other page is kiso's
+// the sites' views have guards of their own (packages/browser/src/tabs.ts); every other page is kiso's
 app.on("web-contents-created", (_event, page) => isSite(page) || guardPage(page, () => origin));
 app.on("select-client-certificate", noCertificate(isSite));
 app.on("before-quit", (event) => {
