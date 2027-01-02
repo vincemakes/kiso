@@ -141,7 +141,11 @@ async function search(apiKey: string, endpoint: string, query: string, count: nu
 	const secret = findSecret(query);
 	if (secret !== null) return failed(`Not searched: the query contains what looks like a secret (${secret.kind}). Search again without it.`, "precondition");
 	const timeout = new AbortController();
-	const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS);
+	let timedOut = false;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		timeout.abort();
+	}, TIMEOUT_MS);
 	const stop = (): void => timeout.abort();
 	if (signal.aborted) stop();
 	signal.addEventListener("abort", stop, { once: true });
@@ -170,8 +174,10 @@ async function search(apiKey: string, endpoint: string, query: string, count: nu
 		if (hits.length === 0) return { content: `No results for "${query}".`, isError: false };
 		return { content: formatResults(query, hits.slice(0, count)), isError: false };
 	} catch {
-		// the timeout, the run being stopped, or no connection at all: no answer came
-		return failed("Search failed: no answer from DeepSeek in 15 s.", "transient");
+		// told apart by whose signal aborted, never by the error's text; anything else thrown means the host was not reached
+		if (signal.aborted) return failed("Search stopped before an answer came.", "transient");
+		if (timedOut) return failed("Search failed: no answer from DeepSeek in 15 s.", "transient");
+		return failed("Search failed: DeepSeek could not be reached.", "transient");
 	} finally {
 		clearTimeout(timer);
 		signal.removeEventListener("abort", stop);

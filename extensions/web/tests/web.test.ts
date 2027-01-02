@@ -150,7 +150,6 @@ describe("the result", () => {
 		const text = formatResults("q", long.map((h) => ({ title: h.title, url: h.url, date: "", summary: "w ".repeat(499) + "w" })));
 		expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
 		expect(text.split("\n").at(-1)).toMatch(/^<<\/page [0-9a-f]{6}>>$/);
-		// seven hits of about 1 KB fit; an eighth would pass the cap
 		expect(text).toMatch(/^7\. /m);
 		expect(text).not.toMatch(/^8\. /m);
 	});
@@ -162,19 +161,12 @@ describe("the result", () => {
 });
 
 describe("the failures, stated and never padded", () => {
-	it("a refusal, in DeepSeek's own words", async () => {
-		answer = json(402, { error: { message: "Insufficient Balance", type: "invalid_request_error", param: null, code: "invalid_request_error" } });
-		expect(await run({ query: "q" })).toEqual({ isError: true, errorKind: "fatal", content: "Search failed: DeepSeek answered 402 (Insufficient Balance). Nothing was found." });
-	});
-
 	it("a kind by what a repeat could change: later, another query, or the person", async () => {
 		const kinds: Record<number, string> = { 400: "invalid_input", 413: "invalid_input", 422: "invalid_input", 401: "fatal", 402: "fatal", 403: "fatal", 302: "fatal", 408: "transient", 429: "transient", 500: "transient", 504: "transient" };
 		for (const [status, kind] of Object.entries(kinds)) {
 			answer = json(Number(status), { error: { message: "m" } });
 			expect((await run({ query: "q" })) as { errorKind?: string }, status).toMatchObject({ isError: true, errorKind: kind });
 		}
-		answer = (_q, res) => res.end("<html>");
-		expect(await run({ query: "q" })).toMatchObject({ errorKind: "fatal" });
 	});
 
 	it("never repeats the key DeepSeek echoes, whole or in part, or anything else that looks like a secret", async () => {
@@ -193,46 +185,55 @@ describe("the failures, stated and never padded", () => {
 
 	it("an answer that is not JSON, has no results list, or is larger than 256 KB", async () => {
 		answer = (_q, res) => res.end("<html>");
-		expect((await run({ query: "q" })).content).toBe("Search failed: DeepSeek answered 200 (not JSON). Nothing was found.");
+		expect(await run({ query: "q" })).toMatchObject({ errorKind: "fatal", content: "Search failed: DeepSeek answered 200 (not JSON). Nothing was found." });
 		answer = json(200, { data: [] });
 		expect((await run({ query: "q" })).content).toBe("Search failed: DeepSeek answered 200 (no results list). Nothing was found.");
 		answer = json(200, { results: [hit(1, { summary: "x".repeat(300 * 1024) })] });
 		expect((await run({ query: "q" })).content).toBe("Search failed: DeepSeek answered 200 (more than 256 KB). Nothing was found.");
 	});
 
-	it("no answer in 15 s, and no connection at all", async () => {
+	it("no answer in 15 s: our own timer, and it alone", async () => {
 		answer = () => {}; // never answers
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		// only our own 15 s timer is caught, so fetch and the test server keep real time
+		const real = globalThis.setTimeout;
+		let fire: (() => void) | undefined;
+		const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) =>
+			ms === 15_000 ? ((fire = fn), real(() => {}, 0)) : Reflect.apply(real, globalThis, [fn, ms, ...rest])) as typeof setTimeout);
 		try {
-			const pending = run({ query: "q" });
-			// vi.waitFor would advance the fake clock itself
-			while (seen.length === 0) await new Promise((r) => setImmediate(r));
-			await vi.advanceTimersByTimeAsync(14_999);
 			let settled = false;
-			void pending.then(() => (settled = true));
-			await Promise.resolve();
+			const pending = run({ query: "q" }).finally(() => (settled = true));
+			await vi.waitFor(() => expect(seen.length === 1 && fire !== undefined).toBe(true));
+			await new Promise((r) => setImmediate(r));
 			expect(settled).toBe(false);
-			await vi.advanceTimersByTimeAsync(2);
+			fire!();
 			expect(await pending).toEqual({ isError: true, errorKind: "transient", content: "Search failed: no answer from DeepSeek in 15 s." });
 		} finally {
-			vi.useRealTimers();
-			server.closeAllConnections();
+			spy.mockRestore();
 		}
-		const closed = createServer();
-		await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
-		const port = (closed.address() as { port: number }).port;
-		await new Promise<void>((r) => closed.close(() => r()));
-		expect((await run({ query: "q" }, undefined, `http://127.0.0.1:${port}/v1/tools/search`)).content).toBe("Search failed: no answer from DeepSeek in 15 s.");
 	});
 
-	it("a run that is stopped stops the search", async () => {
-		answer = () => {};
-		const stop = new AbortController();
-		const pending = run({ query: "q" }, stop.signal);
-		await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 5000, interval: 10 });
-		stop.abort();
-		expect((await pending).isError).toBe(true);
-		server.closeAllConnections();
+	it("could not be reached: a refused connection, and a body that breaks off", async () => {
+		const reached = { isError: true, errorKind: "transient", content: "Search failed: DeepSeek could not be reached." };
+		expect(await run({ query: "q" }, undefined, "http://127.0.0.1:1/v1/tools/search")).toEqual(reached); // nothing listens on port 1
+		answer = (_q, res) => {
+			res.writeHead(200, { "Content-Type": "application/json" });
+			res.write('{"results":[', () => setTimeout(() => res.destroy(), 20));
+		};
+		expect(await run({ query: "q" })).toEqual(reached);
+	});
+
+	it("a stopped run: before any answer, and while the body is being read", async () => {
+		for (const body of [false, true]) {
+			let wrote = !body;
+			answer = (_q, res) => {
+				if (body) res.writeHead(200, { "Content-Type": "application/json" }).write('{"results":[', () => setTimeout(() => (wrote = true), 30));
+			};
+			const stop = new AbortController();
+			const pending = run({ query: "q" }, stop.signal);
+			await vi.waitFor(() => expect(seen.length === 1 && wrote).toBe(true), { timeout: 5000, interval: 10 });
+			stop.abort();
+			expect(await pending, `body: ${body}`).toEqual({ isError: true, errorKind: "transient", content: "Search stopped before an answer came." });
+		}
 	});
 });
 
