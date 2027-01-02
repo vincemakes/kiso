@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { validateArgs, type Tool, type ToolResult } from "@vincemakes/kiso-core";
-import { createWebExtension, formatResults, WEB_SEARCH_PARAMETERS } from "../src/index.js";
+import { createWebExtension, formatResults, WEB_SEARCH_PARAMETERS, webSearchFrom } from "../src/index.js";
 
 const DECOY = "decoy-web-search-key-not-real";
 type Seen = { method: string | undefined; url: string | undefined; headers: IncomingMessage["headers"]; body: string };
@@ -59,7 +59,7 @@ describe("the tool the model is shown", () => {
 		expect(t.parameters).toEqual({
 			type: "object",
 			properties: {
-				query: { type: "string", minLength: 1, maxLength: 400, description: "What to search for. It is sent to the search provider." },
+				query: { type: "string", minLength: 1, maxLength: 400, description: "What to search for: a few keywords. It is sent to the search provider, so leave out private details." },
 				count: { type: "integer", minimum: 1, maximum: 10, default: 5, description: "How many results." },
 			},
 			required: ["query"],
@@ -154,6 +154,15 @@ describe("the result", () => {
 		expect(text).not.toMatch(/^8\. /m);
 	});
 
+	it("keeps only an address that opens as it is: http or https, no name or password in it, whole within 500 characters", async () => {
+		const bad = ["javascript:alert(1)", "file:///etc/passwd", "https://me:pw@example.org/", "https://me@example.org/", "not an address", `https://example.org/${"a".repeat(481)}`, 7];
+		answer = json(200, { results: [...bad.map((url, i) => hit(i + 10, { url })), hit(1, { url: "HTTP://Example.org/ok" })] });
+		const r = await run({ query: "q", count: 10 });
+		expect(r.content.split("\n").filter((l) => /^\d+\. /.test(l))).toEqual(["1. Title 1 — http://example.org/ok (2026-12-30T10:00:00+08:00)"]);
+		answer = json(200, { results: bad.map((url, i) => hit(i, { url })) });
+		expect(await run({ query: "zzq" })).toEqual({ content: 'No results for "zzq".', isError: false });
+	});
+
 	it("says so plainly when nothing was found", async () => {
 		answer = json(200, { type: "text", results: [] });
 		expect(await run({ query: "zzq" })).toEqual({ content: 'No results for "zzq".', isError: false });
@@ -234,6 +243,22 @@ describe("the failures, stated and never padded", () => {
 			stop.abort();
 			expect(await pending, `body: ${body}`).toEqual({ isError: true, errorKind: "transient", content: "Search stopped before an answer came." });
 		}
+	});
+});
+
+describe("which key a host passes", () => {
+	const stored = vi.fn(() => "decoy-stored");
+	it("a named variable is that variable alone; no name is the stored key alone; never one falling back to the other", () => {
+		const env = { NAMED: "decoy-env", DEEPSEEK_API_KEY: "decoy-other" };
+		expect(webSearchFrom(undefined, env, stored)).toEqual({});
+		expect(webSearchFrom({ provider: "deepseek", apiKeyEnv: "NAMED" }, env, stored).line).toBe("web search: DeepSeek");
+		expect(webSearchFrom({ provider: "deepseek", apiKeyEnv: "UNSET" }, env, stored)).toEqual({ line: "web search: UNSET is not set — not loaded" });
+		expect(stored).not.toHaveBeenCalled();
+		expect(webSearchFrom({ provider: "deepseek" }, env, stored).line).toBe("web search: DeepSeek");
+		const none = { line: "web search: no DeepSeek key — run `kiso login deepseek` — not loaded" };
+		expect(webSearchFrom({ provider: "deepseek" }, env, () => undefined)).toEqual(none);
+		expect(webSearchFrom({ provider: "deepseek" }, env, () => "")).toEqual(none);
+		expect(webSearchFrom({ provider: "deepseek" }, env)).toEqual(none);
 	});
 });
 

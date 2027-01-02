@@ -44,7 +44,7 @@ const DESCRIPTION =
 export const WEB_SEARCH_PARAMETERS = {
 	type: "object",
 	properties: {
-		query: { type: "string", minLength: 1, maxLength: 400, description: "What to search for. It is sent to the search provider." },
+		query: { type: "string", minLength: 1, maxLength: 400, description: "What to search for: a few keywords. It is sent to the search provider, so leave out private details." },
 		count: { type: "integer", minimum: 1, maximum: 10, default: 5, description: "How many results." },
 	},
 	required: ["query"],
@@ -76,13 +76,28 @@ function clean(value: unknown, cap: number): string {
 	return line.length > cap ? `${line.slice(0, cap - 1)}…` : line;
 }
 
+/** The address as it parses, when it is http or https with no name or password in it, and whole within the cap; else null.
+ *  Never cut: a cut address is a wrong one. The parsed form has no space, line break or "<" left to carry text of the site's. */
+function addressOf(raw: unknown): string | null {
+	if (typeof raw !== "string" || raw.length > FIELD_CAP.url) return null;
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return null;
+	}
+	const ok = (url.protocol === "http:" || url.protocol === "https:") && url.username === "" && url.password === "" && url.href.length <= FIELD_CAP.url;
+	return ok ? url.href : null;
+}
+
 function hitsOf(body: unknown): Hit[] | null {
 	const results = (body as { results?: unknown } | null)?.results;
 	if (!Array.isArray(results)) return null;
 	return results.flatMap((r: Record<string, unknown> | null) => {
-		if (r === null || typeof r !== "object" || typeof r.url !== "string") return [];
-		const summary = clean(r.summary, FIELD_CAP.summary) || clean(r.snippet, FIELD_CAP.summary);
-		return [{ title: clean(r.title, FIELD_CAP.title), url: clean(r.url, FIELD_CAP.url), date: clean(r.date, FIELD_CAP.date), summary }];
+		const url = r !== null && typeof r === "object" ? addressOf(r.url) : null;
+		if (url === null) return [];
+		const summary = clean(r!.summary, FIELD_CAP.summary) || clean(r!.snippet, FIELD_CAP.summary);
+		return [{ title: clean(r!.title, FIELD_CAP.title), url, date: clean(r!.date, FIELD_CAP.date), summary }];
 	});
 }
 
@@ -208,12 +223,20 @@ export function createWebExtension(options: WebExtensionOptions): KisoExtension 
 	};
 }
 
-/** The hosts' one rule (the terminal and the web host alike): built only when the config names it and the variable it names is
- *  set, so off is not constructed at all and adds no byte to a request. Either way configured, the line the terminal's opening shows. */
-export function webSearchFrom(cfg: { readonly provider: "deepseek"; readonly apiKeyEnv: string } | undefined, env: Readonly<Record<string, string | undefined>>): { readonly extension?: KisoExtension; readonly line?: string } {
+/** The hosts' one rule (the terminal and the web host alike): built only when the config names it and its key is there, so off is
+ *  not constructed at all and adds no byte to a request. A named variable is that variable alone; no name is the stored DeepSeek
+ *  key alone (`stored`, which the host reads from its credential store), never one falling back to the other, so which key pays
+ *  stays answerable. Either way configured, the line the terminal's opening shows. */
+export function webSearchFrom(
+	cfg: { readonly provider: "deepseek"; readonly apiKeyEnv?: string } | undefined,
+	env: Readonly<Record<string, string | undefined>>,
+	stored?: () => string | undefined,
+): { readonly extension?: KisoExtension; readonly line?: string } {
 	if (cfg === undefined) return {};
-	const apiKey = env[cfg.apiKeyEnv];
-	if (apiKey === undefined || apiKey === "") return { line: `web search: ${cfg.apiKeyEnv} is not set — not loaded` };
+	const apiKey = cfg.apiKeyEnv !== undefined ? env[cfg.apiKeyEnv] : stored?.();
+	if (apiKey === undefined || apiKey === "") {
+		return { line: cfg.apiKeyEnv !== undefined ? `web search: ${cfg.apiKeyEnv} is not set — not loaded` : "web search: no DeepSeek key — run `kiso login deepseek` — not loaded" };
+	}
 	return { extension: createWebExtension({ provider: cfg.provider, apiKey }), line: "web search: DeepSeek" };
 }
 

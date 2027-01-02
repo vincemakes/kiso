@@ -15,6 +15,7 @@
 
 import { lookupContextWindow, lookupModelMetadata } from "@vincemakes/kiso-runtime/internal";
 import { resolveContextWindow, type KisoConfig, type ModelProfile } from "./config.js";
+import { getCredential } from "./auth/credentials.js";
 
 export {
 	ConfigError,
@@ -41,6 +42,17 @@ export { isFirstRun, scaffoldFirstRun } from "./first-run.js";
 export { fauxScript as demoScript } from "./demo-script.js";
 export { canonicalPath, claimProjectDir, projectDirFor, projectLayoutActive, sessionFolders } from "./projects.js";
 export type { SessionFolder } from "./projects.js";
+
+/** A provider's stored API key, by the provider's own id (`"deepseek"` is api.deepseek.com's), or undefined: none stored, a
+ *  sign-in rather than a key, or a store that cannot be read. Never a profile's key and never an environment variable. */
+export function storedApiKey(providerId: string): string | undefined {
+	try {
+		const credential = getCredential(providerId);
+		return credential?.type === "api-key" ? credential.key : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /**
  * The context window someone stated for a profile, or null when nobody has: the window the person set (the environment, the profile,

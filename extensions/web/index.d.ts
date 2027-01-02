@@ -17,10 +17,12 @@ export interface WebExtensionOptions {
 /** The extension, with one tool, `web_search`. Throws on an unknown provider or an empty key. */
 export declare function createWebExtension(options: WebExtensionOptions): KisoExtension;
 export default createWebExtension;
-/** The hosts' rule: the extension only when `cfg` names it and the variable it names is set in `env`; with a config entry, the
- *  line the terminal's opening shows ("web search: DeepSeek", or that the variable is not set). No entry: nothing. */
+/** The hosts' rule: the extension only when `cfg` names it and its key is there: the variable `apiKeyEnv` names, in `env`, or,
+ *  with no name, the stored DeepSeek key `stored` returns; never one falling back to the other. With a config entry, the line
+ *  the terminal's opening shows ("web search: DeepSeek", or why not). No entry: nothing. */
 export declare function webSearchFrom(
-	cfg: { readonly provider: "deepseek"; readonly apiKeyEnv: string } | undefined,
+	cfg: { readonly provider: "deepseek"; readonly apiKeyEnv?: string } | undefined,
 	env: Readonly<Record<string, string | undefined>>,
+	stored?: () => string | undefined,
 ): { readonly extension?: KisoExtension; readonly line?: string };
 export declare const WEB_SEARCH_PARAMETERS: Readonly<Record<string, unknown>>;

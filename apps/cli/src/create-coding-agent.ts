@@ -18,6 +18,7 @@ import { fauxSkip, readFauxScript } from "./faux-glue.js";
 import { applyEffortDeclarations, loadProjectConfig, loadUserConfig, mergeConfigs, resolveContextWindow, resolveModel } from "./config.js";
 import { builtInLayer } from "./builtin.js";
 import { webSearchFrom } from "@vincemakes/kiso-web-ext";
+import { storedApiKey } from "./config-door.js";
 import { recordLearnedWindow, useLearnedWindows } from "./learned-windows.js";
 import { compactionDiscardedNotice, contextWindowTokens, knownContextWindow, unknownWindowNotice, windowLearnedNotice } from "./chat.js";
 import { type PolicyCall } from "@vincemakes/kiso-core";
@@ -164,7 +165,8 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		...(merged.subagents?.model !== undefined ? { subagentsModel: merged.subagents.model } : {}),
 	});
 
-	const web = webSearchFrom(merged.webSearch, process.env);
+	// no variable named: the key stored for api.deepseek.com, by that provider's id, whatever model the chat runs on
+	const web = webSearchFrom(merged.webSearch, process.env, () => storedApiKey("deepseek"));
 	if (web.line !== undefined) {
 		if (process.stdout.isTTY) bodyLog(web.line);
 		else process.stderr.write(`${web.line}\n`);
