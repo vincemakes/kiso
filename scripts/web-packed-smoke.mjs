@@ -38,8 +38,9 @@ if (!existsSync(join(ROOT, "apps/web/out/renderer/index.html"))) {
 }
 
 // pack the closure; a derivation that finds fewer than the lockstep is a failed read
-const packages = publishablePackages();
-check(packages.length === 20 && packages.includes(WEB), `the publishable closure is 20 packages including ${WEB} (found ${packages.length})`);
+// the root build's: the browser package is built and packed by the Desktop job (ADR-0075), and neither host here needs it
+const packages = publishablePackages(undefined, { rootBuilt: true });
+check(packages.length === 20 && packages.includes(WEB), `the root-built publishable closure is 20 packages including ${WEB} (found ${packages.length})`);
 const packs = join(TMP, "packs");
 mkdirSync(packs);
 const tarballs = new Map();

@@ -53,8 +53,8 @@ host must pass the approval-chain cases of `apps/desktop/scripts/checks/tool.mjs
 - The package is built against the Electron types the app installs, by the app's `build` and `typecheck` (and by `npm run app`), in the
   Desktop job, the one job that installs Electron. The root `npm run build` does not build it. The built `.d.ts` files import
   Electron's types, which a host's own Electron answers.
-- The package is a root workspace (`packages/*`), so `npm run app` packs it as npm users get it, like the other kiso packages. It is
-  `private` until PR 3; nothing is published to npm without the owner's word at that time.
+- The package is a root workspace (`packages/*`), so `npm run app` packs it as npm users get it, like the other kiso packages. It was
+  `private` until PR 3 (§7); nothing is published to npm without the owner's word at that time.
 - Lockstep version `0.63.0`, like every kiso package.
 
 ## 4. Size
@@ -91,7 +91,20 @@ app alone). Both are counted by `apps/desktop/scripts/gates.mjs`, each file unde
   sends of a page is cleaned the way the model's reading is. Kiso's `annotate.ts` stays in the app and uses them (the leader, 2027-01-02).
 - `PARAMETERS` is pinned literally beside `DESCRIPTION` (`checks/tool.mjs`).
 
-## 7. Not in this decision
+## 7. Publication (PR 3)
+
+- The package is no longer `private`: the 21st package of the lockstep, published with the others on the owner's word at a release,
+  never before. Its manifest marks it as built by the Desktop job (`"kiso": { "builtBy": "apps/desktop" }`).
+- `scripts/publishable-packages.mjs` still lists it; with `--root-built` (the packed smokes of the terminal and the web host, which
+  neither need it) it leaves it out. `scripts/pack-check.mjs` checks its tarball in the Desktop job (`--desktop-built`, run by the app's
+  gates), and says so when it leaves it to that job; the manifests' marks and its list must agree. A release builds `apps/desktop`
+  before it packs; a pack or publish from a tree where it did not is refused by the package's `prepack` (`check-built.mjs`), so an
+  empty or stale `dist/` is never shipped.
+- Its README says what a host must do that the package cannot: call `openBrowser` before any page or Chromium request, keep the
+  tool's asks through its own approval chain (and pass the approval-chain cases of `apps/desktop/scripts/checks/tool.mjs` before it
+  ships), and give the tabs its own ports.
+
+## 8. Not in this decision
 
 Lasting sign-ins: they need a `persist:` partition shared across conversations, which would reverse ADR-0069 §5, and a signed app with
 the cookie-encryption fuse (ADR-0070). They wait for team signing and a decision of their own. The computer tool stays in the app.

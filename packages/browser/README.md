@@ -17,4 +17,36 @@ It depends on `@vincemakes/kiso-secrets` and on the host's own Electron (an opti
 Electron types that `apps/desktop` installs, by that app's `build`; the root build does not build it. Its checks and proofs are in
 `apps/desktop/scripts`, where the Desktop job runs them.
 
-The package is private for now. What a host must prove before it ships comes with its publication (ADR-0075, PR 3).
+## For hosts
+
+Three things the package cannot do for its host. A host that ships without them loses protections the package seems to give.
+
+**Call `openBrowser` before the host loads any page or makes any request through Chromium** (a page, `net`, `session.fetch`). It is
+what installs the refusal of client certificates. Until it runs nothing refuses one, and Electron sends the first certificate of the
+person's keychain to any server that asks for one: it names the person and may sign them in, and nobody was asked. Kiso calls it
+before its own page loads.
+
+**Keep the tool's asks, through the host's own approval chain.** The tool's approval answers `ask` for what the person must allow: a
+new outside site, in every mode, Full access too; and, in every mode but Full access, a port a conversation did not start, a script,
+and an action on a page the person allowed only to be looked at. The host's chain decides what that answer becomes. A chain whose own rule says `allow` for the tool (a
+"full access" tier, say) outranks that `ask` and opens the site with no question; Kiso's Full access tier abstains for `browser` alone
+(`apps/cli/src/mode.ts`) for this reason. A card that answers for the person defeats it the same way. Before a host ships, it must
+pass, through its own chain and its own card, the approval-chain cases of `apps/desktop/scripts/checks/tool.mjs`: above all "an
+outside site through the whole chain and main's own judge: asked in Full access as in Default, once; a refusal and plan open nothing"
+and "another port asks the person, and only their yes reaches main as one".
+
+**Give the tabs every port of the host's own servers** (`ownPorts`). They are refused under every name, in every partition. An empty
+set leaves the host's own server open to the model's tabs, though what the agent host itself listens on is still refused (`hostPid`).
+
+What a host cannot change: the sentences, the tool's description and schema, the request policy, the proxy and its private ranges,
+the sign-in hand-over, the fields never typed, the steps asked first, the marks around a site's words, and the cleaning. There is no
+option for any of them.
+
+## Building and releasing
+
+The package is built against the Electron types that `apps/desktop` installs, by that app's `build` and `typecheck`, in the Desktop
+job: the root build does not build it (its manifest says so: `"kiso": { "builtBy": "apps/desktop" }`). So a release builds it before it
+packs: `npm ci && npm run build` at the root, then `npm ci && npm run build` in `apps/desktop`, then the packs. The Desktop job checks
+its tarball (`node scripts/pack-check.mjs --desktop-built`); the root's packed smokes leave it out, since neither the terminal nor
+the web host needs it. A pack or publish from a tree where that build did not run is refused before npm packs (`prepack`,
+`check-built.mjs`): no `dist/`, a module older than its source, or one whose source is gone.

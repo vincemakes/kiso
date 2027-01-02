@@ -13,6 +13,7 @@
 
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { publishablePackages } from "./publishable-packages.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const PACKAGES = [
@@ -47,13 +48,26 @@ const PACKAGES = [
 	// W2 (2026-11-01): the 18th package, the local web app. Its page is a static bundle built by
 	// vite into out/renderer; React and vite are build tools and must never reach the installed closure.
 	"@vincemakes/kiso-web",
+	// ADR-0075 (2027-01-02): the model's browser for an Electron host. Built against the Electron types that only apps/desktop installs,
+	// so the root build does not build it: the Desktop job checks its tarball (`--desktop-built`), and this run says it left it to that job.
+	"@vincemakes/kiso-browser",
 ];
+/** built by the Desktop job, not the root build (`"kiso": { "builtBy": "apps/desktop" }` in its manifest) */
+const DESKTOP_BUILT = ["@vincemakes/kiso-browser"];
+const desktopRun = process.argv[2] === "--desktop-built";
 const WEB = "@vincemakes/kiso-web";
 const WEB_PAGE = ["out/renderer/index.html", "out/renderer/manifest.webmanifest", "out/renderer/icon.png", "out/renderer/favicon.svg", "out/renderer/favicon-32.png"];
 const BUILD_ONLY = /^(react|react-dom|vite|@vitejs\/.*|@types\/.*|typescript)$/;
 
 let failed = false;
+// the list above and the manifests' markers agree on what the Desktop job builds
+const marked = publishablePackages().filter((n) => !publishablePackages(undefined, { rootBuilt: true }).includes(n));
+if (JSON.stringify(marked) !== JSON.stringify([...DESKTOP_BUILT].sort())) (failed = true), console.error(`✗ built by the Desktop job: the manifests mark ${JSON.stringify(marked)}, this list says ${JSON.stringify(DESKTOP_BUILT)}`);
 for (const name of PACKAGES) {
+	if (DESKTOP_BUILT.includes(name) !== desktopRun) {
+		if (!desktopRun) console.log(`– ${name}: built and checked by the Desktop job (node scripts/pack-check.mjs --desktop-built)`);
+		continue;
+	}
 	const out = execSync(`npm pack --dry-run --json -w ${name}`, { cwd: ROOT, encoding: "utf8" });
 	const parsed = JSON.parse(out.slice(out.indexOf("[")));
 	const files = parsed[0]?.files ?? [];

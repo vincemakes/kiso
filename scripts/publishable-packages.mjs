@@ -14,7 +14,9 @@ import { isMain } from "./is-main.mjs";
 
 const ROOT = resolve(new URL("..", import.meta.url).pathname);
 
-export function publishablePackages(root = ROOT) {
+/** `rootBuilt`: only what the root build builds, leaving out a package built by the Desktop job (`"kiso": { "builtBy": "apps/desktop" }`:
+ *  the browser, built against the Electron types only apps/desktop installs). The release packs all of them, the desktop built first. */
+export function publishablePackages(root = ROOT, { rootBuilt = false } = {}) {
 	// An ARGV array, never a shell string: through /bin/sh the glob is
 	// expanded against the cwd and matches the root manifest alone.
 	const files = execFileSync("git", ["ls-files", "*package.json"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
@@ -22,7 +24,7 @@ export function publishablePackages(root = ROOT) {
 	for (const f of files) {
 		if (f === "package.json" || f.includes("node_modules")) continue;
 		const d = JSON.parse(readFileSync(resolve(root, f), "utf8"));
-		if (!d.private) names.push(d.name);
+		if (!d.private && !(rootBuilt && d.kiso?.builtBy !== undefined)) names.push(d.name);
 	}
 	return names.sort();
 }
@@ -53,5 +55,5 @@ export function inDependencyOrder(root = ROOT) {
 }
 
 if (isMain(import.meta.url)) {
-	console.log((process.argv[2] === "--dependency-order" ? inDependencyOrder() : publishablePackages()).join(" "));
+	console.log((process.argv[2] === "--dependency-order" ? inDependencyOrder() : publishablePackages(ROOT, { rootBuilt: process.argv[2] === "--root-built" })).join(" "));
 }
