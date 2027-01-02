@@ -46,10 +46,10 @@ export { delegatedChild };
  * directly for the mcp extension, which spawns its stdio children before
  * these state setters have run.
  */
-export function secretEnvNamesOf(models: Readonly<Record<string, unknown>>): readonly string[] {
+export function secretEnvNamesOf(models: Readonly<Record<string, unknown>>, webSearch?: { readonly apiKeyEnv: string }): readonly string[] {
 	return [
 		...new Set(
-			Object.values(models)
+			[...Object.values(models), ...(webSearch !== undefined ? [webSearch] : [])]
 				.map((p) => (p as { readonly apiKeyEnv?: string }).apiKeyEnv)
 				.filter((n): n is string => typeof n === "string" && n.length > 0),
 		),
@@ -102,7 +102,7 @@ export function codingToolOptions(): {
 	return {
 		workspaceRoot: process.cwd(),
 		excludeRoots: [kisoHome()],
-		secretEnvNames: secretEnvNamesOf(configModels),
+		secretEnvNames: secretEnvNamesOf(configModels, mergedConfig.webSearch),
 		protectedFiles: protectedFiles(),
 		// ADR-0065: the repository's memory notes, for read_file alone and by absolute path: no list, no search, no shell, no write.
 		// A delegated child reads them as its parent does

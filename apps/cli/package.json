@@ -42,7 +42,8 @@
 		"@vincemakes/kiso-subagent-ext": "0.63.0",
 		"@vincemakes/kiso-tools-node": "0.63.0",
 		"@vincemakes/kiso-tui": "0.63.0",
-		"@vincemakes/kiso-tui-cells": "0.63.0"
+		"@vincemakes/kiso-tui-cells": "0.63.0",
+		"@vincemakes/kiso-web-ext": "0.63.0"
 	},
 	"devDependencies": {
 		"@types/node": "^26.1.2",

@@ -248,6 +248,8 @@ export interface KisoConfig {
 	 *  `models`: a project must never choose where your children's
 	 *  requests go. */
 	readonly subagents?: { readonly model?: string };
+	/** The web search extension: on only when named here and the variable is set. USER-LEVEL ONLY, like `models`. */
+	readonly webSearch?: { readonly provider: "deepseek"; readonly apiKeyEnv: string };
 }
 
 /** The resolved, merged config — project wins over user, both validated. */
@@ -288,6 +290,7 @@ export function parseConfig(text: string, source: string): KisoConfig {
 		checks?: Record<string, string>;
 		evaluators?: string[];
 		subagents?: { model?: string };
+		webSearch?: { provider: "deepseek"; apiKeyEnv: string };
 	} = {};
 	const obj = raw as Record<string, unknown>;
 	const fail = (key: string, why: string): never => {
@@ -403,6 +406,13 @@ export function parseConfig(text: string, source: string): KisoConfig {
 			};
 		}
 		out.models = models;
+	}
+	if (obj.webSearch !== undefined) {
+		if (source.startsWith("<cwd>")) fail("webSearch", "belongs in the USER config — a project must never choose where your queries go or which key pays");
+		const w = obj.webSearch as Record<string, unknown> | null;
+		if (w === null || typeof w !== "object" || w.provider !== "deepseek") fail("webSearch.provider", 'expected "deepseek"');
+		if (typeof w!.apiKeyEnv !== "string" || w!.apiKeyEnv === "") fail("webSearch.apiKeyEnv", "expected an env var name (the config never stores keys)");
+		out.webSearch = { provider: "deepseek", apiKeyEnv: w!.apiKeyEnv as string };
 	}
 	if (obj.mode !== undefined) {
 		if (typeof obj.mode !== "string" || parseMode(obj.mode) === undefined) fail("mode", `expected one of ${MODE_VALUES.join(", ")}`);
@@ -533,6 +543,7 @@ export function mergeConfigs(user: KisoConfig | null, project: KisoConfig | null
 		...(u.evaluators !== undefined || p.evaluators !== undefined ? { evaluators: [...(u.evaluators ?? []), ...(p.evaluators ?? [])] } : {}),
 		// 0.49.0 C1: user-level only — parseConfig refuses a project's
 		...(u.subagents !== undefined ? { subagents: u.subagents } : {}),
+		...(u.webSearch !== undefined ? { webSearch: u.webSearch } : {}),
 	};
 }
 

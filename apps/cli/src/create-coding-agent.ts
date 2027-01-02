@@ -16,7 +16,7 @@ import { askUi, resolveProjectTrust } from "./trust-ui.js";
 import { isFirstRun, scaffoldFirstRun } from "./first-run.js";
 import { fauxSkip, readFauxScript } from "./faux-glue.js";
 import { applyEffortDeclarations, loadProjectConfig, loadUserConfig, mergeConfigs, resolveContextWindow, resolveModel } from "./config.js";
-import { builtInLayer } from "./builtin.js";
+import { builtInLayer, webSearchFrom } from "./builtin.js";
 import { recordLearnedWindow, useLearnedWindows } from "./learned-windows.js";
 import { compactionDiscardedNotice, contextWindowTokens, knownContextWindow, unknownWindowNotice, windowLearnedNotice } from "./chat.js";
 import { type PolicyCall } from "@vincemakes/kiso-core";
@@ -139,7 +139,7 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 	settingsLayers.user = userCfg;
 	settingsLayers.project = projectCfg;
 	settingsLayers.modelFlag = modelFlag;
-	const secretEnvNames = secretEnvNamesOf(merged.models ?? {});
+	const secretEnvNames = secretEnvNamesOf(merged.models ?? {}, merged.webSearch);
 
 	// SA-F1: set BEFORE the built-in layer loads. The subagent extension reads
 	// it once, at load, to build the delegate schema and its executor's
@@ -163,7 +163,12 @@ export async function createCodingAgent(sessionId: string | undefined, input?: L
 		...(merged.subagents?.model !== undefined ? { subagentsModel: merged.subagents.model } : {}),
 	});
 
-	const builtIn = await builtInLayer(user, proj, input !== undefined && process.stdin.isTTY ? askUi(input) : undefined, secretEnvNames);
+	const web = webSearchFrom(merged.webSearch, process.env);
+	if (web.line !== undefined) {
+		if (process.stdout.isTTY) bodyLog(web.line);
+		else process.stderr.write(`${web.line}\n`);
+	}
+	const builtIn = await builtInLayer(user, proj, input !== undefined && process.stdin.isTTY ? askUi(input) : undefined, secretEnvNames, web.extension);
 	setExtensionLists(builtIn, user, proj, [...builtIn, ...user, ...proj]);
 
 	// merge round B — the config surface: user config + (trusted) project config,

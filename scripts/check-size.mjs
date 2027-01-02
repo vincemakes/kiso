@@ -69,6 +69,8 @@ const GATES = [
 	// states the number.
 	// 9700 from 2026-12-16 (owner ruling, for ADR-0025 Amendment 2: a tool's picture stored beside the log and attached to the
 	// request belongs with the store and the session); it was 9454.
+	// 2027-01-02 (owner): the web search extension's hard limit, from its plan.
+	{ name: "web-ext", limit: 250, dir: join("extensions", "web", "src") },
 	{ name: "runtime", limit: 9700, enforce: false, dir: join("packages", "runtime", "src") },
 ];
 const ROOT = new URL("..", import.meta.url).pathname;

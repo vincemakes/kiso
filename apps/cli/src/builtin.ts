@@ -24,6 +24,7 @@ import createMcp from "@vincemakes/kiso-mcp-ext";
 import createSkills from "@vincemakes/kiso-skills-ext";
 import createSubagent from "@vincemakes/kiso-subagent-ext";
 import createAsk, { type AskUI } from "@vincemakes/kiso-ask-ext";
+import { createWebExtension } from "@vincemakes/kiso-web-ext";
 import type { KisoExtension } from "@vincemakes/kiso-runtime";
 import { getDontAsk } from "./mode.js";
 import { bindingFor, codingToolOptions, tasksFor } from "./state.js";
@@ -63,13 +64,15 @@ export async function builtInLayer(
 	 *  constructed, so the names have to arrive here — after construction is
 	 *  too late. Only the config knows them; nothing else can. */
 	secretEnvNames: readonly string[] = [],
+	/** The web search extension, when webSearchFrom built one; none is the default. */
+	web?: KisoExtension,
 ): Promise<readonly KisoExtension[]> {
 	// ADR-0058 3d: the session's task manager makes `delegate` offer
 	// background children (any role; a writer works in its own snapshot and
 	// is collected; the caps and the turn budgets are the extension's
 	// defaults). 0.49.0 C1: the session's live binding
 	// is the model a child runs on when its task names none.
-	const all = await Promise.all([createMcp({ secretEnvNames }), createSkills(), createSubagent({ tasks: tasksFor, currentBinding: bindingFor, ...joinOption() }), ...(ask === undefined ? [] : [createAsk(ask).then(offInDontAsk)])]);
+	const all = await Promise.all([createMcp({ secretEnvNames }), createSkills(), createSubagent({ tasks: tasksFor, currentBinding: bindingFor, ...joinOption() }), ...(ask === undefined ? [] : [createAsk(ask).then(offInDontAsk)]), ...(web === undefined ? [] : [web])]);
 	const shadowed = all.filter((b) => user.some((u) => u.name === b.name));
 	for (const s of shadowed) {
 		console.error(`[extensions] user extension "${s.name}" shadows the built-in — the built-in is not loaded`);
@@ -80,6 +83,15 @@ export async function builtInLayer(
 		}
 	}
 	return all.filter((b) => !shadowed.includes(b));
+}
+
+/** Web search (owner, 2027-01-02): built only when the user config names it and the variable it names is set, so off is not
+ *  constructed at all and adds no byte to a request. Either way configured, one line for the opening. */
+export function webSearchFrom(cfg: { readonly provider: "deepseek"; readonly apiKeyEnv: string } | undefined, env: NodeJS.ProcessEnv): { readonly extension?: KisoExtension; readonly line?: string } {
+	if (cfg === undefined) return {};
+	const apiKey = env[cfg.apiKeyEnv];
+	if (apiKey === undefined || apiKey === "") return { line: `web search: ${cfg.apiKeyEnv} is not set — not loaded` };
+	return { extension: createWebExtension({ provider: cfg.provider, apiKey }), line: "web search: DeepSeek" };
 }
 
 /** 0.49.0 A: a reader delegation waits as long as a shell command does —

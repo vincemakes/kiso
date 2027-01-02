@@ -20,6 +20,10 @@ headless session has nobody to answer a question, so it never loads
 never mentions `ask_user`. Nothing pays prompt rent for a question that
 could not be answered.
 
+A fifth, **`web`** (web search), is built only when you turn it on in
+`~/.kiso/config.json` — see [Web search](#web-search--off-unless-you-turn-it-on)
+below. Off, it is not constructed and no request carries a byte of it.
+
 The **task** extension (durable long-horizon working memory) was
 opt-in from 0.3.0 and is **retired in 0.44.0** — see
 [Task](#task--retired-in-0440) below.
@@ -411,6 +415,31 @@ or multi select.
   requiring approval to ask a question would put two panels in front of
   one decision, and the panel can already be declined. A user
   extension's deny and plan mode's read-only refusal still win.
+
+## Web search — off unless you turn it on
+
+One tool, `web_search`, backed by DeepSeek's Search API. It loads only when
+the user config names it and the variable it names is set:
+
+```json
+"webSearch": { "provider": "deepseek", "apiKeyEnv": "DEEPSEEK_API_KEY" }
+```
+
+The opening says `web search: DeepSeek`, or
+`web search: DEEPSEEK_API_KEY is not set — not loaded`. A project config
+may not set it. The key is a DeepSeek platform key with a balance, and its
+variable is kept from every shell command. Turning it on is the consent: a
+search does not ask, in any mode; a deny from another extension still wins.
+DeepSeek learns the query, the account, the time and the machine's public
+address, and a query can carry project context.
+
+When on, every request carries the tool's definition (622 bytes on an
+openai-compat request). One host is reached, no redirect is followed, 15 s,
+a 256 KB read cap, an 8 KB result cap, and a query that looks like it
+carries a secret is refused before it is sent. This works in the terminal
+(`kiso`) for now; the web page and the desktop app build their own tool
+list. Another host passes `createWebExtension({ provider: "deepseek",
+apiKey })` from `@vincemakes/kiso-web-ext`.
 
 ## Task — retired in 0.44.0
 

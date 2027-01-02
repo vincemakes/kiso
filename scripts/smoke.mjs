@@ -52,6 +52,7 @@ const ALL = {
 	"@vincemakes/kiso-skills-ext": true,
 	"@vincemakes/kiso-subagent-ext": true,
 	"@vincemakes/kiso-ask-ext": true,
+	"@vincemakes/kiso-web-ext": true,
 	"@vincemakes/kiso-code": true,
 };
 
@@ -274,6 +275,8 @@ console.log("tier B OK — provider closure: the three factories import, error m
 			// KC3.5: the ask extension joins the packed closure — the cli
 			// pins it exactly, so a fresh install must resolve it locally.
 			"@vincemakes/kiso-ask-ext",
+			// 2027-01-02: the cli pins the web search extension exactly too
+			"@vincemakes/kiso-web-ext",
 			"@vincemakes/kiso-code",
 		],
 		proj,
