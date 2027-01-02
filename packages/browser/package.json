@@ -1,7 +1,6 @@
 {
 	"name": "@vincemakes/kiso-browser",
 	"version": "0.63.0",
-	"private": true,
 	"description": "kiso browser — the model's browser for an Electron host: the `browser` tool, the person's and the model's tabs, their in-memory partitions and proxy, and the safety rules around outside sites. Kiso's desktop app is its first host.",
 	"type": "module",
 	"license": "MIT",
@@ -21,6 +20,7 @@
 		"LICENSE"
 	],
 	"scripts": {
+		"prepack": "node check-built.mjs",
 		"build": "tsc -p tsconfig.build.json",
 		"typecheck": "tsc -p tsconfig.json"
 	},
@@ -47,5 +47,8 @@
 	"bugs": {
 		"url": "https://github.com/vincemakes/kiso/issues"
 	},
-	"homepage": "https://github.com/vincemakes/kiso/tree/main/packages/browser#readme"
+	"homepage": "https://github.com/vincemakes/kiso/tree/main/packages/browser#readme",
+	"kiso": {
+		"builtBy": "apps/desktop"
+	}
 }

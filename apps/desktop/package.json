@@ -8,7 +8,7 @@
 	"scripts": {
 		"build": "../../node_modules/.bin/tsc -p ../../packages/browser/tsconfig.build.json && ../../node_modules/.bin/tsc -p tsconfig.build.json && cp src/terminal/page.html dist/terminal/ && cp src/computer/guide.html dist/computer/ && chmod 755 node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper",
 		"typecheck": "../../node_modules/.bin/tsc -p ../../packages/browser/tsconfig.build.json && ../../node_modules/.bin/tsc -p tsconfig.json",
-		"gates": "node scripts/gates.mjs && node ../web/scripts/gates/deps.mjs && node ../web/scripts/gates/names.mjs && node ../web/scripts/gates/paths.mjs && node ../../scripts/check-cjk.mjs && node ../../scripts/api-surface.mjs --check browser/host ../../packages/browser/host-surface.json && node ../../scripts/api-surface.mjs --check browser/main ../../packages/browser/main-surface.json && cd ../../packages/browser && node ../../apps/web/scripts/gates/names.mjs && node ../../apps/web/scripts/gates/paths.mjs",
+		"gates": "node scripts/gates.mjs && node ../web/scripts/gates/deps.mjs && node ../web/scripts/gates/names.mjs && node ../web/scripts/gates/paths.mjs && node ../../scripts/check-cjk.mjs && node ../../scripts/api-surface.mjs --check browser/host ../../packages/browser/host-surface.json && node ../../scripts/api-surface.mjs --check browser/main ../../packages/browser/main-surface.json && node ../../scripts/pack-check.mjs --desktop-built && cd ../../packages/browser && node ../../apps/web/scripts/gates/names.mjs && node ../../apps/web/scripts/gates/paths.mjs",
 		"test": "node --test scripts/checks/*.mjs",
 		"start": "electron .",
 		"proofs": "node scripts/proofs/all.mjs",

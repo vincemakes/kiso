@@ -53,7 +53,8 @@ else
   # cwd and matches the root manifest alone, and the closure comes back
   # EMPTY. An empty closure is a FAILED READ, not a true answer — which is
   # why the count is asserted below before anything is packed.
-  PKGS=$("$B/../scripts/publishable-packages.mjs")
+  # the root build's closure: the browser package is built by the Desktop job (ADR-0075), and the terminal does not need it
+  PKGS=$("$B/../scripts/publishable-packages.mjs" --root-built)
   PKG_N=$(echo "$PKGS" | tr ' ' '\n' | grep -c .)
   # A derivation that finds nothing is a FAILED READ, not an empty workspace.
   [ "$PKG_N" -ge 2 ] || { echo "FAIL: derived $PKG_N publishable packages — a failed read"; exit 1; }
