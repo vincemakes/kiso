@@ -59,6 +59,7 @@
   "apps/cli/tests/fallback-deny-reason-pty.test.ts",
   "apps/cli/tests/feel.test.ts",
   "apps/cli/tests/first-request-wire.test.ts",
+  "apps/cli/tests/web-search-wire.test.ts",
   "apps/cli/tests/first-run.test.ts",
   "apps/cli/tests/floor-e2e.test.ts",
   "apps/cli/tests/graceful-exit-release.test.ts",

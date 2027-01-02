@@ -2,7 +2,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Agent, createAgent, kisoHome, readEnvironment, type AgentDefinition, type AgentSession, type RequestWait, type SessionStore } from "@vincemakes/kiso-runtime";
 import type { CompactionFrame } from "../shared/frames.js";
-import { adapterOptionsFor, compactAt, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
+import { adapterOptionsFor, compactAt, loadUserConfig, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
+import { webSearchFrom } from "@vincemakes/kiso-web-ext";
 import type { Adapter, KisoExtension } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
 import {
@@ -158,6 +159,8 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 			...(options.sessions !== undefined ? [options.sessions] : []),
 			...(options.ask !== undefined ? [options.ask] : []),
 			...(options.browser !== undefined ? [options.browser] : []),
+			// the terminal's rule, from the same user config: named and set, or not constructed (the page has no opening line to show)
+			...[webSearchFrom(loadUserConfig()?.webSearch, process.env).extension ?? []].flat(),
 		],
 		// in-run compaction, as the terminal turns it on (ADR-0055): only a window someone stated arms the overflow belt
 		contextPolicy: {

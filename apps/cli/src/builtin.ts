@@ -63,13 +63,15 @@ export async function builtInLayer(
 	 *  constructed, so the names have to arrive here — after construction is
 	 *  too late. Only the config knows them; nothing else can. */
 	secretEnvNames: readonly string[] = [],
+	/** The web search extension, when webSearchFrom built one; none is the default. */
+	web?: KisoExtension,
 ): Promise<readonly KisoExtension[]> {
 	// ADR-0058 3d: the session's task manager makes `delegate` offer
 	// background children (any role; a writer works in its own snapshot and
 	// is collected; the caps and the turn budgets are the extension's
 	// defaults). 0.49.0 C1: the session's live binding
 	// is the model a child runs on when its task names none.
-	const all = await Promise.all([createMcp({ secretEnvNames }), createSkills(), createSubagent({ tasks: tasksFor, currentBinding: bindingFor, ...joinOption() }), ...(ask === undefined ? [] : [createAsk(ask).then(offInDontAsk)])]);
+	const all = await Promise.all([createMcp({ secretEnvNames }), createSkills(), createSubagent({ tasks: tasksFor, currentBinding: bindingFor, ...joinOption() }), ...(ask === undefined ? [] : [createAsk(ask).then(offInDontAsk)]), ...(web === undefined ? [] : [web])]);
 	const shadowed = all.filter((b) => user.some((u) => u.name === b.name));
 	for (const s of shadowed) {
 		console.error(`[extensions] user extension "${s.name}" shadows the built-in — the built-in is not loaded`);

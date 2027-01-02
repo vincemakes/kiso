@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const repo = resolve(root, "../..");
-const WEB = /(\bapps\/web\b|@vincemakes\/kiso-web)/;
+// the web app's package by its whole name (or a subpath of it): @vincemakes/kiso-web-ext is another package
+const WEB = /(\bapps\/web\b|@vincemakes\/kiso-web(?:$|\/))/;
 
 /** file (relative to apps/web) → the internal specifiers it may import. */
 const INTERNAL_ALLOWED = {

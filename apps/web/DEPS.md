@@ -17,6 +17,7 @@ gate compares this list with `package.json`.
 | `@vincemakes/kiso-secrets` | `isSecretLocation`: the file tools' own rule for the places never read, asked before a file is attached by its path |
 | `@vincemakes/kiso-server` | the hosted-session service and its HTTP + SSE transport |
 | `@vincemakes/kiso-tools-node` | the coding tools and the process task backend |
+| `@vincemakes/kiso-web-ext` | `web_search`, built by the terminal's own rule (`webSearchFrom`) from the same user config, only when it is on |
 | `@vincemakes/kiso-evals` (dev) | the scripted model the proofs run on |
 
 ## Tools and the renderer (all dev, exact versions)
