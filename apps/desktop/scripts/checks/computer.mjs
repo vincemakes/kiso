@@ -1182,6 +1182,93 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(readFileSync(join(helper, "Point.swift"), "utf8"), /let sent = Date\(\)\n\t\t\te\.timestamp = CGEventTimestamp\(ProcessInfo\.processInfo\.systemUptime \* 1e9\)[^\n]*\n\t\t\te\.postToPid\(pid\)/, "each event stamped as it goes");
 });
 
+// The last reading's four musts (2027-01-02), proven by what the code does: the window list, the menus found, a cancel, the front app,
+// the person's last key and the panel are stubs, so a watch and a close run here with no app, no live tap and no key posted
+test("the last reading: a late menu closes only ours, a panel keeps its keys, another app's menu in front refuses a click, a key during the close is told", () => {
+	const { out, status } = compiled(`${expectations}
+let lk = NSLock()
+nonisolated(unsafe) var wins: [[String: Any]] = [], cancelled: [pid_t] = [], posted: [pid_t] = [], creates = 0, keyAt = Date.distantPast, keyOnCancel = false, panel = false, frontApp: pid_t = 41
+func win(_ pid: pid_t, _ n: Int, alpha: Double = 1) -> [String: Any] { [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: Int(CGWindowLevelForKey(.popUpMenuWindow)), kCGWindowNumber as String: n, kCGWindowAlpha as String: alpha] }
+func pidOf(_ e: AXUIElement) -> pid_t { var p: pid_t = 0; AXUIElementGetPid(e, &p); return p }
+func locked<T>(_ f: () -> T) -> T { lk.lock(); defer { lk.unlock() }; return f() }
+// an app's menu is the element numbered pid * 1000 + 2; a cancel closes the window of the element's number
+ContextMenu.list = { locked { wins } }
+ContextMenu.find = { pid in locked { wins.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid } } ? AXUIElementCreateApplication(pid * 1000 + 2) : nil }
+ContextMenu.shown = { e in pidOf(e) == 5003 ? AXUIElementCreateApplication(5001) : nil }   // the opening's control shows our menu, 5001
+ContextMenu.perform = { e, action in locked { cancelled.append(pidOf(e)); wins.removeAll { $0[kCGWindowNumber as String] as? Int == Int(pidOf(e)) }; if keyOnCancel { keyAt = Date() } }; return .success }
+KeyTap.send = { _, pid in locked { posted.append(pid) } }
+KeyTap.last = { t in t == .keyDown ? locked { Date().timeIntervalSince(keyAt) } : 99 }
+KeyTap.front = { locked { frontApp } }
+KeyTap.elsewhere = { _ in locked { panel } }
+KeyTap.enable = { _, _ in }
+Keys.secureInput = { false }   // no password field is focused: a tap may go up
+nonisolated(unsafe) var ports: [CFMachPort] = []
+KeyTap.create = { locked { creates += 1 }; let p = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil); if let p { locked { ports.append(p) } }; return p }
+func until(_ s: Double = 5, _ ok: () -> Bool) -> Bool { AX.reads(s, ok) }
+func stays(_ s: Double, _ ok: () -> Bool) -> Bool { !AX.reads(s, { !ok() }) }   // true the whole time: what the old code did at once, given time
+
+// M1: after an opening that found no menu, the app in front and a key of the person's since: only the opening's control's own menu is
+// closed, and never by Escape; with no control (a right click), nothing. The person's pop-up (5002) is theirs
+locked { frontApp = 5; wins = [win(5, 5001), win(5, 5002)] }
+let opened = ContextMenu.Ask(conversation: "m1", before: [], front: true, since: Date(), control: AXUIElementCreateApplication(5003), asked: true)
+locked { keyAt = Date() }
+ContextMenu.watch(5, opened, within: 2, unread: true)
+expect(until { locked { cancelled.contains(5001) } } && stays(1.5) { locked { !cancelled.contains(5002) && posted.isEmpty } }, "M1: our menu by its control closed; theirs not cancelled, no Escape (\\(locked { cancelled }), \\(locked { posted.count }) posted)")
+locked { frontApp = 15; wins = [win(15, 15002)]; cancelled = []; posted = [] }
+let right = ContextMenu.Ask(conversation: "m1", before: [], front: true, since: Date(), asked: true)
+locked { keyAt = Date() }
+ContextMenu.watch(15, right, within: 2, unread: true)
+expect(stays(3) { locked { cancelled.isEmpty && posted.isEmpty } }, "M1: a right click's late watch, the app in front and a key since: their menu left, no Escape (\\(locked { cancelled }))")
+
+// M2a: a plain act in an app behind; a panel holds the keyboard until the menu comes, and then the focus reads as the menu's app: no tap
+locked { frontApp = 41; wins = []; cancelled = []; posted = []; creates = 0; keyAt = .distantPast; panel = true }
+ContextMenu.watch(6, ContextMenu.Ask(conversation: "m2", before: [], front: false, since: Date()), within: 2)
+Thread.sleep(forTimeInterval: 0.3)   // the scene, not a reading: the menu comes late, and the panel's reading ends with it
+locked { wins = [win(6, 6002)]; panel = false }
+expect(until { locked { cancelled.contains(6002) } } && locked { creates } == 0, "M2a: the late menu closed with no tap over the panel (\\(locked { creates }) taps)")
+
+// M2b: a tap up; a Cmd chord goes by (Cmd-Space), and a panel holds the keyboard: the keys after it are let by, not sent to the app in front
+locked { panel = true; posted = [] }
+let up = KeyTap.on(9), proxy = OpaquePointer(bitPattern: 1)!
+let chord = CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: true)!, letter = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+chord.setIntegerValueField(.eventSourceUnixProcessID, value: 4242); letter.setIntegerValueField(.eventSourceUnixProcessID, value: 4242)
+chord.flags = .maskCommand
+let byChord = KeyTap.callback(proxy, .keyDown, chord, nil) != nil
+expect(up && byChord && stays(0.3) { KeyTap.callback(proxy, .keyDown, letter, nil) != nil } && locked { posted.isEmpty }, "M2b: after the chord, with a panel, every letter let by (\\(locked { posted.count }) sent)")
+locked { panel = false }
+expect(until { KeyTap.callback(proxy, .keyDown, letter, nil) == nil } && locked { posted.last } == 41, "M2b: once a reading off the callback finds no panel, letters go to the app in front again")
+KeyTap.off(9)
+
+// M3: another app in front has a menu open; a plain click or press, or a menu path, in an app behind would close it: refused unsent.
+// Only the app in front counts (a window of another at that level, or one of alpha 0, refuses nothing)
+let mp = Page(conversation: "m3", bundleId: "b", pid: 7, window: AXUIElementCreateApplication(7), windowId: nil, snapshot: nil)
+let button = Held(element: AXUIElementCreateApplication(7), fields: Fields(role: "AXButton", subrole: "", name: "", value: "", enabled: true), frame: .zero, depth: 1)
+nonisolated(unsafe) var ran = 0
+locked { frontApp = 41; wins = [win(41, 900)]; cancelled = [] }
+let clicked = ContextMenu.around("click", button, page: mp, req: [:], gate: Gate()) { ran += 1; return ["ok": true] }, pressed = ContextMenu.around("press", button, page: mp, req: ["key": "return"], gate: Gate()) { ran += 1; return ["ok": true] }
+expect(ran == 0 && clicked["why"] as? String == "person_active" && clicked["result"] as? String == "not_sent" && pressed["why"] as? String == "person_active", "M3: a click and a press refused unsent, as the person's work (\\(clicked))")
+let path = Act.menu(7, window: AXUIElementCreateApplication(7), path: ["File", "Open"], gate: Gate(), kiso: nil, mine: false)
+expect(path["why"] as? String == "person_active" && path["result"] as? String == "not_sent", "M3: a menu path refused unsent (\\(path))")
+locked { wins = [win(50, 901), win(41, 902, alpha: 0)] }
+_ = ContextMenu.around("click", button, page: mp, req: [:], gate: Gate()) { ran += 1; return ["ok": true] }
+expect(ran == 1 && ContextMenu.windows(7, others: true) == [901], "M3: a menu-level window of an app not in front, or one of alpha 0, refuses no click (should B: alpha 0 is no menu)")
+locked { wins = [] }
+
+// M4: a menu comes late after a plain click; the person's key lands while it is being cancelled: its items are not kept as "nothing chosen"
+locked { frontApp = 41; wins = [win(18, 18002)]; cancelled = []; creates = 0; keyAt = .distantPast; keyOnCancel = false }
+KeyTap.create = { nil }
+ContextMenu.watch(18, ContextMenu.Ask(conversation: "m4", before: [], front: false, since: Date()))
+expect(until { ContextMenu.taken(18, conversation: "m4") != nil }, "M4's control: with no key, the closed menu's items are kept for the next look")
+locked { wins = [win(8, 8002)]; keyOnCancel = true }
+ContextMenu.watch(8, ContextMenu.Ask(conversation: "m4", before: [], front: false, since: Date()))
+expect(until { locked { cancelled.contains(8002) } } && stays(1.5) { ContextMenu.taken(8, conversation: "m4") == nil }, "M4: a key during the close: nothing kept, never said closed with nothing chosen")
+exit(failed == 0 ? 0 : 1)
+`);
+	assert.doesNotMatch(out, /FAIL/, out);
+	assert.equal(status, 0, out);
+	assert.equal(out.trim().split("\n").length, 10, out);
+});
+
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
 	const { out, status } = compiled(`${expectations}
 // 200 characters or fewer go in one write; longer text in chunks of 32, never inside a grapheme
