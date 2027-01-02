@@ -77,7 +77,8 @@ enum ContextMenu {
 		return Set(list().filter { counts($0) && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
 	}
 	/// With the app itself in front, its own menu standing refuses (`own`; not on the menu path, whose own menus stand as it goes).
-	static func personMenu(_ pid: pid_t, own: Bool = true) -> [String: Any]? { let f = KeyTap.front(); return (f == pid ? own && standsOpen(pid) : !windows(pid, others: true, of: f).isEmpty) ? Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) : nil }
+	static func personMenu(_ pid: pid_t, own: Bool = true) -> [String: Any]? { let f = KeyTap.front(); return f == pid ? (own && standsOpen(pid) ? shows : nil) : windows(pid, others: true, of: f).isEmpty ? nil : Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+	static let shows = Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer Use leaves it alone."])
 	nonisolated(unsafe) static var list = { CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] }   // these three: a check runs a watch with no app
 	nonisolated(unsafe) static var perform = { (e: AXUIElement, action: String) in AXUIElementPerformAction(e, action as CFString) }
 	/// A menu of the app stands open that did not stand before (`before`).
@@ -150,6 +151,7 @@ enum ContextMenu {
 		guard mine else { return false }
 		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || !only && escape(pid, before: ask.before)
 	}
+	static func drop(_ pid: pid_t, _ ask: Ask) { lock.lock(); if asks[pid]?.id == ask.id { asks[pid] = nil }; opened[pid] = nil; lock.unlock() }
 	/// The app's menu closed, if we asked for it.
 	@discardableResult static func cancel(_ pid: pid_t) -> Bool {
 		lock.lock(); let ask = asks[pid]; lock.unlock()
@@ -199,8 +201,8 @@ enum ContextMenu {
 		let menu = gate.sent ? settle(pid: pid, ask: ask, item: ok ? item : nil, route: out["route"] as? String ?? "event_to_pid", gate: gate, opened: since, from: from, stand: stand, keep: ok ? keep : nil) : nil
 		// its items died with the menu: once more under the same check, the item pressed while the menu stands
 		if menu?["why"] as? String == "item_dead" { return after(reread(opening(pid, conversation: conversation, item: item, gate: gate, from: from, act), menu), since: ask.since, sent: gate.sent) }
-		if menu == nil { close(pid, ask) }
-		if menu?["menu_window"] as? Bool == false { watch(pid, ask, within: 2, unread: true) }   // no menu yet: one that comes late is closed
+		if menu == nil { drop(pid, ask) }   // nothing sent: no menu is ours, and a close could reach only someone else's
+		if menu?["menu_window"] as? Bool == false || menu?["menu_closed"] as? Bool == false && menu?["why"] as? String == "person_active" { watch(pid, ask, within: 2, unread: true) }   // no menu yet, or theirs left: ours, late, is closed (G)
 		return after(menu.map { $0["why"] as? String == "menu_unseen" && $0["menu_window"] as? Bool != true && item == nil && !right || !ok && $0["menu_closed"] as? Bool != false ? out : $0 } ?? out, since: ask.since, sent: gate.sent)
 	}
 	/// A pop-up in a web page, under the same check: no menu window within a moment, it was the page's own menu, and the act's answer
@@ -211,7 +213,7 @@ enum ContextMenu {
 		defer { KeyTap.off(pid) }
 		let ask = asked(pid, conversation: conversation, control: control), out = act()
 		guard gate.sent, AX.reads(0.3, { standsOpen(pid, before: ask.before) }) else {
-			close(pid, ask)
+			if gate.sent { close(pid, ask) } else { drop(pid, ask) }
 			if gate.sent { watch(pid, ask, within: 2, unread: true) }   // one that comes late is closed
 			return after(out, since: ask.since, sent: gate.sent)
 		}
@@ -234,7 +236,7 @@ enum ContextMenu {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
 			let menu = { find(pid) ?? ask.control.flatMap(shown) }
-			var panel = false, only = false, own: AXUIElement?   // a panel seen before the menu came, kept while the menu's app has the focus (M2a)
+			var panel = true, only = false, own: AXUIElement?   // a panel seen before the menu came, kept while the menu's app has the focus; none asked, one (M2a)
 			// the window and its menu in one wait: a notification after the window still counts (review 6). A window still unread at the
 			// end is left: a plain click's own effect may be that window (a panel, a page's pop-over), and Kiso closes only a menu it read.
 			guard AX.reads(within, {
@@ -268,7 +270,7 @@ enum ContextMenu {
 	/// Before an opening or a <select>: not busy, no secure input, 0.5 s of quiet, no panel holding the keyboard, and the key tap up; with
 	/// the app itself in front (the tap lets its keys by) or no tap, 2 s of quiet, as without it (ADR-0072, review 7).
 	static func ready(_ pid: pid_t) -> [String: Any]? {
-		if find(pid) != nil || standsOpen(pid) { return Act.fail("REFUSED", ["why": "menu_open", "result": "not_sent", "message": "The app shows a menu already, which may be yours: Kiso Computer Use leaves it alone."]) }
+		if find(pid) != nil || standsOpen(pid) { return shows }
 		if Keys.secureInput() { return Act.fail("REFUSED", ["why": "secure_input", "result": "not_sent", "message": "A password field is focused somewhere on this Mac, so macOS drops typed keys."]) }
 		if Point.personActive() || KeyTap.elsewhere(0) || !windows(pid, others: true).isEmpty || (AX.front(pid) || !KeyTap.on(pid)) && Point.personActive(quiet: 2) { return Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
 		return nil

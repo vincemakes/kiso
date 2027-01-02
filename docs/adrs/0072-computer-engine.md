@@ -194,24 +194,32 @@ while it closes (the lab: a late menu stood about 270 ms after its cancel, and 4
 the keyboard while the watch waited for the menu: once the menu tracks, the focused app reads as the menu's own, so the panel
 can no longer be seen then (the last reading, M2a). So the watch keeps its last answer while the menu's own app has the focus
 (the app takes the keyboard 100 to 150 ms before its window is listed): our own menu never reads as a panel, and with none the
-tap goes up for the close as before. A key of the person's while the watch closes the menu may have chosen an item,
+tap goes up for the close as before. A watch that never read the focus before the menu came counts a panel, and puts no tap up.
+- **A known limit: a chord just before a late menu's tap.** A chord sets keys aside only in a tap that stands, or one that
+  replaces it. A plain click has no tap until its late menu is found: a Cmd-Space the person presses in the moment before (about
+  0.2 s, before Spotlight has the keyboard) is not known to the tap that then goes up, and the letters they meant for Spotlight,
+  a Return with them, go to the app in front. Nothing is built for it: a test of the modifiers would set aside the Shift of a capital
+  letter too, and so ordinary typing. A key of the person's while the watch closes the menu may have chosen an item,
 so its items are then not kept as "read and closed, nothing chosen" (M4). After an opening that found no menu, a menu that comes
 within 2 s with the app in front and a key of theirs since may be theirs (Space on a pop-up of theirs): only the menu the
 opening's control shows is closed, and never by Escape; after a right click, which has no control, nothing is (M1). The same
-holds in the opening's own first second, while it waits for its menu. A window that is not ours (a list of completions) does
+holds in the opening's own first second, while it waits for its menu, for a pop-up or a menu button; if theirs is left then, a
+watch still closes ours when it comes late (should G). A window that is not ours (a list of completions) does
 not end that watch: it waits on for our menu (should D).
 - **What leaving a late menu costs.** After a right click, or a `<select>` whose control shows no menu to Accessibility, a menu
   of ours more than a second late (0.3 s for a `<select>`), with the app in front and a key of the person's since, is left
   open: their keys go into it and can choose an item, and the next opening is refused (`menu_open`). It stands in the app they
   look at, so they see it; closing it could close theirs. Inside the opening's own second after a right click the two cannot be
-  told apart, and ours left open took 63 letters in the lab, so there it is closed, theirs with it: a limit. So is the person
+  told apart, and ours left open took 63 letters in the lab, so there it is closed, theirs with it: a limit. So for a `<select>`
+  in its 0.3 s, with the browser in front: a menu the person opens by key counts as the `<select>`'s, and is closed, by Escape if
+  need be. So is the person
   pressing Space on the very control Kiso just tried: their menu is closed as ours.
 
 **What it does not do.** Nothing of a key is kept, written, logged or put in an answer. The tap keeps two times, never a key: that
 of the last key it took and that of the last it let by. It lets by, untouched: our own events; every key with Command or Control held (Cmd-C, Cmd-Tab and Cmd-Space work
 as always), and after such a chord every key until the tap ends, a second at most, a tap that replaces it included: a panel
 Cmd-Space opens (Spotlight) has its app behind, and the tap would send its letters to the app in front; a letter into our menu
-is the lesser harm (the last reading, M2b). Command alone with C, V, X, Z, A or S edits in place and sets nothing aside; the
+is the lesser harm (the last reading, M2b); there a Return or a Space can choose an item, and the answer says `uncertain`. Command alone with C, V, X, Z, A or S edits in place and sets nothing aside; the
 keys are read by position, so on another layout those chords set keys aside too; the modifier and lock keys themselves; every key when the menu's own app, or no app, is in front. It never takes a
 click, a scroll or a volume key. No opening starts while a secure field (a password) is in front: macOS gives a tap no keys
 then, so it could not keep them from the menu (`secure_input`, in the words a key press already uses). Nor while a panel holds
@@ -257,7 +265,8 @@ tap that only listens. Where the tap cannot be made, the opening falls back to t
   each time until his own click; with no menu of his, none refused so. A plain click or press, and the menu path (whose submenu
   may be built only when it is opened), are refused the same way, but only for a menu-level window of the app in front (not the
   helper's, not the app acted in): a window that always stands there for another process (an overlay utility) would otherwise
-  refuse every click. With the app acted in itself in front, its own menu standing refuses a click or press (should F). A click
+  refuse every click. With the app acted in itself in front, its own menu standing refuses a click or press, in the words an opening uses
+  (`menu_open`: it may be the person's, a late one of Kiso's, or a list the app puts at that level; should F and I). A click
   asks again after its wait for the person's pause, which can last 3 s (should E). A window of alpha 0 is no menu (the last
   reading, should B). The menu path asks first, before anything else, and again before each press: every menu path waits while
   the app in front has a menu open, also one whose menus are all built already.
