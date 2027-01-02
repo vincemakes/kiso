@@ -66,6 +66,9 @@ check(fold.shown > 50 && fold.jump <= 80 && fold.blank < 2 && fold.room === 0 &&
 check(idleUp.room === 0 && idleUp.pill === 1 && idleDown.jump <= 80 && idleDown.blank < 2 && idleDown.pill === 0, `on a finished run: scrolling up keeps no room below (${idleUp.room} px) and shows the pill; scrolling down stops at the last line, no snap (largest frame ${idleDown.jump}% of any move back), no blank (${idleDown.blank} px), the pill gone`), await scrollUp();
 await app.click("[data-act=latest]");
 check(await waitUntil(() => sc("return el.scrollHeight - el.scrollTop - el.clientHeight < 2 && document.querySelectorAll('[data-act=latest]').length === 0")), "the pill takes the view to the latest and goes");
+// at the end, the content shrinks and grows past its height before one scroll event, which Safari sends before its resize observers (a turn drawn at its real height, then a picture in it; here a block at the end): the page's move, not the person's
+const clamp = await sc("const t = Object.assign(document.createElement('div'), { id: 'clamp' }); t.style.height = '300px'; el.querySelector('.col').insertBefore(t, el.querySelector('.col > [aria-hidden=true]')); return 0").then(() => sleep(300)).then(() => sc("const t = el.querySelector('#clamp'); t.style.height = '0'; void el.scrollTop; t.style.height = '600px'; el.dispatchEvent(new Event('scroll')); return 0")).then(() => sleep(400)).then(() => sc(`const r = [${pills}, Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)].join(); el.querySelector('#clamp').remove(); return r`));
+check(clamp === "0,0", `content that shrank and grew back past its height before one scroll event: the view stays at the end, no pill (pill, px below: ${clamp})`);
 await app.shot("4-folded-with-answer");
 const snaps = JSON.parse(await app.evaluate("JSON.stringify(window.__snaps)"));
 check(approved === 2, "two approvals were asked and answered through the cards");

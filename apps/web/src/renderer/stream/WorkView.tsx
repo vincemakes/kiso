@@ -187,6 +187,8 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		land();
 		mine.frame = requestAnimationFrame(() => (mine.frame = requestAnimationFrame(() => (land(), endJump()))));
 	};
+	const touched = useRef(0);
+	const felt = (): void => ((touched.current = performance.now()), endJump());
 	useLayoutEffect(() => endJump, []);
 	// shown again where the person was reading, not at the end (before the first paint)
 	useLayoutEffect(() => {
@@ -278,10 +280,10 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 			<div
 				className="scroll"
 				ref={scroller}
-				onWheel={endJump}
-				onTouchMove={endJump}
-				onPointerDown={endJump}
-				onKeyDown={endJump}
+				onWheel={felt}
+				onTouchMove={felt}
+				onPointerDown={felt}
+				onKeyDown={felt}
 				onScroll={(e) => {
 					// The person moved up (and the content did not shrink, which is the browser pulling the view after a fold): stop following,
 					// and, while a run can still fold, keep a screen of room below so a fold under them has somewhere to go. They moved down
@@ -290,7 +292,9 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					if (jump.current !== null) return mark(el);
 					if (glide.current) return void (gap(el) >= -1 ? settle(el) : mark(el));
 					// a taller view (the composer shrank back after a send) makes the browser pull scrollTop in: that is the page, not the person
-					const up = el.scrollTop < last.current.top - 1 && el.scrollHeight >= last.current.height && el.clientHeight <= last.current.view;
+					// content that shrank and grew back past its height since the last look (Safari sends this scroll before its resize observers) is
+					// the page's too: taller content counts as the person's only right after their own touch, wheel, press or key
+					const up = el.scrollTop < last.current.top - 1 && el.clientHeight <= last.current.view && (el.scrollHeight === last.current.height || (el.scrollHeight > last.current.height && performance.now() - touched.current < 1000));
 					const down = el.scrollTop > last.current.top + 1;
 					if (up) {
 						if (pinned.current && running) room(el.clientHeight);

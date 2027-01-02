@@ -27,7 +27,7 @@ export function useLink(session: Session | null): Down | null {
 		const id = setInterval(() => tick((n) => n + 1), 1000);
 		return () => clearInterval(id);
 	}, [link]);
-	const late = link.state.kind === "refused" || (link.state.kind === "retrying" && Date.now() - link.since >= 30_000);
+	const late = link.state.kind === "refused" || (link.state.kind !== "open" && Date.now() - link.since >= 30_000); // a try in flight too
 	useEffect(() => (late ? tellIphoneDown() : undefined), [late, link.since]);
 	if (link.state.kind === "open") return null;
 	const since = link.since;
@@ -35,7 +35,8 @@ export function useLink(session: Session | null): Down | null {
 	const now = Date.now();
 	if (now - since < 2_000) return null;
 	if (link.state.kind === "refused") return { text: t.cantReachNow, retry: null, since, next: null };
-	if (now - since < 30_000 || link.state.kind !== "retrying") return { text: t.reconnecting, retry: null };
+	if (now - since < 30_000) return { text: t.reconnecting, retry: null };
+	if (link.state.kind !== "retrying") return { text: t.reconnecting, retry: null, since, next: 0 }; // after 30 s a try in flight: still down, trying now
 	const next = Math.max(0, Math.ceil((link.state.nextAt - now) / 1000));
 	return { text: fmt(t.cantReach, { s: next }), retry: session!.retryNow, since, next };
 }

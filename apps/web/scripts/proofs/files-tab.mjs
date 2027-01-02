@@ -16,6 +16,7 @@ put(".env", "TOKEN=DECOY\n");
 put("notes/a.md", "a\n");
 put(".gitignore", "dist\n");
 put("dist/out.js", "1\n");
+put("chime.flac", "f");
 const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: ws });
 git("init", "-q"), git("add", "-A"), git("commit", "-qm", "start");
 const say = (text) => ({ events: [{ type: "text_delta", text }, { type: "stop", reason: "end_turn" }] });
@@ -75,6 +76,9 @@ await app.click('[data-entry="src/part-00.ts"]');
 await waitUntil(async () => (await q(`document.querySelector("[data-panel-body=open]")?.dataset.path`)) === "src/part-00.ts");
 await app.click('[data-entry="README.md"]');
 check(await waitUntil(async () => (await q(`document.querySelector("[data-panel-body=open]")?.dataset.path`)) === "README.md") && (await sleep(500), (await app.count(".mdprev")) === 0), "back at a file, its view is the one it was left in");
+await app.click('[data-entry="chime.flac"]');
+check(await waitUntil(async () => (await q(`document.querySelector("[data-panel-body=open]")?.dataset.mode`)) === "audio", 5_000), "a .flac plays as a sound, as an .mp3 does");
+await app.click('[data-entry="README.md"]'), await waitUntil(async () => (await q(`document.querySelector("[data-panel-body=open]")?.dataset.path`)) === "README.md");
 
 await app.cdp("Emulation.setDeviceMetricsOverride", { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false });
 await sleep(600);

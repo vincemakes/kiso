@@ -29,7 +29,7 @@ const TYPES: Readonly<Record<string, string>> = {
 	".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
 	".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 	".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".wasm": "application/wasm",
-	".pdf": "application/pdf", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+	".pdf": "application/pdf", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac",
 	".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8",
 };
 
@@ -133,7 +133,7 @@ function serveFile(req: IncomingMessage, res: ServerResponse, root: string, rel:
 	createReadStream(real, { start: first, end: last }).pipe(res);
 }
 
-const VIEWED: Readonly<Record<string, ViewerReply["kind"]>> = { ".html": "page", ".htm": "page", ".pdf": "pdf", ".mp4": "video", ".mov": "video", ".m4v": "video", ".mp3": "audio", ".wav": "audio", ".m4a": "audio" };
+const VIEWED: Readonly<Record<string, ViewerReply["kind"]>> = { ".html": "page", ".htm": "page", ".pdf": "pdf", ".mp4": "video", ".mov": "video", ".m4v": "video", ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".flac": "audio" };
 
 /** A phone's viewer ticket (ADR-0074 § 9): one previewed folder, for the device session that asked, until ten minutes unused. */
 interface Ticket {

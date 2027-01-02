@@ -373,7 +373,7 @@ export const en = {
 	folderChoose: "Choose…",
 	whereLocal: "Local",
 	whereLocalTip: "Runs on this computer",
-	folderTip: "The folder this Work runs in (\u2318K)",
+	folderTip: "The folder this Work runs in",
 	guideNotSignedIn: "no key yet",
 	failed: "failed",
 	loading: "Loading…",
