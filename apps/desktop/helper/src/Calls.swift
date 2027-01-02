@@ -31,6 +31,7 @@ final class Helper {
 		ContextMenu.keep = { [weak self] p, control, items in   // one control's items replace its last, nil drops them
 			self?.locked { self?.pages[p]?.keep(control, items) }   // a mutating call: its right side never reads the pages (exclusivity)
 		}
+		ContextMenu.onWorker = { [weak self] p, call, f in DispatchQueue.global().async { _ = self?.workers.run(p, call, within: 20, hangs: false, f) } }
 		Seam.cancel = { [weak self] p in self?.flights.cancel(page: p); if let (pid, c) = self?.locked({ () -> (pid_t, String)? in self?.pages[p]?.focused = nil; return self?.pages[p].map { ($0.pid, $0.conversation) } }) { ContextMenu.cancelAll(pid, conversation: c) } }
 	}
 
@@ -133,6 +134,7 @@ final class Helper {
 		case let c where Helper.actions.contains(c) || c == "look" || c == "open":
 			let gate = Gate(), page = req["page"] as? Int ?? -1
 			flights.begin(gate, page: page, conversation: conversation, bundleId: locked { pages[page]?.bundleId } ?? "")
+			gate.pid = locked { pages[page]?.pid } ?? 0
 			return gate
 		default: break
 		}

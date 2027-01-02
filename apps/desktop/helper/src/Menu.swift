@@ -9,7 +9,7 @@ import Foundation
 enum ContextMenu {
 	private static let lock = NSLock()
 	/// Who asked for a menu: its owner closes it, even after a stop took it off the list (the menu windows that stood before, too).
-	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date; var control: AXUIElement? = nil; var asked = false; let id = UUID() }   // its control; asked: an opening's own
+	struct Ask { let conversation: String; let before: Set<Int>; let front: Bool; let since: Date; var control: AXUIElement? = nil; var asked = false; let id = UUID(); var work: (() -> Void)? = nil; var running = false; var call = "click" }   // its control; asked: an opening's own
 	nonisolated(unsafe) private static var asks: [pid_t: Ask] = [:]   // the apps we asked for a menu, or whose menu a watch closes
 	nonisolated(unsafe) private static var watched: [String: [[String: Any]]] = [:]   // the items of a menu a watch closed, for its conversation's next look
 
@@ -97,9 +97,9 @@ enum ContextMenu {
 		return ask
 	}
 	/// A watch's ask, made before its observer: an old menu's element is dropped, unless an act holds the app (that one is its own).
-	static func fresh(_ page: Page, control: AXUIElement?) -> Ask {
+	static func fresh(_ page: Page, control: AXUIElement?, call: String = "click") -> Ask {
 		lock.lock(); if asks[page.pid] == nil { opened[page.pid] = nil }; lock.unlock()
-		return Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date(), control: control)
+		return Ask(conversation: page.conversation, before: windows(page.pid), front: AX.front(page.pid), since: Date(), control: control, call: call)
 	}
 	/// A watch's: only where no act holds the app.
 	static func watching(_ pid: pid_t, _ ask: Ask) -> Bool {
@@ -139,11 +139,11 @@ enum ContextMenu {
 
 	/// The menu `ask` was for, closed by its owner, read back closed by its window: true when none stands. One that may be the person's
 	/// is left, and never said closed (false); so is one of an act that holds the app now.
-	@discardableResult static func close(_ pid: pid_t, _ ask: Ask, read: AXUIElement? = nil, only: Bool = false) -> Bool {
+	@discardableResult static func close(_ pid: pid_t, _ ask: Ask, read: AXUIElement? = nil, only: Bool = false, keep: Bool = false) -> Bool {
 		let mine = !theirs(pid, ask)
-		lock.lock(); let held = asks[pid]; if held?.id == ask.id { asks[pid] = nil }; lock.unlock()
+		lock.lock(); let held = asks[pid]; lock.unlock()
 		guard held == nil || held?.id == ask.id else { return false }
-		defer { lock.lock(); opened[pid] = nil; lock.unlock() }
+		defer { lock.lock(); if !keep, asks[pid]?.id == ask.id { asks[pid] = nil }; opened[pid] = nil; lock.unlock() }   // the ask held until the menu is gone (22.1)
 		// one it read, cancelled whether or not its window is on screen yet; else only with a window (a page's own role=menu has none)
 		let menu = mine && (read != nil || standsOpen(pid, before: ask.before)) ? only ? read : find(pid) ?? read ?? ask.control.flatMap(shown) : nil
 		if let menu { _ = perform(menu, kAXCancelAction) }
@@ -151,6 +151,10 @@ enum ContextMenu {
 		guard mine else { return false }
 		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || !only && escape(pid, before: ask.before)
 	}
+	/// A watch's close, kept with its ask and run once on the app's worker: queued there, or before the next send of an act that runs.
+	static func park(_ pid: pid_t, _ ask: Ask, _ work: @escaping () -> Void) { lock.lock(); if asks[pid]?.id == ask.id { asks[pid]?.work = work }; lock.unlock(); onWorker(pid, ask.call) { due(pid) } }
+	static func due(_ pid: pid_t) { lock.lock(); let w = asks[pid]?.work; asks[pid]?.work = nil; if w != nil { asks[pid]?.running = true }; lock.unlock(); w?() }   // taken once: never run twice, nor from within
+	nonisolated(unsafe) static var onWorker: (pid_t, String, @escaping () -> Void) -> Void = { _, _, f in f() }   // the app's worker, as the call that started the watch; a check runs it here
 	static func drop(_ pid: pid_t, _ ask: Ask) { lock.lock(); if asks[pid]?.id == ask.id { asks[pid] = nil }; lock.unlock() }   // `opened` may be a waiting watch's
 	/// The app's menu closed, if we asked for it.
 	@discardableResult static func cancel(_ pid: pid_t) -> Bool {
@@ -170,7 +174,7 @@ enum ContextMenu {
 			if [kAXPopUpButtonRole, kAXMenuButtonRole].contains(held?.fields.role ?? ""), call == "drag" || req["count"] != nil { return Act.fail("NO_ROUTE", ["why": "events_not_proven", "result": "not_sent"]) }
 			if ["click", "press"].contains(call), let no = personMenu(page.pid) { return no }
 			// started before the act and as long as its deadline (AppKit holds a press while it tracks), heard on the main run loop
-			let ask = fresh(page, control: held?.element)
+			let ask = fresh(page, control: held?.element, call: call)
 			if ["click", "press"].contains(call) { watch(page.pid, ask, within: 2.5, heard: observe(page.pid, CFRunLoopGetMain()), gate: gate) }
 			return act()
 		}
@@ -235,7 +239,8 @@ enum ContextMenu {
 	static func watch(_ pid: pid_t, _ ask: Ask, within: TimeInterval = 0.5, unread: Bool = false, heard: AXObserver? = nil, gate: Gate? = nil) {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
-			let menu = { find(pid) ?? ask.control.flatMap(shown) }
+			var seen: AXUIElement?   // the menu as first read: a later act's ask may clear `opened` (L)
+			let menu = { () -> AXUIElement? in if let m = find(pid) ?? ask.control.flatMap(shown) { seen = m }; return seen }
 			var panel = !unread, only = false, own: AXUIElement?   // a panel seen before the menu came, kept while the menu's app has the focus; a plain click's, none asked yet, counts one; an opening asked in `ready` (M2a)
 			// the window and its menu in one wait: a notification after the window still counts (review 6). A window still unread at the
 			// end is left: a plain click's own effect may be that window (a panel, a page's pop-over), and Kiso closes only a menu it read.
@@ -245,12 +250,15 @@ enum ContextMenu {
 				only = unread && keyed(pid, ask); own = only ? ask.control.flatMap(shown) : nil   // M1; a window not ours is waited past (D)
 				return up && (only ? own != nil : unread || menu() != nil) && watching(pid, ask)   // waits on while an act holds the app
 			}) else { return }
-			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
-			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
-			let tapped = !panel && !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
-			defer { if tapped { KeyTap.off(pid) } }
-			guard close(pid, ask, read: own, only: only), !left, !acted(since: ask.since) else { return }   // a key during the close may have chosen (M4)
-			lock.lock(); watched["\(pid) \(ask.conversation)"] = names; lock.unlock()
+			park(pid, ask) {   // on the app's worker, between acts or before an act's next send: never beside one
+				guard standsOpen(pid, before: ask.before) else { return drop(pid, ask) }   // gone, or closed by an act: nothing of it is told
+				let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
+				let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
+				let tapped = !panel && !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
+				defer { if tapped { KeyTap.off(pid) } }
+				guard close(pid, ask, read: only ? own : seen, only: only, keep: true), !left, !acted(since: ask.since) else { return drop(pid, ask) }   // a key during the close may have chosen (M4)
+				lock.lock(); if asks[pid]?.id == ask.id { asks[pid] = nil; watched["\(pid) \(ask.conversation)"] = names }; lock.unlock()   // ended by a stop meanwhile: nothing told
+			}
 		}
 	}
 	/// The items of a menu a watch closed in the app since this conversation's last look, given once.
@@ -261,9 +269,9 @@ enum ContextMenu {
 
 	/// The menus we left open, of one app, of one conversation, or all, cancelled off the caller's thread (a stop, a take over, sleep).
 	static func cancelAll(_ pid: pid_t? = nil, conversation: String? = nil, wait: Double = 0) {
-		lock.lock(); let held = asks.filter { (pid == nil || $0.key == pid) && (conversation == nil || $0.value.conversation == conversation) }; lock.unlock()
-		let done = DispatchSemaphore(value: 0)
-		DispatchQueue.global().async { for (p, a) in held { close(p, a) }; done.signal() }
+		lock.lock(); let held = asks.filter { (pid == nil || $0.key == pid) && (conversation == nil || $0.value.conversation == conversation) }; for (p, a) in held where a.running { asks[p] = nil }; lock.unlock()
+		let done = DispatchSemaphore(value: 0)   // a watch's close already running is only ended: it closes its menu, once, and tells nothing
+		DispatchQueue.global().async { for (p, a) in held where !a.running { close(p, a) }; done.signal() }
 		_ = done.wait(timeout: .now() + wait)   // quitting waits for them, a second at most
 	}
 

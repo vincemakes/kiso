@@ -31,7 +31,8 @@ final class Workers {
 	func forget(_ pid: pid_t) { lock.lock(); workers[pid] = nil; lock.unlock() }
 
 	/// `body` on `pid`'s worker. At the deadline the gate is cancelled, so that a body still waiting to send sends nothing.
-	func run<T>(_ pid: pid_t, _ kind: String = "call", within seconds: Double, gate: Gate? = nil, _ body: @escaping () -> T) -> Outcome<T> {
+	/// `hangs: false` (a watch's close): past its deadline it gives up, marks nothing hung and closes nothing more.
+	func run<T>(_ pid: pid_t, _ kind: String = "call", within seconds: Double, gate: Gate? = nil, hangs: Bool = true, _ body: @escaping () -> T) -> Outcome<T> {
 		lock.lock()
 		let worker: Worker
 		if let have = workers[pid] {
@@ -69,8 +70,9 @@ final class Workers {
 		let timedOut = done.wait(timeout: .now() + seconds) == .timedOut
 		lock.lock()
 		if let r = box.value.first { lock.unlock(); return .done(r) }
-		if timedOut { worker.hung = true }
+		if timedOut && hangs { worker.hung = true }
 		lock.unlock()
+		guard hangs else { return .late(sent: false) }
 		ContextMenu.cancelAll(pid)   // a deadline: no menu of ours left open on the app, whichever act opened it
 		return .late(sent: gate?.cancel() ?? false)
 	}
@@ -84,10 +86,11 @@ final class Gate {
 	private var claimed = false, cancelled = false
 	/// the page the call acts on, set once by Flights.begin; -1 for a gate no flight knows
 	fileprivate(set) var page = -1
+	var pid: pid_t = 0   // its app: a watch's close parked there runs before the send (the lead, 2027-01-02)
 
 	/// True when this send may go ahead: the call was not cancelled, and the person's hand did not just take the page's window (then it
 	/// is cancelled). Once cancelled, no later send of the call goes ahead either.
-	func claim() -> Bool { if page >= 0 && !isCancelled && Seam.hand(page) { cancel() }; lock.lock(); defer { lock.unlock() }; if cancelled { return false }; claimed = true; return true }
+	func claim() -> Bool { if pid > 0 { ContextMenu.due(pid) }; if page >= 0 && !isCancelled && Seam.hand(page) { cancel() }; lock.lock(); defer { lock.unlock() }; if cancelled { return false }; claimed = true; return true }
 	/// Cancels every send not yet claimed; true when one was claimed already.
 	@discardableResult func cancel() -> Bool { lock.lock(); defer { lock.unlock() }; cancelled = true; return claimed }
 	var sent: Bool { lock.lock(); defer { lock.unlock() }; return claimed }

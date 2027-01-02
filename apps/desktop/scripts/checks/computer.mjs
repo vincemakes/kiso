@@ -1198,7 +1198,14 @@ ContextMenu.list = { locked { wins } }
 ContextMenu.find = { pid in locked { wins.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid } } ? AXUIElementCreateApplication(pid * 1000 + 2) : nil }
 // a control (number ending 003) shows our menu (ending 001) while that menu's window stands
 ContextMenu.shown = { e in let m = Int(pidOf(e)) - 2; return pidOf(e) % 1000 == 3 && locked { wins.contains { $0[kCGWindowNumber as String] as? Int == m } } ? AXUIElementCreateApplication(pid_t(m)) : nil }
-ContextMenu.perform = { e, action in locked { cancelled.append(pidOf(e)); wins.removeAll { $0[kCGWindowNumber as String] as? Int == Int(pidOf(e)) }; if keyOnCancel { keyAt = Date() } }; return .success }
+nonisolated(unsafe) var lagged: Set<Int> = [], stopAt: Set<Int> = []   // a window that goes 200 ms after its cancel; a stop that comes during one
+ContextMenu.perform = { e, action in
+	let n = Int(pidOf(e)), stop = locked { stopAt.contains(n) }
+	locked { cancelled.append(pidOf(e)); if !lagged.contains(n) { wins.removeAll { $0[kCGWindowNumber as String] as? Int == n } }; if keyOnCancel { keyAt = Date() } }
+	if locked({ lagged.contains(n) }) { DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { locked { wins.removeAll { $0[kCGWindowNumber as String] as? Int == n } } } }
+	if stop { ContextMenu.cancelAll(conversation: "s"); Thread.sleep(forTimeInterval: 0.1) }   // the stop's close runs beside this one
+	return .success
+}
 KeyTap.send = { _, pid in locked { posted.append(pid) } }
 KeyTap.last = { t in t == .keyDown ? locked { Date().timeIntervalSince(keyAt) } : 99 }
 KeyTap.front = { locked { frontApp } }
@@ -1338,6 +1345,62 @@ locked { wins.append(win(60, 60001)) }
 expect(gOut["why"] as? String == "person_active" && until { locked { cancelled.contains(60001) } } && locked { !cancelled.contains(60002) && posted.isEmpty }, "G: theirs left in the first second, ours after it closed by its control (\\(gOut["why"] ?? "-"), \\(gOut["menu_closed"] == nil ? "refused before it opened: the person's own input was never quiet" : "opened"), \\(locked { cancelled }))")
 locked { wins = []; frontApp = 41 }
 
+// The serialized close: a watch's close is a call on the app's worker (here a serial queue), run between acts or before an act's next send
+let app = DispatchQueue(label: "app")
+ContextMenu.onWorker = { _, _, f in app.async(execute: f) }
+// 22.1: a click's watch waits; an opening on the worker reads and closes its own menu, whose window goes 200 ms after its cancel:
+// the watch never takes it, so nothing is told of it as "read and closed", and it is cancelled once
+locked { frontApp = 41; wins = []; cancelled = []; posted = []; lagged = [90002]; focus = 0 }
+ContextMenu.watch(90, ContextMenu.Ask(conversation: "k22", before: [], front: false, since: Date()), within: 2.5)
+app.sync {
+	let a = ContextMenu.asked(90, conversation: "k22o")
+	locked { wins = [win(90, 90002)] }
+	Thread.sleep(forTimeInterval: 0.3)   // the opening reads its menu, then closes it
+	_ = ContextMenu.close(90, a)
+}
+Thread.sleep(forTimeInterval: 0.8)
+expect(ContextMenu.taken(90, conversation: "k22") == nil && locked { cancelled.filter { $0 == 90002 }.count } == 1, "22.1: an act's menu, closing, is never a watch's: nothing told, cancelled once (\\(locked { cancelled }))")
+locked { lagged = [] }
+// L: the watch read the menu by the element the notification handed over; that element is cleared before the worker runs its close:
+// the close still cancels the menu by the element it kept, with no Escape
+let realFind = ContextMenu.find
+ContextMenu.find = { pid in locked { wins.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid } } ? ContextMenu.opened[pid] : nil }   // as the real one: the handed element, only while a window stands
+locked { wins = []; cancelled = []; posted = [] }
+let busy = DispatchSemaphore(value: 0)
+app.async { busy.wait() }   // an act holds the worker
+ContextMenu.opened[95] = AXUIElementCreateApplication(95002)
+ContextMenu.watch(95, ContextMenu.Ask(conversation: "l", before: [], front: false, since: Date()), within: 2.5)
+locked { wins = [win(95, 95002)] }
+Thread.sleep(forTimeInterval: 0.3)   // the watch has read it and parked its close
+ContextMenu.opened[95] = nil
+busy.signal()
+expect(until { locked { cancelled.contains(95002) } } && locked { posted.isEmpty }, "L: the menu closed by the element the watch kept, no Escape (\\(locked { cancelled }), \\(locked { posted.count }) posted)")
+ContextMenu.find = realFind
+ContextMenu.find = { pid in locked { wins.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid } } ? AXUIElementCreateApplication(pid * 1000 + 2) : nil }
+// condition 2: a stop comes while a watch's close runs on the worker: the stop only ends it; the menu is cancelled once, nothing is told
+locked { wins = []; cancelled = []; posted = []; stopAt = [96002]; lagged = [96002] }
+ContextMenu.watch(96, ContextMenu.Ask(conversation: "s", before: [], front: false, since: Date()), within: 2.5)
+locked { wins = [win(96, 96002)] }
+_ = until { locked { cancelled.contains(96002) } }
+Thread.sleep(forTimeInterval: 0.8)
+app.sync {}
+expect(ContextMenu.taken(96, conversation: "s") == nil && locked { cancelled.filter { $0 == 96002 }.count } == 1 && locked { posted.isEmpty }, "a stop during a worker's close: cancelled once, nothing told (\\(locked { cancelled }))")
+locked { stopAt = []; lagged = [] }
+// a long act in steps (a type's chunks): a late menu of an earlier click comes between two; before the next chunk goes, it is closed
+locked { wins = []; cancelled = []; posted = [] }
+ContextMenu.watch(97, ContextMenu.Ask(conversation: "t", before: [], front: false, since: Date()), within: 2.5)
+nonisolated(unsafe) var over: [Bool] = []   // a menu of ours standing as each chunk is sent
+app.sync {
+	let g = Gate(); g.pid = 97
+	for i in 0..<5 {
+		if g.claim() { over.append(locked { wins.contains { $0[kCGWindowOwnerPID as String] as? pid_t == 97 } }) }
+		if i == 1 { locked { wins = [win(97, 97002)] } }
+		Thread.sleep(forTimeInterval: 0.15)
+	}
+}
+expect(over.count == 5 && !over.contains(true) && locked { cancelled } == [97002], "a late menu during a long type: closed before the next chunk, none sent into it (\\(over), \\(locked { cancelled }))")
+ContextMenu.onWorker = { _, _, f in f() }
+
 // M4: a menu comes late after a plain click; the person's key lands while it is being cancelled: its items are not kept as "nothing chosen"
 locked { frontApp = 41; wins = [win(18, 18002)]; cancelled = []; creates = 0; keyAt = .distantPast; keyOnCancel = false }
 KeyTap.create = { nil }
@@ -1350,7 +1413,7 @@ exit(failed == 0 ? 0 : 1)
 `);
 	assert.doesNotMatch(out, /FAIL/, out);
 	assert.equal(status, 0, out);
-	assert.equal(out.trim().split("\n").length, 19, out);
+	assert.equal(out.trim().split("\n").length, 23, out);
 });
 
 test("the engine's typing, keys and scrolling: chunks between graphemes, the value expected, keys on the list, one view a step", () => {
@@ -1480,7 +1543,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /if let no = ready\(pid\) \{ return no \}\n\t\tdefer \{ KeyTap\.off\(pid\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)\n\t\tlet o = observe/, "the one call: the shared guard, the tap down by its owner, then registered");
 	assert.match(menus, /if Keys\.secureInput\(\) \{ return Act\.fail\("REFUSED", \["why": "secure_input", "result": "not_sent", "message": "A password field is focused somewhere on this Mac, so macOS drops typed keys\."\]\) \}/, "secure input refused with the reason and words Keys.press already gives (review 7)");
 	assert.match(menus, /if Point\.personActive\(\) \|\| KeyTap\.elsewhere\(0\) \|\| !windows\(pid, others: true\)\.isEmpty \|\| \(AX\.front\(pid\) \|\| !KeyTap\.on\(pid\)\) && Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}/, "0.5 s of quiet; a panel holding the keyboard refused before the tap; with the app in front or no tap, 2 s of quiet (review 7)");
-	assert.match(menus, /DispatchQueue\.global\(\)\.async \{ for \(p, a\) in held \{ close\(p, a\) \}; done\.signal\(\) \}\n\t\t_ = done\.wait\(timeout: \.now\(\) \+ wait\)/, "quitting and SIGTERM wait for the closes they started, a second at most");
+	assert.match(menus, /DispatchQueue\.global\(\)\.async \{ for \(p, a\) in held where !a\.running \{ close\(p, a\) \}; done\.signal\(\) \}\n\t\t_ = done\.wait\(timeout: \.now\(\) \+ wait\)/, "quitting and SIGTERM wait for the closes they started, a second at most");
 	// the mini, 2027-01-01 (row 8): a menu of ours opened behind closed the person's menu in the app in front, every time. Every opening
 	// (a select, a pop-up or menu button, a right click) asks ready first; a menu window of any process but the app's and ours refuses it
 	assert.match(menus, /return others \? o != pid && o != getpid\(\) && \(front == nil \|\| o == front\) && w\[kCGWindowAlpha as String\] as\? Double != 0 : o == pid \}/, "others: every process but the app and the helper, or the app in front only; alpha 0 is none");
@@ -1503,17 +1566,17 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /let menu = gate\.sent \? settle\(pid: pid, ask: ask, item: ok \? item : nil,[^\n]*keep: ok \? keep : nil\) : nil/, "settled once anything was sent, whatever the act answered; nothing pressed or kept after a failed act (M2)");
 	assert.match(menus, /if menu\?\["menu_window"\] as\? Bool == false [^\n]*\{ watch\(pid, ask, within: 2, unread: true\) \}/, "no menu window by the end: a watch of two seconds for that menu, read or not (M2)");
 	assert.match(menus, /if menu == nil \{ drop\(pid, ask\) \}/, "the opening's own ask, never the app's entry (M1); nothing sent, nothing closed");
-	assert.match(menus, /static func close\(_ pid: pid_t, _ ask: Ask, read: AXUIElement\? = nil, only: Bool = false\) -> Bool \{\n\t\tlet mine = !theirs\(pid, ask\)\n[^\n]*\n\t\tguard held == nil \|\| held\?\.id == ask\.id else \{ return false \}/, "a stop, a take over, sleep or a deadline closes ours by its owner, never the person's nor another act's");
+	assert.match(menus, /static func close\(_ pid: pid_t, _ ask: Ask, read: AXUIElement\? = nil, only: Bool = false, keep: Bool = false\) -> Bool \{\n\t\tlet mine = !theirs\(pid, ask\)\n[^\n]*\n\t\tguard held == nil \|\| held\?\.id == ask\.id else \{ return false \}/, "a stop, a take over, sleep or a deadline closes ours by its owner, never the person's nor another act's");
 	assert.match(menus, /if \["click", "press"\]\.contains\(call\) \{ watch\(page\.pid, ask, within: 2\.5, heard: observe\(page\.pid, CFRunLoopGetMain\(\)\), gate: gate\) \}\n\t\t\treturn act\(\)/, "the watch starts before the act, as long as its deadline, and hears the menu-opened notification on the main run loop: a press is held while AppKit tracks its menu (the mini, 954-993 ms), and a pop-up's or a context menu's menu is no child of the app (step 12)");
 	assert.match(menus, /DispatchQueue\.global\(\)\.async \{\n\t\t\tdefer \{ unobserve\(heard, pid, CFRunLoopGetMain\(\)\) \}/, "and stops hearing when the watch ends, on every path");
 	assert.match(menus, /"menu_closed": \$0, "menu_window": standsOpen\(pid\)\]\)/, "the person's answer says whether a menu window stands, so a late one is still watched for (S1)");
 	assert.match(menus, /return after\(menu\.map \{[^\n]*\} \?\? out, since: ask\.since, sent: gate\.sent\)\n\t\}/, "every opening's answer, both forms, goes through after()");
 	assert.match(menus, /item_dead" \{ return after\(reread\(/, "the second opening's too");
 	assert.match(menus, /let ask = asked\(pid, conversation: conversation, control: from\)/, "an opening's ask knows its control, so a stop, a take over or a deadline closes its menu too");
-	assert.match(menus, /let ask = fresh\(page, control: held\?\.element\)/, "and a watch's");
+	assert.match(menus, /let ask = fresh\(page, control: held\?\.element, call: call\)/, "and a watch's");
 	assert.match(menus, /\/\/ a menu reads up to 19 ms before its window is on screen[^\n]*\n\t\tif !AX\.reads\(0\.5, \{ standsOpen\(pid, before: ask\.before\) \}\) \{ watch\(pid, ask, within: 2, unread: true\) \}\n\t\tlet all = items\(menu\)/, "settle waits for a read menu's window before any close or press, and leaves the late watch on where none came (the mini, f1063597)");
 	assert.match(menus, /let menu = mine && \(read != nil \|\| standsOpen\(pid, before: ask\.before\)\) \? only \? read : find\(pid\) \?\? read \?\? ask\.control\.flatMap\(shown\) : nil\n\t\tif let menu \{ _ = perform\(menu, kAXCancelAction\) \}\n\t\tguard standsOpen/, "close cancels the menu read, window or not, before it asks whether one stands");
-	assert.match(menus, /let tapped = !panel && !theirs\(pid, ask\) && !Keys\.secureInput\(\) && !KeyTap\.elsewhere\(pid\) && !AX\.front\(pid\) && KeyTap\.on\(pid\)[^\n]*\n\t\t\tdefer \{ if tapped \{ KeyTap\.off\(pid\) \} \}\n\t\t\tguard close\(pid, ask, read: own, only: only\), !left, !acted\(since: ask\.since\) else \{ return \}/, "a watch closing a menu of ours holds the key tap as an opening does, once it is found ours; none, it closes as before (the mini: 4 letters into a late menu)");
+	assert.match(menus, /let tapped = !panel && !theirs\(pid, ask\) && !Keys\.secureInput\(\) && !KeyTap\.elsewhere\(pid\) && !AX\.front\(pid\) && KeyTap\.on\(pid\)[^\n]*\n\t\t\t\tdefer \{ if tapped \{ KeyTap\.off\(pid\) \} \}\n\t\t\t\tguard close\(pid, ask, read: only \? own : seen, only: only, keep: true\), !left, !acted\(since: ask\.since\) else \{ return drop\(pid, ask\) \}/, "a watch closing a menu of ours holds the key tap as an opening does, once its close gets its turn on the worker, and for that close only; none, it closes as before (the mini: 4 letters into a late menu)");
 	assert.match(menus, /let menu = mine && \(read != nil \|\| standsOpen\(pid, before: ask\.before\)\) \? only \? read : find\(pid\)/, "without a window, only the menu the opening read is cancelled: a page's own role=menu is left (review 8)");
 	assert.match(readFileSync(join(helper, "main.swift"), "utf8"), /DispatchSource\.makeSignalSource\(signal: s, queue: \.global\(\)\)/, "a SIGTERM's wait for closes holds no main loop: the tap's callback goes on (review 8)");
 	assert.match(readFileSync(join(helper, "KeyTap.swift"), "utf8"), /AX\.get\(AX\.timed\(AXUIElementCreateSystemWide\(\)\), kAXFocusedApplicationAttribute\)/, "the panel question has our timeout (review 8)");
@@ -1524,11 +1587,11 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /clicked: acted\(since: a\.since, \[\.leftMouseDown, \.rightMouseDown\]\) && under\(pid\)/, "a click counts as the person's only in this app: the topmost window under the pointer is its");
 	assert.match(menus, /guard standsOpen\(pid, before: ask\.before\) \|\| ask\.before\.isEmpty && find\(pid\) != nil else \{ return true \}\n\t\tguard mine else \{ return false \}/, "a menu left as the person's is never said closed");
 	assert.match(menus, /return AX\.reads\(0\.5\) \{ !standsOpen\(pid, before: ask\.before\) \} \|\| !only && escape\(pid, before: ask\.before\)/, "closed is read from its window alone, not from an element that may outlive it (S1)");
-	assert.match(menus, /for \(p, a\) in held \{ close\(p, a\) \}/, "each by its owner");
+	assert.match(menus, /for \(p, a\) in held where !a\.running \{ close\(p, a\) \}/, "each by its owner; a watch's close already running only ended");
 	assert.match(calls, /ContextMenu\.cancelAll\(pid, conversation: c\)/, "a take over closes its own conversation's menu only (M1)");
 	assert.match(readFileSync(join(helper, "Act.swift"), "utf8"), /ContextMenu\.cancel\(pid\)[^\n]*\n\t\tlet ask = ContextMenu\.asked\(pid[^\n]*\n[\s\S]*?ContextMenu\.close\(pid, ask\)/, "the menu path: a watch's menu closed first, its own closed by itself (the race under Later)");
 	assert.match(menus, /within: TimeInterval = 0\.5/, "the late watches' default; only a menu that did not stand before");
-	assert.match(menus, /let left = theirs\(pid, ask\) \|\| acted\(since: ask\.since, \[\.keyDown\]\)[^\n]*\n(\t\t\t[^\n]*\n){2}\t\t\tguard close\(pid, ask, read: own, only: only\), !left, !acted\(since: ask\.since\) else \{ return \}/, "and not the person's, nor said as closed with nothing chosen when they typed while it stood (S3)");
+	assert.match(menus, /let left = theirs\(pid, ask\) \|\| acted\(since: ask\.since, \[\.keyDown\]\)[^\n]*\n(\t\t\t\t[^\n]*\n){2}\t\t\t\tguard close\(pid, ask, read: only \? own : seen, only: only, keep: true\), !left, !acted\(since: ask\.since\) else \{ return drop\(pid, ask\) \}/, "and not the person's, nor said as closed with nothing chosen when they typed while it stood (S3)");
 	assert.match(menus, /if touched\(\) \{ let only = from != nil && keyed\(pid, ask\); return person\(close\(pid, ask, read: only \? from\.flatMap\(shown\) : menu, only: only\)\) \}\n\t\tguard let menu else/, "the one call's wait: the person's input since the opening, before it presses or closes (S3)");
 	assert.match(menus, /guard closed else \{[^\n]*\n\t\tif touched\(\) \{ return person\(true\) \}/, "and after the closing, before a kept item is pressed or nothing chosen is said");
 	assert.match(menus, /hits = all\.filter \{[^\n]*hit = hits\.count == 1 \? hits\.first : nil/, "two items of one name: none pressed (S6)");
