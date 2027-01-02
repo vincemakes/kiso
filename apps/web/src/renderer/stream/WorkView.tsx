@@ -2,6 +2,8 @@ import { MeAttachments } from "./Attachments.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KeyContext, OursContext, WorkContext } from "./links.js";
 import { useHandOver } from "../state/kisopages.js";
+import { useAppStop } from "../state/computer.js";
+import { Strip } from "./Strip.js";
 import { useOpenTab } from "../panels/context.js";
 import { oursOf } from "../rail/derive.js";
 import { PinnedContext } from "./Artifacts.js";
@@ -89,6 +91,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 	// a page the model hands to the person (a sign-in) opens in front, on screen only (finding W2: the owner's ruling of 2026-12-28)
 	const openTab = useOpenTab();
 	useHandOver(workId, (tab) => openTab({ kind: "kiso", tab }));
+	useAppStop(workId, useCallback(() => void session.abort(), [session]));
 	// ADR-0062 § 10b: the last line, stopped before it did anything, comes back to the box with its attachments
 	const rewindOf = (turn: (typeof turns)[number]): { onRewind?: (() => void) | null } =>
 		turn.phase === "running" && !turn.items.some((i) => i.kind === "step") ? { onRewind: null } : turn.outcome === "aborted" && !turn.items.some((i) => i.kind === "step" || i.kind === "ask") ? { onRewind: () => void rewindLine(workKey, workId).then((back) => dispatchEvent(new CustomEvent("kiso:restore", { detail: back }))) } : {};
@@ -320,7 +323,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{turns.length > 0 ? lead : null}
 					<OursContext.Provider value={ours.current}>
 					{turns.map((turn, i) => (
-						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow) => void session.approve(id, allow)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} last={i === turns.length - 1} />
+						<Turn key={turn.id} turn={turn} rev={i === turns.length - 1 ? version : 0} tasks={tasks} interrupted={interrupted && i === turns.length - 1} onAnswer={session.stale() || elsewhere !== null ? null : (id, allow, reason) => void session.approve(id, allow, reason)} {...(i === turns.length - 1 && turn.user !== "" && elsewhere === null ? rewindOf(turn) : {})} {...(i === turns.length - 1 && elsewhere === null ? { onStall: stallOf } : {})} last={i === turns.length - 1} />
 					))}
 					</OursContext.Provider>
 					{session.pending().map((w) => (
@@ -362,6 +365,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 					{session.loaded() ? home?.where : null}
 				</Composer>
 			)}
+			<Strip running={running} asking={asking || open.length > 0} />
 		</PinnedContext.Provider>
 	);
 }

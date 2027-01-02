@@ -1,4 +1,4 @@
-// The app's own gates. Size: src is 6,500 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068; 4,700 from 2026-12-25, owner-approved 2026-12-25, relayed by the leader: the model's browser on outside sites, ADR-0069, over its PRs; 5,200 from 2026-12-28, owner-approved 2026-12-28, relayed by the leader: Kiso Computer Use, ADR-0071; 6,000 from 2026-12-29, owner-approved 2026-12-29, relayed by the leader: the model's computer tool, ADR-0073, its overlay, ADR-0072, and what its UI needs; 6,500 from 2026-12-30, owner-approved 2026-12-30, relayed by the leader: the computer tool's guide and cards over main). helper/ (Kiso Computer Use's Swift) is 3,500 lines and a file 400 (2,000 until the engine; 3,500 from 2026-12-28, owner-approved 2026-12-28, relayed by the leader: the engine, ADR-0072, over its PRs; no generated code). Doors: src imports Electron, Node, its own files, the web app's host and
+// The app's own gates. Size: src is 7,000 lines and a file 400 (2,000 until 2026-12-21, then 2,400, then 2,800; owner approval, relayed by the leader: the model's browser tool; 3,400 from 2026-12-23, owner approval, relayed by the leader: the model acts in its page and the person watches it live; 4,100 from 2026-12-24, owner-approved 2026-12-24, relayed by the leader: the real terminal, ADR-0068; 4,700 from 2026-12-25, owner-approved 2026-12-25, relayed by the leader: the model's browser on outside sites, ADR-0069, over its PRs; 5,200 from 2026-12-28, owner-approved 2026-12-28, relayed by the leader: Kiso Computer Use, ADR-0071; 6,000 from 2026-12-29, owner-approved 2026-12-29, relayed by the leader: the model's computer tool, ADR-0073, its overlay, ADR-0072, and what its UI needs; 6,500 from 2026-12-30, owner-approved 2026-12-30, relayed by the leader: the computer tool's guide and cards over main; 7,000 from 2026-12-31, owner-approved 2026-12-31, relayed by the leader: the computer tool, the browser round's two PRs and pairing a phone, shared). helper/ (Kiso Computer Use's Swift) is 3,500 lines and a file 400 (2,000 until the engine; 3,500 from 2026-12-28, owner-approved 2026-12-28, relayed by the leader: the engine, ADR-0072, over its PRs; no generated code). Doors: src imports Electron, Node, its own files, the web app's host and
 // the repository's own list of what a token looks like, nothing else; node-pty only in src/terminal/pty.ts and xterm only in src/terminal/page.ts. One file listens for a message from kiso's page (src/browser/bridge.ts) and one for a terminal's page (src/terminal/view.ts); the preload gives kiso's page two things and the terminal's preload gives its page one; the host's process never reaches a terminal; nothing published to npm, and no CI job but the app's own, brings Electron in.
 // Names, paths and dependencies are checked by the web app's gates, run here (package.json).
 import { execFileSync } from "node:child_process";
@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BUDGET = 6500;
-const HELPER_BUDGET = 3500;
+const BUDGET = 7000;
+const HELPER_BUDGET = 3800; // the owner, 2027-01-01 (was 3,600): the key tap during an opening, and the sixth reading's fixes
 const FILE_CAP = 400;
 const OWN = ["@vincemakes/kiso-web/dist/main/env.js", "@vincemakes/kiso-secrets"];
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -34,7 +34,7 @@ for (const file of reach) for (const [, spec] of readFileSync(file, "utf8").matc
 for (const file of reach) if (file.startsWith("src/terminal/") || file.startsWith("src/computer/")) problems.push(`src/host-process.ts reaches ${file}`);
 if (total > BUDGET) problems.push(`src: ${total} lines, the budget is ${BUDGET}`);
 
-// Kiso Computer: its own Swift, every tracked file counted, each under the file cap
+// Kiso Computer Use: its own Swift, every tracked file counted, each under the file cap
 let helperTotal = 0;
 for (const file of tracked(".", "helper").filter((f) => /\.swift$/.test(f))) {
 	const lines = readFileSync(file, "utf8").split("\n").length - 1;

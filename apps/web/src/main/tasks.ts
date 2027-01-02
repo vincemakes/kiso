@@ -29,10 +29,12 @@ export interface TaskHub {
 	readonly commands: (sessionId: string) => readonly number[];
 	/** A foreground command started (the coding tools' `onCommand`): one of `commands` until it exits. */
 	readonly started: (sessionId: string | undefined, child: { readonly pid?: number | undefined; once(event: "exit", heard: () => void): unknown }) => void;
-	/** Who hears that a command of the Work ended (a foreground one by its pid), or that the Work was put away: one listener for each Work, the last one given. */
-	readonly heed: (sessionId: string, heard: (what: "ended" | "over", pid?: number) => void) => void;
+	/** Who hears that a command of the Work ended (a foreground one by its pid), that a run of it settled, or that the Work was put away: one listener for each Work, the last one given. */
+	readonly heed: (sessionId: string, heard: (what: "ended" | "settled" | "over", pid?: number) => void) => void;
 	/** The Work was archived or deleted. */
 	readonly over: (sessionId: string) => void;
+	/** A run of the Work settled. */
+	readonly settled: (sessionId: string) => void;
 	/** Release a deleted Work's manager (its pollers and its place in the map). */
 	readonly forget: (sessionId: string) => void;
 	/** Stop every task the process owns and release the pollers. */
@@ -51,7 +53,7 @@ export function createTaskHub(storeRoot: string): TaskHub {
 	const managers = new Map<string, TaskManager>();
 	const readers = new Map<string, TaskManager>();
 	const foreground = new Map<string, Set<number>>();
-	const heeded = new Map<string, (what: "ended" | "over", pid?: number) => void>();
+	const heeded = new Map<string, (what: "ended" | "settled" | "over", pid?: number) => void>();
 	const managerFor = (sessionId: string): TaskManager => {
 		let manager = managers.get(sessionId);
 		if (manager === undefined) {
@@ -86,6 +88,7 @@ export function createTaskHub(storeRoot: string): TaskHub {
 		},
 		heed: (sessionId, heard) => void heeded.set(sessionId, heard),
 		over: (sessionId) => heeded.get(sessionId)?.("over"),
+		settled: (sessionId) => heeded.get(sessionId)?.("settled"),
 		forget: (sessionId) => {
 			heeded.get(sessionId)?.("over");
 			heeded.delete(sessionId);

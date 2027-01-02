@@ -119,5 +119,7 @@ const ICONS: Readonly<Record<string, ReactNode>> = {
 	start_session: svg(<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM12 9v6M9 12h6" />),
 	browser: svg(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3" /></>),
 	mcp: svg(<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v3" />),
+	// an app's window: a frame with its title bar
+	computer: svg(<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM4 9h16M7 6.5h.01M9.5 6.5h.01" />),
 };
 export const toolIcon = (name: string): ReactNode => ICONS[name] ?? (name.startsWith("mcp__") ? ICONS["mcp"] : ICONS["shell"]);

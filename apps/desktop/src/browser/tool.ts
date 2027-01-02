@@ -118,6 +118,7 @@ export class BrowserTools {
 		const full = (): boolean => work.tier() === "full-access";
 		const commands = (): Command[] => [...work.commands().map((pid) => ({ pid })), ...known().left];
 		work.heed((what, pid) => {
+			if (what === "settled") return;
 			const of = known();
 			if (what === "over") {
 				this.#known.delete(work.id);

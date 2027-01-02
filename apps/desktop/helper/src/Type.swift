@@ -4,6 +4,7 @@
 // be: if the person or the app changed it (or corrected or formatted it), the run stops and says what is confirmed, and that the
 // last piece may be in too. Every chunk claims the call's gate, so stop and the deadline take effect within one chunk. One call
 // types at most 10,000 characters.
+import AppKit
 import ApplicationServices
 import Foundation
 
@@ -32,15 +33,41 @@ enum Type {
 	/// How long a type may take before its deadline: a chunk can take a tenth of a second in a slow app.
 	static func within(_ text: String) -> Double { 2.5 + Double(pieces(String(text.prefix(most))).count) * 0.25 }
 
-	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate) -> [String: Any] {
-		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer never types into a password field."]) }
+	static func trace(_ e: AXUIElement) -> String { "\(AX.get(e, kAXValueAttribute).0 as? String ?? "")\u{0}\(cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0).map { "\($0.location),\($0.length)" } ?? "")" }   // the field's value and selection, as Kiso left it: text put in with no key changes it (Hand.mine)
+
+	/// The caret to the field's end, with nothing selected: what is typed next is added, never put over a selection.
+	static func toEnd(_ e: AXUIElement) {
+		guard let n = (AX.get(e, kAXValueAttribute).0 as? String).map({ ($0 as NSString).length }) else { return }
+		var r = CFRange(location: n, length: 0)
+		if let v = AXValueCreate(.cfRange, &r) { _ = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) }
+	}
+
+	static func type(_ held: Held, text: String, window: AXUIElement, gate: Gate, mine: Bool = false) -> [String: Any] {
+		if held.fields.masked { return Act.fail("REFUSED", ["why": "password_field", "message": "Kiso Computer Use never types into a password field."]) }
 		if text.isEmpty { return Act.fail("BAD_REQUEST", ["why": "no_text"]) }
 		if text.count > most { return Act.fail("REFUSED", ["why": "too_long", "message": "One type takes at most \(most) characters; this is \(text.count). Type it in parts."]) }
 		if let f = Act.fresh(held, window) { return f }
+		if let web = Web.put(held, names: Web.names(held.element), text: text, whole: false, gate: gate, mine: mine) { return web }
 		let e = held.element
-		guard AX.settable(e, kAXSelectedTextAttribute) else { return Act.fail("NO_ROUTE", ["why": "selected_text_not_settable", "message": "This field takes no typed text through Accessibility."]) }
+		if let no = Act.moves(e, mine: mine) { return no }
+		guard gate.claim() else { return Act.notSent }
+		let focus = focus(e), end = focus.took || !mine   // not Kiso's focus here means behind: the person's caret is left alone (N4)
+		guard focus.taken else { return Act.fail("NO_ROUTE", ["why": "focus_not_taken", "result": "not_sent"].merging(focus.back().map { ["focus": $0] } ?? [:]) { x, _ in x }) }
+		let was = end && !focus.took ? cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0) : nil   // the person's selection, put back after
+		// a field focused for this, or left focused by the person, types at its end, whatever was selected (an AppKit field selects all)
+		if end { toEnd(e) }
+		var out = typed(e, text, gate, atEnd: end), held = AX.get(e, kAXValueAttribute).0 as? String   // read again once the focus is back: a field may commit or correct on leaving
+		if var r = was, let v = AXValueCreate(.cfRange, &r) { out["selection"] = AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success && cfRange(AX.get(e, kAXSelectedTextRangeAttribute).0).map { $0.location == r.location && $0.length == r.length } == true ? "restored" : "moved" }
+		if let b = focus.back() { out["focus"] = b; if out["ok"] as? Bool == true && AX.get(e, kAXValueAttribute).0 as? String != held { out = Act.fail("UNCERTAIN", ["result": "uncertain", "why": "value_changed_on_leaving", "focus": b]) } }
+		return out
+	}
+
+	static func typed(_ e: AXUIElement, _ text: String, _ gate: Gate, atEnd: Bool) -> [String: Any] {
+		// nothing is sent yet: a read that says no may be the field not yet answering (AppKit, the first long type, 1 in 10,
+		// computer-compare 2026-12-30); it is asked once more after 80 ms, and never again after anything was sent
+		guard AX.settable(e, kAXSelectedTextAttribute) || { Thread.sleep(forTimeInterval: 0.08); return AX.settable(e, kAXSelectedTextAttribute) }() else { return Act.fail("NO_ROUTE", ["why": "selected_text_not_settable", "message": "This field takes no typed text through Accessibility."]) }
 		let (v0, _) = AX.get(e, kAXValueAttribute), (r0, _) = AX.get(e, kAXSelectedTextRangeAttribute)
-		guard let start = v0 as? String, let range = cfRange(r0), replaced(start, range, with: "") != nil else { return Act.fail("NO_ROUTE", ["why": "no_selection"]) }
+		guard let start = v0 as? String, let range = cfRange(r0), replaced(start, range, with: "") != nil, !atEnd || (range.location == (start as NSString).length && range.length == 0) else { return Act.fail("NO_ROUTE", ["why": "no_selection"]) }
 		let parts = pieces(text)
 		var went = ""
 		for (i, part) in parts.enumerated() {
@@ -68,9 +95,20 @@ enum Type {
 		return Act.fail(why == "stopped" ? "STOPPED" : "PARTIAL", o)
 	}
 
-	static func cfRange(_ v: Any?) -> CFRange? {
-		guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
-		var r = CFRange()
-		return AXValueGetValue(v as! AXValue, .cfRange, &r) ? r : nil
+	/// A native field not focused gets the focus first, as a person's click gives it (the lead, 2026-12-31): an unfocused SwiftUI field
+	/// takes a value write into its view and not the app's own value, a false done; focused, set and type hold (Kiso Proof N, slot 5).
+	/// Only while the app is behind: in front, the focus is the person's and is never moved. taken: the field reads focused; took: it was moved;
+	/// and what puts it back (also when not read focused, then said "moved"): "restored", "moved", or nil (nothing was focused, or not moved).
+	static func focus(_ e: AXUIElement) -> (taken: Bool, took: Bool, back: () -> String?) {
+		var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
+		return focus(e, focused: { AX.get($0, kAXFocusedAttribute).0 as? Bool == true }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+			current: AX.element(AX.get(AX.app(pid), kAXFocusedUIElementAttribute).0), take: { AXUIElementSetAttributeValue($0, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success })
 	}
+	static func focus<E>(_ e: E, focused: @escaping (E) -> Bool, front: Bool, current: E?, take: @escaping (E) -> Bool) -> (taken: Bool, took: Bool, back: () -> String?) {
+		if focused(e) { return (true, false, { nil }) }
+		guard !front, take(e) else { return (false, false, { nil }) }
+		let taken = AX.reads(0.5, { focused(e) })   // not read focused: where the focus ends cannot be known (it may move late), so "moved", unread
+		return (taken, true, { current.map { b in _ = take(b); return taken && AX.reads(0.5) { focused(b) } ? "restored" : "moved" } })
+	}
+	static func cfRange(_ v: Any?) -> CFRange? { AX.value(v, .cfRange, CFRange()) }
 }

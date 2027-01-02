@@ -42,7 +42,8 @@ export interface Session {
 	/** stop the step and send every waiting steer now, as the next turn: another page's too, since the stop would drop it */
 	readonly sendNow: () => Promise<void>;
 	readonly abort: () => Promise<void>;
-	readonly approve: (decisionId: string, allow: boolean) => Promise<void>;
+	/** `reason`: what the model reads of a no, when the card has its own (an app signed ad hoc) */
+	readonly approve: (decisionId: string, allow: boolean, reason?: string) => Promise<void>;
 	readonly resume: () => Promise<void>;
 	readonly verdict: (executionId: string, resolution: "rerun" | "abandoned") => Promise<void>;
 	/** what is drawn is from before a switch away: until the host has been asked again, an approval or a running state in it is not current */
@@ -357,11 +358,11 @@ export function openSession(options: { readonly baseUrl: string; readonly sessio
 				const reply = await api.abort();
 				if (reply.kind === "parked") say(t.parked);
 			}),
-		approve: (decisionId, allow) =>
+		approve: (decisionId, allow, reason) =>
 			act(async () => {
 				// a step of the browser the person declined: the model hears that it is not to ask it again (finding W6 of 2026-12-28)
 				const browser = state.turns.some((turn) => turn.items.some((i) => i.kind === "ask" && i.decisionId === decisionId && i.name === "browser"));
-				const { needsResume, verdict } = await api.approve(decisionId, allow, !allow && browser ? BROWSER_DENIED : undefined);
+				const { needsResume, verdict } = await api.approve(decisionId, allow, allow ? undefined : (reason ?? (browser ? BROWSER_DENIED : undefined)));
 				// RS-3: another page answered first, or the run ended: say which answer stood (undefined: a host from before the field, which does not tell)
 				if (verdict !== undefined && verdict !== (allow ? "approved" : "denied")) return say(verdict === "approved" ? t.lostToAllow : verdict === "denied" ? t.lostToDeny : t.askClosed);
 				// the run that asked is gone: the answer is on the log, resuming continues it (two pages with one answer: one resumes it)

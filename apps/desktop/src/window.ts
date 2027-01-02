@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BaseWindow, clipboard, Menu, screen, WebContentsView, type MenuItemConstructorOptions, type Rectangle } from "electron";
+import { app, BaseWindow, clipboard, Menu, screen, systemPreferences, WebContentsView, type MenuItemConstructorOptions, type Rectangle } from "electron";
+import { beside, seen, type Side } from "./beside.js";
 import { openOutside } from "./guard.js";
 
 /** Where the window was, in the app's own folder; a place on a display that is gone is forgotten, its size is not. */
@@ -10,8 +11,7 @@ function lastBounds(): Partial<Rectangle> {
 	try {
 		const { x, y, width, height } = JSON.parse(readFileSync(file(), "utf8")) as Rectangle;
 		if (![x, y, width, height].every(Number.isFinite)) return {};
-		const seen = screen.getAllDisplays().some(({ workArea: a }) => x < a.x + a.width - 80 && x + width > a.x + 80 && y >= a.y - 1 && y < a.y + a.height - 40);
-		return seen ? { x, y, width, height } : { width, height };
+		return seen({ x, y, width, height }, screen.getAllDisplays().map((d) => d.workArea)) ? { x, y, width, height } : { width, height };
 	} catch {
 		return {};
 	}
@@ -51,10 +51,12 @@ export interface AppWindow {
 	readonly show: () => void;
 	/** steps from the usual size; 0: back to it */
 	readonly zoom: (step: number) => void;
+	/** beside an app Kiso uses, and back */
+	readonly side: Side;
 }
 
 /** The one window and kiso's page in it. Closing hides it: runs go on and their notifications still come. */
-export function createWindow(quitting: () => boolean): AppWindow {
+export function createWindow(quitting: () => boolean, said: (on: boolean, why?: "small") => void): AppWindow {
 	const window = new BaseWindow({ width: 1280, height: 820, minWidth: 420, minHeight: 480, ...lastBounds(), show: false, title: "Kiso", vibrancy: "popover", visualEffectState: "active", backgroundColor: "#00000000", titleBarStyle: "hidden", trafficLightPosition: lightsAt(1) });
 	const view = new WebContentsView({
 		// the page watches for notices while the window is hidden
@@ -70,9 +72,13 @@ export function createWindow(quitting: () => boolean): AppWindow {
 	contextMenu(view);
 	sayLights(window, view);
 
+	const side = beside(window, { areaOf: (r) => screen.getDisplayMatching(r).workArea, areas: () => screen.getAllDisplays().map((d) => d.workArea), reduced: () => systemPreferences.getAnimationSettings().prefersReducedMotion }, said);
+	const moved = (): void => side.moved();
+	screen.on("display-added", moved).on("display-removed", moved).on("display-metrics-changed", moved);
+	// beside, the place kept is the one it came from
 	const remember = (): void => {
 		try {
-			writeFileSync(file(), JSON.stringify(window.getNormalBounds()));
+			writeFileSync(file(), JSON.stringify(side.normal() ?? window.getNormalBounds()));
 		} catch {
 			// the next launch opens at the usual size
 		}
@@ -99,5 +105,5 @@ export function createWindow(quitting: () => boolean): AppWindow {
 		view.webContents.setZoomLevel(step === 0 ? 0 : Math.max(-1.5, Math.min(4, view.webContents.getZoomLevel() + step * 0.5)));
 		window.setWindowButtonPosition(lightsAt(view.webContents.getZoomFactor()));
 	};
-	return { window, view, show, zoom };
+	return { window, view, show, zoom, side };
 }

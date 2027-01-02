@@ -156,8 +156,9 @@ export async function startChrome() {
 	const http = (path) => fetch(`http://127.0.0.1:${port}${path}`, { method: "PUT" }).then((r) => r.json());
 	const browser = child === undefined ? await socket((await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())).webSocketDebuggerUrl) : undefined;
 	const context = browser && (await browser.cdp("Target.createBrowserContext", { disposeOnDetach: true })).browserContextId;
-	/** A new tab on `url`, driven through its own socket; every step shown (Settings) unless `steps` is "off", as the proofs were written for it. */
-	const open = async (url, { steps = "on" } = {}) => {
+	/** A new tab on `url`, driven through its own socket; every step shown (Settings) unless `steps` is "off", as the proofs were written for it.
+	 *  `kiso: false` for a tab that is not Kiso's page (a picture drawn in it): no wait for a sign-in that never comes. */
+	const open = async (url, { steps = "on", kiso = true } = {}) => {
 		const tab = browser ? (await browser.cdp("Target.createTarget", { url: "about:blank", browserContextId: context })).targetId : (await http("/json/new?about:blank")).id;
 		const { ws, cdp } = await socket(`ws://127.0.0.1:${port}/devtools/page/${tab}`);
 		await cdp("Network.setCookie", { name: "kiso-steps", value: steps, url }), await cdp("Page.navigate", { url });
@@ -176,7 +177,7 @@ export async function startChrome() {
 		// a tab behind another draws nothing (no animation frames): bring it to the front to look at it
 		const front = () => cdp("Page.bringToFront");
 		// signed in and the Work opened, or signed out
-		await waitUntil(() => evaluate("window.__kiso !== undefined || document.querySelector('[data-kind=signedout]') !== null").catch(() => false), 30_000);
+		if (kiso) await waitUntil(() => evaluate("window.__kiso !== undefined || document.querySelector('[data-kind=signedout]') !== null").catch(() => false), 30_000);
 		/** The same view in both themes; it ends in the light one. */
 		const shotBoth = async (name) => {
 			for (const value of ["dark", "light"]) (await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] }), await sleep(200), await shot(`${name}-${value}`));

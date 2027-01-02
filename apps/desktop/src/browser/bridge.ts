@@ -25,7 +25,7 @@ const read = <T>(get: () => T): T | undefined => {
 };
 
 /** `view`: the page tab is a real view (unless KISO_DESKTOP_VIEW=0); off, the page keeps its frame and no call is heard. */
-export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContents, origin: () => string | undefined, view: boolean): void {
+export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContents, origin: () => string | undefined, view: boolean, computer?: { revoke(work: string, bundle: string): void; choose(work: string, call: string, level: "look" | "use"): boolean; show(work: string, page: string): Promise<void>; setup(): void; press(work: string, page: string, press: "stop" | "take" | "give"): Promise<void>; strip(work: string, page: string): Promise<void>; beside(): void }, apps?: { settings(): Promise<object>; turn(on: boolean): Promise<object> }): void {
 	ipcMain.on(OWN, (event) => {
 		const frame = read(() => event.senderFrame) ?? null;
 		const ours = admit({ sender: event.sender, mainUi: page, frame, mainFrame: read(() => event.sender.mainFrame), frameOrigin: read(() => frame?.origin), hostOrigin: origin() }, { op: "open", url: "http://127.0.0.1/" }, () => undefined).ok;
@@ -49,6 +49,24 @@ export function openBridge(tabs: BrowserTabs, terms: Terminals, page: WebContent
 				return terms.open(call.cwd, call.work);
 			case "terms":
 				return terms.list();
+			case "revoke-app":
+				return computer?.revoke(call.work, call.bundle), {};
+			case "computer-level":
+				return { chosen: computer?.choose(call.work, call.call, call.level) === true };
+			case "computer-show":
+				return computer?.show(call.work, call.page).then(() => ({}));
+			case "computer-setup":
+				return computer?.setup(), {};
+			case "beside":
+				return computer?.beside(), {};
+			case "computer-press":
+				return computer?.press(call.work, call.page, call.press).then(() => ({}));
+			case "computer-strip":
+				return computer?.strip(call.work, call.page).then(() => ({}));
+			case "computer-settings":
+				return apps?.settings() ?? {};
+			case "computer-switch":
+				return apps?.turn(call.on) ?? {};
 			case "theme":
 				return terms.theme({ dark: call.dark, ground: call.ground, ink: call.ink, mute: call.mute, line: call.line }), {};
 			case "open":

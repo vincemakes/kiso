@@ -42,17 +42,24 @@ struct Fields: Equatable {
 	var shown: String { masked ? "<hidden>" : String(value.prefix(Fields.shownMost)) }
 }
 
-struct Held { let element: AXUIElement; let fields: Fields; let frame: CGRect }
+/// A held element, its fields, its frame in window points, and its depth in the walk (a sheet's contents lie deeper than it).
+struct Held { let element: AXUIElement; let fields: Fields; let frame: CGRect; var depth = 0 }
 
-struct Snapshot { let id: String; let elements: [Int: Held]; let picture: Bool }
+/// A look: its elements, whether a picture was asked and whether one came, and the window's frame on screen when it was taken.
+struct Snapshot {
+	let id: String; let elements: [Int: Held]; let picture: Bool; var pictured = false; var window = CGRect.null
+	/// The picture as the model was shown it, and its pixels per window point: a point is given in its pixels and checked against it.
+	var image: CGImage?; var scale = 1.0
+}
 
 /// One element as the walk reads it: its fields and frame, its children, and which of them (by place) no one sees: read last.
 struct Node<T> { let fields: Fields; let frame: CGRect; let children: [T]; let unseen: Set<Int> }
 
 enum Look {
-	static let most = 800, deepest = 40, within = 2.0
+	/// deepest: as deep as Web.place climbs, since deep pages put real inputs below 40; the most and the time still bound the walk
+	static let most = 800, deepest = 200, within = 2.0
 
-	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var truncated = false; var error: AXError? }
+	struct Walked<T> { var elements: [(T, Fields, CGRect)] = []; var depths: [Int] = []; var truncated = false; var error: AXError? }
 
 	/// The tree from `root` in reading order, at most `most` elements below it; what no one sees after everything that can be seen.
 	/// `read` gives an element, or an error: one that ends the walk (AX off, the app not answering), or nil to skip the element.
@@ -67,7 +74,7 @@ enum Look {
 			case nil: continue
 			case .failure(let f)?: out.error = f.code; return out
 			case .success(let node)?:
-				if !isRoot { out.elements.append((e, node.fields, node.frame)) }
+				if !isRoot { out.elements.append((e, node.fields, node.frame)); out.depths.append(depth) }
 				guard depth < deepest else { continue }
 				// the rows on screen, in order; the others once every row that can be seen has been read, in order too
 				let kids = node.children.enumerated()
@@ -95,7 +102,7 @@ enum Look {
 			return .success(Node(fields: Fields(got), frame: CGRect(x: p.x - origin.x, y: p.y - origin.y, width: s.width, height: s.height), children: children, unseen: unseen))
 		}
 		var out: [Int: Held] = [:]
-		for (i, (e, f, frame)) in walked.elements.enumerated() { out[i + 1] = Held(element: e, fields: f, frame: frame) }
+		for (i, (e, f, frame)) in walked.elements.enumerated() { out[i + 1] = Held(element: e, fields: f, frame: frame, depth: walked.depths[i]) }
 		return (out, walked.truncated, walked.error)
 	}
 
@@ -118,7 +125,7 @@ enum Look {
 		elements.keys.sorted().map { k in
 			let h = elements[k]!
 			var row: [String: Any] = ["element_index": k, "role": h.fields.role, "label": h.fields.name, "value": h.fields.shown, "password": h.fields.masked,
-				"enabled": h.fields.enabled, "frame": [h.frame.minX, h.frame.minY, h.frame.width, h.frame.height].map { Int($0.rounded()) }]
+				"enabled": h.fields.enabled, "frame": AX.whole(h.frame) ?? NSNull()]
 			if h.fields.cut && !h.fields.masked { row["value_cut"] = true; row["value_length"] = h.fields.length }
 			return row
 		}
@@ -141,7 +148,4 @@ enum Look {
 			return abs(d.minX - n.minX) <= 0.5 && abs(d.minY - n.minY) <= 0.5 && abs(d.width - n.width) <= 0.5 && abs(d.height - n.height) <= 0.5
 		}
 	}
-
-	/// Where the picture must be covered: every password field, and every field that shows a run of mask characters.
-	static func covered(_ elements: [Int: Held]) -> [CGRect] { elements.values.filter { $0.fields.masked }.map { $0.frame } }
 }

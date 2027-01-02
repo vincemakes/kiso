@@ -11,11 +11,13 @@ import { Chevron, I } from "./Icons.js";
 import { Delta, doing, Reads, Step } from "./Step.js";
 import { useSteps } from "../state/steps.js";
 import { signingIn, useKisoPages, useNamed } from "../state/kisopages.js";
+import { appNamed, personHas, useApps, useBeside } from "../state/computer.js";
 import { useFold } from "./useFold.js";
 import { useRelative } from "./root.js";
 import { artifactsOf, PinnedContext, PlacedContext, Thumbs } from "./Artifacts.js";
 import { RunContext, WorkContext } from "./links.js";
 import { PageCard } from "./PageCard.js";
+import { AppNotes } from "./AppAsk.js";
 import { SessionCard } from "./SessionCard.js";
 import { AskCard } from "./AskCard.js";
 import { MessagedRow, PeerGroup, PeerRow } from "./PeerRows.js";
@@ -33,7 +35,7 @@ interface Props {
 	/** the items of the process: everything but the answer and the approvals still open */
 	readonly items: readonly Item[];
 	readonly tasks: readonly TaskRow[];
-	readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null;
+	readonly onAnswer: ((decisionId: string, allow: boolean, reason?: string) => void) | null;
 }
 
 /** What the person chose in a group (folded or not, image rows open, whether by hand, the image opened by itself), kept for this tab: a reload or a switch to another Work and back keeps it. */
@@ -79,7 +81,9 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	// the person's choice (folded or not) wins over the fold at the run's end, both ways; the quiet form (`every` off) folds while live too
 	const every = useSteps();
 	const [choice, setChoice] = useState<boolean | undefined>(saved?.c);
-	const isFolded = folded(turn, choice, every) && !interrupted;
+	// beside an app, the live group stands open, each app's row with its picture: the window is there to watch them (a choice by hand wins)
+	const beside = useBeside().on;
+	const isFolded = folded(turn, choice, every) && !interrupted && !(beside && live && choice === undefined);
 	const [all, setAll] = useState(false);
 	const rel = useRelative();
 	const body = useRef<HTMLDivElement>(null);
@@ -112,11 +116,13 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 	const newestRow = items.at(-1), ran = steps.at(-1);
 	const thinks = newestRow?.kind === "thinking" && newestRow.endedAt === null && now - (ran?.endedAt ?? 0) > READ_MS;
 	const now1 = quiet ? (going[0] ?? (thinks ? undefined : ran)) : undefined;
-	const now1Named = useNamed(useContext(WorkContext), now1?.name === "browser" ? now1.callId : undefined)?.name;
-	const signIn = signingIn(useKisoPages(useContext(WorkContext))); // its line says so while the person has the page for it
+	const work = useContext(WorkContext), now1Apps = useApps(work), now1App = appNamed(now1Apps, now1?.name === "computer" ? now1.callId : undefined);
+	const now1Page = useNamed(work, now1?.name === "browser" ? now1.callId : undefined);
+	const now1Named = (now1App ?? now1Page)?.name;
+	const signIn = signingIn(useKisoPages(work)); // its line says so while the person has the page for it
 	const step = (item: StepItem): ReactNode => <Step key={item.id} step={item} task={tasks.find((r) => r.id === item.taskId)} frozen={interrupted} shown={shown.has(item.id)} onShow={() => toggle(item.id)} quiet={!every} />;
 	const row = (item: Item): ReactNode =>
-		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} onAnswer={interrupted ? null : onAnswer} /> : item.kind === "notice" ? <NoticeLine key={item.id} notice={item} mark /> : null;
+		item.kind === "thinking" ? <Thinking key={item.id} item={item} open={shown.has(item.id)} onOpen={() => flip(item.id)} /> : item.kind === "step" ? step(item) : item.kind === "ask" ? <Approval key={item.id} ask={item} items={turn.items} onAnswer={interrupted ? null : onAnswer} /> : item.kind === "notice" ? <NoticeLine key={item.id} notice={item} mark /> : null;
 	// a long group shows its last 30 rows, the rest behind one button
 	const rows = every ? items : rowsOf(items);
 	const hidden = all || every ? 0 : Math.max(0, rows.length - 30);
@@ -126,7 +132,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 				{/* the one live indicator of a run sits on its last group line: the mark moves beside what is done now; with every step shown, the label shimmers */}
 				{quiet ? <span className="s-ic"><Busy seed={turn.id} /></span> : null}
 				<span key={live ? "live" : "done"} ref={live && every ? light : null} className={`lab${quiet ? " now" : live ? " shimmer" : ""}`} {...(live ? { "data-kind": "live" } : {})}>
-					{quiet ? (signIn ? t.waitingSignIn : now1 === undefined ? t.thinking : `${doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed, ended: t.didEnded, endedOne: t.didEndedOne, denied: t.didDenied, interrupted: t.didInterrupted, none: t.didNone }, items.filter((i) => i.kind === "notice"))}
+					{quiet ? (signIn ? t.waitingSignIn : now1 === undefined ? t.thinking : `${personHas(now1Apps, now1) ? `${t.app.waitingIn} ${now1App?.app || t.app.anApp}` : doing(now1, rel, now1Named)}${going.length > 1 ? ` ${fmt(t.nRunning, { n: going.length })}` : ""}`) : steps.length === 0 ? t.working : groupLabel(steps, t.did, { more: t.didMore, moreOne: t.didMoreOne, failed: t.didFailed, ended: t.didEnded, endedOne: t.didEndedOne, denied: t.didDenied, interrupted: t.didInterrupted, none: t.didNone }, items.filter((i) => i.kind === "notice"))}
 				</span>
 				<Delta d={groupDelta(steps)} />
 				{quiet ? null : <Chevron />}
@@ -165,6 +171,7 @@ function Group({ id, items, turn, tasks, onAnswer, interrupted, live }: Omit<Pro
 export function Process({ turn, items, tasks, onAnswer, interrupted = false }: Props): ReactNode {
 	const placed = useContext(PlacedContext);
 	const live = turn.phase === "running" && !interrupted;
+	const apps = useApps(useContext(WorkContext)), beside = useBeside().on;
 	// ADR-0062: a start_session call is drawn as its card or its line, after its group and never folded into it
 	const isMessage = (s: (typeof segments)[number] | undefined): boolean => s?.kind === "line" && s.item.kind === "peer" && s.item.event === "message";
 	// ADR-0062 § 10c: an ask_user call waiting for its answer is its question card, out of the group, once its questions are in (a
@@ -202,7 +209,9 @@ export function Process({ turn, items, tasks, onAnswer, interrupted = false }: P
 				return (
 					<Fragment key={seg.id}>
 						<Group id={seg.id} items={seg.items} turn={turn} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} live={live && last} />
-						<PageCard items={seg.items} all={turn.items} live={live && last} />
+						{/* beside an app, while it works, its rows carry its pictures */}
+						{beside && live ? null : <PageCard items={seg.items} all={turn.items} live={live && last} />}
+						{apps === undefined ? null : <AppNotes apps={apps} calls={seg.items.flatMap((i) => (i.kind === "step" && i.name === "computer" ? [i.callId] : []))} last={last} />}
 						{cards}
 					</Fragment>
 				);

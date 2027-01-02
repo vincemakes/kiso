@@ -26,7 +26,7 @@ interface Props {
 	/** the run was cut off with the host */
 	readonly interrupted: boolean;
 	/** null while what is drawn is from before a switch away: the approval cards are shown, and cannot be answered yet */
-	readonly onAnswer: ((decisionId: string, allow: boolean) => void) | null;
+	readonly onAnswer: ((decisionId: string, allow: boolean, reason?: string) => void) | null;
 	/** ADR-0062 § 10b: the last line can be taken back (null: it is running, so the button waits) */
 	readonly onRewind?: (() => void) | null;
 	/** the run is held because the model sent nothing, again: the person's choice */
@@ -172,7 +172,7 @@ export const Turn = memo(function Turn({ turn, tasks, onAnswer, interrupted, onR
 			</div>
 			{inProcess.length > 0 || live ? <Process turn={turn} items={inProcess} tasks={tasks} onAnswer={onAnswer} interrupted={interrupted} /> : null}
 			{openAsks.map((ask: Ask) => (
-				<Approval key={ask.id} ask={ask} onAnswer={interrupted ? null : onAnswer} />
+				<Approval key={ask.id} ask={ask} items={turn.items} onAnswer={interrupted ? null : onAnswer} />
 			))}
 			{live && turn.wait?.held != null && onStall !== undefined ? <StallCard key={turn.wait.attempt} held={turn.wait.held} onStall={onStall} /> : null}
 			{answer !== null ? <Answer text={answer.text} live={live} onSettled={setDrawn} files={placed.get(answer.id)} /> : null}

@@ -244,16 +244,20 @@ not another recalibration)
   checked as it is read, debugging and launcher switches refused, background
   tasks run by a pinned Node of the app's own; an optional fixed signer. What
   an ad hoc signature leaves open is named — PROPOSED, 2026-12-28
-- 0071 — Kiso Computer: the one program that holds Accessibility and Screen
+- 0071 — Kiso Computer Use: the one program that holds Accessibility and Screen
   Recording for Kiso; one connection, from Kiso's main as built (every file
   pinned); the list in memory only, refused kinds no grant lifts; one Swift
   program, no code of anyone else's; the engine that looks and acts comes
   next — PROPOSED, 2026-12-28
-- 0072 — Kiso Computer's engine, written here: in the helper, one worker
+- 0072 — Kiso Computer Use's engine, written here: in the helper, one worker
   per app with AX timeouts; held elements, not rows matched by text; public
   calls first; a gate per call, so not_sent is true and uncertain is never
   sent again. E1 looks, clicks, sets and chooses from menus — PROPOSED,
   2026-12-28
+- 0073 — The model's `computer` tool: off unless turned on, and then every
+  request off is the same byte for byte; per app and conversation, Look or
+  Use, asked in every mode; steps that may send, remove or pay asked first;
+  documents opened as copies — PROPOSED, 2026-12-29
 - 0074 — Kiso for iPhone: pairing by a code read only inside Kiso, a
   device secret traded for the browser's own cookie, notices sealed for one
   phone through a relay that sees only ciphertext, Allow on a notice only

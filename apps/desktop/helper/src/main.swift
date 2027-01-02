@@ -1,4 +1,4 @@
-// Kiso Computer: the one program that holds Accessibility and Screen Recording for Kiso (ADR-0071). Kiso's main starts it through
+// Kiso Computer Use: the one program that holds Accessibility and Screen Recording for Kiso (ADR-0071). Kiso's main starts it through
 // LaunchServices with a folder of its own making; it listens there on a Unix socket, takes one connection, from Kiso's main as built,
 // and ends with it. One instance at a time. Its arguments are `--dir <folder> [--kiso <Kiso.app>]` (the app, when this is the copy
 // main keeps outside it), `--check` (the two permissions, read afresh, never
@@ -49,7 +49,12 @@ withUnsafeMutableBytes(of: &address.sun_path) { raw in socketPath.utf8.enumerate
 let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
 guard bound == 0, chmod(socketPath, 0o600) == 0, listen(server, 4) == 0 else { exit(73) }
 
-func finish(_ code: Int32) -> Never { unlink(socketPath); exit(code) }
+func finish(_ code: Int32) -> Never {
+	helper.willSleep(wait: 1)   // as a sleep does (should 7), and waits a second at most for the menus it closes: the flights cancelled, so a drag's button comes up, a menu is closed, a borrowed focus given back
+	Thread.sleep(forTimeInterval: 0.1)   // and a moment for their last events to land
+	unlink(socketPath)
+	exit(code)
+}
 
 func writeLine(_ fd: Int32, _ o: [String: Any]) {
 	guard var d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }
@@ -70,6 +75,7 @@ let writing = NSLock()
 func answer(_ fd: Int32, _ o: [String: Any]) { writing.lock(); writeLine(fd, o); writing.unlock() }
 
 func serve(_ fd: Int32) -> Never {
+	Seam.push = { answer(fd, $0) }
 	var buffer = Data(), chunk = [UInt8](repeating: 0, count: 65536)
 	while true {
 		let n = read(fd, &chunk, chunk.count)
@@ -91,14 +97,20 @@ func serve(_ fd: Int32) -> Never {
 	}
 }
 
+/// A refusal at accept closes only the writing side, so main's hello still lands and the refusal is read; kept until main lets go, 5 s in all
+func refuse(_ fd: Int32, _ o: [String: Any]) {
+	writeLine(fd, o); shutdown(fd, SHUT_WR); let end = Date() + 5
+	Thread.detachNewThread { var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0), b = [UInt8](repeating: 0, count: 512)
+		while Date() < end, poll(&p, 1, Int32(max(0, end.timeIntervalSinceNow * 1000))) > 0, read(fd, &b, b.count) > 0 {}; close(fd) }
+}
 var accepted = false
 Thread.detachNewThread {
 	while true {
 		let fd = accept(server, nil, nil)
 		if fd < 0 { continue }
-		if accepted { writeLine(fd, ["ok": false, "error": "ONE_CONNECTION"]); close(fd); continue }
+		if accepted { refuse(fd, ["ok": false, "error": "ONE_CONNECTION"]); continue }
 		let why = peer(fd).map { Peer.refusal($0.0, pid: $0.1, kiso: kiso, team: team, pins: pins) } ?? "no_peer"
-		if let w = why { writeLine(fd, ["ok": false, "error": "PEER_REFUSED", "why": w]); close(fd); continue }
+		if let w = why { refuse(fd, ["ok": false, "error": "PEER_REFUSED", "why": w]); continue }
 		accepted = true
 		Thread.detachNewThread { serve(fd) }
 	}
@@ -113,5 +125,6 @@ center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue:
 center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: nil) { note in
 	if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { helper.ended(app.processIdentifier) }
 }
-for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
-RunLoop.main.run()
+for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let src = DispatchSource.makeSignalSource(signal: s, queue: .global()); src.setEventHandler { finish(0) }; src.resume(); _ = Unmanaged.passRetained(src) }
+Overlay.install()
+NSApplication.shared.run()   // not RunLoop.main: the overlay's bar needs an application to take its clicks (LSUIElement: no Dock icon, never active)

@@ -7,7 +7,7 @@ import Foundation
 import Security
 
 enum Peer {
-	/// Kiso.app, three folders up from this helper's bundle (Kiso.app/Contents/Helpers/Kiso Computer.app).
+	/// Kiso.app, three folders up from this helper's bundle (Kiso.app/Contents/Helpers/Kiso Computer Use.app).
 	static func kiso(of helper: String) -> String {
 		URL(fileURLWithPath: helper).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
 	}
@@ -39,7 +39,7 @@ enum Peer {
 	/// Every file of Kiso.app but this helper and the app's own seal, by SHA-256. The main program is read up to its signature, and
 	/// without the fields that signing again rewrites: it is pinned before Kiso.app is signed last.
 	static func pins(of app: String) -> [String: String] {
-		let helperPath = "Contents/Helpers/Kiso Computer.app"
+		let helperPath = "Contents/Helpers/Kiso Computer Use.app"
 		var out: [String: String] = [:]
 		guard let walk = FileManager.default.enumerator(atPath: app) else { return [:] }
 		for case let rel as String in walk {

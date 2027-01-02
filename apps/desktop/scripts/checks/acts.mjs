@@ -164,12 +164,13 @@ test("a page nested deeper than any stack is read by kind; a tree not read, or n
 	};
 	const s = await p.snap();
 	assert.equal(s.targets.get(4).kind, "BUTTON");
-	for (const fails of [() => { throw new Error("Failed to convert response to JSON: CBOR: stack limit exceeded"); }, () => new Promise((r) => setTimeout(() => r({ root: { backendNodeId: 1, nodeName: "#document" } }), 400))]) {
+	for (const fails of [() => { throw new Error("Failed to convert response to JSON: CBOR: stack limit exceeded"); }, () => new Promise((r) => setTimeout(() => r({ root: { backendNodeId: 1, nodeName: "#document" } }), 3_000))]) {
 		const q = page();
 		q.state.document = fails;
 		const t0 = Date.now();
 		const t = await q.snap();
-		assert.ok(Date.now() - t0 < 390, "bounded in time");
+		// the deadline is 300 ms and the document answers at 3 s: a loaded runner's late timers fit between, no deadline does not
+		assert.ok(Date.now() - t0 < 1_500, `bounded in time: ${Date.now() - t0} ms`);
 		assert.ok([...t.targets.values()].every((x) => x.kind === ""), "unknown");
 		const { text, error } = await q.run({ act: "click", target: "e4", snapshot: t.id });
 		assert.equal(error, undefined, text);
@@ -444,19 +445,20 @@ test("after an act, the requests it started are waited for, up to a bound: a cli
 	p.state.clicked = undefined;
 	let t0 = Date.now();
 	await p.run({ act: "click", target: "e4" });
-	assert.ok(Date.now() - t0 < 700, `a quiet page: ${Date.now() - t0} ms`);
+	assert.ok(Date.now() - t0 < 2_000, `a quiet page: ${Date.now() - t0} ms`);   // held for the requests, it would be 5 s; a loaded runner's timers fit below
 	p.state.clicked = () => (p.state.busy = Infinity);
 	t0 = Date.now();
 	await p.run({ act: "click", target: "e4" });
 	const took = Date.now() - t0;
-	assert.ok(took >= 5_000 && took < 6_500, `a page that never stops asking is bounded: ${took} ms`);
+	assert.ok(took >= 5_000 && took < 8_000, `a page that never stops asking is bounded: ${took} ms`);   // unbounded, it would never end
 });
 
 test("a target that moves is waited for until it stands still; one still moving after a second is refused with what to do", async () => {
 	const p = page();
 	let n = 0;
 	const plain = p.state.where;
-	p.state.where = (id) => ({ ...plain(id), x: 40 + Math.min(n++, 3) * 10 });
+	const moved = Date.now();   // it moves for 240 ms by the clock, as a page does, not for so many reads as a loaded runner fits in
+	p.state.where = (id) => ({ ...plain(id), x: 40 + Math.min(Math.floor((Date.now() - moved) / 80), 3) * 10 });
 	const settles = await p.run({ act: "click", target: "e4" });
 	assert.equal(settles.error, undefined, settles.text);
 	assert.deepEqual(p.state.input.at(-1).slice(1).map(({ x }) => x), [70], "clicked where it came to stand");

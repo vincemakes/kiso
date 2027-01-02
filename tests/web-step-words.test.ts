@@ -22,6 +22,11 @@ describe("the folded line never says a refused or stopped step was done", () => 
 		expect(label(step("shell", "interrupted"))).toBe("Interrupted a command");
 		expect(label(step("shell", "denied", 1), step("shell", "interrupted", 2))).toBe("Denied a command (1 interrupted)");
 	});
+	it("a drag in an app is using the app, never looking at it, and has its own words", () => {
+		const drag = { ...step("computer", "done", 1), input: { action: "drag", page: "a3" } } as Step;
+		expect(label(drag)).toBe("Used an app");
+		expect([t.verb["computer_drag"], t.doing["computer_drag"], t.done["computer_drag"]]).toEqual(["Drag", "Dragging", "Dragged"]);
+	});
 	it("a group that all went well reads as before", () => {
 		expect(label(step("shell", "done", 1), step("read_file", "done", 2), step("read_file", "done", 3))).toBe("Ran a command, read 2 files");
 	});

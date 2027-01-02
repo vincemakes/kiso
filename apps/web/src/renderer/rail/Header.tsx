@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n/index.js";
 import { byPerson } from "./blur.js";
+import { BesideKey } from "../stream/Strip.js";
 
 interface Props {
 	/** the Work's name, else its first-request title */
@@ -8,8 +9,9 @@ interface Props {
 	readonly onRename: (name: string) => Promise<void>;
 	/** a phone: "folder · branch", under the title in a capsule of glass */
 	readonly sub?: string | undefined;
-	/** the overview key and the panel menu, at the conversation's top right */
+	/** the overview key and the panel menu, at the conversation's top right, after the key to watch beside an app the Work holds */
 	readonly children: ReactNode;
+	readonly work?: string;
 }
 
 /**
@@ -17,7 +19,7 @@ interface Props {
  * away leaves it as it was, an empty name goes back to the first-request title), and at the right the
  * overview key and the panel menu, which stay there whether the rail is open, closed or given way to a panel.
  */
-export function Header({ title, onRename, sub, children }: Props): ReactNode {
+export function Header({ title, onRename, sub, children, work }: Props): ReactNode {
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(title);
 	const box = useRef<HTMLInputElement>(null);
@@ -60,6 +62,7 @@ export function Header({ title, onRename, sub, children }: Props): ReactNode {
 			{sub === undefined ? name : <span className="hcap glass">{name}<span className="hsub" data-field="title-sub">{sub}</span></span>}
 			{err === null ? null : <span className="hdr-err" data-field="title-error" role="alert">{err}</span>}
 			<span className="grow" />
+			{work === undefined ? null : <BesideKey work={work} />}
 			{children}
 		</header>
 	);

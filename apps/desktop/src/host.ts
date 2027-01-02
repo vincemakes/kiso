@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, utilityProcess, type UtilityProcess } from "electron";
 import type { BrowserReply, FromTools } from "./browser/steps.js";
+import type { FromComputer } from "./computer-tool.js";
 import type { FromHost, ToHost } from "./messages.js";
 import { withRelay } from "./relay.js";
 
@@ -37,7 +38,7 @@ export interface HostEvents {
 	readonly failed: (why: string) => void;
 	readonly pickFolder: () => Promise<string | null>;
 	/** The model's browser tool, in a host started with it: a call, which is answered through `reply`, or news of a conversation. */
-	readonly tools: (message: FromTools, reply: (reply: BrowserReply) => void) => void;
+	readonly tools: (message: FromTools | FromComputer, reply: (reply: BrowserReply) => void) => void;
 	/** The process ended, whatever comes next. */
 	readonly ended: () => void;
 }
@@ -45,8 +46,9 @@ export interface HostEvents {
 /** The host's process: started, started again when it ends by itself, asked, and stopped in order. */
 export class HostProcess {
 	readonly #events: HostEvents;
-	/** whether the model gets the browser tool */
+	/** whether the model gets the browser tool, and the computer tool */
 	readonly #browser: boolean;
+	readonly #computer: boolean;
 	/** a new one for each launch, kept over a restart; scripts use it, the page never sees it */
 	readonly #token = randomBytes(32).toString("hex");
 	readonly #log = join(app.getPath("logs"), "host.log");
@@ -58,9 +60,10 @@ export class HostProcess {
 	#nextId = 0;
 	#stopping = false;
 
-	constructor(events: HostEvents, browser: boolean) {
+	constructor(events: HostEvents, browser: boolean, computer = false) {
 		this.#events = events;
 		this.#browser = browser;
+		this.#computer = computer;
 	}
 
 	/** A conversation waits for the person to sign in, or no longer does: the host shows it as an approval waiting. */
@@ -83,7 +86,7 @@ export class HostProcess {
 			// an upgrade of the npm package is not an upgrade of the app
 			// the packaged app's own Node runs the background tasks' runner (ADR-0070): its Electron cannot run as Node
 			// the port and the token go by message ("start"), not in the environment, which every command the host starts would inherit
-			env: { ...withoutHostNames(this.#env), ...(app.isPackaged ? { KISO_TASK_NODE: join(process.resourcesPath, "../Helpers/kiso-node"), KISO_TASK_RUNNER: join(process.resourcesPath, "app.asar.unpacked/node_modules/@vincemakes/kiso-tools-node/dist/task-runner.js") } : {}), KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0" } as Record<string, string>,
+			env: { ...withoutHostNames(this.#env), ...(app.isPackaged ? { KISO_TASK_NODE: join(process.resourcesPath, "../Helpers/kiso-node"), KISO_TASK_RUNNER: join(process.resourcesPath, "app.asar.unpacked/node_modules/@vincemakes/kiso-tools-node/dist/task-runner.js") } : {}), KISO_NO_UPDATE_CHECK: "1", KISO_DESKTOP_BROWSER: this.#browser ? "1" : "0", KISO_DESKTOP_COMPUTER: this.#computer ? "1" : "0" } as Record<string, string>,
 		});
 		this.#child = child;
 		let why = "";
@@ -102,7 +105,7 @@ export class HostProcess {
 			else if (message.type === "answer") this.#asked.get(message.id)?.(message.value);
 			else if (message.type === "pick-folder") void this.#events.pickFolder().then((path) => this.#tell({ type: "folder", path }));
 			// a host that is gone hears no answer; the next one did not ask
-			else this.#events.tools(message, (reply) => message.type === "browser" && this.#child === child && this.#tell({ type: "browser", id: message.id, reply }));
+			else this.#events.tools(message, (reply) => (message.type === "browser" || message.type === "computer") && this.#child === child && this.#tell({ type: message.type, id: message.id, reply }));
 		});
 		child.once("exit", () => {
 			log.end();

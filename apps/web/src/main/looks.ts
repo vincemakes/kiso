@@ -11,6 +11,7 @@ const PARTS: Readonly<Record<string, "errors" | "failed" | "refused" | undefined
 
 /** What a successful `open` or `look` of the desktop app's browser says of the page, for its card; nothing for any other result. */
 export function lookIn(call: CallInfo | null, isError: boolean, text: string, workspace: string): { readonly look?: PageLook } {
+	if (call?.name === "computer") return isError ? {} : appLook(text, call.input["action"] === "open");
 	const [first = "", ...rest] = text.slice(0, Math.max(0, text.indexOf("\nOutline ("))).split("\n");
 	const said = call?.name !== "browser" || isError ? null : /^Page (\w+): (\S*) "(.*)", (?:loaded|still loading)/.exec(first);
 	if (said === null) return {};
@@ -40,4 +41,16 @@ export function lookIn(call: CallInfo | null, isError: boolean, text: string, wo
 		else if (l === "Other requests:") part = undefined;
 	}
 	return { look: { url, title, ...(file !== undefined ? { file } : {}), ...got } };
+}
+
+/** What an `open` or `look` of the desktop app's `computer` tool says (apps/desktop/src/computer/use.ts): the page as `computer:a3`, the
+ *  app's name as its title, and the copy it was opened for, which a later look does not say. */
+function appLook(text: string, opened: boolean): { readonly look?: PageLook } {
+	const said = /^Page (a\d+) of (.+?), snapshot (\S+?)\./m.exec(text);
+	if (said === null) return {};
+	const copy = /^A copy of .+ is open: (\/.+?)\. The person's own file/m.exec(text)?.[1];
+	// the helper counts its pages from 1 again when it starts again: an `open` says anew whether there is a copy
+	if (opened) copy === undefined ? files.delete(`computer:${said[1]!}`) : files.set(`computer:${said[1]!}`, copy);
+	const file = files.get(`computer:${said[1]!}`);
+	return { look: { url: `computer:${said[1]!}`, title: said[2]!, ...(file !== undefined ? { file } : {}), errors: [], failed: [], refused: [] } };
 }

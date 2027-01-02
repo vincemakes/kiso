@@ -1,4 +1,5 @@
 import { url as debugging } from "node:inspector";
+import { join } from "node:path";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
@@ -6,6 +7,11 @@ import { waitsOn } from "./browser/live.js";
 import { noCertificate } from "./browser/outside.js";
 import { ModelPages } from "./browser/pages.js";
 import { BrowserTabs, isSite } from "./browser/tabs.js";
+import { guide } from "./computer/guide.js";
+import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
+import { choose, chosen, iconOf } from "./computer/apps.js";
+import { holds } from "./computer/hold.js";
+import { answerOf, ComputerUse } from "./computer/use.js";
 import { guardPage, guardSession } from "./guard.js";
 import { HostProcess } from "./host.js";
 import { setMenus } from "./menu.js";
@@ -43,6 +49,9 @@ let pageCrashes: number[] = [];
 /** The model's pages, on unless the app is started with KISO_DESKTOP_BROWSER=0: then no conversation has the tool and nothing here answers one. */
 const modelBrowser = process.env["KISO_DESKTOP_BROWSER"] !== "0";
 let pages: ModelPages | undefined;
+/** The model's `computer` tool, with KISO_DESKTOP_COMPUTER=1 (ADR-0073); without it nothing here is made and nothing answers one. */
+const modelComputer = process.env["KISO_DESKTOP_COMPUTER"] === "1" || chosen();
+let computer: ComputerUse | undefined;
 let terms: Terminals | undefined;
 /** the login shell's environment, read once: the host's, and each terminal's before its own changes */
 let loginEnv: ReturnType<typeof hostEnv> | undefined;
@@ -74,13 +83,16 @@ const host = new HostProcess({
 	failed: (why) => void hostFailed(why),
 	pickFolder,
 	tools: (message, reply) => {
-		if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
+		if (message.type === "computer") void answerOf(computer, message.work, message.call).then(reply);
+		else if (message.type === "computer-stop") computer?.stop(message.work);
+		else if (message.type === "computer-end") computer?.end(message.work);
+		else if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
 		else if (message.type === "cancel") pages?.cancel(message.id);
 		else if (message.type === "commands") pages?.commands(message.work, message.commands, message.full);
 		else pages?.end(message.work);
 	},
 	ended: () => pages?.endAll(),
-}, modelBrowser);
+}, modelBrowser, modelComputer);
 
 async function hostFailed(why: string): Promise<void> {
 	firstShown();
@@ -157,7 +169,8 @@ async function main(): Promise<void> {
 	await app.whenReady();
 	await followTheme();
 	guardSession(session.defaultSession, () => origin);
-	const { window, view, show, zoom } = (shown = createWindow(() => quit === "done"));
+	// beside the app (beside.ts): the page draws its strip; back, every bar under an app is back at once
+	const { window, view, show, zoom, side } = (shown = createWindow(() => quit === "done", (on, why) => (tell(shown!.view.webContents)({ type: "beside", on, ...(why !== undefined ? { why } : {}) }), on || void held.strip("", ""))));
 	const page = view.webContents;
 	setMenus({
 		about: showAbout,
@@ -173,18 +186,22 @@ async function main(): Promise<void> {
 		},
 		reload: () => void openPage(),
 		zoom,
+		beside: () => (side.on || held.holding()) && side.toggle(),
 	});
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
 	const [told, signIns] /* kiso's page; the host, of a conversation waiting for a sign-in (ADR-0069 Amendment 3) */ = [tell(page), waitsOn((work, on) => host.waits(work, on))];
 	const tabs = new BrowserTabs(window, view, kisoPorts, (event) => (told(event), signIns(event)), (event) => pages?.heard(event));
 	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
+	const icon = join(helperHome(), "Contents/Resources/icon.icns");
+	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1", () => Number(window.getMediaSourceId().split(":")[1]) || undefined);
+	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, taken: held.taken, languages: () => app.getPreferredSystemLanguages(), present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
 	// the terminals keep their shells while the page loads again, and it claims them (terminal/view.ts)
 	terms = new Terminals(window, view, tell(page), shellEnv);
-	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0");
+	openBridge(tabs, terms, page, () => origin, process.env["KISO_DESKTOP_VIEW"] !== "0", computer && { revoke: (w, b) => computer?.revoke(w, b), choose: (w, c, l) => computer?.choose(w, c, l) ?? false, show: held.show, setup: () => void computer?.setup(), press: held.press, strip: held.strip, beside: () => side.toggle() }, { settings: () => held.settings(() => computer?.grants()), turn: async (on) => (choose(on), held.settings(() => computer?.grants())) });
 	// a page loaded again no longer knows its tabs
 	page.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => isMainFrame && !isSameDocument && (tabs.closeAll(["person", "output"], "the page loaded again"), terms?.detach()));
-	page.on("did-finish-load", () => terms?.loaded());
+	page.on("did-finish-load", () => (terms?.loaded(), void held.strip("", ""), side.on && tell(page)({ type: "beside", on: true })));
 	page.on("render-process-gone", (_event, { reason }) => {
 		tabs.closeAll(["person", "output"], "the page closed");
 		terms?.detach();
@@ -205,6 +222,7 @@ async function main(): Promise<void> {
 	app.on("did-become-active", () => loaded && quit === "no" && !window.isVisible() && show());
 	for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => ((unasked = true), app.quit()));
 	powerMonitor.on("shutdown", () => (unasked = true));
+	powerMonitor.on("suspend", () => held.forget());
 
 	await host.start(await shellEnv());
 }

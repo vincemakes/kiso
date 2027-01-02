@@ -1,4 +1,5 @@
 import type { BrowserReply, FromTools } from "./browser/steps.js";
+import type { FromComputer } from "./computer-tool.js";
 
 /**
  * What the main process and the host say to each other. The page says nothing to either in this way: its preload (preload.cts) only
@@ -14,7 +15,7 @@ export type ToHost =
 	| { readonly type: "running" | "code"; readonly id: number }
 	/** the folder dialog's answer */
 	| { readonly type: "folder"; readonly path: string | null }
-	| { readonly type: "browser"; readonly id: number; readonly reply: BrowserReply }
+	| { readonly type: "browser" | "computer"; readonly id: number; readonly reply: BrowserReply }
 	| { readonly type: "waits"; readonly work: string; readonly on: boolean }; // a conversation waits for a sign-in, or no longer (live.ts waitsOn)
 
 export type FromHost =
@@ -24,4 +25,5 @@ export type FromHost =
 	| { readonly type: "failed"; readonly message: string }
 	| { readonly type: "answer"; readonly id: number; readonly value: number | string }
 	| { readonly type: "pick-folder" }
-	| FromTools;
+	| FromTools
+	| FromComputer;
