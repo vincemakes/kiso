@@ -1,10 +1,10 @@
-// What is taken out of a page's words before the model reads them (src/browser/redact.ts). Tokens are put together here, so that this
+// What is taken out of a page's words before the model reads them (packages/browser/src/redact.ts). Tokens are put together here, so that this
 // file holds none.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { cleaner, cleanJson, cutTo, HIDDEN, keptAddress, lined, MIN_VALUE, secretField, secretName } from "../../dist/browser/redact.js";
+import { cleaner, cleanJson, cutTo, HIDDEN, keptAddress, lined, MIN_VALUE, secretField, secretName } from "../../../../packages/browser/dist/redact.js";
 
 const clean = cleaner();
 const GH = `gh${"p_"}${"a1B2".repeat(9)}`;

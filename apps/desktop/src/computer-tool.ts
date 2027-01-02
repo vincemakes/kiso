@@ -1,6 +1,5 @@
 import { homedir } from "node:os";
-import type { BrowserWork, Extension, ToolResult } from "@vincemakes/kiso-web/dist/main/env.js";
-import type { BrowserReply } from "./browser/steps.js";
+import type { BrowserReply, BrowserWork, Extension, ToolResult } from "@vincemakes/kiso-browser/host";
 
 /**
  * The host's half of the model's `computer` tool (ADR-0073): its words, its fields, when the person is asked, and the way to main,

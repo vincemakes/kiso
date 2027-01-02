@@ -39,9 +39,9 @@ const store = () => new Proxy(function () {}, { get: (_t, key) => (key === "then
 globalThis.electronStandIn = { BaseWindow: Win, WebContentsView: View, shell: any(), session: { fromPartition: store } };
 const electron = "data:text/javascript,const e = globalThis.electronStandIn; export const BaseWindow = e.BaseWindow, WebContentsView = e.WebContentsView, shell = e.shell, session = e.session;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
-const { BrowserTabs } = await import("../../dist/browser/tabs.js");
-const { originKey } = await import("../../dist/browser/policy.js");
-const { handOver, name } = await import("../../dist/browser/live.js");
+const { BrowserTabs } = await import("../../../../packages/browser/dist/tabs.js");
+const { originKey } = await import("../../../../packages/browser/dist/policy.js");
+const { handOver, name } = await import("../../../../packages/browser/dist/live.js");
 
 async function opened() {
 	const heard = [];

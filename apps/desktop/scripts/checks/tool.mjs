@@ -1,17 +1,17 @@
-// The model's `browser` tool as the host registers it (src/browser/tool.ts): its schema, who is asked, and what reaches main.
+// The model's `browser` tool as the host registers it (packages/browser/src/tool.ts): its schema, who is asked, and what reaches main.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "node:test";
-import { addressOf, BrowserTools, DESCRIPTION, PARAMETERS, wrongFields } from "../../dist/browser/tool.js";
+import { addressOf, BrowserTools, DESCRIPTION, PARAMETERS, wrongFields } from "../../../../packages/browser/dist/tool.js";
 import { registerHooks } from "node:module";
-import { endSite, siteSession } from "../../dist/browser/outside.js";
+import { endSite, siteSession } from "../../../../packages/browser/dist/outside.js";
 import { modeExtensions } from "../../../cli/dist/mode.js";
 import { composeApprovalChain } from "../../../../packages/runtime/dist/compose.js";
 
 // main's half, for the whole chain below: Electron is not loaded in a check, and pages.js reads only names of it
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;", shortCircuit: true } : next(name, context)) });
-const { ModelPages } = await import("../../dist/browser/pages.js");
+const { ModelPages } = await import("../../../../packages/browser/dist/pages.js");
 
 function made(tier = "default", replies = {}) {
 	const told = [];

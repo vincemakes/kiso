@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { BaseWindow, session as sessions, shell, WebContentsView, type Event, type Rectangle, type Session, type WebContents } from "electron";
-import type { Go, Owner, Rect, TabEvent } from "./calls.js";
+import type { Go, Owner, Rect, TabEvent } from "./events.js";
 import { decidePersonRequest, decideRequest, safeKey, type Decision, type RequestFacts } from "./policy.js";
 import { Lease } from "./lease.js";
 import { liven, place, type Live } from "./live.js";

@@ -1,7 +1,7 @@
-// Using a page the person allowed only to be looked at (src/browser/using.ts): when it needs a yes of its own, and when that yes holds.
+// Using a page the person allowed only to be looked at (packages/browser/src/using.ts): when it needs a yes of its own, and when that yes holds.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedOther, asksToUse, needsYes, yesFor } from "../../dist/browser/using.js";
+import { askedOther, asksToUse, needsYes, yesFor } from "../../../../packages/browser/dist/using.js";
 
 const url = new URL("http://localhost:4000/form");
 const system = (pids) => ({ listeners: new Map([[4000, new Set(pids)]]) });

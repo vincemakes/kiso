@@ -1,4 +1,4 @@
-import { stakes, type Facts } from "../browser/stakes.js";
+import { stakes, type Facts } from "@vincemakes/kiso-browser/main";
 
 /** How a step of the model's `computer` tool is judged by its own target, whatever was granted (ADR-0073 section 4). */
 

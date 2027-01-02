@@ -3,9 +3,9 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { app, BaseWindow, dialog, nativeImage, WebContentsView } from "electron";
-import { readSystem } from "../../../dist/browser/owner.js";
-import { ModelPages } from "../../../dist/browser/pages.js";
-import { BrowserTabs } from "../../../dist/browser/tabs.js";
+import { readSystem } from "../../../../../packages/browser/dist/owner.js";
+import { ModelPages } from "../../../../../packages/browser/dist/pages.js";
+import { BrowserTabs } from "../../../../../packages/browser/dist/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
 
 const { check, verdict } = checker("pages");

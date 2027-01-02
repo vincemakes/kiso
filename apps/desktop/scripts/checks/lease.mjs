@@ -1,7 +1,7 @@
-// Who may act in a model's tab, and its one queue (src/browser/lease.ts): plan-desktop-browser-2026-12-20, section 5.
+// Who may act in a model's tab, and its one queue (packages/browser/src/lease.ts): plan-desktop-browser-2026-12-20, section 5.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Lease, queued } from "../../dist/browser/lease.js";
+import { Lease, queued } from "../../../../packages/browser/dist/lease.js";
 
 const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /** a call that sends at once and ends when told */

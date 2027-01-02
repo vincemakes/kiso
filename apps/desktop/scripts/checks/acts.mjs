@@ -1,4 +1,4 @@
-// The model's actions in its page (src/browser/acts.ts), each checked against its snapshot before anything is sent: plan-desktop-browser-
+// The model's actions in its page (packages/browser/src/acts.ts), each checked against its snapshot before anything is sent: plan-desktop-browser-
 // 2026-12-20, section 6. The page and its debugger are stood in for; what Chromium does with the input is scripts/proofs/browser-acts.mjs's.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -9,8 +9,8 @@ const MAIL = ["ana", "example.com"].join("@");
 
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
-const { act, keyOf, kinds, mouseAt, remember } = await import("../../dist/browser/acts.js");
-const { Lease, Taken } = await import("../../dist/browser/lease.js");
+const { act, keyOf, kinds, mouseAt, remember } = await import("../../../../packages/browser/dist/acts.js");
+const { Lease, Taken } = await import("../../../../packages/browser/dist/lease.js");
 
 /** a page of a few entries: a button, a field, a password field and a link; `extra` adds more */
 function page(extra = []) {
@@ -408,7 +408,7 @@ test("drawn smaller where the person sees it: input lands at the drawn size, rea
 });
 
 test("a look that names no scroll leaves the page where it stands and says where that is; one that names it goes there", async () => {
-	const { frame } = await import("../../dist/browser/script.js");
+	const { frame } = await import("../../../../packages/browser/dist/script.js");
 	const ran = [];
 	const commands = { "Page.getFrameTree": () => ({ frameTree: { frame: { id: "F" } } }), "Page.createIsolatedWorld": () => ({ executionContextId: 1 }), "Runtime.evaluate": ({ expression }) => (ran.push(expression), { result: { value: { top: 1600, height: 5000 } } }) };
 	const web = { debugger: { sendCommand: async (method, params) => commands[method]?.(params) ?? {} } };

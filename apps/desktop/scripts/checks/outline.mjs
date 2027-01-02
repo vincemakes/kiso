@@ -1,7 +1,7 @@
-// A page as text (src/browser/outline.ts).
+// A page as text (packages/browser/src/outline.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brief, clickables, clickText, MAX_ENTRIES, outlineOf } from "../../dist/browser/outline.js";
+import { brief, clickables, clickText, MAX_ENTRIES, outlineOf } from "../../../../packages/browser/dist/outline.js";
 
 /** nothing taken out */
 const as = [(s) => s, () => false];

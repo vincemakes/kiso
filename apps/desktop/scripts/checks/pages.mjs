@@ -1,4 +1,4 @@
-// What main proves for the model's `browser` tool (src/browser/pages.ts) when the system's answers come out of order. The pages in
+// What main proves for the model's `browser` tool (packages/browser/src/pages.ts) when the system's answers come out of order. The pages in
 // Chromium are scripts/proofs/pages.mjs's; here Electron and the tabs are stood in for, and each answer comes when a check gives it.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });
-const { ModelPages } = await import("../../dist/browser/pages.js");
+const { ModelPages } = await import("../../../../packages/browser/dist/pages.js");
 
 const HOST = 4242;
 const server = createServer();
@@ -92,7 +92,7 @@ test("an address that is none is refused in words", async (t) => {
 });
 
 test("a page that could not be opened says why, though closing it ends its lease: a download, and a server that never answers", async (t) => {
-	const { Lease } = await import("../../dist/browser/lease.js");
+	const { Lease } = await import("../../../../packages/browser/dist/lease.js");
 	for (const [failed, words] of [["ERR_ABORTED", /could not be opened: it answered with no page \(a download is refused\)\./], ["no answer in 10 seconds", /could not be opened: no answer in 10 seconds\./]]) {
 		const { asked, origin, pages } = made(t);
 		const lease = new Lease();

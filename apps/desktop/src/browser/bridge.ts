@@ -2,7 +2,7 @@ import { ipcMain, type WebContents } from "electron";
 import { annotate } from "./annotate.js";
 import { admit, type TabEvent } from "./calls.js";
 import type { Terminals } from "../terminal/view.js";
-import type { BrowserTabs } from "./tabs.js";
+import type { BrowserTabs } from "@vincemakes/kiso-browser/main";
 
 /**
  * The one door from kiso's page to main: its page tab, through the preload's `kisoBrowser` (preload.cts). Every call is checked by

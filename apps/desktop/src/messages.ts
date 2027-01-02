@@ -1,4 +1,4 @@
-import type { BrowserReply, FromTools } from "./browser/steps.js";
+import type { BrowserReply, FromTools } from "@vincemakes/kiso-browser/host";
 import type { FromComputer } from "./computer-tool.js";
 
 /**

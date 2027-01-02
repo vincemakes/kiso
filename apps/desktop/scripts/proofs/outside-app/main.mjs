@@ -10,10 +10,10 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, BaseWindow, WebContentsView } from "electron";
-import { ModelPages } from "../../../dist/browser/pages.js";
-import { HAND_BACK_MS, handBack } from "../../../dist/browser/outside.js";
-import { dialing } from "../../../dist/browser/proxy.js";
-import { BrowserTabs } from "../../../dist/browser/tabs.js";
+import { ModelPages } from "../../../../../packages/browser/dist/pages.js";
+import { HAND_BACK_MS, handBack } from "../../../../../packages/browser/dist/outside.js";
+import { dialing } from "../../../../../packages/browser/dist/proxy.js";
+import { BrowserTabs } from "../../../../../packages/browser/dist/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
 
 const { check, verdict } = checker("outside");

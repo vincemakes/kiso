@@ -1,8 +1,8 @@
-// The model partition's network policy, rule by rule (src/browser/policy.ts; plan-desktop-browser-2026-12-20, section 4.3).
+// The model partition's network policy, rule by rule (packages/browser/src/policy.ts; plan-desktop-browser-2026-12-20, section 4.3).
 // Pure: no Electron. scripts/proofs/browser.mjs proves the same refusals through Chromium's own requests.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkEntry, decidePersonRequest, decideRequest, originKey } from "../../dist/browser/policy.js";
+import { checkEntry, decidePersonRequest, decideRequest, originKey } from "../../../../packages/browser/dist/policy.js";
 
 const context = { grants: new Set(["http://127.0.0.1:5173", "http://localhost:3000", "http://[::1]:8080"]), kisoPorts: new Set([4377]) };
 const ask = (url, resourceType = "mainFrame", ctx = context) => decideRequest({ url, resourceType }, ctx);

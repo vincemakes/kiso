@@ -8,6 +8,7 @@
 - **Status:** Proposed, 2026-12-25. The owner approved the simplified design on 2026-12-25 (relayed). Merging the PR that adds this
   file accepts it. That PR is PR 1: looking only (`open`, `look`, `scroll`, `back`, `close`). It does not merge before 0.63.0 is tagged.
   PR 2 acts on outside sites (`click`, `type`, `press`), and asks first before a step that cannot be taken back (section 9).
+- **Narrowed by ADR-0075 (2027-01-02):** the code below named in `apps/desktop` is in `packages/browser` now, unchanged.
 - **Layer:** `apps/desktop` (policy, tabs, pages, tool, a proxy), one card's words in `apps/web`, and one line of the Full access tier
   in `apps/cli/src/mode.ts` (§2). No kernel change, no new
   dependency, no system prompt byte. The tool stayed behind `KISO_DESKTOP_BROWSER=1`; since Amendment 2 it is on, and `KISO_DESKTOP_BROWSER=0` turns it off.
