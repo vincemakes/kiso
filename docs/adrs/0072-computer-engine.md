@@ -195,23 +195,9 @@ the keyboard while the watch waited for the menu: once the menu tracks, the focu
 can no longer be seen then (the last reading, M2a). So the watch keeps its last answer while the menu's own app has the focus
 (the app takes the keyboard 100 to 150 ms before its window is listed): our own menu never reads as a panel, and with none the
 tap goes up for the close as before. A plain click's watch that never read the focus before the menu came counts a panel, and
-puts no tap up; a watch after an opening starts from none, since the opening asked for a panel in its check. A key of the person's
-while the watch closes the menu may have chosen an item, so its items are then not kept as "read and closed, nothing chosen" (M4).
-- **One owner per app: a watch's close is a call on the app's worker** (the fifth reading). A watch waits off the worker,
-  reading only the window list and the focus. Once its menu is up and no opening or menu path holds the app's ask, it takes that ask, keeps the
-  menu's element as it read it, and parks its close with the ask. The close runs once, on the app's worker: queued there
-  between acts, or before the next send of an act that runs (a gate's claim runs it first). So a type's next chunk, a scroll's
-  next step or a menu path's next press never goes into our late menu, and no close of a watch ever runs beside an act. On the
-  worker the close reads again and acts only on a window still standing. The key tap goes up there, only for that close. The
-  ask is given back only once the menu is gone, so no watch takes an act's menu while it closes.
-- A stop, a take over, sleep or quitting never waits for the worker. They close on a thread of their own every ask held, except a
-  watch's close already running: that one they only end. It closes its menu, once, and then writes nothing, since its ask is gone.
-- A watch's close past its time (20 s, queued behind a long act) gives up. It marks nothing hung, and the next look shows the
-  menu as it stands. A call that waits behind one answers as behind any call of the app, named by the call that started the watch.
-- **Known limits.** A menu later than the watch's time, and a submenu of a menu path that comes after the path's end, have no
-  owner. A menu path holds its own ask, so a watch's menu that comes during it waits for the path's end (2.5 s at most), and the
-  path's own close takes it. A handed element cleared by another act between the app's notification and the watch's first read
-  (one turn, about 30 ms) is lost to that watch, which then reads the menu only if the app lists it or its control shows it.
+puts no tap up; a watch after an opening starts from none, since the opening asked for a panel in its check. A watch whose menu
+comes while an act holds the app waits on, so that menu is still closed once the act gives it up. A key of the person's while the
+watch closes the menu may have chosen an item, so its items are then not kept as "read and closed, nothing chosen" (M4).
 - **A known limit: a chord just before a late menu's tap.** A chord sets keys aside only in a tap that stands, or one that
   replaces it. A plain click has no tap until its late menu is found, and a watch after an opening none after the opening's own
   has gone: a Cmd-Space the person presses in the moment before (about 0.2 s, before Spotlight has the keyboard) is not known to
