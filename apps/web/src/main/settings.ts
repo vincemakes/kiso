@@ -298,7 +298,7 @@ export class Settings {
 	/** The names of the environment variables that hold a key: no shell child may inherit them. */
 	secretEnvNames(): readonly string[] {
 		const config = this.#config();
-		return [...Object.values(config.models ?? {}), ...(config.webSearch !== undefined ? [config.webSearch] : [])].flatMap((p) => (p.apiKeyEnv === undefined ? [] : [p.apiKeyEnv]));
+		return [...Object.values(config.models ?? {}), ...(config.webSearch !== undefined ? [config.webSearch] : [])].flatMap((p) => ("apiKeyEnv" in p && p.apiKeyEnv !== undefined ? [p.apiKeyEnv] : []));
 	}
 
 	/** What the home screen should offer: nothing, a key for a profile, a profile to add, or the tour already on. */

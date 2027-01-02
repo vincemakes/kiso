@@ -46,7 +46,7 @@ export { delegatedChild };
  * directly for the mcp extension, which spawns its stdio children before
  * these state setters have run.
  */
-export function secretEnvNamesOf(models: Readonly<Record<string, unknown>>, webSearch?: { readonly apiKeyEnv?: string }): readonly string[] {
+export function secretEnvNamesOf(models: Readonly<Record<string, unknown>>, webSearch?: { readonly apiKeyEnv?: string } | { readonly provider: "chatgpt" }): readonly string[] {
 	return [
 		...new Set(
 			[...Object.values(models), ...(webSearch !== undefined ? [webSearch] : [])]

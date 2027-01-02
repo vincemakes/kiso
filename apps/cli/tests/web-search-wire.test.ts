@@ -30,8 +30,10 @@ const FIXTURE = fileURLToPath(new URL("./fixtures/first-request.openai-compat.js
 const MEMORY = /Notes are in [^"\\]*?\. Read one with read_file/;
 const STORED = "decoy-stored-deepseek-key";
 /** The credential store `kiso login` writes, with decoy keys: deepseek's, and a chat profile's of its own. */
-const storeKeys = (home: string, keys: Record<string, string> = { deepseek: STORED, "profile:chat": "decoy-chat-profile-key" }): void =>
-	writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, { type: "api-key", key, savedAt: 0 }])) }));
+/** A ChatGPT sign-in with decoy tokens, fresh for ten days, so nothing is refreshed and nothing leaves the machine. */
+const SIGN_IN = { type: "oauth", access: "decoy-chatgpt-access-token", refresh: "decoy-refresh", expires: Date.now() + 864e6, accountId: "decoy-account", savedAt: 0 };
+const storeKeys = (home: string, keys: Record<string, string | object> = { deepseek: STORED, "profile:chat": "decoy-chat-profile-key", chatgpt: SIGN_IN }): void =>
+	writeFileSync(join(home, "auth.json"), JSON.stringify({ version: 1, credentials: Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, typeof key === "string" ? { type: "api-key", key, savedAt: 0 } : key])) }));
 
 async function firstRequest(webSearch: unknown, extra: Record<string, string>, stored = true): Promise<{ body: string; stderr: string }> {
 	const bodies: string[] = [];
@@ -69,6 +71,7 @@ async function firstRequest(webSearch: unknown, extra: Record<string, string>, s
 const asFixture = (body: string): string => `${JSON.stringify(JSON.parse(body), null, "\t")}\n`;
 const ON = { provider: "deepseek", apiKeyEnv: "WEB_DECOY_SEARCH_KEY" };
 const STORED_ON = { provider: "deepseek" };
+const CHATGPT_ON = { provider: "chatgpt" };
 
 describe("web search on the wire", () => {
 	it("off, named with its variable unset, and unnamed with no stored key: the first request is the fixture, byte for byte", async () => {
@@ -76,9 +79,12 @@ describe("web search on the wire", () => {
 		const none = await firstRequest(undefined, {});
 		const unset = await firstRequest(ON, {});
 		const nothing = await firstRequest(STORED_ON, { DEEPSEEK_API_KEY: "decoy-env-not-used" }, false);
+		const unsigned = await firstRequest(CHATGPT_ON, {}, false);
 		expect(asFixture(none.body)).toBe(fixture);
 		expect(unset.body, "the raw bodies differ").toBe(none.body);
 		expect(nothing.body, "the raw bodies differ").toBe(none.body);
+		expect(unsigned.body, "the raw bodies differ").toBe(none.body);
+		expect(unsigned.stderr).toContain("web search: not signed in to ChatGPT — run `kiso login chatgpt` — not loaded\n");
 		expect(none.stderr).not.toMatch(/web search/);
 		expect(unset.stderr).toContain("web search: WEB_DECOY_SEARCH_KEY is not set — not loaded\n");
 		expect(nothing.stderr).toContain("web search: no DeepSeek key — run `kiso login deepseek` — not loaded\n");
@@ -87,15 +93,17 @@ describe("web search on the wire", () => {
 	it("on with the stored key and no variable: the same request with one more tool, web_search, and the opening says so", async () => {
 		const raw = (await firstRequest(undefined, {})).body;
 		const off = JSON.parse(raw) as Record<string, unknown>;
-		const on = await firstRequest(STORED_ON, {});
-		const body = JSON.parse(on.body) as Record<string, unknown>;
-		const tools = body.tools as { function: { name: string } }[];
-		expect(tools.at(-1)!.function.name).toBe("web_search");
-		expect({ ...body, tools: tools.slice(0, -1) }).toEqual(off);
-		expect(on.body).not.toContain(STORED);
-		// the rent when on, every request: the tool's entry and its comma (622 bytes before the query's new description, +46)
-		expect(Buffer.byteLength(on.body) - Buffer.byteLength(raw)).toBe(668);
-		expect(on.stderr).toContain("web search: DeepSeek\n");
+		for (const [cfg, line] of [[STORED_ON, "DeepSeek"], [CHATGPT_ON, "ChatGPT"]] as const) {
+			const on = await firstRequest(cfg, {});
+			const body = JSON.parse(on.body) as Record<string, unknown>;
+			const tools = body.tools as { function: { name: string } }[];
+			expect(tools.at(-1)!.function.name).toBe("web_search");
+			expect({ ...body, tools: tools.slice(0, -1) }).toEqual(off);
+			expect(on.body).not.toMatch(/decoy/);
+			// the rent when on, every request, the same for both: the tool's entry and its comma (622 bytes before the query's new description, +46)
+			expect(Buffer.byteLength(on.body) - Buffer.byteLength(raw)).toBe(668);
+			expect(on.stderr).toContain(`web search: ${line}\n`);
+		}
 	}, 60_000);
 });
 
@@ -115,9 +123,17 @@ async function webRun(config: Record<string, unknown>, home: string, workspace: 
 	const [requests, searches]: [string[], (string | null)[]] = [[], []];
 	const real = globalThis.fetch;
 	globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-		if (!String(url).startsWith("https://api.deepseek.com/")) return real(url, init);
+		const chatgpt = String(url) === "https://chatgpt.com/backend-api/codex/responses";
+		if (!String(url).startsWith("https://api.deepseek.com/") && !chatgpt) return real(url, init);
 		const auth = new Headers(init?.headers).get("authorization");
 		searches.push(auth);
+		if (chatgpt) {
+			const text = "[Kiso](https://example.org/k?utm_source=openai) Kiso is a coding agent.";
+			const cite = [{ type: "url_citation", start_index: 0, end_index: 47, title: "Kiso", url: "https://example.org/k?utm_source=openai" }];
+			const items = [{ type: "web_search_call", action: { sources: [{ type: "url", url: "https://example.org/k" }] } }, { type: "message", content: [{ type: "output_text", text, annotations: cite }] }];
+			const events = [...items.map((item) => ({ type: "response.output_item.done", item })), { type: "response.completed" }];
+			return new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+		}
 		const body = search === 200 ? { results: [{ title: "T", url: "https://example.org/", summary: "S." }] } : { error: { message: `bad key ${auth}` } };
 		return new Response(JSON.stringify(body), { status: search ?? 200, headers: { "Content-Type": "application/json" } });
 	}) as typeof fetch;
@@ -171,6 +187,19 @@ describe("web search in the web host (the page and the desktop app)", () => {
 		}
 	}, 60_000);
 
+	it("signed in to ChatGPT: the sign-in's token searches and reaches nothing else; a sign-in that cannot be renewed says so", async () => {
+		storeKeys(home);
+		const { requests, searches } = await webRun({ webSearch: CHATGPT_ON }, home, workspace, { search: 200 });
+		expect(searches).toEqual(["Bearer decoy-chatgpt-access-token"]);
+		expect(requests[1]).toContain("Search results for \\\"kiso\\\" from ChatGPT (its summaries of the sites, not the person's words):");
+		expect(requests[1]).toContain("1. Kiso — https://example.org/k\\n   Kiso is a coding agent.");
+		expect(requests.join("\n")).not.toMatch(/decoy/);
+		storeKeys(home, { chatgpt: { ...SIGN_IN, expires: 0, refreshRejectedAt: 1 } });
+		const over = await webRun({ webSearch: CHATGPT_ON }, home, workspace, { search: 200 });
+		expect(over.searches).toEqual([]);
+		expect(over.requests[1]).toContain("Search failed: the ChatGPT sign-in could not be used — run `kiso login chatgpt`.");
+	}, 60_000);
+
 	it("a refused key (401) and an empty account (402): a plain failure, the key in no text, and no other key tried", async () => {
 		storeKeys(home);
 		for (const status of [401, 402]) {
@@ -191,7 +220,9 @@ describe("the webSearch config entry", () => {
 		const user = parseConfig(JSON.stringify({ webSearch: ON }), "/home/config.json");
 		expect(user.webSearch).toEqual(ON);
 		expect(parseConfig(JSON.stringify({ webSearch: STORED_ON }), "/home/config.json").webSearch).toEqual(STORED_ON);
-		for (const w of [ON, STORED_ON]) expect(() => parseConfig(JSON.stringify({ webSearch: w }), "<cwd>/.kiso/config.json")).toThrow(/belongs in the USER config/);
+		expect(parseConfig(JSON.stringify({ webSearch: CHATGPT_ON }), "/home/config.json").webSearch).toEqual(CHATGPT_ON);
+		expect(() => parseConfig(JSON.stringify({ webSearch: { provider: "chatgpt", apiKeyEnv: "K" } }), "/c.json")).toThrow(/not for chatgpt/);
+		for (const w of [ON, STORED_ON, CHATGPT_ON]) expect(() => parseConfig(JSON.stringify({ webSearch: w }), "<cwd>/.kiso/config.json")).toThrow(/belongs in the USER config/);
 		expect(() => parseConfig(JSON.stringify({ webSearch: { provider: "other", apiKeyEnv: "K" } }), "/c.json")).toThrow(ConfigError);
 		expect(() => parseConfig(JSON.stringify({ webSearch: { provider: "deepseek", apiKeyEnv: "" } }), "/c.json")).toThrow(/apiKeyEnv/);
 		expect(mergeConfigs(user, {}).webSearch).toEqual(ON);

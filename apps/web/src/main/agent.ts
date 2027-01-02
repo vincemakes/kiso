@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Agent, createAgent, kisoHome, readEnvironment, type AgentDefinition, type AgentSession, type RequestWait, type SessionStore } from "@vincemakes/kiso-runtime";
 import type { CompactionFrame } from "../shared/frames.js";
-import { adapterOptionsFor, compactAt, loadUserConfig, storedApiKey, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
+import { adapterOptionsFor, compactAt, loadUserConfig, storedApiKey, storedSignIn, type AdapterAuth, type ModelProfile } from "@vincemakes/kiso-code/config";
 import { webSearchFrom } from "@vincemakes/kiso-web-ext";
 import type { Adapter, KisoExtension } from "@vincemakes/kiso-core";
 import { createCodingTools } from "@vincemakes/kiso-tools-node";
@@ -160,8 +160,8 @@ export function createWebAgent(options: WebAgentOptions): Agent {
 			...(options.ask !== undefined ? [options.ask] : []),
 			...(options.browser !== undefined ? [options.browser] : []),
 			// the terminal's rule, from the same user config: its key there, or not constructed (the page has no opening line to show);
-			// from the Dock there is no variable, so no name means the key stored for api.deepseek.com, whatever model this Work runs
-			...[webSearchFrom(loadUserConfig()?.webSearch, process.env, () => storedApiKey("deepseek")).extension ?? []].flat(),
+			// from the Dock there is no variable, so no name means the key stored for api.deepseek.com; chatgpt means the ChatGPT sign-in
+			...[webSearchFrom(loadUserConfig()?.webSearch, process.env, () => storedApiKey("deepseek"), () => storedSignIn("chatgpt")).extension ?? []].flat(),
 		],
 		// in-run compaction, as the terminal turns it on (ADR-0055): only a window someone stated arms the overflow belt
 		contextPolicy: {
