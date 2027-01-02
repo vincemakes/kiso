@@ -97,7 +97,7 @@ em.minus { font-style: normal; color: var(--red); }
 :is(.btn, .dlg-btns button, .wcard-acts button, .held-drop, .r-act, .show):hover:not(:disabled) { background: var(--sunk); }
 :is(.btn.pri, .dlg-btns .go:not(.danger), .wcard-acts .wcard-start, .held-admit) { background: var(--main) !important; box-shadow: var(--main-ring); color: var(--on-main); }
 .btn { height: 30px; padding: 0 13px; border-radius: 8px; margin-right: 8px; font-size: 13px; }
-.btn:disabled { opacity: 0.5; cursor: default; }
+:is(.btn, .wcard-acts button):disabled { opacity: 0.5; cursor: default; }
 .note { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 12.5px; }
 .note .ok { width: 14px; height: 14px; border-radius: 50%; background: var(--green); position: relative; flex: none; }
 .note .ok::after { content: ""; position: absolute; left: 4.5px; top: 2px; width: 3px; height: 6px; border: solid var(--on-main); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
