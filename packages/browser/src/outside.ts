@@ -7,6 +7,7 @@ import type { BrowserCall, BrowserReply } from "./steps.js";
 import { FIRST_LEASE, queued, TAKEN, type Lease } from "./lease.js";
 import { handOver } from "./live.js";
 import { refusals } from "./record.js";
+import { paneName, productName } from "./names.js";
 import type { RefusedRequest } from "./tabs.js";
 
 /**
@@ -18,7 +19,6 @@ import type { RefusedRequest } from "./tabs.js";
  * that a page that moved to its sign-in meanwhile is caught too, and what was read is dropped.
  */
 
-export const SITE_PARTITION = "kiso-site-";
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 const DATA_TYPES: ReadonlySet<string> = new Set(["image", "font", "media"]);
 const yes: Decision = { allow: true };
@@ -190,7 +190,7 @@ export function elsewhere(tab: Watched): BrowserReply | undefined {
 	const host = siteOf(url);
 	if (!isOutside(tab.page) || /^about:/.test(url) || allowedHere(tab.page)) return undefined;
 	drop(tab);
-	return { text: `Page ${tab.id} is now at ${host ?? "an address that is no site"}, which was not allowed in this conversation, so Kiso read nothing of it. To see it, open ${host ?? "it"}: that asks the person.`, error: "refused" };
+	return { text: `Page ${tab.id} is now at ${host ?? "an address that is no site"}, which was not allowed in this conversation, so ${productName()} read nothing of it. To see it, open ${host ?? "it"}: that asks the person.`, error: "refused" };
 }
 
 /** How long a call that met a sign-in waits for the person to give the page back, from each hand-over; then it answers as it did before
@@ -235,12 +235,12 @@ export async function signInFirst(tab: Watched): Promise<BrowserReply | undefine
 	const away = elsewhere(tab);
 	if (away !== undefined) return away;
 	const seen = await signIn(tab.page);
-	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so Kiso read nothing of it. Look again.`, error: "failed" };
+	if (seen === "silent") return { text: `Page ${tab.id}: the page did not say in time whether it shows a sign-in, so ${productName()} read nothing of it. Look again.`, error: "failed" };
 	if (seen === "none") return undefined;
 	// after the call ends (live.ts): a take while it runs would answer it as taken over
 	handing.set(tab.lease, handOver(tab));
 	const host = siteOf(tab.page.getURL()) ?? "The page";
-	return { text: `Page ${tab.id}: ${host} shows a sign-in (a password or a one-time code). The person has the page now; Kiso read nothing else of it. Ask them to sign in on it in the Browser tab and to return control, then look again: until then, a call on this page waits.` };
+	return { text: `Page ${tab.id}: ${host} shows a sign-in (a password or a one-time code). The person has the page now; ${productName()} read nothing else of it. Ask them to sign in on it in ${paneName()} and to return control, then look again: until then, a call on this page waits.` };
 }
 
 /** A site that asks for a client certificate in the TLS handshake gets none, on the model's pages and the person's site tabs, and where

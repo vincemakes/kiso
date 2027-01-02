@@ -1,4 +1,5 @@
 import { originKey } from "./policy.js";
+import { productName } from "./names.js";
 import { cutTo, HIDDEN, kept, lined, keptAddress, secretName, type Clean } from "./redact.js";
 import type { RefusedRequest } from "./tabs.js";
 
@@ -219,5 +220,5 @@ export function refusals(refused: readonly RefusedRequest[], clean: Clean, outsi
 		kinds.set(kind, [...(kinds.get(kind) ?? []), `${clock(at)} ${what}`]);
 	}
 	if (kinds.size === 0) return [];
-	return ["The page is incomplete: Kiso refused these addresses. That is Kiso's limit, not a fault of the project.", ...[...kinds].flatMap(([kind, urls]) => [`${kind}:`, ...urls.slice(0, SHOWN_REFUSALS).map((u) => `- ${u}`), ...(urls.length > SHOWN_REFUSALS ? [`- and ${urls.length - SHOWN_REFUSALS} more`] : [])])];
+	return [`The page is incomplete: ${productName()} refused these addresses. That is ${productName()}'s limit, not a fault of the project.`, ...[...kinds].flatMap(([kind, urls]) => [`${kind}:`, ...urls.slice(0, SHOWN_REFUSALS).map((u) => `- ${u}`), ...(urls.length > SHOWN_REFUSALS ? [`- and ${urls.length - SHOWN_REFUSALS} more`] : [])])];
 }

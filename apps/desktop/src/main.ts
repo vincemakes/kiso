@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
-import { BrowserTabs, isSite, ModelPages, noCertificate, waitsOn } from "@vincemakes/kiso-browser/main";
+import { isSite, openBrowser, waitsOn, type ModelPages } from "@vincemakes/kiso-browser/main";
+import { KISO } from "./browser/names.js";
 import { guide } from "./computer/guide.js";
 import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
 import { choose, chosen, iconOf } from "./computer/apps.js";
@@ -188,8 +189,9 @@ async function main(): Promise<void> {
 	page.on("page-title-updated", (_event, title) => window.setTitle(title));
 	// the page tab's real view, on unless KISO_DESKTOP_VIEW=0; kiso's own host is refused to every site tab
 	const [told, signIns] /* kiso's page; the host, of a conversation waiting for a sign-in (ADR-0069 Amendment 3) */ = [tell(page), waitsOn((work, on) => host.waits(work, on))];
-	const tabs = new BrowserTabs(window, view, kisoPorts, (event) => (told(event), signIns(event)), (event) => pages?.heard(event));
-	if (modelBrowser) pages = new ModelPages(tabs, kisoPorts, () => host.pid());
+	const opened = openBrowser({ window, page: view, names: KISO, ownPorts: kisoPorts, hostPid: () => host.pid(), emit: (event) => (told(event), signIns(event)), model: modelBrowser });
+	const tabs = opened.tabs;
+	pages = opened.pages;
 	const icon = join(helperHome(), "Contents/Resources/icon.icns");
 	const held = holds(tell(page), (work) => computer?.stop(work), modelComputer, iconOf, () => chosen() || process.env["KISO_DESKTOP_COMPUTER"] === "1", () => Number(window.getMediaSourceId().split(":")[1]) || undefined);
 	if (modelComputer) computer = new ComputerUse({ connect: () => startHelper(kisoApp(process.execPath)).then(held.link), permit: (connect) => guide({ connect, app: helperHome(), icon }).then((o) => o === "done"), tell: held.tell, taken: held.taken, languages: () => app.getPreferredSystemLanguages(), present: () => powerMonitor.getSystemIdleState(120) === "active" && window.isVisible() });
@@ -226,7 +228,6 @@ async function main(): Promise<void> {
 
 // the sites' views have guards of their own (packages/browser/src/tabs.ts); every other page is kiso's
 app.on("web-contents-created", (_event, page) => isSite(page) || guardPage(page, () => origin));
-app.on("select-client-certificate", noCertificate(isSite));
 app.on("before-quit", (event) => {
 	if (quit === "done") return;
 	event.preventDefault();

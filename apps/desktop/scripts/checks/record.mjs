@@ -4,6 +4,11 @@ import { test } from "node:test";
 import { MAX_LOGGED, MAX_REQUESTS, PageRecord, refusals } from "../../../../packages/browser/dist/record.js";
 import { cleaner, MAX_KEPT } from "../../../../packages/browser/dist/redact.js";
 import { siteOf } from "../../../../packages/browser/dist/outside.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 const PAGE = "http://localhost:3000/a";
 const said = (record, clean = cleaner()) => record.take(PAGE, clean).map((l) => l.replace(/\d\d:\d\d:\d\d/, "TIME"));

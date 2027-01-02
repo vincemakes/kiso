@@ -1,4 +1,5 @@
 import { findSecret } from "@vincemakes/kiso-secrets";
+import { productName } from "./names.js";
 
 /**
  * What is taken out of a page's words before the model reads them: the values of password, one-time-code and card fields and of fields
@@ -153,5 +154,5 @@ export const oneLine = (text: string, max: number): string => cutTo(text.replace
 /** The lines, and, when something was taken out of them, that it was. */
 export const withNote = (lines: readonly string[], picture = false): string => {
 	const text = lines.join("\n");
-	return text.includes(HIDDEN) ? `${text}\n${HIDDEN} stands where Kiso took out what looked like a password, a token or a card's data. It finds what it can, not all${picture ? ", and it does not clean the picture" : ""}.` : text;
+	return text.includes(HIDDEN) ? `${text}\n${HIDDEN} stands where ${productName()} took out what looked like a password, a token or a card's data. It finds what it can, not all${picture ? ", and it does not clean the picture" : ""}.` : text;
 };

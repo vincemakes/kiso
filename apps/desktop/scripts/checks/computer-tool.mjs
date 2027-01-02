@@ -12,11 +12,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ComputerTools, DESCRIPTION, OFFERS, PARAMETERS, desktopTools, words, wrongFields } from "../../dist/computer-tool.js";
 import { holds } from "../../dist/computer/hold.js";
 import { browserWork } from "@vincemakes/kiso-web/dist/main/browser-work.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
 
-// the computer tool's files reach `plain` and `stakes` through the browser package's ./main, whose tabs.js imports Electron: a stand-in for
-// that one file, since nothing here opens a tab
-const tabsElectron = `data:text/javascript,${encodeURIComponent("export const BaseWindow = class {}, WebContentsView = class {}, session = {}, shell = {};")}`;
-registerHooks({ resolve: (name, context, next) => (name === "electron" && context.parentURL?.endsWith("/packages/browser/dist/tabs.js") ? { url: tabsElectron, shortCircuit: true } : next(name, context)) });
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
+
+// the computer tool's files reach `plain` and `stakes` through the browser package's ./main, which, with its tabs.js, imports Electron: a
+// stand-in for those two files, since nothing here opens a tab
+const tabsElectron = `data:text/javascript,${encodeURIComponent("export const app = { on() {} }, BaseWindow = class {}, WebContentsView = class {}, session = {}, shell = {};")}`;
+registerHooks({ resolve: (name, context, next) => (name === "electron" && /\/packages\/browser\/dist\/(tabs|main)\.js$/.test(context.parentURL ?? "") ? { url: tabsElectron, shortCircuit: true } : next(name, context)) });
 const { ADHOC_LINE, answerOf, ComputerUse, risk, said } = await import("../../dist/computer/use.js");
 
 /** a conversation in a folder of its own, its documents judged by the web host's own rule (BrowserWork.document) */

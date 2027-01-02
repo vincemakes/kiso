@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { createServer } from "node:net";
 import { after, before, test } from "node:test";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 const electron = "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;";
 registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: electron, shortCircuit: true } : next(name, context)) });

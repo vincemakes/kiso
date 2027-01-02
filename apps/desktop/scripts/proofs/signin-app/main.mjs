@@ -18,6 +18,10 @@ import { dialing } from "../../../../../packages/browser/dist/proxy.js";
 import { BrowserTabs } from "../../../../../packages/browser/dist/tabs.js";
 import { BrowserTools } from "../../../../../packages/browser/dist/tool.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
+import { setNames } from "../../../../../packages/browser/dist/names.js";
+import { KISO } from "../../../dist/browser/names.js";
+
+setNames(KISO);
 
 const { check, verdict } = checker("sign-in wait");
 process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));
@@ -96,7 +100,7 @@ async function proof() {
 		else if (m.type === "cancel") pages.cancel(m.id);
 		else if (m.type === "commands") pages.commands(m.work, m.commands, m.full);
 		else pages.end(m.work);
-	});
+	}, KISO);
 	const token = "proof-token-0000";
 	const host = (hosted.host = await startFromEnv({ port: 0, token, browser: tools.for }));
 	/** the conversation's row, as the list and the phone read it */

@@ -12,11 +12,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
 
-// the computer tool's files reach `plain` and `stakes` through the browser package's ./main, whose tabs.js imports Electron: a stand-in for
-// that one file, since nothing here opens a tab
-const tabsElectron = `data:text/javascript,${encodeURIComponent("export const BaseWindow = class {}, WebContentsView = class {}, session = {}, shell = {};")}`;
-registerHooks({ resolve: (name, context, next) => (name === "electron" && context.parentURL?.endsWith("/packages/browser/dist/tabs.js") ? { url: tabsElectron, shortCircuit: true } : next(name, context)) });
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
+
+// the computer tool's files reach `plain` and `stakes` through the browser package's ./main, which, with its tabs.js, imports Electron: a
+// stand-in for those two files, since nothing here opens a tab
+const tabsElectron = `data:text/javascript,${encodeURIComponent("export const app = { on() {} }, BaseWindow = class {}, WebContentsView = class {}, session = {}, shell = {};")}`;
+registerHooks({ resolve: (name, context, next) => (name === "electron" && /\/packages\/browser\/dist\/(tabs|main)\.js$/.test(context.parentURL ?? "") ? { url: tabsElectron, shortCircuit: true } : next(name, context)) });
 const helper = fileURLToPath(new URL("../../helper/src", import.meta.url));
 
 test("Kiso Computer Use asks macOS for a permission in one place only: the guide's asks, once a permission, while it is off (ADR-0071)", async () => {

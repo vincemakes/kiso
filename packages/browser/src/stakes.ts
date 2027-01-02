@@ -1,6 +1,7 @@
 import { accessibleName, FIRST_BOX, mouseAt, mouseBack, on, targetName } from "./acts.js";
 import { apart } from "./script.js";
 import { secretField } from "./redact.js";
+import { paneName, productName } from "./names.js";
 import { handOver, name } from "./live.js";
 import { allowedHere, onOutside, siteOf } from "./outside.js";
 import type { Act, BrowserCall, BrowserReply, Step } from "./steps.js";
@@ -110,7 +111,7 @@ export function stakes(step: { readonly act: Act; readonly key?: string; readonl
 	const typing = step.act === "type" || (press && !enter && /^(Space|.)$/u.test(key) && !/Control|Ctrl|Meta|Cmd/.test(mods));
 	if (press && !enter && !space && !typing) return {};
 	// what is in a frame has no entry in the outline (outline.ts), so it is never acted on; what cannot be read is asked
-	if (facts === null) return { ask: "Kiso could not read what it would act on" };
+	if (facts === null) return { ask: `${productName()} could not read what it would act on` };
 	if (typing && (step.act === "type" || facts.field) && SECRET.test(facts.filled)) return { never: "it is a password, one-time code or card field" };
 	// Space on what is not a field presses it
 	if (space && !facts.field) return stakes({ act: "click" }, facts, host);
@@ -205,7 +206,7 @@ export async function beforeAct(tab: ModelTab, call: Step & { readonly allowed: 
 	if (never !== undefined) {
 		// after the call ends (live.ts): a take while it runs would answer it as taken over
 		void handOver(tab);
-		return { text: `Page ${tab.id}: nothing was done to ${call.target}: ${never}, and that is the person's to do. The person has the page now. Ask them to do it in the Browser tab and to return control, then look again.`, error: "refused" };
+		return { text: `Page ${tab.id}: nothing was done to ${call.target}: ${never}, and that is the person's to do. The person has the page now. Ask them to do it in ${paneName()} and to return control, then look again.`, error: "refused" };
 	}
 	if (ask !== undefined && !call.allowed) return { text: `Nothing was done: ${ask}, and a step that cannot be taken back is asked about first. The page changed since it was judged, and nobody was asked for this one: look again.`, error: "refused" };
 	if (call.allowed && call.seal !== seal && (ask !== undefined || call.seal !== undefined)) return { text: "Nothing was done: what the person said yes to has changed since (the host, the page, the target, its name, its row or where its form goes). Look again: it is asked again.", error: "refused" };

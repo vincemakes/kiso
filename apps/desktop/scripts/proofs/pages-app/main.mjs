@@ -7,6 +7,10 @@ import { readSystem } from "../../../../../packages/browser/dist/owner.js";
 import { ModelPages } from "../../../../../packages/browser/dist/pages.js";
 import { BrowserTabs } from "../../../../../packages/browser/dist/tabs.js";
 import { checker, sleep, waitUntil } from "../../../../web/scripts/proofs/lib.mjs";
+import { setNames } from "../../../../../packages/browser/dist/names.js";
+import { KISO } from "../../../dist/browser/names.js";
+
+setNames(KISO);
 
 const { check, verdict } = checker("pages");
 process.on("unhandledRejection", (e) => (console.log(`FAIL the proof threw: ${e?.stack ?? e}`), app.exit(1)));

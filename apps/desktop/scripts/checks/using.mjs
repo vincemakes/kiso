@@ -2,6 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { askedOther, asksToUse, needsYes, yesFor } from "../../../../packages/browser/dist/using.js";
+import { setNames } from "../../../../packages/browser/dist/names.js";
+import { KISO } from "../../dist/browser/names.js";
+
+// the names the app sets (main.ts, host-process.ts), before anything says a sentence
+setNames(KISO);
 
 const url = new URL("http://localhost:4000/form");
 const system = (pids) => ({ listeners: new Map([[4000, new Set(pids)]]) });

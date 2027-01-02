@@ -1,6 +1,7 @@
 import type { WebContents } from "electron";
 import { brief, clickables, clickText, outlineOf, text, type AxNode, type DomSnapshot, type Target } from "./outline.js";
 import { name } from "./live.js";
+import { productName } from "./names.js";
 import { siteOf } from "./outside.js";
 import { cutTo, lined, oneLine, secretField } from "./redact.js";
 import { apart, cleanOf, docOf, inTime, loaded, pause } from "./script.js";
@@ -226,7 +227,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	if (call.act === "back" && (!history.canGoBack() || history.getEntryAtIndex?.(history.getActiveIndex() - 1)?.url === "about:blank")) return notActionable("There is no page before this one.");
 	if (call.key !== undefined && CLIPBOARD.test(call.key)) return notActionable(`${call.key} uses the clipboard, and the clipboard is the person's: use \`type\` to put text in a field.`);
 	const key = call.key === undefined ? undefined : keyOf(call.key);
-	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key Kiso knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
+	if (call.key !== undefined && key === null) return notActionable(`\`${call.key}\` is not a key ${productName()} knows: name one as Enter, Tab, Escape, ArrowDown, Shift+Tab, or one character.`);
 	const point = where ?? { x: tab.size.width / 2, y: 400 };
 	// an outside page's step is judged where it lands, once the target stands there (stakes.ts); a click once the mouse is there, which
 	// may show what was hidden (a card's "Add to cart"), and the point is read again: nothing comes between that and the press
