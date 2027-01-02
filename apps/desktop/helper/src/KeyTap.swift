@@ -16,7 +16,7 @@ enum KeyTap {
 	nonisolated(unsafe) static var send: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
 	nonisolated(unsafe) static var front: () -> pid_t = { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
 	/// A panel (Spotlight, a launcher) holds the keyboard, its app neither in front nor `besides`, whose menu tracks. A failed read is none.
-	static func elsewhere(besides: pid_t = 0) -> Bool {
+	nonisolated(unsafe) static var elsewhere: (_ besides: pid_t) -> Bool = { besides in
 		var p: pid_t = 0
 		return AX.element(AX.get(AX.timed(AXUIElementCreateSystemWide()), kAXFocusedApplicationAttribute).0).map { AXUIElementGetPid($0, &p) == .success && p != front() && p != besides } ?? false
 	}
@@ -74,7 +74,7 @@ enum KeyTap {
 		CFMachPortInvalidate(p)   // its source leaves the run loop with it
 	}
 	/// Seconds since the person's last input of `type` that may have reached the app: a key the tap took went to the app in front.
-	static func last(_ type: CGEventType) -> Double {
+	nonisolated(unsafe) static var last: (CGEventType) -> Double = { type in   // a check sets it
 		let hid = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: type)
 		lock.lock(); let t = taken, p = passed; lock.unlock()
 		return type == .keyDown ? keyed(hid: hid, now: Date(), taken: t, passed: p) : hid

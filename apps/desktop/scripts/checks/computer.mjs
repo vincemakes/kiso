@@ -1161,7 +1161,7 @@ for _ in 0..<300 { pool.signal() }
 blocked.wait()
 let w0 = Date()
 expect(AX.reads(0.5, { Date().timeIntervalSince(w0) > 0.05 }) && AX.reads(0.5, { Date().timeIntervalSince(w0) > 0.35 }) && !AX.reads(0.5, { false }), "a menu's window 50 or 300 ms after it read is waited for; none in 0.5 s is none")
-_ = KeyTap.elsewhere()   // run, not judged: whether a panel holds the keyboard is the person's
+_ = KeyTap.elsewhere(0)   // run, not judged: whether a panel holds the keyboard is the person's
 expect(KeyTap.last(.keyDown) >= 0 && !ContextMenu.acted(since: Date().addingTimeInterval(1)), "the clock acted() reads by default")
 let quit = Date()
 ContextMenu.cancelAll(wait: 1)
@@ -1308,12 +1308,12 @@ exit(failed == 0 ? 0 : 1)
 	const menus = readFileSync(join(helper, "Menu.swift"), "utf8"), acts = readFileSync(join(helper, "Act.swift"), "utf8");
 	assert.match(menus, /if let no = ready\(pid\) \{ return no \}\n\t\tdefer \{ KeyTap\.off\(pid\) \}\n\t\tlet ask = asked\(pid, conversation: conversation, control: from\)\n\t\tlet o = observe/, "the one call: the shared guard, the tap down by its owner, then registered");
 	assert.match(menus, /if Keys\.secureInput\(\) \{ return Act\.fail\("REFUSED", \["why": "secure_input", "result": "not_sent", "message": "A password field is focused somewhere on this Mac, so macOS drops typed keys\."\]\) \}/, "secure input refused with the reason and words Keys.press already gives (review 7)");
-	assert.match(menus, /if Point\.personActive\(\) \|\| KeyTap\.elsewhere\(\) \|\| !windows\(pid, others: true\)\.isEmpty \|\| \(AX\.front\(pid\) \|\| !KeyTap\.on\(pid\)\) && Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}/, "0.5 s of quiet; a panel holding the keyboard refused before the tap; with the app in front or no tap, 2 s of quiet (review 7)");
+	assert.match(menus, /if Point\.personActive\(\) \|\| KeyTap\.elsewhere\(0\) \|\| !windows\(pid, others: true\)\.isEmpty \|\| \(AX\.front\(pid\) \|\| !KeyTap\.on\(pid\)\) && Point\.personActive\(quiet: 2\) \{ return Act\.fail\("REFUSED", \["why": "person_active", "result": "not_sent"\]\) \}/, "0.5 s of quiet; a panel holding the keyboard refused before the tap; with the app in front or no tap, 2 s of quiet (review 7)");
 	assert.match(menus, /DispatchQueue\.global\(\)\.async \{ for \(p, a\) in held \{ close\(p, a\) \}; done\.signal\(\) \}\n\t\t_ = done\.wait\(timeout: \.now\(\) \+ wait\)/, "quitting and SIGTERM wait for the closes they started, a second at most");
 	// the mini, 2027-01-01 (row 8): a menu of ours opened behind closed the person's menu in the app in front, every time. Every opening
 	// (a select, a pop-up or menu button, a right click) asks ready first; a menu window of any process but the app's and ours refuses it
 	assert.match(menus, /let counts = \{ \(o: Int32\?\) in others \? o != pid && o != getpid\(\) : o == pid \}/, "others: every process but the app and the helper");
-	assert.match(menus, /static func ready\(_ pid: pid_t\)[^\n]*\n(\t\t[^\n]*\n){2}\t\tif Point\.personActive\(\) \|\| KeyTap\.elsewhere\(\) \|\| !windows\(pid, others: true\)\.isEmpty \|\|[^\n]*"why": "person_active"/, "another app's menu standing: refused as the person's work, with no new words");
+	assert.match(menus, /static func ready\(_ pid: pid_t\)[^\n]*\n(\t\t[^\n]*\n){2}\t\tif Point\.personActive\(\) \|\| KeyTap\.elsewhere\(0\) \|\| !windows\(pid, others: true\)\.isEmpty \|\|[^\n]*"why": "person_active"/, "another app's menu standing: refused as the person's work, with no new words");
 	for (const opening of [/static func opening\([^\n]*\n\t\tif let no = ready\(pid\) \{ return no \}/, /static func select\([^\n]*\n\t\tif let no = ready\(pid\) \{ return no \}/]) assert.match(menus, opening, "each opening asks ready first");
 	assert.match(point, /button == \.right \? ContextMenu\.opening\(/, "the right click goes through opening");
 	// the lab, 2027-01-01 (step 11): the right click by events, no key borrowed, the item pressed as soon as it is read, the menu standing
@@ -1342,7 +1342,7 @@ exit(failed == 0 ? 0 : 1)
 	assert.match(menus, /let ask = fresh\(page, control: held\?\.element\)/, "and a watch's");
 	assert.match(menus, /\/\/ a menu reads up to 19 ms before its window is on screen[^\n]*\n\t\tif !AX\.reads\(0\.5, \{ standsOpen\(pid, before: ask\.before\) \}\) \{ watch\(pid, ask, within: 2, unread: true\) \}\n\t\tlet all = items\(menu\)/, "settle waits for a read menu's window before any close or press, and leaves the late watch on where none came (the mini, f1063597)");
 	assert.match(menus, /let menu = mine && \(read != nil \|\| standsOpen\(pid, before: ask\.before\)\) \? find\(pid\) \?\? read \?\? ask\.control\.flatMap\(shown\(by:\)\) : nil\n\t\tif let menu \{ _ = AXUIElementPerformAction\(menu, kAXCancelAction as CFString\) \}\n\t\tguard standsOpen/, "close cancels the menu read, window or not, before it asks whether one stands");
-	assert.match(menus, /let tapped = !theirs\(pid, ask\) && !Keys\.secureInput\(\) && !KeyTap\.elsewhere\(besides: pid\) && !AX\.front\(pid\) && KeyTap\.on\(pid\)[^\n]*\n\t\t\tdefer \{ if tapped \{ KeyTap\.off\(pid\) \} \}\n\t\t\tguard close\(pid, ask\), !left else \{ return \}/, "a watch closing a menu of ours holds the key tap as an opening does, once it is found ours; none, it closes as before (the mini: 4 letters into a late menu)");
+	assert.match(menus, /let tapped = !theirs\(pid, ask\) && !Keys\.secureInput\(\) && !KeyTap\.elsewhere\(pid\) && !AX\.front\(pid\) && KeyTap\.on\(pid\)[^\n]*\n\t\t\tdefer \{ if tapped \{ KeyTap\.off\(pid\) \} \}\n\t\t\tguard close\(pid, ask\), !left else \{ return \}/, "a watch closing a menu of ours holds the key tap as an opening does, once it is found ours; none, it closes as before (the mini: 4 letters into a late menu)");
 	assert.match(menus, /let menu = mine && \(read != nil \|\| standsOpen\(pid, before: ask\.before\)\) \? find\(pid\)/, "without a window, only the menu the opening read is cancelled: a page's own role=menu is left (review 8)");
 	assert.match(readFileSync(join(helper, "main.swift"), "utf8"), /DispatchSource\.makeSignalSource\(signal: s, queue: \.global\(\)\)/, "a SIGTERM's wait for closes holds no main loop: the tap's callback goes on (review 8)");
 	assert.match(readFileSync(join(helper, "KeyTap.swift"), "utf8"), /AX\.get\(AX\.timed\(AXUIElementCreateSystemWide\(\)\), kAXFocusedApplicationAttribute\)/, "the panel question has our timeout (review 8)");
