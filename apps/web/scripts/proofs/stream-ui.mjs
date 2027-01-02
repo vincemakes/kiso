@@ -153,5 +153,11 @@ check(room0 >= 20, `the first message has ${room0} px above it at the top of the
 const bar = await app.evaluate("(() => { const m = (e) => Math.round(e.getBoundingClientRect().left + e.getBoundingClientRect().width / 2); return getComputedStyle(document.querySelector('.scroll')).scrollbarWidth + ' ' + (m(document.querySelector('.col')) - m(document.querySelector('.comp'))); })()");
 check(bar === "thin 0", `the stream has a scroll bar (${bar.split(" ")[0]}) and its column stays centered over the composer (off by ${bar.split(" ")[1]} px)`);
 await app.shot("7-narration-table");
+// the same, in a page's first second with no touch at all (a conversation opened just after the page loaded): still the page's move.
+// A script on the new document opens the Work and does it the moment its turns are drawn, so the page is under a second old
+await app.cdp("Page.enable", {}), await app.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `let opened = false; new MutationObserver((_, mo) => { const row = document.querySelector('.item[data-work=ui]'); if (!opened && row) (opened = true), row.click(); const el = document.querySelector('.scroll'), col = el?.querySelector('.col'); if (!col?.querySelector('[data-turn]')) return; mo.disconnect(); const t = Object.assign(document.createElement('div'), { id: 'clamp' }); t.style.height = '300px'; col.insertBefore(t, col.querySelector(':scope > [aria-hidden=true]')); requestAnimationFrame(() => requestAnimationFrame(() => { t.style.height = '0'; void el.scrollTop; t.style.height = '600px'; el.dispatchEvent(new Event('scroll')); window.__fresh = Math.round(performance.now()); })); }).observe(document, { subtree: true, childList: true })` });
+await app.evaluate("location.reload(), true"), await waitUntil(() => app.evaluate("window.__fresh !== undefined").catch(() => false), 10_000, 20), await sleep(400);
+const fresh = await sc(`return [window.__fresh, ${pills}, Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)].join()`);
+check(/^\d+,0,0$/.test(fresh) && Number(fresh.split(",")[0]) < 1000, `the same in the page's first second, untouched: it stays at the end, no pill (ms into the page, pill, px below: ${fresh})`);
 await app.close();
 verdict();

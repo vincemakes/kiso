@@ -187,7 +187,7 @@ export function WorkView({ session, auto, home, focusDecision, onFocused, lead }
 		land();
 		mine.frame = requestAnimationFrame(() => (mine.frame = requestAnimationFrame(() => (land(), endJump()))));
 	};
-	const touched = useRef(0);
+	const touched = useRef(-Infinity); // never touched yet: 0 would be the page's own start, a touch in its first second
 	const felt = (): void => ((touched.current = performance.now()), endJump());
 	useLayoutEffect(() => endJump, []);
 	// shown again where the person was reading, not at the end (before the first paint)
