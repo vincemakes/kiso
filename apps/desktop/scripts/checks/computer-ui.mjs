@@ -29,8 +29,18 @@ Thread.detachNewThread {
 expect(Seam.overlay == nil, "until install, the overlay call is unknown")
 Overlay.install()
 let o = Overlay.shared
-nonisolated(unsafe) var cancelled = 0
-Seam.cancel = { _ in cancelled += 1 }
+// a take over cancels what is in flight off the caller's thread, so each page's count is waited for up to 5 s, never read at a
+// fixed moment: a late cancel of another page, from an earlier take, cannot make up one that is missing (main, 2027-01-02)
+nonisolated(unsafe) var cancelled: [Int: Int] = [:]
+let cancelLock = NSLock()
+let countCancel: (Int) -> Void = { p in cancelLock.lock(); cancelled[p, default: 0] += 1; cancelLock.unlock() }
+Seam.cancel = countCancel
+func cancels(_ want: [Int: Int]) -> Bool {
+	func now() -> [Int: Int] { cancelLock.lock(); defer { cancelLock.unlock() }; return want.mapValues { _ in 0 }.merging(cancelled.filter { want[$0.key] != nil }) { $1 } }
+	let until = Date().addingTimeInterval(5)
+	while now().contains(where: { $0.value < want[$0.key]! }) && Date() < until { Thread.sleep(forTimeInterval: 0.005) }
+	return now() == want
+}
 func at(_ p: Int) -> String { "\(Seam.blocked(p) ?? "acts") \(o.marked(page: p) ? "marked" : "unmarked")" }
 expect(at(1) == "NO_WINDOW unmarked", "a page the overlay does not mark is refused: no edge, no bar, no Take over")
 // pid 1 has no app, so Show activates nothing on this machine
@@ -40,8 +50,8 @@ Seam.droppedAll("w")
 expect(at(1) == "LOOK_FIRST unmarked", "the run settles: its marks go, and an action without a look is refused")
 Seam.looked(1) { false }
 expect(at(1) == "acts marked", "turn 2 looks: the marks are back before it acts")
-o.set(1, .human); Thread.sleep(forTimeInterval: 0.2)
-expect(at(1) == "TAKEN_OVER marked" && cancelled == 1, "taken over: refused at once, and what is in flight cancelled")
+o.set(1, .human)
+expect(at(1) == "TAKEN_OVER marked" && cancels([1: 1]), "taken over: refused at once, and what is in flight cancelled")
 Seam.droppedAll("w")
 expect(at(1) == "TAKEN_OVER marked", "the run settles: the person's page keeps its holder and its bar")
 Seam.looked(1) { false }
@@ -72,6 +82,7 @@ expect(Seam.overlay?(["page": 4, "conversation": "x", "show": true])["error"] as
 expect(Seam.overlay?(["conversation": "w"])["error"] as? String == "BAD_REQUEST", "no page, no answer")
 // a look that arrived before the run's stop and ends after it (5846a5e5 put the marks back up, with no run going); its gate is the
 // helper's own, registered on arrival as an action's is
+_ = cancels([7: 1])   // page 7's take counted before the helper below sets its own cancel, as a late one would be lost there
 let h = Helper(kiso: "", own: "")
 Seam.held(6, 1, 106, "w")
 let early = h.arrive(["call": "look", "conversation": "w", "page": 6])
@@ -90,14 +101,13 @@ expect(at(5) == "NO_WINDOW unmarked", "a page with no window number gets no mark
 // page, all are; the bar's press is each page's; one edge and one bar for the window, the lowest marked page's
 var bar: [String] = []
 Seam.push = { l in bar.append("\(l["page"] as? Int ?? -1) \(l["press"] as? String ?? "")") }
-cancelled = 0
-Seam.cancel = { _ in cancelled += 1 }   // the helper made above set its own
-Seam.held(10, 1, 110, "w"); o.set(10, .human); Seam.held(11, 1, 110, "x"); Thread.sleep(forTimeInterval: 0.2)
+Seam.cancel = countCancel   // the helper made above set its own
+Seam.held(10, 1, 110, "w"); o.set(10, .human); Seam.held(11, 1, 110, "x")
 expect(at(11) == "TAKEN_OVER marked", "a new page of a window the person has taken is theirs, whatever conversation opened it")
 Seam.held(12, 1, 120, "w")
 expect(at(12) == "acts marked", "another window of the same app is not")
-o.set(11, .human); Thread.sleep(forTimeInterval: 0.2)
-expect(cancelled == 3, "taken over: what is in flight on every page of the window is cancelled")
+o.set(11, .human)
+expect(cancels([10: 2, 11: 1]), "taken over: what is in flight on every page of the window is cancelled")
 o.pressed(11, "give")
 expect(at(10) == "LOOK_FIRST marked" && at(11) == "LOOK_FIRST marked" && at(12) == "acts marked", "given back on one page: every page of the window, each looked at first")
 expect(bar.sorted() == ["10 give", "11 give"], "the press is told for each page of the window")
@@ -161,11 +171,11 @@ Overlay.bundleOf = realBundle
 // the page; the bar stands aside only while that window is on screen here (not minimised, hidden or on another Space)
 nonisolated(unsafe) var pushed: [String] = []
 Seam.push = { l in pushed.append("\(l["event"] ?? "")/\(l["press"] ?? "")") }
-Seam.held(7, 1, 107, "w"); Seam.cancel = { _ in cancelled += 1 }; let was = cancelled
+Seam.held(7, 1, 107, "w"); Seam.cancel = countCancel
 expect(Seam.overlay?(["page": 7, "conversation": "x", "press": "take"])["error"] as? String == "NOT_ALLOWED" && at(7) == "acts marked" && pushed.isEmpty, "the strip's keys: only the conversation that holds the page")
 expect(Seam.overlay?(["page": 7, "conversation": "w", "press": "drop"])["error"] as? String == "BAD_REQUEST", "the strip has three keys and no other")
-_ = Seam.overlay?(["page": 7, "conversation": "w", "press": "take"]); Thread.sleep(forTimeInterval: 0.2)
-expect(at(7) == "TAKEN_OVER marked" && cancelled == was + 1 && pushed == ["bar/take"], "Take over in the strip: refused at once, in flight cancelled, told to main as the bar's")
+_ = Seam.overlay?(["page": 7, "conversation": "w", "press": "take"])
+expect(at(7) == "TAKEN_OVER marked" && cancels([7: 2]) && pushed == ["bar/take"], "Take over in the strip: refused at once, in flight cancelled, told to main as the bar's")
 _ = Seam.overlay?(["page": 7, "conversation": "w", "press": "give"]); _ = Seam.overlay?(["page": 7, "conversation": "w", "press": "stop"])
 expect(at(7) == "LOOK_FIRST marked" && pushed == ["bar/take", "bar/give", "bar/stop"], "Return control and Stop in the strip: as the bar's")
 let kiso: [[String: Any]] = [[kCGWindowNumber as String: 900]]
