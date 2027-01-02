@@ -419,22 +419,30 @@ or multi select.
 ## Web search — off unless you turn it on
 
 One tool, `web_search`, backed by DeepSeek's Search API. It loads only when
-the user config names it and the variable it names is set:
+the user config names it and its key is there. With no variable named, the
+key is the one stored for DeepSeek (`kiso login deepseek`, or a DeepSeek
+model added in the app); with one named, that variable alone. Neither
+falls back to the other, and the chat's own model never chooses the key:
 
 ```json
+"webSearch": { "provider": "deepseek" }
 "webSearch": { "provider": "deepseek", "apiKeyEnv": "DEEPSEEK_API_KEY" }
 ```
 
 The opening says `web search: DeepSeek`, or
-`web search: DEEPSEEK_API_KEY is not set — not loaded`. A project config
-may not set it. The key is a DeepSeek platform key with a balance, and its
+`web search: DEEPSEEK_API_KEY is not set — not loaded`, or with no
+variable named and no stored key
+`` web search: no DeepSeek key — run `kiso login deepseek` — not loaded ``.
+An app opened from the Dock has no shell variables, so there the stored
+key is the one that works. A project config may not set it. The key is a DeepSeek platform key with a balance, and its
 variable is kept from every shell command. Turning it on is the consent: a
 search does not ask, in any mode; a deny from another extension still wins.
 DeepSeek learns the query, the account, the time and the machine's public
 address, and a query can carry project context.
 
-When on, every request carries the tool's definition (622 bytes on an
-openai-compat request). One host is reached, no redirect is followed, 15 s,
+When on, every request carries the tool's definition (668 bytes on an
+openai-compat request). A result is kept only when its address is `http`
+or `https`, has no name or password in it and fits in 500 characters whole. One host is reached, no redirect is followed, 15 s,
 a 256 KB read cap, an 8 KB result cap, and a query that looks like it
 carries a secret is refused before it is sent. The terminal, the web page
 and the desktop app read the same entry by the same rule (`webSearchFrom`):
