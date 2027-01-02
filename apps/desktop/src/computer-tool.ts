@@ -56,7 +56,8 @@ export type ComputerCall = { readonly op: "judge" | "run"; readonly input: Reado
 export type FromComputer =
 	| { readonly type: "computer"; readonly id: number; readonly work: string; readonly call: ComputerCall }
 	/** what the conversation asked and was not yet sent is not sent; or the conversation is over */
-	| { readonly type: "computer-stop" | "computer-end"; readonly work: string };
+	| { readonly type: "computer-stop"; readonly work: string }
+	| { readonly type: "computer-end"; readonly work: string };
 
 const PAGE = ["page", "snapshot", "target"];
 /** Each action's own fields: those it needs, and those it may be given. A place for E3's clicks at a point and drags is a row here. */

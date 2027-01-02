@@ -14,7 +14,8 @@ export interface BrowserWork {
 /** What the browser tool uses of the agent's extension and tool types (packages/core, and the runtime's `pictures`). */
 export interface ToolContext {
 	readonly signal: { readonly aborted: boolean; addEventListener(type: "abort", heard: () => void): void };
-	readonly callId?: string;
+	/** required: the person's yes is kept by it, from the approval to the run */
+	readonly callId: string;
 }
 export type ToolResult = { readonly content: string; readonly isError: boolean; readonly errorKind?: "precondition"; readonly pictures?: readonly { readonly bytes: Uint8Array }[] };
 export interface Extension {

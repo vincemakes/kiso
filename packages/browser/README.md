@@ -19,7 +19,7 @@ Electron types that `apps/desktop` installs, by that app's `build`; the root bui
 
 ## For hosts
 
-Three things the package cannot do for its host. A host that ships without them loses protections the package seems to give.
+Four things the package cannot do for its host. A host that ships without them loses protections the package seems to give.
 
 **Call `openBrowser` before the host loads any page or makes any request through Chromium** (a page, `net`, `session.fetch`). It is
 what installs the refusal of client certificates. Until it runs nothing refuses one, and Electron sends the first certificate of the
@@ -27,13 +27,21 @@ person's keychain to any server that asks for one: it names the person and may s
 before its own page loads.
 
 **Keep the tool's asks, through the host's own approval chain.** The tool's approval answers `ask` for what the person must allow: a
-new outside site, in every mode, Full access too; and, in every mode but Full access, a port a conversation did not start, a script,
-and an action on a page the person allowed only to be looked at. The host's chain decides what that answer becomes. A chain whose own rule says `allow` for the tool (a
+new outside site, and a step on an outside site that cannot be taken back (a Delete, a Send, a form), in every mode, Full access too;
+and, in every mode but Full access, a port a conversation did not start, a script, and an action on a page the person allowed only to
+be looked at. In `plan` it answers `allow` without judging: main still refuses an unasked site or step, but a plain click or typing
+runs, so the host's own chain must refuse the tool in `plan` (Kiso's does). The host's chain decides what that answer becomes. A chain whose own rule says `allow` for the tool (a
 "full access" tier, say) outranks that `ask` and opens the site with no question; Kiso's Full access tier abstains for `browser` alone
 (`apps/cli/src/mode.ts`) for this reason. A card that answers for the person defeats it the same way. Before a host ships, it must
 pass, through its own chain and its own card, the approval-chain cases of `apps/desktop/scripts/checks/tool.mjs`: above all "an
 outside site through the whole chain and main's own judge: asked in Full access as in Default, once; a refusal and plan open nothing"
-and "another port asks the person, and only their yes reaches main as one".
+and "another port asks the person, and only their yes reaches main as one"; in the first, the click on an outside page that is asked in
+Full access as in Default.
+
+**Pass every message of the tool to `hear(pages, message, reply)`** (from `./main`), not only the calls: they also carry a Stop, a command that
+ended or the conversation leaving Full access, and the conversation's end. Without them a finished conversation keeps its sign-ins,
+allowed sites and pages, its ports stay open after Full access, and a stopped step may still run. When the agent host's process dies,
+call `pages.endAll()`; at quit, `pages.stop()`. Kiso does all three (`apps/desktop/src/main.ts`).
 
 **Give the tabs every port of the host's own servers** (`ownPorts`). They are refused under every name, in every partition. An empty
 set leaves the host's own server open to the model's tabs, though what the agent host itself listens on is still refused (`hostPid`).

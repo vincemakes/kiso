@@ -15,7 +15,7 @@ import { KISO } from "../../dist/browser/names.js";
 setNames(KISO);
 
 // main's half, for the whole chain below: Electron is not loaded in a check, and pages.js reads only names of it
-registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;", shortCircuit: true } : next(name, context)) });
+registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0, app = { on() {} };", shortCircuit: true } : next(name, context)) });
 const { ModelPages } = await import("../../../../packages/browser/dist/pages.js");
 
 function made(tier = "default", replies = {}) {
@@ -418,24 +418,21 @@ test("a call the person refused leaves no yes for the next one, even when the ho
 });
 
 test("main hears every message of the tool through one door: a call and its reply, a stop, commands and Full access, a conversation's end (fresh read S2)", async () => {
-	const tabs = { sites: () => new Set(), endSites: () => undefined, grant: () => undefined, close: () => undefined, modelTabs: () => [], openModel: async () => ({ error: "a stand-in" }) };
-	const pages = new ModelPages(tabs, () => new Set(), () => undefined, async () => null);
+	const { hear } = await import("../../../../packages/browser/dist/main.js");
 	const heard = [];
-	pages.answer = async (...args) => (heard.push(["answer", ...args]), { text: "done" });
-	pages.cancel = (id) => heard.push(["cancel", id]);
-	pages.commands = (...args) => heard.push(["commands", ...args]);
-	pages.end = (id) => heard.push(["end", id]);
-	try {
-		const replies = [];
-		const call = { op: "look", page: "t1", allowed: false, picture: false };
-		pages.hear({ type: "browser", id: 4, work: "w", call, commands: [{ pid: 7 }], full: true }, (r) => replies.push(r));
-		pages.hear({ type: "cancel", work: "w", id: 4 }, () => assert.fail("a stop has no reply"));
-		pages.hear({ type: "commands", work: "w", commands: [], full: false }, () => assert.fail("no reply"));
-		pages.hear({ type: "work-ended", work: "w" }, () => assert.fail("no reply"));
-		await settled();
-		assert.deepEqual(heard, [["answer", "w", call, [{ pid: 7 }], true, 4], ["cancel", 4], ["commands", "w", [], false], ["end", "w"]]);
-		assert.deepEqual(replies, [{ text: "done" }]);
-	} finally {
-		pages.stop();
-	}
+	const pages = {
+		answer: async (...args) => (heard.push(["answer", ...args]), { text: "done" }),
+		cancel: (id) => heard.push(["cancel", id]),
+		commands: (...args) => heard.push(["commands", ...args]),
+		end: (id) => heard.push(["end", id]),
+	};
+	const replies = [];
+	const call = { op: "look", page: "t1", allowed: false, picture: false };
+	hear(pages, { type: "browser", id: 4, work: "w", call, commands: [{ pid: 7 }], full: true }, (r) => replies.push(r));
+	hear(pages, { type: "cancel", work: "w", id: 4 }, () => assert.fail("a stop has no reply"));
+	hear(pages, { type: "commands", work: "w", commands: [], full: false }, () => assert.fail("no reply"));
+	hear(pages, { type: "work-ended", work: "w" }, () => assert.fail("no reply"));
+	await settled();
+	assert.deepEqual(heard, [["answer", "w", call, [{ pid: 7 }], true, 4], ["cancel", 4], ["commands", "w", [], false], ["end", "w"]]);
+	assert.deepEqual(replies, [{ text: "done" }]);
 });

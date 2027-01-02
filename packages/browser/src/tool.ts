@@ -192,6 +192,8 @@ export class BrowserTools {
 					// the conversation may run the project's code already, so its own pages are opened without a question; any other port is the person's to allow
 					decide: async ({ name, input }, ctx) => {
 						if (name !== "browser") return { action: "abstain" };
+						// a yes is this call's alone: whatever a call with the same id left (a refused one) is gone before it is judged
+						toAsk.delete(ctx.callId ?? "");
 						const tier = work.tier();
 						input = (await withPage(input as Partial<Input>, ctx.callId)) as typeof input;
 						const { action, target, page, snapshot, key } = input as Partial<Input>;
