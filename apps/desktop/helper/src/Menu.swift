@@ -76,7 +76,8 @@ enum ContextMenu {
 		let counts = { (w: [String: Any]) in let o = w[kCGWindowOwnerPID as String] as? Int32; return others ? o != pid && o != getpid() && (front == nil || o == front) && w[kCGWindowAlpha as String] as? Double != 0 : o == pid }
 		return Set(list().filter { counts($0) && ($0[kCGWindowLayer as String] as? Int) == level }.compactMap { $0[kCGWindowNumber as String] as? Int })
 	}
-	static func personMenu(_ pid: pid_t) -> [String: Any]? { windows(pid, others: true, of: KeyTap.front()).isEmpty ? nil : Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) }
+	/// With the app itself in front, its own menu standing refuses (`own`; not on the menu path, whose own menus stand as it goes).
+	static func personMenu(_ pid: pid_t, own: Bool = true) -> [String: Any]? { let f = KeyTap.front(); return (f == pid ? own && standsOpen(pid) : !windows(pid, others: true, of: f).isEmpty) ? Act.fail("REFUSED", ["why": "person_active", "result": "not_sent"]) : nil }
 	nonisolated(unsafe) static var list = { CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] }   // these three: a check runs a watch with no app
 	nonisolated(unsafe) static var perform = { (e: AXUIElement, action: String) in AXUIElementPerformAction(e, action as CFString) }
 	/// A menu of the app stands open that did not stand before (`before`).
@@ -112,6 +113,8 @@ enum ContextMenu {
 	static func theirs(_ pid: pid_t, _ a: Ask) -> Bool {
 		theirs(wasFront: a.front, isFront: AX.front(pid), clicked: acted(since: a.since, [.leftMouseDown, .rightMouseDown]) && under(pid), typed: acted(since: a.since, [.keyDown]), asked: a.asked)
 	}
+	/// An opening's, in front with a key since: the person's may be open too, so only its control's menu is ours, never by Escape (M1).
+	static func keyed(_ pid: pid_t, _ a: Ask) -> Bool { a.asked && AX.front(pid) && acted(since: a.since, [.keyDown]) }
 	/// The topmost window under the pointer is this app's: a click there went to it.
 	static func under(_ pid: pid_t) -> Bool {
 		let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -231,13 +234,15 @@ enum ContextMenu {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
 			let menu = { find(pid) ?? ask.control.flatMap(shown) }
-			var panel = false   // a panel held the keyboard before the menu came: its reading then reads the menu's app (the last reading, M2a)
+			var panel = false, only = false, own: AXUIElement?   // a panel seen before the menu came, kept while the menu's app has the focus (M2a)
 			// the window and its menu in one wait: a notification after the window still counts (review 6). A window still unread at the
 			// end is left: a plain click's own effect may be that window (a panel, a page's pop-over), and Kiso closes only a menu it read.
-			guard AX.reads(within, { let up = gate?.sent != false && standsOpen(pid, before: ask.before); if !up { panel = KeyTap.elsewhere(0) }; return up && (unread || menu() != nil) }) else { return }
-			// after an opening, in front with a key since: the person's may be open too, so only its control's menu, never by Escape (M1)
-			let only = unread && ask.asked && AX.front(pid) && acted(since: ask.since, [.keyDown]), own = only ? ask.control.flatMap(shown) : nil
-			guard !only || own != nil, watching(pid, ask) else { return }
+			guard AX.reads(within, {
+				let up = gate?.sent != false && standsOpen(pid, before: ask.before)
+				if !up { if KeyTap.elsewhere(pid) { panel = true } else if !KeyTap.elsewhere(0) { panel = false } }
+				only = unread && keyed(pid, ask); own = only ? ask.control.flatMap(shown) : nil   // M1; a window not ours is waited past (D)
+				return up && (only ? own != nil : unread || menu() != nil)
+			}), watching(pid, ask) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
 			let tapped = !panel && !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
@@ -289,7 +294,7 @@ enum ContextMenu {
 		}
 		// perhaps theirs now, or they typed or clicked while it stood: nothing pressed, and never "nothing was chosen"
 		let touched = { theirs(pid, ask) || acted(since: ask.since) }, person = { Act.fail("UNCERTAIN", ["result": "uncertain", "why": "person_active", "menu_closed": $0, "menu_window": standsOpen(pid)]) }
-		if touched() { return person(close(pid, ask, read: menu)) }
+		if touched() { let only = from != nil && keyed(pid, ask); return person(close(pid, ask, read: only ? from.flatMap(shown) : menu, only: only)) }
 		guard let menu else {
 			// unseen by Accessibility: the window list witnesses it, and it is closed by an Escape to the app; never left open
 			let stood = standsOpen(pid), closed = close(pid, ask)
