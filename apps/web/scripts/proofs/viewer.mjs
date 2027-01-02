@@ -8,7 +8,7 @@ import { launch, scratch, checker } from "./lib.mjs";
 const { check, verdict } = checker("viewer");
 const data = scratch("viewer-data"), workspace = scratch("viewer-ws"), outside = scratch("viewer-out");
 mkdirSync(join(workspace, "site/css"), { recursive: true }), mkdirSync(join(workspace, "site/node_modules"), { recursive: true });
-for (const [f, text] of [["site/index.html", "<h1>Hi</h1>"], ["site/css/a.css", "h1{}"], ["site/.env", "KEY=1"], ["site/id_rsa", "k"], ["site/node_modules/x.js", "1"], ["site/clip.mp4", "0123456789"], ["site/clip.webm", "w"], ["notes.md", "# n"]]) writeFileSync(join(workspace, f), text);
+for (const [f, text] of [["site/index.html", "<h1>Hi</h1>"], ["site/css/a.css", "h1{}"], ["site/.env", "KEY=1"], ["site/id_rsa", "k"], ["site/node_modules/x.js", "1"], ["site/clip.mp4", "0123456789"], ["site/clip.webm", "w"], ["site/song.flac", "f"], ["notes.md", "# n"]]) writeFileSync(join(workspace, f), text);
 writeFileSync(join(outside, "secret.txt"), "s"), symlinkSync(outside, join(workspace, "site/out"));
 const host = await launch({ data, workspace, fauxScript: [], env: { KISO_WEB_PHONE_DEV: "1" } });
 const post = (path, body, headers = {}) => fetch(`${host.origin}${path}`, { method: "POST", headers: { origin: host.origin, ...headers }, body: JSON.stringify(body) });
@@ -30,6 +30,8 @@ const browser = await post("/desk/device-viewer", { path: "site/index.html" }, p
 const got = await post("/desk/device-viewer", { path: "site/index.html" }, phone), { ticket, name, kind } = await got.json();
 const webm = await (await post("/desk/device-viewer", { path: "site/clip.webm" }, phone)).json();
 check(webm.error === "iPhone cannot play a .webm file", `a video iPhone cannot play is refused in plain words (${webm.error})`);
+const flac = await (await post("/desk/device-viewer", { path: "site/song.flac" }, phone)).json();
+check(flac.kind === "audio", `a .flac opens in the viewer as a sound, which iPhone plays (${flac.kind ?? flac.error})`);
 const md = await post("/desk/device-viewer", { path: "notes.md" }, phone), out = await post("/desk/device-viewer", { path: join(outside, "secret.txt") }, phone);
 check(browser.status === 401 && got.status === 200 && ticket.length === 22 && name === "index.html" && kind === "page" && md.status === 400 && out.status >= 400, `a ticket only for a phone's session, for a page, a PDF, a video or a sound inside the folder (browser ${browser.status}, phone ${got.status} ${kind}, .md ${md.status}, outside ${out.status})`);
 

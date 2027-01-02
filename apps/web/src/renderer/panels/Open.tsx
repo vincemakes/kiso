@@ -15,7 +15,7 @@ import { coloured } from "./tokens.js";
 import { inIphoneApp, openIphoneViewer } from "../state/in-app.js";
 
 const MARKDOWN = /\.(md|markdown)$/i;
-const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "pdf"], [/\.(mp4|webm|mov)$/i, "video"], [/\.(mp3|wav)$/i, "audio"]];
+const SERVED: readonly [RegExp, Mode][] = [[/\.html?$/i, "page"], [/\.pdf$/i, "pdf"], [/\.(mp4|webm|mov)$/i, "video"], [/\.(mp3|wav|flac)$/i, "audio"]];
 /** a document's own words are its Text; anything else's are its Code */
 const DOCUMENT = /\.(md|markdown|txt|csv|tsv|log)$/i;
 const LABEL: Readonly<Record<Mode, string>> = { rendered: t.modePreview, source: t.modeCode, changes: t.modeChanges, page: t.modePreview, image: "", pdf: "", video: "", audio: "" };
