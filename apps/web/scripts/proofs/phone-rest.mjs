@@ -26,8 +26,8 @@ const tap = (s) => q(`(document.querySelector(${JSON.stringify(s)}).click(), P.w
 
 await load(true);
 await tap("[data-act=phone-new]");
-const foot = await q(`(async () => { const r = []; for (const h of [844, 508]) { await P.keys(h); const c = document.querySelector("[data-kind=home] .comp").getBoundingClientRect(); r.push(Math.round(h - c.bottom) <= 16, document.querySelector("[data-kind=home] h1").getBoundingClientRect().bottom < c.top); } r.push([...document.querySelectorAll("[data-kind=home] .sline button")].map((b) => b.dataset.act).join("+")); await P.keys(844); return r.join(); })()`);
-check(foot === "true,true,true,true,folder+tier+model", `a new conversation: the box at the foot, on the keyboard when it is up, the question above it, the strip whole (${foot})`);
+const foot = await q(`(async () => { const r = []; for (const h of [844, 508]) { await P.keys(h); const c = document.querySelector("[data-kind=home] .comp").getBoundingClientRect(); r.push(Math.round(h - c.bottom) <= 16, document.querySelector("[data-kind=home] h1").getBoundingClientRect().bottom < c.top); } r.push([...document.querySelectorAll("[data-kind=home] .sline button")].map((b) => b.dataset.act).join("+"), document.querySelector("[data-kind=home] .sline [data-act=folder]").title); await P.keys(844); return r.join(); })()`);
+check(foot === "true,true,true,true,folder+tier+model,The folder this Work runs in", `a new conversation: the box at the foot, on the keyboard when it is up, the question above it, the strip whole, the folder's label with no key (${foot})`);
 await q("history.back(), P.wait(500)");
 
 await tap("[data-act=phone-settings]");
@@ -51,6 +51,8 @@ await sleep(2500), await q(`Date.now = ((now) => () => now() + 31_000)(Date.now)
 const down = await waitUntil(() => q(`P.seen("[data-kind=phone-down] [data-act=retry-now]")`), 4_000);
 const said = await q(`[document.querySelector("[data-kind=phone-down]").innerText.replace(/\\s+/g, " "), P.seen(".hlist"), P.seen("[data-act=phone-new]"), document.querySelector("[data-kind=computer] .dot").classList.contains("on")].join()`);
 check(down && /^Can't reach this computer Last answered \S+ ago \u00b7 (Trying again in \d+ s|Trying again\u2026) Retry now,false,false,false$/.test(said), `after 30 s the list's place says the computer does not answer, since when, the next try and Retry now; no rows, no box, the dot off (${said})`);
+const held = await q(`new Promise((r) => { let gone = false; const o = new MutationObserver(() => (gone ||= !document.querySelector("[data-kind=phone-down]"))); o.observe(document.body, { childList: true, subtree: true }); document.querySelector("[data-kind=phone-down] [data-act=retry-now]").click(); setTimeout(() => (o.disconnect(), r(!gone && P.seen("[data-kind=phone-down]"))), 1500); })`);
+check(held, "a try while it still does not answer keeps that screen, never the rows for a moment (a try between two of the reads above would find neither)");
 host = await launch({ data, workspace, fauxScript, env: { ...env, KISO_WEB_PORT: String(host.port), KISO_WEB_TOKEN: host.token } });
 await tap("[data-kind=phone-down] [data-act=retry-now]");
 const up = await waitUntil(() => q(`!P.seen("[data-kind=phone-down]") && P.seen(".hlist .item") && document.querySelector("[data-kind=computer] .dot").classList.contains("on")`), 6_000);

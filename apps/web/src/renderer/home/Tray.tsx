@@ -3,6 +3,7 @@ import type { EnvReply } from "../../shared/settings.js";
 import { t } from "../i18n/index.js";
 import { fetchRecent } from "../state/desk.js";
 import { askFolder } from "../state/folders.js";
+import { isPhone } from "../state/phone.js";
 import { I } from "../stream/Icons.js";
 import { Menu, Row } from "../stream/Menu.js";
 
@@ -21,7 +22,7 @@ export function Tray({ env, onOpen }: Props): ReactNode {
 	return (
 		<Menu
 			act="folder"
-			title={t.folderTip}
+			title={isPhone() ? t.folderTip : `${t.folderTip} (\u2318K)`}
 			view={recent.length}
 			onOpen={read}
 			label={

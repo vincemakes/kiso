@@ -284,7 +284,7 @@ export function Sidebar({ works, active, settings, onOpen, onNew, onNewIn, onSet
 		<aside className="side" data-kind="sidebar">
 			<div className="brand" data-kind="brand"><Logo size={22} /><span className="word">Kiso</span></div>{settings}
 			{phone && settings === null ? <PhoneTop linked={phone.session?.link().state.kind === "open"} onSettings={onSettings} /> : null}
-			{phone && settings === null && down !== null && down.text !== t.reconnecting ? <PhoneDown down={down} /> : null}
+			{phone && settings === null && down !== null && (down.text !== t.reconnecting || down.next === 0) ? <PhoneDown down={down} /> : null}
 			<div className="side-in" inert={settings !== null}>
 			<button className="newbtn" onClick={onNew} data-act="new">
 				<Plus />
