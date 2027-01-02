@@ -98,7 +98,7 @@ DeepSeek、Claude、GPT、Z.ai、ChatGPT 订阅，或你自己的网关。<br>�
 - **先问再动。** 四种审批模式；对准家目录、工作区根目录或它的 `.git` 的破坏性命令，在任何模式下都会被拒绝。[模式](docs/features.md#approval-modes)
 - **扩展就是普通文件。** 一个 `.mjs` 文件，不需要构建；内置 MCP、技能和子代理。[扩展](docs/extensions.md)
 - **Work 之间能互相联络**（kiso web 里）：找到另一个、给它写信，或者开一个新的。[会话](docs/web-sessions.md)
-- **小而可读。** 内核上限 2,200 行（现在 2,128 行），每个会话一份 JSONL 日志，59 份 ADR，每份都写明为什么。[设计](docs/architecture.md)
+- **小而可读。** 内核上限 2,200 行（现在 2,128 行），每个会话一份 JSONL 日志，60 份 ADR，每份都写明为什么。[设计](docs/architecture.md)
 - **每个小版本都实测。** 每个小版本（0.x.0）发版前，都和上一版在同一条路由上做配对测试。[测试](bench/README.md)
 
 会话里按 `?` 看按键，`/help` 看命令。`ctrl+v` 贴剪贴板里的图片（仅 macOS；其他系统请在消息里写上图片的路径）。全部说明见 [docs/cli.md](docs/cli.md)。
