@@ -28,7 +28,7 @@ enum Keys {
 		return (code, flags)
 	}
 
-	static func secureInput() -> Bool { IsSecureEventInputEnabled() }
+	nonisolated(unsafe) static var secureInput = { IsSecureEventInputEnabled() }   // a check sets it
 
 	/// What a key may change, read as text: the element's value, its selection, and the app's focused element.
 	static func state(_ e: AXUIElement, _ pid: pid_t) -> [String] {

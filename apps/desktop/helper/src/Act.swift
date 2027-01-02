@@ -98,7 +98,7 @@ enum Act {
 	/// `path` from the menu bar to an item ("File", "Save"). An item is pressed without opening its menus when AX lists them already;
 	/// a menu that is built only when opened is opened, and closed again after.
 	static func menu(_ pid: pid_t, window: AXUIElement, path: [String], gate: Gate, kiso: AXUIElement?, mine: Bool, conversation: String = "") -> [String: Any] {
-		if let no = kiso.map({ moves($0, mine: mine) }) ?? moves(front: AX.front(AX.app(pid)), mine: false, focused: false) { return no }
+		if let no = kiso.map({ moves($0, mine: mine) }) ?? moves(front: AX.front(AX.app(pid)), mine: false, focused: false) ?? ContextMenu.personMenu(pid, own: false) { return no }
 		ContextMenu.cancel(pid)   // a watch's menu first: once in `before`, it would be no one's
 		let ask = ContextMenu.asked(pid, conversation: conversation, before: ContextMenu.windows(pid))   // so that a stop, a take over or sleep closes what the path opens
 		var opened: [AXUIElement] = []
@@ -123,7 +123,7 @@ enum Act {
 		for (depth, title) in path.enumerated() {
 			var items = children(here)
 			if items.isEmpty, depth > 0 {
-				if away() { return other }
+				if let no = away() ? other : ContextMenu.personMenu(pid, own: false) { return no }   // asked again as it goes
 				guard gate.claim() else { return gate.sent ? fail("UNCERTAIN", ["result": "uncertain", "why": "cancelled_after_opening"]) : notSent }
 				_ = AXUIElementPerformAction(here, kAXPressAction as CFString)
 				opened.append(here)
@@ -136,7 +136,7 @@ enum Act {
 		}
 		let (enabled, _) = AX.get(here, kAXEnabledAttribute)
 		if (enabled as? Bool) == false { return fail("REFUSED", ["why": "menu_item_disabled"]) }
-		if away() { return other }
+		if let no = away() ? other : ContextMenu.personMenu(pid, own: false) { return no }
 		guard gate.claim() else { return gate.sent ? fail("UNCERTAIN", ["result": "uncertain", "why": "cancelled_after_opening"]) : notSent }
 		return sentAnswer(AXUIElementPerformAction(here, kAXPressAction as CFString), ["effect": "chosen", "route": "ax_menu"])
 	}

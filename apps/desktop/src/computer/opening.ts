@@ -62,6 +62,6 @@ export async function built<R>(look: (asked: boolean) => Promise<R>, roles: () =
 	if (web()) return first;
 	const where = await path();
 	if (typeof where !== "string" || !existsSync(join(where, "Contents/Frameworks/Electron Framework.framework"))) return first;
-	for (const until = clock() + 3_000; !web() && clock() < until && !halted(); ) (await sleep(200), await look(false));
+	for (const until = clock() + 3_000; !web() && clock() < until && !halted(); ) if ((await sleep(200), !halted())) await look(false);   // a stop in the sleep: no look
 	return halted() ? first : look(true);
 }

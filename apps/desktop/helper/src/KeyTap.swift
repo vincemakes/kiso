@@ -9,16 +9,18 @@ enum KeyTap {
 	nonisolated(unsafe) private static var generation = 0
 	private static let tag = "work.kiso.desktop.computer.tap"
 	nonisolated(unsafe) private static var ending = false   // set by its owner's off(): every key let by, and never shared again
+	nonisolated(unsafe) private static var aside = false   // after a chord that may open a panel: every key let by until the tap ends
 	nonisolated(unsafe) static var taken = Date.distantPast   // the last key it took: any key after it may have reached the app
 	nonisolated(unsafe) static var passed = Date.distantPast   // the last key it let by while it stood
 	nonisolated(unsafe) static var create: () -> CFMachPort? = { CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue), callback: callback, userInfo: nil) }
 	nonisolated(unsafe) static var enable: (CFMachPort, Bool) -> Void = { CGEvent.tapEnable(tap: $0, enable: $1) }   // these four: a check runs every one with no live tap
 	nonisolated(unsafe) static var send: (CGEvent, pid_t) -> Void = { $0.postToPid($1) }
 	nonisolated(unsafe) static var front: () -> pid_t = { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
-	/// A panel (Spotlight, a launcher) holds the keyboard, its app neither in front nor `besides`, whose menu tracks. A failed read is none.
-	static func elsewhere(besides: pid_t = 0) -> Bool {
+	/// A panel (Spotlight, a launcher) holds the keyboard, its app neither in front nor `besides`, whose menu tracks. A failed read is one.
+	nonisolated(unsafe) static var elsewhere: (_ besides: pid_t) -> Bool = { besides in
 		var p: pid_t = 0
-		return AX.element(AX.get(AX.timed(AXUIElementCreateSystemWide()), kAXFocusedApplicationAttribute).0).map { AXUIElementGetPid($0, &p) == .success && p != front() && p != besides } ?? false
+		let (e, r) = AX.get(AX.timed(AXUIElementCreateSystemWide()), kAXFocusedApplicationAttribute)
+		return AX.element(e).map { AXUIElementGetPid($0, &p) == .success && p != front() && p != besides } ?? (r != .success)
 	}
 	/// nil lets a key by (ours, a Cmd or Ctrl chord, a modifier or lock key, the menu's app or none in front, the end); else the front app, read each key.
 	static func route(own: Bool, flags: CGEventFlags, key: Int64, front: pid_t, behind: pid_t, ending: Bool) -> pid_t? {
@@ -28,15 +30,17 @@ enum KeyTap {
 		if type == .tapDisabledByTimeout { KeyTap.lock.lock(); let p = KeyTap.ending ? nil : KeyTap.port; KeyTap.lock.unlock(); if let p { KeyTap.enable(p, true) } }
 		guard type == .keyDown || type == .keyUp else { return Unmanaged.passUnretained(event) }
 		let own = event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
-		KeyTap.lock.lock(); let b = KeyTap.behind, e = KeyTap.ending; KeyTap.lock.unlock()
+		KeyTap.lock.lock(); let b = KeyTap.behind, e = KeyTap.ending || KeyTap.aside; KeyTap.lock.unlock()
 		guard let to = KeyTap.route(own: own, flags: event.flags, key: event.getIntegerValueField(.keyboardEventKeycode), front: KeyTap.front(), behind: b, ending: e), let copy = event.copy() else {
-			if type == .keyDown, !own { KeyTap.lock.lock(); KeyTap.passed = Date(); KeyTap.lock.unlock() }
+			if type == .keyDown, !own { KeyTap.lock.lock(); KeyTap.passed = Date(); if KeyTap.asides(event.flags, event.getIntegerValueField(.keyboardEventKeycode)) { KeyTap.aside = true }; KeyTap.lock.unlock() }
 			return Unmanaged.passUnretained(event)
 		}
 		KeyTap.send(copy, to)   // at once, inside the callback: the next key waits for it, so none overtakes another
 		KeyTap.lock.lock(); KeyTap.taken = Date(); KeyTap.lock.unlock()
 		return nil
 	}
+	/// A Cmd or Ctrl chord may open a panel (Cmd-Space) whose app is not in front; Cmd alone with C, V, X, Z, A or S edits in place (M2b).
+	static func asides(_ flags: CGEventFlags, _ key: Int64) -> Bool { !flags.isDisjoint(with: [.maskCommand, .maskControl]) && !(flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]) == .maskCommand && [8, 9, 7, 6, 0, 1].contains(key)) }
 	/// Up for an opening in `pid`, before its act, on the main run loop; false where another app's opening holds one or macOS refuses it.
 	/// Never shared: one on its way out, or this app's own (a watch's close), is replaced by one up first, with its own second (the lab, 2027-01-02).
 	static func on(_ pid: pid_t) -> Bool {
@@ -44,7 +48,7 @@ enum KeyTap {
 		lock.lock(); let held = port.map { _ in behind }, leaving = ending, old = port; lock.unlock()
 		guard held == nil || held == pid || leaving, let p = create() else { return false }
 		CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, p, 0), .commonModes)
-		lock.lock(); port = p; behind = pid; ending = false; generation += 1; let g = generation; lock.unlock()
+		lock.lock(); port = p; behind = pid; ending = false; aside = old != nil && aside; generation += 1; let g = generation; lock.unlock()
 		Thread.current.threadDictionary[tag] = g   // its off() comes on this thread: an opening's defer, a watch's block
 		enable(p, true)
 		if let old { Thread.detachNewThread { retire(old) } }   // it routes as the new one does until it is gone
@@ -74,7 +78,7 @@ enum KeyTap {
 		CFMachPortInvalidate(p)   // its source leaves the run loop with it
 	}
 	/// Seconds since the person's last input of `type` that may have reached the app: a key the tap took went to the app in front.
-	static func last(_ type: CGEventType) -> Double {
+	nonisolated(unsafe) static var last: (CGEventType) -> Double = { type in   // a check sets it
 		let hid = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: type)
 		lock.lock(); let t = taken, p = passed; lock.unlock()
 		return type == .keyDown ? keyed(hid: hid, now: Date(), taken: t, passed: p) : hid
