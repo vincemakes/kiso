@@ -12,7 +12,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { publishablePackages } from "./publishable-packages.mjs";
 
@@ -26,9 +26,13 @@ const arg = process.argv[2];
 if (arg === undefined) fail("usage: node scripts/pack-release.mjs <empty folder outside the repository>");
 const out = resolve(arg);
 if (existsSync(out) && readdirSync(out).length > 0) fail(`${out} is not empty`);
+const created = !existsSync(out);
 mkdirSync(out, { recursive: true });
 const rel = relative(realpathSync(ROOT), realpathSync(out));
-if (rel === "" || !rel.startsWith("..")) fail(`${out} is inside the repository`);
+if (rel === "" || !rel.startsWith("..")) {
+	if (created) rmdirSync(out);
+	fail(`${out} is inside the repository`);
+}
 const changes = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" });
 if (changes.trim() !== "") fail(`the tree has changes:\n${changes}`);
 
