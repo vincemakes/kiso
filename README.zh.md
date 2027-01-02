@@ -9,7 +9,7 @@
 开源的 agent，在你自己的电脑上干活，用你选的模型。<br>
 终端和浏览器里都能用，手机上也能接着管。
 
-<sub><b>v0.63.0</b> · Node ≥ 22 · macOS 和 Linux</sub>
+<sub><b>v0.64.0</b> · Node ≥ 22 · macOS 和 Linux</sub>
 
 [![npm](https://img.shields.io/npm/v/@vincemakes/kiso-code?label=npm&style=flat-square&color=4b5160)](https://www.npmjs.com/package/@vincemakes/kiso-code) [![CI](https://img.shields.io/github/actions/workflow/status/vincemakes/kiso/ci.yml?branch=main&label=CI&style=flat-square&color=4b5160)](https://github.com/vincemakes/kiso/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-MIT-4b5160?style=flat-square)](LICENSE)
 
