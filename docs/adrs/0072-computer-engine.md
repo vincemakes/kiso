@@ -194,13 +194,17 @@ while it closes (the lab: a late menu stood about 270 ms after its cancel, and 4
 the keyboard while the watch waited for the menu: once the menu tracks, the focused app reads as the menu's own, so the panel
 can no longer be seen then (the last reading, M2a). So the watch keeps its last answer while the menu's own app has the focus
 (the app takes the keyboard 100 to 150 ms before its window is listed): our own menu never reads as a panel, and with none the
-tap goes up for the close as before. A watch that never read the focus before the menu came counts a panel, and puts no tap up.
+tap goes up for the close as before. A plain click's watch that never read the focus before the menu came counts a panel, and
+puts no tap up; a watch after an opening starts from none, since the opening asked for a panel in its check. A watch whose menu
+comes while an act holds the app waits on, so that menu is still closed once the act gives it up. A key of the person's while the
+watch closes the menu may have chosen an item, so its items are then not kept as "read and closed, nothing chosen" (M4).
 - **A known limit: a chord just before a late menu's tap.** A chord sets keys aside only in a tap that stands, or one that
-  replaces it. A plain click has no tap until its late menu is found: a Cmd-Space the person presses in the moment before (about
-  0.2 s, before Spotlight has the keyboard) is not known to the tap that then goes up, and the letters they meant for Spotlight,
-  a Return with them, go to the app in front. Nothing is built for it: a test of the modifiers would set aside the Shift of a capital
-  letter too, and so ordinary typing. A key of the person's while the watch closes the menu may have chosen an item,
-so its items are then not kept as "read and closed, nothing chosen" (M4). After an opening that found no menu, a menu that comes
+  replaces it. A plain click has no tap until its late menu is found, and a watch after an opening none after the opening's own
+  has gone: a Cmd-Space the person presses in the moment before (about 0.2 s, before Spotlight has the keyboard) is not known to
+  the tap that then goes up, and the letters they meant for Spotlight, a Return with them, go to the app in front. Nothing is
+  built for it: a test of the modifiers would set aside the Shift of a capital letter too, and so ordinary typing.
+
+After an opening that found no menu, a menu that comes
 within 2 s with the app in front and a key of theirs since may be theirs (Space on a pop-up of theirs): only the menu the
 opening's control shows is closed, and never by Escape; after a right click, which has no control, nothing is (M1). The same
 holds in the opening's own first second, while it waits for its menu, for a pop-up or a menu button; if theirs is left then, a

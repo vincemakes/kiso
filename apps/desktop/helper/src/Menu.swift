@@ -151,7 +151,7 @@ enum ContextMenu {
 		guard mine else { return false }
 		return AX.reads(0.5) { !standsOpen(pid, before: ask.before) } || !only && escape(pid, before: ask.before)
 	}
-	static func drop(_ pid: pid_t, _ ask: Ask) { lock.lock(); if asks[pid]?.id == ask.id { asks[pid] = nil }; opened[pid] = nil; lock.unlock() }
+	static func drop(_ pid: pid_t, _ ask: Ask) { lock.lock(); if asks[pid]?.id == ask.id { asks[pid] = nil }; lock.unlock() }   // `opened` may be a waiting watch's
 	/// The app's menu closed, if we asked for it.
 	@discardableResult static func cancel(_ pid: pid_t) -> Bool {
 		lock.lock(); let ask = asks[pid]; lock.unlock()
@@ -236,15 +236,15 @@ enum ContextMenu {
 		DispatchQueue.global().async {
 			defer { unobserve(heard, pid, CFRunLoopGetMain()) }
 			let menu = { find(pid) ?? ask.control.flatMap(shown) }
-			var panel = true, only = false, own: AXUIElement?   // a panel seen before the menu came, kept while the menu's app has the focus; none asked, one (M2a)
+			var panel = !unread, only = false, own: AXUIElement?   // a panel seen before the menu came, kept while the menu's app has the focus; a plain click's, none asked yet, counts one; an opening asked in `ready` (M2a)
 			// the window and its menu in one wait: a notification after the window still counts (review 6). A window still unread at the
 			// end is left: a plain click's own effect may be that window (a panel, a page's pop-over), and Kiso closes only a menu it read.
 			guard AX.reads(within, {
 				let up = gate?.sent != false && standsOpen(pid, before: ask.before)
 				if !up { if KeyTap.elsewhere(pid) { panel = true } else if !KeyTap.elsewhere(0) { panel = false } }
 				only = unread && keyed(pid, ask); own = only ? ask.control.flatMap(shown) : nil   // M1; a window not ours is waited past (D)
-				return up && (only ? own != nil : unread || menu() != nil)
-			}), watching(pid, ask) else { return }
+				return up && (only ? own != nil : unread || menu() != nil) && watching(pid, ask)   // waits on while an act holds the app
+			}) else { return }
 			let names = menu().map { items($0).map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] } } ?? []
 			let left = theirs(pid, ask) || acted(since: ask.since, [.keyDown])   // the person's is left, and ours no more
 			let tapped = !panel && !theirs(pid, ask) && !Keys.secureInput() && !KeyTap.elsewhere(pid) && !AX.front(pid) && KeyTap.on(pid)   // ours, closing: keys to the app in front
