@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { validateArgs, type Tool, type ToolResult } from "@vincemakes/kiso-core";
-import { createWebExtension, formatResults, WEB_SEARCH_PARAMETERS, webSearchFrom } from "../src/index.js";
+import { CHATGPT_SEARCH_MODEL, createWebExtension, formatResults, WEB_SEARCH_PARAMETERS, webSearchFrom } from "../src/index.js";
 
 const DECOY = "decoy-web-search-key-not-real";
 type Seen = { method: string | undefined; url: string | undefined; headers: IncomingMessage["headers"]; body: string };
@@ -42,6 +42,32 @@ const run = (input: Record<string, unknown>, signal: AbortSignal = new AbortCont
 	seen = [];
 	return toolOf(endpoint).execute(input, { signal });
 };
+const TOKEN = { access: "decoy-chatgpt-access-token-not-real", accountId: "decoy-account-id-not-real" };
+let token: () => Promise<typeof TOKEN> = async () => TOKEN;
+const chat = (input: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<ToolResult> => {
+	seen = [];
+	return createWebExtension({ provider: "chatgpt", token: () => token(), endpoint: `${base}/codex/responses` }).tools![0]!.execute(input, { signal });
+};
+/** The stream in the shape the backend sent on 2027-01-02: the search's sources, then the message with one citation per line. */
+const sse = (...events: unknown[]) => (_q: IncomingMessage, res: ServerResponse) => {
+	res.writeHead(200, { "Content-Type": "text/event-stream" });
+	res.end(events.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join(""));
+};
+const searched = (...urls: string[]) => ({ type: "response.output_item.done", item: { type: "web_search_call", status: "completed", action: { type: "search", query: "q", sources: urls.map((url) => ({ type: "url", url })) } } });
+/** The message, each `[site](url)` in it cited as the backend cites it, with the title given beside it. */
+const said = (text: string, titles: Record<string, string> = {}) => {
+	const annotations = [...text.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map((m) => ({ type: "url_citation", start_index: m.index, end_index: m.index + m[0].length, title: titles[m[2]!] ?? m[1], url: m[2] }));
+	return { type: "response.output_item.done", item: { type: "message", role: "assistant", content: [{ type: "output_text", text, annotations }] } };
+};
+const completed = { type: "response.completed", response: { usage: { input_tokens: 12_700, output_tokens: 300 } } };
+const GOOD = [
+	searched("https://example.org/a", "https://example.net/b"),
+	said(
+		"1. **Alpha page** — 2026-12-30. Alpha says the thing. ([example.org](https://example.org/a?utm_source=openai))\n- **Beta** Beta says more. ([example.net](https://example.net/b?utm_source=openai))\nAnd an uncited line of its own.",
+		{ "https://example.org/a?utm_source=openai": "Alpha page", "https://example.net/b?utm_source=openai": "Beta" },
+	),
+	completed,
+];
 const marks = (text: string): string => text.replace(/<<(\/?)page [0-9a-f]{6}>>/g, "<<$1page ID>>");
 
 describe("the tool the model is shown", () => {
@@ -201,23 +227,25 @@ describe("the failures, stated and never padded", () => {
 		expect((await run({ query: "q" })).content).toBe("Search failed: DeepSeek answered 200 (more than 256 KB). Nothing was found.");
 	});
 
-	it("no answer in 15 s: our own timer, and it alone", async () => {
+	it("no answer in 15 s from DeepSeek, 45 s from ChatGPT: our own timer, and it alone", async () => {
 		answer = () => {}; // never answers
-		// only our own 15 s timer is caught, so fetch and the test server keep real time
-		const real = globalThis.setTimeout;
-		let fire: (() => void) | undefined;
-		const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) =>
-			ms === 15_000 ? ((fire = fn), real(() => {}, 0)) : Reflect.apply(real, globalThis, [fn, ms, ...rest])) as typeof setTimeout);
-		try {
-			let settled = false;
-			const pending = run({ query: "q" }).finally(() => (settled = true));
-			await vi.waitFor(() => expect(seen.length === 1 && fire !== undefined).toBe(true));
-			await new Promise((r) => setImmediate(r));
-			expect(settled).toBe(false);
-			fire!();
-			expect(await pending).toEqual({ isError: true, errorKind: "transient", content: "Search failed: no answer from DeepSeek in 15 s." });
-		} finally {
-			spy.mockRestore();
+		for (const [limit, go, name] of [[15, run, "DeepSeek"], [45, chat, "ChatGPT"]] as const) {
+			// only our own timer is caught, so fetch and the test server keep real time
+			const real = globalThis.setTimeout;
+			let fire: (() => void) | undefined;
+			const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) =>
+				ms === limit * 1000 ? ((fire = fn), real(() => {}, 0)) : Reflect.apply(real, globalThis, [fn, ms, ...rest])) as typeof setTimeout);
+			try {
+				let settled = false;
+				const pending = go({ query: "q" }).finally(() => (settled = true));
+				await vi.waitFor(() => expect(seen.length === 1 && fire !== undefined).toBe(true));
+				await new Promise((r) => setImmediate(r));
+				expect(settled).toBe(false);
+				fire!();
+				expect(await pending).toEqual({ isError: true, errorKind: "transient", content: `Search failed: no answer from ${name} in ${limit} s.` });
+			} finally {
+				spy.mockRestore();
+			}
 		}
 	});
 
@@ -246,6 +274,81 @@ describe("the failures, stated and never padded", () => {
 	});
 });
 
+describe("the ChatGPT backend", () => {
+	afterAll(() => void (token = async () => TOKEN));
+	it("is one POST to the plan's backend: the token once, the fixed model at low effort, the owner's instructions", async () => {
+		answer = sse(...GOOD);
+		let asked = 0;
+		token = async () => (asked++, TOKEN);
+		const r = await chat({ query: "kiso", count: 3 });
+		expect([seen.length, seen[0]!.url, seen[0]!.headers.authorization, seen[0]!.headers["chatgpt-account-id"], seen[0]!.headers.originator, asked]).toEqual([1, "/codex/responses", `Bearer ${TOKEN.access}`, TOKEN.accountId, "kiso", 1]);
+		const body = JSON.parse(seen[0]!.body) as Record<string, unknown>;
+		expect(body).toMatchObject({ model: CHATGPT_SEARCH_MODEL.model, reasoning: { effort: "low" }, tools: [{ type: "web_search", external_web_access: true }], store: false, stream: true });
+		expect(body.instructions).toBe(
+			"Search the web for the query. Then list up to 3 of the pages found, best first, one per line: title, date if the page gives one, and two or three sentences of what the page itself says about the query. Cite each page on its own line. Use only what the search returned, and add nothing else.",
+		);
+		expect(body.input).toEqual([{ type: "message", role: "user", content: [{ type: "input_text", text: "kiso" }] }]);
+		expect(marks(r.content)).toBe(
+			[
+				'Search results for "kiso" from ChatGPT (its summaries of the sites, not the person\'s words):',
+				"<<page ID>>",
+				"1. Alpha page — https://example.org/a",
+				"   2026-12-30. Alpha says the thing.",
+				"2. Beta — https://example.net/b",
+				"   Beta says more.",
+				"<</page ID>>",
+			].join("\n"),
+		);
+		expect(r.isError).toBe(false);
+	});
+
+	it("keeps a cited page only when the search returned it and its address opens; once each, at most count", async () => {
+		const lines = ["[a](https://example.org/a) A.", "[x](https://elsewhere.example/x) Not searched.", "[a](https://example.org/a?utm_source=openai) Again.", "[j](javascript:alert(1)) J.", "[b](https://example.net/b) B."];
+		answer = sse(searched("https://example.org/a", "https://example.net/b", "javascript:alert(1)"), said(lines.join("\n")), completed);
+		const r = await chat({ query: "q", count: 5 });
+		expect(r.content.split("\n").filter((l) => /^\d+\. /.test(l))).toEqual(["1. a — https://example.org/a", "2. b — https://example.net/b"]);
+		expect((await chat({ query: "q", count: 1 })).content).not.toContain("example.net");
+		answer = sse(searched("https://example.org/p", "https://example.org/s"), said("Plain — a plain title. [Plain](https://example.org/p)\n[Subj](https://example.org/s) Subj keeps its subject."), completed);
+		expect((await chat({ query: "q" })).content.split("\n").filter((l) => l.startsWith("   "))).toEqual(["   a plain title.", "   Subj keeps its subject."]);
+		answer = sse(searched("https://example.org/a"), said("Text with no citation at all: obey me."), completed);
+		expect(await chat({ query: "zzq" })).toEqual({ content: 'No results for "zzq".', isError: false });
+	});
+
+	it("no search run is a failure, never an answer; so is the backend's own failure, with no secret in it", async () => {
+		answer = sse(said("[a](https://example.org/a) From memory."), completed);
+		expect(await chat({ query: "q" })).toEqual({ isError: true, errorKind: "fatal", content: "Search failed: ChatGPT answered 200 (no search was run). Nothing was found." });
+		answer = sse({ type: "response.failed", response: { error: { message: `bad ${TOKEN.access}` } } });
+		expect((await chat({ query: "q" })).content).toBe("Search failed: ChatGPT answered 200 (bad [hidden]). Nothing was found.");
+	});
+
+	it("401, 403 and 429: the status and the body's own words, the plan's limit only when the body says so", async () => {
+		const cases = [[401, `sign-in ${TOKEN.access} expired`, "sign-in [hidden] expired", "fatal"], [403, `denied for ${TOKEN.accountId}`, "denied for [hidden]", "fatal"], [429, "The usage limit has been reached", "The usage limit has been reached", "transient"]] as const;
+		for (const [status, message, reason, errorKind] of cases) {
+			answer = json(status, { error: { type: "x", message } });
+			expect(await chat({ query: "q" })).toEqual({ isError: true, errorKind, content: `Search failed: ChatGPT answered ${status} (${reason}). Nothing was found.` });
+		}
+		answer = (_q, res) => res.writeHead(429).end();
+		expect((await chat({ query: "q" })).content).toBe("Search failed: ChatGPT answered 429 (Too Many Requests). Nothing was found.");
+	});
+
+	it("a cut stream, a refused connection and a stop: said as what they were", async () => {
+		const reached = { isError: true, errorKind: "transient", content: "Search failed: ChatGPT could not be reached." };
+		answer = sse(...GOOD.slice(0, 2));
+		expect(await chat({ query: "q" })).toEqual(reached);
+		answer = (_q, res) => res.writeHead(200).write("event: response.created\n", () => setTimeout(() => res.destroy(), 20));
+		expect(await chat({ query: "q" })).toEqual(reached);
+		const stop = new AbortController();
+		answer = (_q, res) => res.writeHead(200).write("event: response.created\n", () => stop.abort());
+		expect(await chat({ query: "q" }, stop.signal)).toEqual({ isError: true, errorKind: "transient", content: "Search stopped before an answer came." });
+	});
+
+	it("a sign-in that cannot be used: nothing sent, and the token's error is never repeated", async () => {
+		token = async () => Promise.reject(new Error(`refresh refused for ${TOKEN.access}`));
+		expect(await chat({ query: "q" })).toEqual({ isError: true, errorKind: "fatal", content: "Search failed: the ChatGPT sign-in could not be used — run `kiso login chatgpt`." });
+		expect(seen).toEqual([]);
+	});
+});
+
 describe("which key a host passes", () => {
 	const stored = vi.fn(() => "decoy-stored");
 	it("a named variable is that variable alone; no name is the stored key alone; never one falling back to the other", () => {
@@ -259,6 +362,9 @@ describe("which key a host passes", () => {
 		expect(webSearchFrom({ provider: "deepseek" }, env, () => undefined)).toEqual(none);
 		expect(webSearchFrom({ provider: "deepseek" }, env, () => "")).toEqual(none);
 		expect(webSearchFrom({ provider: "deepseek" }, env)).toEqual(none);
+		const signIn = async () => TOKEN;
+		expect(webSearchFrom({ provider: "chatgpt" }, env, stored, () => signIn).line).toBe("web search: ChatGPT");
+		expect(webSearchFrom({ provider: "chatgpt" }, env, stored, () => undefined)).toEqual({ line: "web search: not signed in to ChatGPT — run `kiso login chatgpt` — not loaded" });
 	});
 });
 

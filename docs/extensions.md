@@ -418,7 +418,8 @@ or multi select.
 
 ## Web search — off unless you turn it on
 
-One tool, `web_search`, backed by DeepSeek's Search API. It loads only when
+One tool, `web_search`, backed by DeepSeek's Search API or by a ChatGPT
+sign-in (below). It loads only when
 the user config names it and its key is there. With no variable named, the
 key is the one stored for DeepSeek (`kiso login deepseek`, or a DeepSeek
 model added in the app); with one named, that variable alone. Neither
@@ -440,8 +441,22 @@ search does not ask, in any mode; a deny from another extension still wins.
 DeepSeek learns the query, the account, the time and the machine's public
 address, and a query can carry project context.
 
+`"webSearch": { "provider": "chatgpt" }` searches with the ChatGPT sign-in
+instead (`apiKeyEnv` is refused there). The opening says
+`web search: ChatGPT`, or
+`` web search: not signed in to ChatGPT — run `kiso login chatgpt` — not loaded ``.
+Each search asks the sign-in for a fresh token, sent to `chatgpt.com`
+alone and never kept. It runs on one fixed model (`gpt-6.1-terra`, low
+effort) whatever the chat uses, and counts against the plan's usage
+allowance. The answer is ChatGPT's summaries, framed as such: only lines
+citing a page the search returned are kept, uncited text never reaches the
+model, and a reply with no search in it is a failure. The limit is 45 s.
+The backend (`chatgpt.com/backend-api/codex/responses`) is not a
+documented API and may change or stop without notice. OpenAI learns the
+query, the account, the time and the machine's public address.
+
 When on, every request carries the tool's definition (668 bytes on an
-openai-compat request). A result is kept only when its address is `http`
+openai-compat request, the same for both backends). A result is kept only when its address is `http`
 or `https`, has no name or password in it and fits in 500 characters whole. One host is reached, no redirect is followed, 15 s,
 a 256 KB read cap, an 8 KB result cap, and a query that looks like it
 carries a secret is refused before it is sent. The terminal, the web page

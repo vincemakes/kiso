@@ -16,6 +16,7 @@
 import { lookupContextWindow, lookupModelMetadata } from "@vincemakes/kiso-runtime/internal";
 import { resolveContextWindow, type KisoConfig, type ModelProfile } from "./config.js";
 import { getCredential } from "./auth/credentials.js";
+import { adapterOptionsFor } from "./auth/adapter-options.js";
 
 export {
 	ConfigError,
@@ -52,6 +53,17 @@ export function storedApiKey(providerId: string): string | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** A provider's stored sign-in as the adapter uses it, a fresh (refreshed when due) token and account per call; undefined when
+ *  no sign-in is stored or the store cannot be read. The token is never kept by the caller: each call asks again. */
+export function storedSignIn(providerId: string): (() => Promise<{ readonly access: string; readonly accountId: string }>) | undefined {
+	try {
+		if (getCredential(providerId)?.type !== "oauth") return undefined;
+	} catch {
+		return undefined;
+	}
+	return adapterOptionsFor({ kind: "openai-responses", model: "" }, { type: "oauth", providerId }).oauth;
 }
 
 /**
