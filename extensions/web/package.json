@@ -1,6 +1,6 @@
 {
 	"name": "@vincemakes/kiso-web-ext",
-	"version": "0.63.0",
+	"version": "0.64.0",
 	"description": "kiso official web extension \u2014 web_search through DeepSeek's Search API, loaded only when the person turns it on",
 	"type": "module",
 	"license": "MIT",
@@ -23,8 +23,8 @@
 		"test": "vitest run"
 	},
 	"devDependencies": {
-		"@vincemakes/kiso-core": "0.63.0",
-		"@vincemakes/kiso-secrets": "0.63.0",
+		"@vincemakes/kiso-core": "0.64.0",
+		"@vincemakes/kiso-secrets": "0.64.0",
 		"@types/node": "^26.1.2",
 		"esbuild": "^0.28.1",
 		"typescript": "^5.7.2",

@@ -9,7 +9,7 @@
 An open-source agent that works on your own computer, with the model you choose.<br>
 In the terminal and the browser, and from your phone.
 
-<sub><b>v0.63.0</b> · Node ≥ 22 · macOS and Linux</sub>
+<sub><b>v0.64.0</b> · Node ≥ 22 · macOS and Linux</sub>
 
 [![npm](https://img.shields.io/npm/v/@vincemakes/kiso-code?label=npm&style=flat-square&color=4b5160)](https://www.npmjs.com/package/@vincemakes/kiso-code) [![CI](https://img.shields.io/github/actions/workflow/status/vincemakes/kiso/ci.yml?branch=main&label=CI&style=flat-square&color=4b5160)](https://github.com/vincemakes/kiso/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-MIT-4b5160?style=flat-square)](LICENSE)
 

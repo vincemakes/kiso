@@ -1,6 +1,6 @@
 {
 	"name": "@vincemakes/kiso-browser",
-	"version": "0.63.0",
+	"version": "0.64.0",
 	"description": "kiso browser — the model's browser for an Electron host: the `browser` tool, the person's and the model's tabs, their in-memory partitions and proxy, and the safety rules around outside sites. Kiso's desktop app is its first host.",
 	"type": "module",
 	"license": "MIT",
@@ -25,7 +25,7 @@
 		"typecheck": "tsc -p tsconfig.json"
 	},
 	"dependencies": {
-		"@vincemakes/kiso-secrets": "0.63.0"
+		"@vincemakes/kiso-secrets": "0.64.0"
 	},
 	"peerDependencies": {
 		"electron": ">=45.7.0"
