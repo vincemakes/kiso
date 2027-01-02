@@ -75,6 +75,7 @@ const CONFIG_SAMPLE: Record<string, unknown> = {
 	checks: { test: "npm test" },
 	evaluators: ["/kiso-round-trip-absent/evaluate.sh"], // CS-1 (0.40.7)
 	subagents: { model: "p" }, // 0.49.0 C1 — names the profile above
+	webSearch: { provider: "deepseek", apiKeyEnv: "KISO_ROUND_TRIP_SEARCH_KEY" }, // user-level only, names a variable, never a key
 };
 
 describe("every declared config field survives a parse", () => {
