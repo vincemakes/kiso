@@ -196,7 +196,19 @@ can no longer be seen then (the last reading, M2a). So the watch keeps its last 
 (the app takes the keyboard 100 to 150 ms before its window is listed): our own menu never reads as a panel, and with none the
 tap goes up for the close as before. A plain click's watch that never read the focus before the menu came counts a panel, and
 puts no tap up; a watch after an opening starts from none, since the opening asked for a panel in its check. A watch whose menu
-comes while an act holds the app waits on, so that menu is still closed once the act gives it up. A key of the person's while the
+comes while an act holds the app waits on, so that menu is still closed once the act gives it up. A close gives the app's ask
+back only once its menu is gone, so a waiting watch never takes an act's menu while it closes (the fifth reading, 22.1). A watch
+keeps the menu's element as it first read it, and closes by that one if another act's ask has cleared the handed element since
+(L). With a key of the person's since the wait, a watch after an opening closes only ours, by its control, and never by Escape,
+asked again as the close starts and again before its Escape (27.2).
+- **Known limits: the watch beside an act.** A watch waits and closes on a thread of its own, beside whatever act the app's
+  worker runs. What is left of that is milliseconds wide: an opening's `ready` and its ask are a few milliseconds apart, and a
+  watch that takes the ask between them loses it to the opening, whose close then takes that menu, or leaves it with nobody if
+  the opening sends nothing; a handed element cleared by another act before the watch's first read (one turn, about 30 ms) is
+  lost to it. And a menu of ours is left with nobody when it comes later than the watch's time, when a menu path's submenu comes
+  after the path's end, or when a watch's close fails, which tells nobody (should K). Which of these happen in practice is for
+  the lab's rows to show; a design that serialized the close on the app's worker was tried and taken back, since it waits for
+  the very press that holds a plain button's menu open (the sixth reading, 27.1). A key of the person's while the
 watch closes the menu may have chosen an item, so its items are then not kept as "read and closed, nothing chosen" (M4).
 - **A known limit: a chord just before a late menu's tap.** A chord sets keys aside only in a tap that stands, or one that
   replaces it. A plain click has no tap until its late menu is found, and a watch after an opening none after the opening's own
