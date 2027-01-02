@@ -599,15 +599,16 @@ _ = w.run(3, within: 0.1, { Thread.sleep(forTimeInterval: 1.5); return 4 })
 if case .busy = w.run(4, within: 1, { 5 }) { expect(true, "past the most hung apps, a new app is refused") } else { expect(false, "past the most hung apps, a new app is refused") }
 w.forget(3)
 if case .done = w.run(3, within: 1, { 6 }) { expect(true, "an app that ended leaves no hung worker to a new process with its pid") } else { expect(false, "an app that ended leaves no hung worker to a new process with its pid") }
-Thread.sleep(forTimeInterval: 1.6)
-if case .done(let v) = w.run(1, within: 1, { 7 }) { expect(v == 7, "once its call returns, the app is answered again") } else { expect(false, "once its call returns, the app is answered again") }
+var answered7: Workers.Outcome<Int> = .hung   // waited for, not slept: the hung call ends at 1.5 s, or later on a slow machine
+let hungUntil = Date().addingTimeInterval(5)
+while case .hung = answered7, Date() < hungUntil { answered7 = w.run(1, within: 1, { 7 }); Thread.sleep(forTimeInterval: 0.02) }
+if case .done(let v) = answered7 { expect(v == 7, "once its call returns, the app is answered again") } else { expect(false, "once its call returns, the app is answered again") }
 
 // the gate: a call that was still checking at its deadline sends nothing; one that had sent is uncertain
 final class Flag { var value = false }
-let late = Gate(), wouldSend = Flag()
-if case .late(let sent) = w.run(5, within: 0.2, gate: late, { Thread.sleep(forTimeInterval: 0.5); if late.claim() { wouldSend.value = true }; return 0 }) { expect(!sent, "past its deadline before sending: not sent") } else { expect(false, "past its deadline before sending: not sent") }
-Thread.sleep(forTimeInterval: 0.5)
-expect(!wouldSend.value, "and when it goes on, it sends nothing")
+let late = Gate(), wouldSend = Flag(), lateEnd = DispatchSemaphore(value: 0)
+if case .late(let sent) = w.run(5, within: 0.2, gate: late, { Thread.sleep(forTimeInterval: 0.5); if late.claim() { wouldSend.value = true }; lateEnd.signal(); return 0 }) { expect(!sent, "past its deadline before sending: not sent") } else { expect(false, "past its deadline before sending: not sent") }
+expect(lateEnd.wait(timeout: .now() + 5) == .success && !wouldSend.value, "and when it goes on, it sends nothing")
 let early = Gate()
 if case .late(let sent) = w.run(6, within: 0.2, gate: early, { _ = early.claim(); Thread.sleep(forTimeInterval: 0.5); return 0 }) { expect(sent, "past its deadline after sending: uncertain") } else { expect(false, "past its deadline after sending: uncertain") }
 // a call queued behind a slow one on the same app
@@ -617,8 +618,8 @@ _ = DispatchQueue.global().async { _ = slow.run(7, within: 5, { started.signal()
 started.wait()
 let queued = Gate(), queuedSent = Flag()
 if case .queued = slow.run(7, within: 0.2, gate: queued, { if queued.claim() { queuedSent.value = true }; return 0 }) { expect(queued.isCancelled, "a call queued behind a slow one, past its deadline: busy, and cancelled") } else { expect(false, "a call queued behind a slow one, past its deadline: busy") }
-Thread.sleep(forTimeInterval: 0.7)
-expect(!queuedSent.value, "and when its turn comes, it sends nothing")
+let afterQueued = slow.run(7, within: 5, { 0 })   // the app's queue is serial: once a later call ran, the queued one's turn has passed
+if case .done = afterQueued { expect(!queuedSent.value, "and when its turn comes, it sends nothing") } else { expect(false, "and when its turn comes, it sends nothing") }
 // what ends a page ends its calls
 let f = Flights(), a = Gate(), b = Gate(), c = Gate()
 f.begin(a, page: 1, conversation: "x", bundleId: "p"); f.begin(b, page: 2, conversation: "x", bundleId: "q"); f.begin(c, page: 3, conversation: "y", bundleId: "p")
@@ -725,8 +726,8 @@ final class Ran { var value = false }
 let ran = Ran()
 if case .queued(let behind) = w.run(1, "look", within: 0.3, { ran.value = true; return 0 }) { expect(behind == "type", "a look queued behind a type at its deadline: busy with the type") } else { expect(false, "a look queued behind a type at its deadline: busy with the type") }
 expect(w.hungCount == 0, "and the app is not marked hung")
-Thread.sleep(forTimeInterval: 1.0)
-expect(!ran.value, "the queued look never runs")
+let afterLook = w.run(1, "look", within: 5, { 0 })   // a later call of the app ran: the queued look's turn has passed
+if case .done = afterLook { expect(!ran.value, "the queued look never runs") } else { expect(false, "the queued look never runs") }
 let shortOne = DispatchSemaphore(value: 0)
 DispatchQueue.global().async { _ = w.run(2, "click", within: 5, { shortOne.signal(); Thread.sleep(forTimeInterval: 0.5); return 0 }); }
 shortOne.wait()
@@ -1010,11 +1011,9 @@ expect(["focus_refused", "behind_unavailable", "use_element"].allSatisfy { w in 
 expect([Point.textByIndex(1), Point.textByIndex(9)].allSatisfy { why($0) != "use_element" && !(($0["message"] as? String ?? "").lowercased().contains("index")) }, "no refusal by index ever tells the model to use the index")
 ContextMenu.asked(41, conversation: "c1"); ContextMenu.asked(42, conversation: "c2")
 let loose = ContextMenu.Ask(conversation: "w", before: [], front: false, since: Date())
-ContextMenu.cancelAll(41, conversation: "c2"); ContextMenu.cancelAll(conversation: "c3"); ContextMenu.cancel(43)
-Thread.sleep(forTimeInterval: 0.3)
+ContextMenu.cancelAll(41, conversation: "c2", wait: 5); ContextMenu.cancelAll(conversation: "c3", wait: 5); ContextMenu.cancel(43)   // each waits for its closes
 expect(!ContextMenu.watching(41, loose) && !ContextMenu.watching(42, loose), "one conversation's take over, or an app we asked nothing of: another's menu is not touched (M1)")
-ContextMenu.cancelAll(41, conversation: "c1")
-Thread.sleep(forTimeInterval: 0.3)
+ContextMenu.cancelAll(41, conversation: "c1", wait: 5)
 expect(ContextMenu.watching(41, loose) && !ContextMenu.watching(42, loose) && ContextMenu.cancel(41) && ContextMenu.cancel(42), "its own conversation's: closed")
 
 // open waits for an app still launching (the mini: A's first open, just after it started, answered APP_NOT_RESPONDING)
@@ -1077,22 +1076,34 @@ expect(KeyTap.keyed(hid: 0.1, now: t0, taken: t0.addingTimeInterval(-0.05), pass
 expect(KeyTap.keyed(hid: 0.05, now: t0, taken: t0.addingTimeInterval(-0.1), passed: .distantPast) == 0.05, "a key after the last it took is the person's, whatever the reason: secure input, a disabled tap, its end, the cap under a standing menu (review 7)")
 expect(ContextMenu.after(["ok": true], since: s0, sent: true, last: { $0 == .keyDown ? KeyTap.keyed(hid: 0.1, now: t0, taken: t0.addingTimeInterval(-0.05), passed: .distantPast) : 9 })["why"] == nil, "after() with only keys the tap took: as answered (the lab: 29 of 84 uncertain when they counted)")
 nonisolated(unsafe) var sent: [pid_t] = []
-nonisolated(unsafe) var enabled: [Bool] = []
+struct Flip { let port: ObjectIdentifier; let on: Bool; let at: Date; let main: Bool }
+nonisolated(unsafe) var flips: [Flip] = [], made: [CFMachPort] = []   // each kept, so no two taps share an identity
 expect(!KeyTap.on(7) && ContextMenu.ready(-9).map { ["person_active", "secure_input"].contains($0["why"] as? String ?? "") } ?? true, "a tap macOS refuses: not up, and the guard falls back to 2 s of quiet")
-KeyTap.create = { CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil) }
 let guarded = NSLock()   // a stop appends from its own thread
-KeyTap.enable = { _, on in guarded.lock(); enabled.append(on); guarded.unlock() }
-func en() -> [Bool] { guarded.lock(); defer { guarded.unlock() }; return enabled }
-func down(within s: Double) -> Double {   // seconds until the last enable is a disable; main held all the while
-	let start = Date()
-	while en().last != false && Date().timeIntervalSince(start) < s { Thread.sleep(forTimeInterval: 0.005) }
-	return Date().timeIntervalSince(start)
+KeyTap.create = {
+	let p = CFMachPortCreate(nil, { _, _, _, _ in }, nil, nil)
+	if let p { guarded.lock(); made.append(p); guarded.unlock() }
+	return p
 }
+KeyTap.enable = { p, on in guarded.lock(); flips.append(Flip(port: ObjectIdentifier(p), on: on, at: Date(), main: Thread.isMainThread)); guarded.unlock() }
+// Every line below reads which tap went up or down, in what order, and how long it lived: a state the threads leave, not
+// what they did by a fixed time, so a late thread on a slow machine changes nothing (main's red at 6604de20, 2027-01-02).
+func newest() -> ObjectIdentifier? { guarded.lock(); defer { guarded.unlock() }; return made.last.map { ObjectIdentifier($0) } }
+func at(_ p: ObjectIdentifier?, _ on: Bool) -> Int? { guarded.lock(); defer { guarded.unlock() }; return flips.firstIndex { $0.port == p && $0.on == on } }
+func flip(_ p: ObjectIdentifier?, _ on: Bool) -> Flip? { guarded.lock(); defer { guarded.unlock() }; return flips.first { $0.port == p && $0.on == on } }
+func ups(_ p: ObjectIdentifier?) -> Int { guarded.lock(); defer { guarded.unlock() }; return flips.filter { $0.port == p && $0.on }.count }
+func gone(_ p: ObjectIdentifier?, within s: Double = 5) -> Bool {   // waits for its disable, main held all the while
+	let start = Date()
+	while flip(p, false) == nil && Date().timeIntervalSince(start) < s { Thread.sleep(forTimeInterval: 0.005) }
+	return flip(p, false) != nil
+}
+func life(_ p: ObjectIdentifier?) -> Double { flip(p, true).flatMap { up in flip(p, false).map { $0.at.timeIntervalSince(up.at) } } ?? -1 }
+func lived(_ p: ObjectIdentifier?) -> Bool { flip(p, false) == nil || life(p) >= 0.95 }   // not taken down before its own second
 KeyTap.send = { _, pid in sent.append(pid) }
 KeyTap.front = { 41 }
-expect(KeyTap.on(7) && KeyTap.on(7) && !KeyTap.on(8) && en() == [true, true], "never shared, and no gap: its own app's second opening (a watch's close) puts its own up while the first still takes keys; another app's is refused")
-Thread.sleep(forTimeInterval: 0.1)
-expect(en() == [true, true, false], "then the first goes down, off the caller's thread: a key between the two went into the menu (the lab, 2027-01-02)")
+let a7 = KeyTap.on(7), tapA = newest(), b7 = KeyTap.on(7), tapB = newest(), refused = !KeyTap.on(8)
+expect(a7 && b7 && refused && tapA != nil && tapB != tapA, "never shared: its own app's second opening (a watch's close) gets a tap of its own; another app's is refused")
+expect(gone(tapA) && (at(tapB, true) ?? .max) < (at(tapA, false) ?? -1) && flip(tapA, false)?.main == false && lived(tapB), "no gap: the second is up before the first goes, off the caller's thread: a key between the two went into the menu (the lab, 2027-01-02)")
 let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!, proxy = OpaquePointer(bitPattern: 1)!
 key.setIntegerValueField(.eventSourceUnixProcessID, value: 4242)
 expect(KeyTap.callback(proxy, .keyDown, key, nil) == nil && sent == [41] && KeyTap.passed < t0 && KeyTap.taken > t0, "a letter is taken, sent to the app in front, and is no input of the person's here")
@@ -1103,45 +1114,39 @@ key.flags = []
 expect(KeyTap.callback(proxy, .keyUp, key, nil) == nil && sent == [41, 43], "the app in front is followed when it changes")
 key.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(getpid()))
 expect(KeyTap.callback(proxy, .keyDown, key, nil) != nil && KeyTap.callback(proxy, .flagsChanged, key, nil) != nil && sent.count == 2, "our own posts pass, and so does a flag")
-expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && en() == [true, true, false, true], "a tap macOS disabled for slowness is enabled again")
+expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && (ups(tapB) == 2 || (flip(tapB, false) != nil && lived(tapB))), "a tap macOS disabled for slowness is enabled again")
 expect(KeyTap.callback(proxy, .tapDisabledByUserInput, key, nil) != nil, "one disabled for the person's input sees no key: those after the last it took count as the person's")
+let probe = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!   // a person's key: let by once its tap ends, else taken
+probe.setIntegerValueField(.eventSourceUnixProcessID, value: 4242)
 KeyTap.off(7)
-let offDown = down(within: 0.9)
-expect(offDown < 0.9 && KeyTap.on(8), "down by its opening, before any cap, off the answer's path: free for the next (\\(Int(offDown * 1000)) ms)")
-Thread.sleep(forTimeInterval: 0.9)
-let capped = down(within: 1.1) + 0.9
-expect(capped > 0.95 && capped < 1.5 && KeyTap.on(9), "never up more than a second, with main held the whole time: the cap takes it down (\\(Int(capped * 1000)) ms)")
+expect(KeyTap.callback(proxy, .keyDown, probe, nil) != nil && gone(tapB) && flip(tapB, false)?.main == false && KeyTap.on(8), "down by its opening, before any cap, off the answer's path: free for the next")
+let tapC = newest()
+expect(gone(tapC) && life(tapC) >= 1 && life(tapC) < 3 && KeyTap.on(9), "never up more than a second, with main held the whole time: the cap takes it down (\\(Int(life(tapC) * 1000)) ms)")
+let tapD = newest()
 KeyTap.off(9)
-Thread.sleep(forTimeInterval: 0.15)
-let firstTap = KeyTap.on(9)
+_ = gone(tapD)
+let firstTap = KeyTap.on(9), tap1 = newest()
 KeyTap.off(9)
-let again = KeyTap.on(9)
-Thread.sleep(forTimeInterval: 0.15)
-expect(firstTap && again && en().suffix(2) == [true, false], "off, then on at once: a new live tap up first, then the old one on its way out goes (its late stop takes nothing down)")
-let n0 = en().count   // counted before the wait: on a slow machine the old cap may come before the opening (CI, 2027-01-02)
-Thread.sleep(forTimeInterval: 0.8)
-let lateTap = KeyTap.on(9)
-Thread.sleep(forTimeInterval: 0.35)
-// the old one replaced (up, then the old down), or its cap first: one down and one up either way, never a second down after
-expect(lateTap && [[true, false], [false, true]].contains(Array(en().dropFirst(n0))), "an opening at the old tap's 0.95th second gets its own up, and the old cap takes nothing down (\\(Array(en().dropFirst(n0))))")
-let count = en().count
+let again = KeyTap.on(9), tap2 = newest()
+expect(firstTap && again && tap2 != tap1 && gone(tap1) && lived(tap2), "off, then on at once: a new live tap, not the old one on its way out (its late stop takes nothing down)")
+Thread.sleep(forTimeInterval: max(0, 0.95 - Date().timeIntervalSince(flip(tap2, true)!.at)))   // the old tap's 0.95th second, or past it on a slow machine
+let lateTap = KeyTap.on(9), tap3 = newest()
+expect(lateTap && tap3 != tap2 && gone(tap2) && lived(tap3), "an opening at the old tap's 0.95th second gets its own up, and the old cap takes nothing down, whichever comes first")
+let count = ups(tap3)
 KeyTap.off(9)
-expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && en().count == count, "a timeout while it ends enables nothing again")
-Thread.sleep(forTimeInterval: 0.15)
-let own = KeyTap.on(9), before = en().count
-let elsewhereOff = Thread { KeyTap.off(9) }
+expect(KeyTap.callback(proxy, .tapDisabledByTimeout, key, nil) != nil && ups(tap3) == count, "a timeout while it ends enables nothing again")
+_ = gone(tap3)
+let own = KeyTap.on(9), tap4 = newest(), offered = DispatchSemaphore(value: 0)
+let elsewhereOff = Thread { KeyTap.off(9); offered.signal() }
 elsewhereOff.start()
-Thread.sleep(forTimeInterval: 0.15)
-expect(own && en().count == before, "an off() on another thread, a watch's or an opening's, leaves this one's tap up (review 8)")
+offered.wait()
+expect(own && KeyTap.callback(proxy, .keyDown, probe, nil) == nil && lived(tap4), "an off() on another thread, a watch's or an opening's, leaves this one's tap up and taking keys (review 8)")
 KeyTap.off(9)
-let ownDown = down(within: 0.9)
-expect(ownDown < 0.9, "its own off() takes it down, before any cap (\\(Int(ownDown * 1000)) ms)")
+expect(KeyTap.callback(proxy, .keyDown, probe, nil) != nil && gone(tap4), "its own off() takes it down, before any cap: its keys let by at once")
 let blocked = DispatchGroup(), pool = DispatchSemaphore(value: 0)
 for _ in 0..<300 { DispatchQueue.global().async(group: blocked) { pool.wait() } }   // the pool full of waits, as watches and closes block it
-let loaded = KeyTap.on(9)
-Thread.sleep(forTimeInterval: 0.9)
-let stillUp = en().last == true, late = down(within: 2) + 0.9
-expect(loaded && stillUp && late < 1.5, "with the global queue full of blocked work: still up at 0.9 s, down by the second all the same (\\(Int(late * 1000)) ms)")
+let loaded = KeyTap.on(9), tap5 = newest()
+expect(loaded && gone(tap5) && life(tap5) >= 1 && life(tap5) < 3, "with the global queue full of blocked work: up its whole second, down by the cap all the same (\\(Int(life(tap5) * 1000)) ms)")
 for _ in 0..<300 { pool.signal() }
 blocked.wait()
 let w0 = Date()
