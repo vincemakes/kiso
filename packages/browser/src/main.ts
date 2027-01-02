@@ -8,6 +8,7 @@ import type { TabEvent } from "./events.js";
 import { setNames, type BrowserNames } from "./names.js";
 import { noCertificate } from "./outside.js";
 import { ModelPages } from "./pages.js";
+import type { BrowserReply, FromTools } from "./steps.js";
 import { BrowserTabs, isSite } from "./tabs.js";
 
 export interface MainOptions {
@@ -40,6 +41,16 @@ export function openBrowser(options: MainOptions): { readonly tabs: BrowserTabs;
 	if (options.model) pages = new ModelPages(tabs, options.ownPorts, options.hostPid);
 	if (!refusing) (app.on("select-client-certificate", noCertificate(isSite)), (refusing = true));
 	return { tabs, pages };
+}
+
+/** Every message of the tool (steps.ts) goes here, not only the calls: a Stop, a command that ended or Full access left, and a conversation's
+ *  end come the same way. A host that passes on only the calls keeps a finished conversation's sign-ins, sites and pages, its ports after
+ *  Full access, and a stopped step that may still run. A call's reply goes back to the tool. */
+export function hear(pages: ModelPages, message: FromTools, reply: (reply: BrowserReply) => void): void {
+	if (message.type === "browser") void pages.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
+	else if (message.type === "cancel") pages.cancel(message.id);
+	else if (message.type === "commands") pages.commands(message.work, message.commands, message.full);
+	else pages.end(message.work);
 }
 
 export { isSite };

@@ -108,8 +108,12 @@ const STATE = `function (at) {
 	return { x, y, shown: this.isConnected && r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none", off: this.disabled === true || this.closest("[aria-disabled=true], fieldset[disabled]") !== null, on, tag: this.isContentEditable ? "EDITABLE" : this.tagName, type: String(this.type ?? ""), ro: this.readOnly === true, filled: [this.type ?? "", this.autocomplete ?? "", this.name ?? "", this.id ?? ""].join(" "), options: this.tagName === "SELECT" ? [...this.options].map((o) => [o.label, o.value, o.disabled || o.parentElement?.tagName === "OPTGROUP" && o.parentElement.disabled]) : [] };
 }`;
 const FOCUS = `function () { this.focus(); }`;
-/** whether the target itself has the focus, in its own document or shadow root: one that only holds the focused field has not */
-const FOCUSED_IN = `function () { return this.getRootNode().activeElement === this; }`;
+/** whether the target itself has the focus, in its own document or shadow root: one that only holds the focused field has not, nor a
+ *  custom element whose open shadow root holds it (a closed root cannot be read, so such a host is taken as it was) */
+export const FOCUSED_IN = `function () { return this.getRootNode().activeElement === this && !this.shadowRoot?.activeElement; }`;
+/** what a target that did not keep the keyboard says, after "NOT_ACTIONABLE: <target>": it was focused, so the page's own scripts ran.
+ *  PENDING THE OWNER: it replaces approved words ("did not take the keyboard. Nothing was done."). */
+export const NOT_KEPT = "did not keep the keyboard, and the page may have changed when it was focused. Nothing was typed or pressed. Look again.";
 const CENTRE = `function () { this.scrollIntoView({ block: "center", inline: "center" }); }`;
 /** the last point a mouse event was sent at on each page, in its drawn pixels: a hover that pressed nothing goes back there */
 export const mouseAt = new WeakMap<WebContents, { readonly x: number; readonly y: number }>();
@@ -250,7 +254,7 @@ export async function act(tab: ModelTab, call: Extract<BrowserCall, { op: "act" 
 	if (node !== undefined && (call.act === "type" || call.act === "press")) {
 		await on(page, node, call.act === "type" && route === "typed" ? SELECT : FOCUS);
 		// a key or text goes to what has the focus: an element that cannot take it left it elsewhere, a field the act was not judged on
-		if (route !== "set" && (await on<boolean>(page, node, FOCUSED_IN).catch(() => false)) !== true) return notActionable(`${call.target} did not take the keyboard.`);
+		if (route !== "set" && (await on<boolean>(page, node, FOCUSED_IN).catch(() => false)) !== true) return { text: `NOT_ACTIONABLE: ${call.target} ${NOT_KEPT}`, error: "refused" };
 	}
 	const since = Date.now();
 	const refused = await send(page, call.act, point, tab.size, call, sent, key ?? undefined, route === "set" ? () => on(page, node!, SET, call.text) : undefined, hovering ? hovered : undefined);

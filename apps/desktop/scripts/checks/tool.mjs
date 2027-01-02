@@ -15,7 +15,7 @@ import { KISO } from "../../dist/browser/names.js";
 setNames(KISO);
 
 // main's half, for the whole chain below: Electron is not loaded in a check, and pages.js reads only names of it
-registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0;", shortCircuit: true } : next(name, context)) });
+registerHooks({ resolve: (name, context, next) => (name === "electron" ? { url: "data:text/javascript,export const BaseWindow = 0, session = 0, shell = 0, WebContentsView = 0, app = { on() {} };", shortCircuit: true } : next(name, context)) });
 const { ModelPages } = await import("../../../../packages/browser/dist/pages.js");
 
 function made(tier = "default", replies = {}) {
@@ -401,4 +401,38 @@ test("an outside site through the whole chain and main's own judge: asked in Ful
 		pages.stop();
 		endSite(session);
 	}
+});
+
+test("a call the person refused leaves no yes for the next one, even when the host gives no call id (fresh read S3)", async () => {
+	for (const callId of [undefined, "c1"]) {
+		const { told, state, decide, run } = made("default", { judge: { text: "", ask: true, seal: "s" }, open: { text: "opened" } });
+		const ctx = { ...(callId !== undefined ? { callId } : {}), signal: new AbortController().signal };
+		assert.equal((await decide({ action: "open", target: "https://a.example/" }, ctx)).action, "ask");
+		// the person said no: the kernel never runs it. Then, in plan, another site
+		state.tier = "plan";
+		assert.equal((await decide({ action: "open", target: "https://b.example/" }, ctx)).action, "allow");
+		await run({ action: "open", target: "https://b.example/" }, ctx);
+		const opened = told.filter((m) => m.type === "browser" && m.call.op === "open");
+		assert.deepEqual(opened.map((m) => [m.call.url, m.call.allowed]), [["https://b.example/", false]], String(callId));
+	}
+});
+
+test("main hears every message of the tool through one door: a call and its reply, a stop, commands and Full access, a conversation's end (fresh read S2)", async () => {
+	const { hear } = await import("../../../../packages/browser/dist/main.js");
+	const heard = [];
+	const pages = {
+		answer: async (...args) => (heard.push(["answer", ...args]), { text: "done" }),
+		cancel: (id) => heard.push(["cancel", id]),
+		commands: (...args) => heard.push(["commands", ...args]),
+		end: (id) => heard.push(["end", id]),
+	};
+	const replies = [];
+	const call = { op: "look", page: "t1", allowed: false, picture: false };
+	hear(pages, { type: "browser", id: 4, work: "w", call, commands: [{ pid: 7 }], full: true }, (r) => replies.push(r));
+	hear(pages, { type: "cancel", work: "w", id: 4 }, () => assert.fail("a stop has no reply"));
+	hear(pages, { type: "commands", work: "w", commands: [], full: false }, () => assert.fail("no reply"));
+	hear(pages, { type: "work-ended", work: "w" }, () => assert.fail("no reply"));
+	await settled();
+	assert.deepEqual(heard, [["answer", "w", call, [{ pid: 7 }], true, 4], ["cancel", 4], ["commands", "w", [], false], ["end", "w"]]);
+	assert.deepEqual(replies, [{ text: "done" }]);
 });

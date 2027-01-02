@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
 import { decideSite, elsewhere, endSite, failedWhy, handedBack, noCertificate, onOutside, marked, privateLiteral, shownAt, signIn, signInFields, signInFirst, siteOf, siteSession } from "../../../../packages/browser/dist/outside.js";
-import { beforeAct, FOCUSED, outsideCall, stakes } from "../../../../packages/browser/dist/stakes.js";
+import { beforeAct, FOCUSED, outsideCall, stakes, TIMES } from "../../../../packages/browser/dist/stakes.js";
 import { mouseAt, remember } from "../../../../packages/browser/dist/acts.js";
 import { CONNECT_MS, dialing, isPrivate, SiteProxy } from "../../../../packages/browser/dist/proxy.js";
 import { liven, waitsOn } from "../../../../packages/browser/dist/live.js";
@@ -779,4 +779,36 @@ test("a page whose address went on to a host not allowed says where it went, and
 	// a page of this computer, or one that refused nothing, says what it said before
 	assert.equal(failedWhy({ page: { session: {}, getURL: () => "about:blank" }, refused: [] }, "ERR_ABORTED"), "it answered with no page (a download is refused)");
 	assert.equal(failedWhy({ ...tab, refused: [] }, "no answer in 10 seconds"), "no answer in 10 seconds");
+});
+
+test("a row keeps its sizes: only a running time is taken out, and a minute in capitals still is (fresh read S4)", () => {
+	const row = (text) => text.replace(new RegExp(TIMES.source, "g"), " ").replace(/\s+/g, " ").trim();
+	assert.equal(row("Shampoo 250 mL"), "Shampoo 250 mL");
+	assert.notEqual(row("Shampoo 250 mL"), row("Shampoo 500 mL"));
+	assert.equal(row("Battery 100 mAh"), "Battery 100 mAh");
+	assert.equal(row("Lamp 5 mW"), "Lamp 5 mW");
+	assert.equal(row("Cable 2 m long"), "Cable long", "a plain unit before a space is still a time, as before");
+	assert.equal(row("5 Min left"), "left");
+	assert.equal(row("5 MINS left"), "left");
+	assert.equal(row("ends in 0:42Place bid"), "ends in Place bid");
+	assert.equal(row("10 minutesLeft"), "Left", "a long unit still ends at the next word");
+	assert.equal(row("3 days left"), "3 days left");
+	// second read of the fix: a one-letter unit that runs into the next button's words, a countdown in title case, a word in capitals
+	assert.equal(row("4m 3sPlace bid"), "Place bid");
+	assert.equal(row("42sBuy now"), "Buy now");
+	assert.equal(row("2 Hours 13 Minutes 42 Seconds left"), "left");
+	assert.equal(row("3 MINI pack"), "3 MINI pack");
+	assert.equal(row("5 mLBuy"), "5 mLBuy");
+});
+
+test("a redirect refused for another reason says that reason, not that its host was not allowed (fresh read S5)", async (t) => {
+	const session = { setProxy: async () => undefined, clearStorageData: async () => undefined, clearCache: async () => undefined };
+	await siteSession(session, new Set(["a.example"]));
+	t.after(() => endSite(session));
+	const tab = (url) => ({ page: { session, getURL: () => "about:blank" }, refused: [{ url, at: 0 }] });
+	assert.equal(failedWhy(tab("http://a.example/"), "ERR_ABORTED"), "http://a.example is refused: an outside site is opened over https only");
+	assert.equal(failedWhy(tab("https://192.168.1.1/"), "ERR_ABORTED"), "192.168.1.1 is a private address (this computer or the home network), which an outside site never is");
+	assert.equal(failedWhy(tab("https://b.example/"), "ERR_ABORTED"), "it goes to b.example, which was not allowed in this conversation. Open that address to ask the person");
+	// an allowed host over https was not refused for its host: what the load said
+	assert.equal(failedWhy(tab("https://www.a.example/x"), "ERR_ABORTED"), "it answered with no page (a download is refused)");
 });

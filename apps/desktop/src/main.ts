@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { app, dialog, nativeTheme, powerMonitor, session, type MessageBoxOptions } from "electron";
 import { showAbout } from "./about.js";
 import { openBridge, tell } from "./browser/bridge.js";
-import { isSite, openBrowser, waitsOn, type ModelPages } from "@vincemakes/kiso-browser/main";
+import { hear, isSite, openBrowser, waitsOn, type ModelPages } from "@vincemakes/kiso-browser/main";
 import { KISO } from "./browser/names.js";
 import { guide } from "./computer/guide.js";
 import { helperHome, kisoApp, startHelper } from "./computer/helper.js";
@@ -84,10 +84,7 @@ const host = new HostProcess({
 		if (message.type === "computer") void answerOf(computer, message.work, message.call).then(reply);
 		else if (message.type === "computer-stop") computer?.stop(message.work);
 		else if (message.type === "computer-end") computer?.end(message.work);
-		else if (message.type === "browser") void pages?.answer(message.work, message.call, message.commands, message.full, message.id).then(reply);
-		else if (message.type === "cancel") pages?.cancel(message.id);
-		else if (message.type === "commands") pages?.commands(message.work, message.commands, message.full);
-		else pages?.end(message.work);
+		else if (pages !== undefined) hear(pages, message, reply);
 	},
 	ended: () => pages?.endAll(),
 }, modelBrowser, modelComputer);

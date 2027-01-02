@@ -100,6 +100,6 @@ test("no text of the package names Kiso or its pane: every one is said through t
 
 test("the classes are types of the entries, not values: a host makes the tabs and pages through openBrowser alone", () => {
 	const values = (entry) => [...readFileSync(fileURLToPath(new URL(dist(entry), import.meta.url)), "utf8").matchAll(/^export (?:function (\w+)|\{ ([^}]+) \})/gm)].flatMap(([, fn, list]) => fn ?? list.split(",").map((n) => n.trim())).sort();
-	assert.deepEqual(values("main"), ["READ_FIELDS", "cleaner", "inTime", "isSite", "keptAddress", "openBrowser", "plain", "secretsIn", "stakes", "waitsOn"]);
+	assert.deepEqual(values("main"), ["READ_FIELDS", "cleaner", "hear", "inTime", "isSite", "keptAddress", "openBrowser", "plain", "secretsIn", "stakes", "waitsOn"]);
 	assert.deepEqual(values("host"), ["BrowserTools", "DESCRIPTION", "PARAMETERS"]);
 });
