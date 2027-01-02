@@ -793,6 +793,12 @@ test("a row keeps its sizes: only a running time is taken out, and a minute in c
 	assert.equal(row("ends in 0:42Place bid"), "ends in Place bid");
 	assert.equal(row("10 minutesLeft"), "Left", "a long unit still ends at the next word");
 	assert.equal(row("3 days left"), "3 days left");
+	// second read of the fix: a one-letter unit that runs into the next button's words, a countdown in title case, a word in capitals
+	assert.equal(row("4m 3sPlace bid"), "Place bid");
+	assert.equal(row("42sBuy now"), "Buy now");
+	assert.equal(row("2 Hours 13 Minutes 42 Seconds left"), "left");
+	assert.equal(row("3 MINI pack"), "3 MINI pack");
+	assert.equal(row("5 mLBuy"), "5 mLBuy");
 });
 
 test("a redirect refused for another reason says that reason, not that its host was not allowed (fresh read S5)", async (t) => {

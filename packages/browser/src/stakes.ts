@@ -45,8 +45,8 @@ export const SECRET = new RegExp(`password|one.?time.?code|${CARD.source}`, "i")
 /** what a row says of a running time, which moves between the card and the yes: a clock (h:mm), seconds, minutes and hours, in
  *  English and in Chinese. Never days, months or years, nor plain digits: they tell one bill, plan or invoice from another. */
 // a clock or a unit may run straight into the next element's words ("0:42Place bid"): it ends where a digit or a lower-case letter does not follow;
-// a one-letter unit ends where no letter does, so "250 mL" and "100 mAh" keep their sizes
-export const TIMES = /\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:secs?|seconds?|[Mm]ins?|MINS?|minutes?|hrs?|hours?)(?![a-z])|\b\d+\s*[smh](?![A-Za-z])|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/g;
+// a unit in capitals where no letter follows; a one-letter unit may run into a capitalised word ("3sPlace bid"), never into "L", "Ah" or "W"
+export const TIMES = /\b\d+(?::\d\d)+(?!\d)|\b\d+\s*(?:(?:[Ss]ec(?:ond)?|[Mm]in(?:ute)?|[Hh](?:ou)?r)s?(?![a-z])|(?:SEC(?:OND)?|MIN(?:UTE)?|H(?:OU)?R)S?(?![A-Za-z])|[smh](?![a-z]|[A-Z](?![a-z][a-z])))|\d+\s*(?:\u79d2|\u5206\u949f|\u5c0f\u65f6)/g;
 
 /** Run on the target with `this` the element. A part of a button or a link is judged as it, a part of a label as its control; a
  *  control's form is its own `.form`, which a button with `form="id"` outside its form has too. A box with no role of more than 40

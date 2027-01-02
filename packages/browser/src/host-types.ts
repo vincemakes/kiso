@@ -4,9 +4,12 @@
 /** apps/web/src/main/browser-work.ts */
 export interface BrowserWork {
 	readonly id: string;
+	/** the tier of this moment, read at each call */
 	readonly tier: () => "manual" | "default" | "accept-edits" | "plan" | "full-access";
 	readonly address: (path: string) => Promise<string>;
+	/** this conversation's own processes only: their servers open to its pages without a question */
 	readonly commands: () => readonly number[];
+	/** must hear "over" at the conversation's end (main is told only then) and "ended", with the pid, when one of its commands ends */
 	readonly heed: (heard: (what: "ended" | "settled" | "over", pid?: number) => void) => void;
 	readonly document: (path: string) => { readonly full: string; readonly inside: boolean; readonly copies: string } | { readonly refused: string };
 	readonly model?: () => { readonly kind: string; readonly model: string };
